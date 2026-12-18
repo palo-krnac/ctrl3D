@@ -4678,6 +4678,68 @@ TEST_CASE("robot_target and robot_curve put points and paths on the model into a
     std::filesystem::remove_all(folder);
 }
 
+TEST_CASE("robot_plan takes a move round a wall; robot_calibrate finds the TCP and a work frame") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_mcp_plan";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+    const auto box = [&](const std::string& name, const double lo[3], const double hi[3]) {
+        std::ofstream stl(folder / name);
+        stl << "solid b\n";
+        const int faces[12][3] = {{0, 2, 1}, {1, 2, 3}, {4, 5, 6}, {5, 7, 6}, {0, 1, 4}, {1, 5, 4}, {2, 6, 3}, {3, 6, 7}, {0, 4, 2}, {2, 4, 6}, {1, 3, 5}, {3, 7, 5}};
+        for (const auto& f : faces) {
+            stl << "facet normal 0 0 0\nouter loop\n";
+            for (int k : f) stl << "vertex " << (k & 1 ? hi[0] : lo[0]) << " " << (k & 2 ? hi[1] : lo[1]) << " " << (k & 4 ? hi[2] : lo[2]) << "\n";
+            stl << "endloop\nendfacet\n";
+        }
+        stl << "endsolid b\n";
+    };
+    const double wallLo[3] = {480, 0, -100}, wallHi[3] = {900, 620, 100};
+    box("wall.stl", wallLo, wallHi);
+    call(server, "new_assembly", {{"name", "Cell"}});
+    call(server, "place_robot", {{"id", "kuka_kr6_r900_sixx"}, {"folder", (folder / "robots").string()}});
+    call(server, "add_component", {{"path", (folder / "wall.stl").string()}});
+    call(server, "robot_program", {{"name", "Plan"}, {"tool", {0, 0, 150, 0, 0, 0}}, {"points", {{{"name", "HOME"}, {"axes", {0, -90, 90, 0, 90, 0}}}}},
+                                   {"steps", {{{"type", "PTP"}, {"point", "HOME"}}}}});
+    call(server, "robot_target", {{"name", "Plan"}, {"point", "A"}, {"position", {550, 340, -450}}, {"normal", {0, 1, 0}}});
+    call(server, "robot_target", {{"name", "Plan"}, {"point", "B"}, {"position", {550, 340, 450}}, {"normal", {0, 1, 0}}});
+    call(server, "robot_program", {{"name", "Plan"}, {"steps", {{{"type", "PTP"}, {"point", "A"}}, {{"type", "PTP"}, {"point", "B"}}}}});
+    const json plan = call(server, "robot_plan", {{"name", "Plan"}, {"step", 2}});
+    INFO(plan.dump().substr(0, 600));
+    CHECK(plan["ok"].get<bool>());
+    REQUIRE_FALSE(plan["names"].empty());
+    CHECK(plan["names"][0] == "B_V1");
+    // The program now goes A, the way's points, B - and touches nothing.
+    const json study = call(server, "motion_study", {{"program", "Plan"}, {"collisions", true}});
+    CHECK(study["collisions"].empty());
+    // Planning again replaces the way, not adds to it.
+    const json again = call(server, "robot_plan", {{"name", "Plan"}, {"step", 2 + static_cast<int>(plan["names"].size())}});
+    CHECK(again["ok"].get<bool>());
+
+    // Tool: five poses touching one point with a 150 mm tool give the tool back.
+    int k = 0;
+    for (const auto& t : std::vector<std::array<double, 3>>{{0, 0, 0}, {25, 0, 0}, {0, 25, 90}, {-20, 15, 180}, {10, -25, -90}}) {
+        call(server, "robot_target", {{"name", "Plan"}, {"point", "C" + std::to_string(++k)}, {"position", {550, 180, 450}}, {"normal", {0, 1, 0}},
+                                      {"lead", t[0]}, {"work", t[1]}, {"spin", t[2]}});
+    }
+    const json tool = call(server, "robot_calibrate", {{"name", "Plan"}, {"kind", "tool"}, {"points", {"C1", "C2", "C3", "C4", "C5"}}, {"apply", false}});
+    INFO(tool.dump());
+    CHECK(tool["ok"].get<bool>());
+    CHECK(tool["tcp"][2].get<double>() == Catch::Approx(150.0).margin(0.01));
+    CHECK(tool["maxError"].get<double>() < 0.01);
+    call(server, "robot_target", {{"name", "Plan"}, {"point", "FO"}, {"position", {400, 180, 300}}, {"normal", {0, 1, 0}}});
+    call(server, "robot_target", {{"name", "Plan"}, {"point", "FX"}, {"position", {700, 180, 300}}, {"normal", {0, 1, 0}}});
+    call(server, "robot_target", {{"name", "Plan"}, {"point", "FY"}, {"position", {400, 180, 0}}, {"normal", {0, 1, 0}}});
+    const json frame = call(server, "robot_calibrate", {{"name", "Plan"}, {"kind", "frame"}, {"points", {"FO", "FX", "FY"}}});
+    INFO(frame.dump());
+    // The world's x is the robot's X, the world's -z its Y, the world's y its Z.
+    CHECK(frame["origin"][0].get<double>() == Catch::Approx(400.0).margin(0.05));
+    CHECK(frame["origin"][1].get<double>() == Catch::Approx(-300.0).margin(0.05));
+    CHECK(frame["x"][0].get<double>() == Catch::Approx(1.0).margin(1e-4));
+    CHECK(frame["z"][2].get<double>() == Catch::Approx(1.0).margin(1e-4));
+    std::filesystem::remove_all(folder);
+}
+
 TEST_CASE("motion_sizing sizes a drive train over a move") {
     Server server;
     const json elements = {{{"tag", "-M1"}, {"type", "motor"}, {"kind", "servo"}, {"params", {{"n", 3000}, {"P", 0.75}, {"nN", 3000}, {"J", 0.0002}}}},
