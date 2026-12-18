@@ -5,6 +5,18 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Nové kroky programu robota (tlačidlo Ďalšie; MCP MESSAGE, PAUSE, WAITIN, CALL):
+  - **Správa**: riadok pre obsluhu.
+  - **Pauza**: robot stojí, kým obsluha nepokračuje.
+  - **Čakanie na vstup**: čaká na zapnutý alebo vypnutý vstup.
+  - **Volanie programu**: spustí iný program toho istého robota a vráti sa.
+  - Simulácia volaný program prejde na mieste volania. Čas kroku CALL je čas celého volaného programu. Program, ktorý volá sám seba, sa ohlási ako problém.
+  - Pauza aj čakanie na vstup majú simulovaný čas. Počas behu sa správy a pauzy ukazujú pri čase.
+- Export zapíše aj volané programy, každý do vlastných súborov:
+  - KUKA: `MsgNotify`, `HALT`, `WAIT FOR $IN[n]`, `Pick( )`.
+  - ABB: `TPWrite`, `Stop`, `WaitDI`, volanie procedúry; volaný modul má `PROC <meno>` a lokálne dáta.
+  - FANUC: `MESSAGE`, `PAUSE`, `WAIT DI`, `CALL`.
+  - UR, Yaskawa, Stäubli a Kawasaki svojimi príkazmi.
 - Viac nástrojov a pracovných systémov v programe robota (tlačidlo Nástroje a systémy...; MCP `robot_program` s parametrami `tools`, `bases`, krok s `tool` a `base`):
   - Každý pohyb si zvolí svoj nástroj a systém (stĺpec Nástroj / systém). LIN a CIRC idú rovno hrotom zvoleného nástroja.
   - Export: KUKA prepína $TOOL a $BASE, ABB má tooldata a wobjdata pre každý, FANUC UTOOL_NUM a UT, UR set_tcp.

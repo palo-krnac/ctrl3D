@@ -311,7 +311,7 @@ std::optional<core::study::Timeline> programTimeline(const core::Document& assem
     const auto main = model->axes();
     const auto externals = externalAxesOf(assembly, program, *placed, error);
     if (externals.size() != program.externals.size()) return std::nullopt;
-    const auto run = core::robot::runProgram(*model, program, programAxes(assembly, program, *placed, *model), std::min(0.01, 1.0 / fps), externals);
+    const auto run = core::robot::runProgram(*model, program, programsOf(assembly), programAxes(assembly, program, *placed, *model), std::min(0.01, 1.0 / fps), externals);
     if (runOut) *runOut = run;
     core::study::Timeline line;
     line.duration = run.duration;

@@ -4740,6 +4740,40 @@ TEST_CASE("robot_plan takes a move round a wall; robot_calibrate finds the TCP a
     std::filesystem::remove_all(folder);
 }
 
+TEST_CASE("robot_program calls another program, waits for inputs and pauses; the export writes both programs") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_mcp_calls";
+    std::filesystem::remove_all(folder);
+    call(server, "new_assembly", {{"name", "Cell"}});
+    call(server, "place_robot", {{"id", "kuka_kr6_r900_sixx"}, {"folder", (folder / "robots").string()}});
+    call(server, "robot_program", {{"name", "Pick"}, {"points", {{{"name", "P"}, {"axes", {30, -80, 90, 0, 60, 0}}}}}, {"steps", {{{"type", "PTP"}, {"point", "P"}}}}});
+    const json main = call(server, "robot_program",
+                           {{"name", "Main"},
+                            {"points", {{{"name", "HOME"}, {"axes", {0, -90, 90, 0, 90, 0}}}}},
+                            {"steps", {{{"type", "PTP"}, {"point", "HOME"}},
+                                       {{"type", "MESSAGE"}, {"text", "Starting"}},
+                                       {{"type", "WAITIN"}, {"input", 2}, {"seconds", 0.4}},
+                                       {{"type", "CALL"}, {"program", "Pick"}},
+                                       {{"type", "PAUSE"}, {"text", "Check the part"}, {"seconds", 1}},
+                                       {{"type", "PTP"}, {"point", "HOME"}}}}});
+    INFO(main.dump().substr(0, 800));
+    CHECK(main["ok"].get<bool>());
+    CHECK(main["steps"][3]["program"] == "Pick");
+    CHECK(main["steps"][2]["input"] == 2);
+    CHECK(main["steps"][3]["end"].get<double>() > main["steps"][3]["start"].get<double>() + 0.2);
+    callExpectingToolError(server, "robot_program", {{"name", "Main"}, {"steps", {{{"type", "CALL"}}}}});
+    const json out = call(server, "robot_program_export", {{"name", "Main"}, {"format", "krl"}, {"folder", (folder / "out").string()}});
+    CHECK(out["files"].size() == 4);
+    CHECK(std::filesystem::exists(folder / "out" / "Pick.src"));
+    std::ifstream src(folder / "out" / "Main.src");
+    const std::string text((std::istreambuf_iterator<char>(src)), std::istreambuf_iterator<char>());
+    CHECK(text.find("Pick( )") != std::string::npos);
+    CHECK(text.find("WAIT FOR $IN[2]") != std::string::npos);
+    const json video = call(server, "motion_study", {{"program", "Main"}});
+    CHECK(video["duration"].get<double>() == Catch::Approx(main["duration"].get<double>()).margin(0.05));
+    std::filesystem::remove_all(folder);
+}
+
 TEST_CASE("motion_sizing sizes a drive train over a move") {
     Server server;
     const json elements = {{{"tag", "-M1"}, {"type", "motor"}, {"kind", "servo"}, {"params", {{"n", 3000}, {"P", 0.75}, {"nN", 3000}, {"J", 0.0002}}}},

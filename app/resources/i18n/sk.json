@@ -2905,5 +2905,20 @@
  "Tool": "Nástroj",
  "Tools && Frames...": "Nástroje a systémy...",
  "Tools and Frames": "Nástroje a systémy",
- "Work frame": "Pracovný systém"
+ "Work frame": "Pracovný systém",
+ "Call Program": "Volať program",
+ "Message": "Správa",
+ "Message: %1": "Správa: %1",
+ "More": "Ďalšie",
+ "Part / s / I/O / text": "Diel / s / I/O / text",
+ "Pause": "Pauza",
+ "Paused: %1": "Pauza: %1",
+ "Runs another program of this robot and comes back": "Spustí iný program tohto robota a vráti sa",
+ "Shows a line to the operator": "Zobrazí riadok obsluhe",
+ "Text for the operator": "Text pre obsluhu",
+ "The robot stops until the operator goes on": "Robot zastaví, kým obsluha nepokračuje",
+ "Wait for Input": "Čakať na vstup",
+ "Waiting for input %1 = %2": "Čaká na vstup %1 = %2",
+ "Waits until an input is on (or off)": "Čaká, kým je vstup zapnutý (alebo vypnutý)",
+ "input=value it waits for, e.g. 3=1": "vstup=hodnota, na ktorú čaká, napr. 3=1"
 }

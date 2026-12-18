@@ -5168,9 +5168,11 @@ struct Server::Impl {
         add("robot_program",
             "Writes or changes a robot program kept in the open assembly ('name', Main) for a placed robot ('robot', R1) and runs "
             "it. 'points' [{name, axes}] sets taught points (axes in degrees, the robot's order); 'teach' [names] keeps where "
-            "the robot stands now as those points; 'steps' [{type: PTP|LIN|CIRC|WAIT|GRIP|RELEASE|OUT, point, via (CIRC), "
+            "the robot stands now as those points; 'steps' [{type: PTP|LIN|CIRC|WAIT|GRIP|RELEASE|OUT|MESSAGE|PAUSE|WAITIN|CALL, point, via (CIRC), "
             "speed (PTP %, LIN and CIRC mm/s), blend (approximation, mm), seconds (WAIT; GRIP and RELEASE 0.3), part (GRIP: a "
-            "component's name, carried on the flange until RELEASE), output, value, comment, tool, base}] replaces the steps; 'tool' [x, y, "
+            "component's name, carried on the flange until RELEASE), output (OUT, GRIP; WAITIN: the input), value, text (MESSAGE and "
+            "PAUSE: shown to the operator), program (CALL: another program of the robot, run there and back; PAUSE and WAITIN "
+            "'seconds': how long the simulation waits for them), comment, tool, base}] replaces the steps; 'tool' [x, y, "
             "z, a, b, c] the TCP on the flange; 'base' [x, y, z, a, b, c] the work frame in the robot's base; 'tools' and 'bases' "
             "[{name, frame: [x, y, z, a, b, c]}] more of them by name, a move's 'tool' and 'base' choosing one; 'accel' (% of the axes'), 'linear_accel' (mm/s2); 'external' [{joint, role: rail | "
             "positioner}] joints of the assembly moving with the robot (a rail it rides on, a turntable its work turns on), their values "
@@ -5256,6 +5258,9 @@ struct Server::Impl {
                         std::string type = j.value("type", std::string("PTP"));
                         for (char& c : type) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
                         if (type == "WAITTIME") type = "WAIT";
+                        if (type == "WAITINPUT" || type == "WAIT_INPUT" || type == "WAITDI") type = "WAITIN";
+                        if (type == "MSG") type = "MESSAGE";
+                        if (type == "STOP" || type == "HALT") type = "PAUSE";
                         if (!rb::stepTypeFromString(type, st.type)) throw ToolError("Unknown step type " + type);
                         st.point = j.value("point", std::string());
                         st.via = j.value("via", std::string());
@@ -5263,7 +5268,9 @@ struct Server::Impl {
                         st.blend = j.value("blend", 0.0);
                         st.seconds = j.value("seconds", 0.0);
                         st.part = j.value("part", std::string());
-                        st.output = j.value("output", 1);
+                        st.output = j.value("output", j.value("input", 1));
+                        st.text = j.value("text", j.value("program", std::string()));
+                        if (st.type == rb::StepType::Call && st.text.empty()) throw ToolError("Step " + std::to_string(program.steps.size() + 1) + ": CALL needs 'program'");
                         st.value = j.value("value", true);
                         st.comment = j.value("comment", std::string());
                         st.tool = j.value("tool", std::string());
@@ -5286,7 +5293,7 @@ struct Server::Impl {
                 std::string extError;
                 const auto externals = io::externalAxesOf(document, program, *placed, &extError);
                 if (externals.size() != program.externals.size()) throw ToolError(extError);
-                const auto run = rb::runProgram(*model, program, io::programAxes(document, program, *placed, *model), 0.01, externals);
+                const auto run = rb::runProgram(*model, program, io::programsOf(document), io::programAxes(document, program, *placed, *model), 0.01, externals);
                 json points = json::array(), steps = json::array();
                 for (const auto& p : program.points) {
                     const auto tcp = rb::flangePose(*model, p.axes) * program.tool;
@@ -5300,6 +5307,10 @@ struct Server::Impl {
                     if (!st.via.empty()) j["via"] = st.via;
                     if (st.type == rb::StepType::Wait) j["seconds"] = st.seconds;
                     if (!st.part.empty()) j["part"] = st.part;
+                    if (!st.text.empty()) j[st.type == rb::StepType::Call ? "program" : "text"] = st.text;
+                    if (st.type == rb::StepType::WaitInput) j["input"] = st.output, j["value"] = st.value;
+                    if (!st.tool.empty()) j["tool"] = st.tool;
+                    if (!st.base.empty()) j["base"] = st.base;
                     if (i < run.stepStart.size()) j["start"] = run.stepStart[i], j["end"] = run.stepEnd[i];
                     steps.push_back(j);
                 }
@@ -5364,7 +5375,7 @@ struct Server::Impl {
                 const auto added = rb::addCurve(c.model, c.program, positions, normals, lastAxes(c), settings);
                 if (!added.problems.empty()) throw ToolError(added.problems.front());
                 keepProgram(c, "Robot path");
-                const auto run = rb::runProgram(c.model, c.program, io::programAxes(document, c.program, c.placed, c.model), 0.01,
+                const auto run = rb::runProgram(c.model, c.program, io::programsOf(document), io::programAxes(document, c.program, c.placed, c.model), 0.01,
                                                 io::externalAxesOf(document, c.program, c.placed));
                 json pts = json::array();
                 for (const auto& p : path) pts.push_back({{"position", p.position}, {"normal", p.normal}});
@@ -5604,7 +5615,7 @@ struct Server::Impl {
                 if (!model) throw ToolError(error);
                 std::string format = args.value("format", std::string());
                 if (format.empty()) format = rb::controllerFormat(model->maker);
-                const rb::ControllerFiles files = rb::controllerProgram(format, *model, *program, args.value("j23", 1.0));
+                const rb::ControllerFiles files = rb::controllerProgram(format, *model, *program, io::programsOf(document), args.value("j23", 1.0));
                 const std::filesystem::path folder = args["folder"].get<std::string>();
                 std::filesystem::create_directories(folder);
                 json written = json::array();

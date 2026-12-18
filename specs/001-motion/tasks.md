@@ -57,7 +57,7 @@ Inštrukcie programu:
 - [x] MoveJ (PTP), MoveL (LIN), MoveC (CIRC), rýchlosť, zaoblenie, čakanie, nastavenie výstupu, pripojenie a odpojenie objektu (GRIP, RELEASE)
 - [x] Nastavenie nástroja a referenčného rámca (base / work object) v programe, viac nástrojov a rámcov (každý pohyb svoj; KRL $TOOL/$BASE, RAPID tooldata/wobjdata, TP UTOOL, UR set_tcp)
 - [x] Bezpečný odstup pri plánovaní dráhy bez kolízií
-- [ ] Správa, pauza, volanie podprogramu, čakanie na vstup, inline podprogramy
+- [x] Správa, pauza, volanie podprogramu, čakanie na vstup, inline podprogramy (simulácia rozvinie volania; export zapíše aj volané programy)
 - [ ] Udalosti simulácie: skryť / zobraziť objekt, absolútna a relatívna poloha objektu, robot domov, vytvorenie a zmazanie dielu, čakanie na diel, dopravník
 - [ ] Prevod kruhových pohybov na lineárne, delenie veľkých programov
 
