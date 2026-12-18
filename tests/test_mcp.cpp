@@ -36,6 +36,7 @@ json rpc(Server& server, const std::string& method, json params = json::object()
 json call(Server& server, const std::string& tool, json args = json::object()) {
     const json response = rpc(server, "tools/call", {{"name", tool}, {"arguments", args}});
     REQUIRE(response.contains("result"));
+    INFO(response["result"].dump());
     REQUIRE_FALSE(response["result"]["isError"].get<bool>());
     return response["result"]["structuredContent"];
 }
@@ -5127,4 +5128,39 @@ TEST_CASE("a sheet's own lines, lettering and dimension settings over its standa
     CHECK(back.arrowLength == Catch::Approx(4.5));
     CHECK(back.textPlacement == 2);
     std::filesystem::remove(path);
+}
+
+TEST_CASE("robot_target: an arm configuration asked for, every one that reaches listed; KUKA S and T, ABB cfx, FANUC config") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_mcp_config";
+    std::filesystem::remove_all(folder);
+    call(server, "new_assembly", {{"name", "Cell"}});
+    call(server, "place_robot", {{"id", "kuka_kr6_r900_sixx"}, {"folder", (folder / "robots").string()}});
+    call(server, "robot_program", {{"name", "Main"}, {"tool", {0, 0, 100, 0, 0, 0}}});
+    const json a = call(server, "robot_target", {{"name", "Main"}, {"point", "P1"}, {"position", {500, 300, 100}}, {"normal", {0, 1, 0}}, {"config", "front, elbow up, no flip"}});
+    CHECK(a["config"] == "front, elbow up, no flip");
+    REQUIRE(a["configs"].size() >= 2);
+    const json b = call(server, "robot_target", {{"name", "Main"}, {"point", "P2"}, {"position", {500, 300, 100}}, {"normal", {0, 1, 0}}, {"config", "flip"}});
+    CHECK(b["config"] == "front, elbow up, flip");
+    CHECK(b["axes"]["P2"][4].get<double>() < 0);
+    const json run = call(server, "robot_program", {{"name", "Main"}, {"steps", {{{"type", "PTP"}, {"point", "P1"}}, {{"type", "LIN"}, {"point", "P2"}}}}});
+    CHECK(run["ok"].get<bool>());
+    const auto read = [](const std::string& path) {
+        std::ifstream in(path);
+        return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    };
+    std::string dat, mod, ls;
+    const json krl = call(server, "robot_program_export", {{"name", "Main"}, {"format", "krl"}, {"folder", (folder / "krl").string()}});
+    const json rapid = call(server, "robot_program_export", {{"name", "Main"}, {"format", "rapid"}, {"folder", (folder / "rapid").string()}});
+    const json tp = call(server, "robot_program_export", {{"name", "Main"}, {"format", "tp"}, {"folder", (folder / "tp").string()}});
+    for (const auto& f : krl["files"]) {
+        if (f.get<std::string>().ends_with(".dat")) dat = read(f.get<std::string>());
+    }
+    for (const auto& f : rapid["files"]) mod += read(f.get<std::string>());
+    for (const auto& f : tp["files"]) ls += read(f.get<std::string>());
+    INFO(dat + mod + ls);
+    CHECK(dat.find(",S 6,T ") != std::string::npos);  // elbow up, axis 5 negative
+    CHECK(mod.find(",1],[") != std::string::npos);    // cfx 1: axis 5 negative
+    CHECK(ls.find("'F U T") != std::string::npos);
+    std::filesystem::remove_all(folder);
 }

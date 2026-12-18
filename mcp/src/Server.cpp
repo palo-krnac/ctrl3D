@@ -5563,11 +5563,12 @@ struct Server::Impl {
             "Adds a point to a robot program ('name', Main; 'robot') from where the tool should be: 'point' (its name), "
             "'position' [x, y, z] on the model (mm, in the assembly), the tool's Z into the surface there (its normal; or "
             "against 'normal' [x, y, z]), its X along 'along' [x, y, z] if given, 'lead', 'work', 'spin' degrees; "
-            "'approach' mm (0) adds <point>_UP that far off. Solved by inverse kinematics from the program's last point. "
-            "Returns the axes.",
+            "'approach' mm (0) adds <point>_UP that far off. Solved by inverse kinematics from the program's last point; "
+            "'config' asks for an arm configuration ('front'/'back', 'elbow up'/'elbow down', 'flip'/'no flip', e.g. 'back, elbow down'), "
+            "else the nearest one. Returns the axes, the configuration taken and every one that reaches the point.",
             objectSchema({{"name", {{"type", "string"}}}, {"robot", {{"type", "string"}}}, {"point", {{"type", "string"}}}, {"position", {{"type", "array"}}},
                           {"normal", {{"type", "array"}}}, {"along", {{"type", "array"}}}, {"approach", {{"type", "number"}}}, {"lead", {{"type", "number"}}},
-                          {"work", {{"type", "number"}}}, {"spin", {{"type", "number"}}}},
+                          {"work", {{"type", "number"}}}, {"spin", {{"type", "number"}}}, {"config", {{"type", "string"}}}},
                          {"point", "position"}),
             [this](const json& args) {
                 namespace rb = core::robot;
@@ -5591,9 +5592,29 @@ struct Server::Impl {
                 const std::string name = args["point"].get<std::string>();
                 json out = json::object();
                 std::vector<double> seed = lastAxes(c);
+                json configs = json::array();
+                std::string taken;
                 const auto put = [&](const std::string& n, const core::Transform& t) {
-                    const auto ik = rb::inverse(c.model, t, seed, c.program.tool);
+                    rb::IkResult ik;
+                    if (args.contains("config")) {
+                        // What is not said stays as it is where it gets to of itself.
+                        const auto near = rb::inverse(c.model, t, seed, c.program.tool);
+                        const rb::ArmConfig want = rb::configFromText(args["config"].get<std::string>(), rb::armConfig(c.model, near.reached ? near.axes : seed));
+                        const auto in = rb::inverseIn(c.model, t, seed, want, c.program.tool);
+                        if (!in) {
+                            std::string can;
+                            for (const auto& r : rb::inverseAll(c.model, t, seed, c.program.tool)) can += (can.empty() ? "" : "; ") + rb::configText(rb::armConfig(c.model, r.axes));
+                            throw ToolError(n + ": not reached " + rb::configText(want) + (can.empty() ? std::string(" (out of reach)") : " - it reaches " + can));
+                        }
+                        ik = *in;
+                    } else {
+                        ik = rb::inverse(c.model, t, seed, c.program.tool);
+                    }
                     if (!ik.reached) throw ToolError(n + ": out of the robot's reach");
+                    taken = rb::configText(rb::armConfig(c.model, ik.axes));
+                    if (n == name) {
+                        for (const auto& r : rb::inverseAll(c.model, t, ik.axes, c.program.tool)) configs.push_back(rb::configText(rb::armConfig(c.model, r.axes)));
+                    }
                     seed = ik.axes;
                     std::vector<double> full = ik.axes;
                     const auto all = io::programAxes(document, c.program, c.placed, c.model);
@@ -5613,7 +5634,7 @@ struct Server::Impl {
                 }
                 put(name, pose);
                 keepProgram(c, "Robot point");
-                return json{{"axes", out}, {"normal", normal}};
+                return json{{"axes", out}, {"normal", normal}, {"config", taken}, {"configs", configs}};
             });
         add("conveyor",
             "Sets, lists or removes a conveyor of the open assembly for robot simulations. 'name'; 'parts' [component names] "

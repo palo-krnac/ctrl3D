@@ -77,6 +77,25 @@ struct IkResult {
 // 0.01 degrees, or only the position when 'positionOnly'.
 IkResult inverse(const RobotModel& robot, const Transform& target, const std::vector<double>& seed, const Transform& tool = Transform{},
                  bool positionOnly = false);
+// An arm's configuration: the wrist in front of axis 1 or behind it (over its head), the elbow over
+// the line from shoulder to wrist or under it, the wrist flipped (axis 5 the other way). KUKA's
+// Status, ABB's cf, FANUC's F/N U/D T/B say the same.
+struct ArmConfig {
+    bool front = true;
+    bool elbowUp = true;
+    bool flip = false;
+    bool operator==(const ArmConfig&) const = default;
+};
+ArmConfig armConfig(const RobotModel& robot, const std::vector<double>& axes);
+std::string configText(const ArmConfig& config);  // "front, elbow up, no flip"
+// From such a text: "back", "elbow down", "flip" in any order, the rest as in 'base'.
+ArmConfig configFromText(const std::string& text, ArmConfig base = {});
+// Every configuration that reaches the target, each solution nearest the seed, the nearest first
+// (a delta robot has one).
+std::vector<IkResult> inverseAll(const RobotModel& robot, const Transform& target, const std::vector<double>& seed, const Transform& tool = Transform{});
+// The solution in a given configuration (nullopt where it does not reach in it).
+std::optional<IkResult> inverseIn(const RobotModel& robot, const Transform& target, const std::vector<double>& seed, const ArmConfig& config,
+                                  const Transform& tool = Transform{});
 // How close the axes are to a singularity: the smallest singular value of the Jacobian, relative.
 double manipulability(const RobotModel& robot, const std::vector<double>& axes, const Transform& tool = Transform{});
 

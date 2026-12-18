@@ -66,7 +66,7 @@ Ciele:
 - [x] Ciele v kĺboch (osi)
 - [x] Ciele na povrchu (klik na plochu: normála, v kúte os kúta), priblíženie a odsun
 - [ ] Karteziánske ciele v rámci (base / work object)
-- [ ] Konfigurácia ramena (flip / up / top, KUKA S a T, ABB cf, FANUC config) zvoliteľná pri cieli
+- [x] Konfigurácia ramena (flip / up / top, KUKA S a T, ABB cf, FANUC config) zvoliteľná pri cieli
 
 Projekty výroby:
 - [x] Sledovanie krivky (body na modeli, po hrane medzi bodmi na jednej hrane): zváranie, odihlovanie, lepenie, s uhlom vedenia, pracovným uhlom a odstupom
