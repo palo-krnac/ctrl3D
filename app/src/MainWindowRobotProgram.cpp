@@ -14,6 +14,9 @@
 #include <QCheckBox>
 #include <QFile>
 #include <QFileDialog>
+#include <QImage>
+#include <QListWidget>
+#include <QPixmap>
 #include <QProgressBar>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -290,6 +293,9 @@ void MainWindow::robotProgram() {
     playRow->addWidget(reach);
     playRow->addWidget(cycleButton);
     playRow->addWidget(mapButton);
+    auto* paintButton = new QPushButton(tr("Paint..."), dialog);
+    paintButton->setToolTip(tr("Spray painting simulated: the film the program's gun lays on the parts, its thickness and where it is too thin"));
+    playRow->addWidget(paintButton);
     layout->addLayout(playRow);
     auto* report = new QLabel(dialog);
     report->setWordWrap(true);
@@ -1957,6 +1963,106 @@ void MainWindow::robotProgram() {
         });
         connect(buttons, &QDialogButtonBox::rejected, &view, &QDialog::reject);
         l->addWidget(buttons);
+        view.exec();
+    });
+    connect(paintButton, &QPushButton::clicked, dialog, [=, this] {
+        if (!state->model) return;
+        QDialog d(dialog);
+        d.setWindowTitle(tr("Paint"));
+        auto* form = new QFormLayout(&d);
+        auto* parts = new QListWidget(&d);
+        std::vector<ctrl3d::core::ComponentId> robotLinks;
+        for (const auto& r : ctrl3d::io::robotsOf(m_document)) robotLinks.insert(robotLinks.end(), r.links.begin(), r.links.end());
+        for (const auto& c : m_document.components()) {
+            if (std::find(robotLinks.begin(), robotLinks.end(), c.id) != robotLinks.end()) continue;
+            auto* it = new QListWidgetItem(QString::fromStdString(c.name), parts);
+            it->setData(Qt::UserRole, static_cast<qulonglong>(c.id));
+            it->setFlags(it->flags() | Qt::ItemIsUserCheckable);
+            it->setCheckState(Qt::Unchecked);
+        }
+        parts->setMaximumHeight(140);
+        const auto box = [&](double low, double high, double value, const QString& suffix) {
+            auto* b = new QDoubleSpinBox(&d);
+            b->setRange(low, high);
+            b->setValue(value);
+            b->setSuffix(suffix);
+            return b;
+        };
+        auto* angle = box(5, 120, 40, QStringLiteral("°"));
+        auto* rate = box(0.1, 1000, 20, QStringLiteral(" µm/s"));
+        auto* distance = box(10, 2000, 200, QStringLiteral(" mm"));
+        auto* wanted = box(0, 1000, 20, QStringLiteral(" µm"));
+        auto* output = new QSpinBox(&d);
+        output->setRange(0, 4096);
+        output->setSpecialValueText(tr("always"));
+        output->setValue(1);
+        auto* up = new QCheckBox(tr("Count only the faces turned up (the painted side)"), &d);
+        up->setChecked(true);
+        form->addRow(tr("Painted parts:"), parts);
+        form->addRow(tr("Spray cone:"), angle);
+        form->addRow(tr("Film per second, straight on:"), rate);
+        form->addRow(tr("At the distance:"), distance);
+        form->addRow(tr("Gun on with output:"), output);
+        form->addRow(tr("Film wanted:"), wanted);
+        form->addRow(up);
+        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &d);
+        connect(buttons, &QDialogButtonBox::accepted, &d, &QDialog::accept);
+        connect(buttons, &QDialogButtonBox::rejected, &d, &QDialog::reject);
+        form->addRow(buttons);
+        if (d.exec() != QDialog::Accepted) return;
+        std::vector<ctrl3d::core::ComponentId> targets;
+        for (int i = 0; i < parts->count(); ++i) {
+            if (parts->item(i)->checkState() == Qt::Checked) targets.push_back(parts->item(i)->data(Qt::UserRole).toULongLong());
+        }
+        if (targets.empty()) return;
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        const auto& run = state->result;
+        const int out = output->value();
+        const double dt = 0.02;
+        const auto base = ctrl3d::io::robotBaseNow(m_document, state->placed);
+        std::vector<ctrl3d::core::Transform> gun;
+        for (double t = 0.0; t <= run.duration + 1e-9; t += dt) {
+            bool on = out == 0;
+            for (const auto& e : run.events) {
+                if (e.type == rb::StepType::Output && e.output == out && e.t <= t + 1e-9) on = e.value;
+            }
+            if (!on) continue;
+            auto q = run.axesAt(t);
+            q.resize(state->model->axes().size());
+            gun.push_back(base * rb::flangePose(*state->model, q) * state->program.tool);
+        }
+        ctrl3d::geom::PaintGun g;
+        g.angle = angle->value();
+        g.rate = rate->value();
+        g.distance = distance->value();
+        const auto built = m_assemblyBuilder->build(m_document, m_settings.meshQuality());
+        const auto paint = ctrl3d::geom::paintSimulation(built, targets, gun, dt, g, 5.0, wanted->value(),
+                                                          up->isChecked() ? std::optional<std::array<double, 3>>(std::array<double, 3>{0, 1, 0}) : std::nullopt);
+        const auto image = ctrl3d::view::paintPicture(built, paint, targets, robotLinks);
+        QApplication::restoreOverrideCursor();
+        QImage picture(image.width, image.height, QImage::Format_ARGB32);
+        for (int y = 0; y < image.height; ++y) {
+            for (int x = 0; x < image.width; ++x) picture.setPixel(x, y, image.color[static_cast<std::size_t>(y * image.width + x)]);
+        }
+        QDialog view(dialog);
+        view.setWindowTitle(tr("Paint Film"));
+        auto* l = new QVBoxLayout(&view);
+        auto* numbers = new QLabel(tr("Film %1 to %2 µm, mean %3 µm; %4 % of the area has at least %5 µm. Blue: none, green: as wanted, red: twice or more. "
+                                      "Faces hidden from the gun are not taken into account.")
+                                       .arg(paint.minimum, 0, 'f', 1)
+                                       .arg(paint.maximum, 0, 'f', 1)
+                                       .arg(paint.mean, 0, 'f', 1)
+                                       .arg(paint.covered * 100.0, 0, 'f', 0)
+                                       .arg(wanted->value(), 0, 'f', 0),
+                                   &view);
+        numbers->setWordWrap(true);
+        l->addWidget(numbers);
+        auto* pic = new QLabel(&view);
+        pic->setPixmap(QPixmap::fromImage(picture).scaled(800, 600, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+        l->addWidget(pic);
+        auto* close = new QDialogButtonBox(QDialogButtonBox::Close, &view);
+        connect(close, &QDialogButtonBox::rejected, &view, &QDialog::reject);
+        l->addWidget(close);
         view.exec();
     });
     connect(mapButton, &QPushButton::clicked, dialog, [=, this] {

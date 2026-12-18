@@ -5442,3 +5442,45 @@ TEST_CASE("robot_curve with a weave: more points, swung across the seam") {
     CHECK(bad["result"]["isError"].get<bool>());
     std::filesystem::remove_all(folder);
 }
+
+TEST_CASE("robot_paint: a raster of passes over a panel, the film's numbers and its picture") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_mcp_paint";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+    {
+        std::ofstream stl(folder / "panel.stl");
+        stl << "solid b\n";
+        const double lo[3] = {330, 150, -120}, hi[3] = {650, 156, 120};
+        const int faces[12][3] = {{0, 2, 1}, {1, 2, 3}, {4, 5, 6}, {5, 7, 6}, {0, 1, 4}, {1, 5, 4}, {2, 6, 3}, {3, 6, 7}, {0, 4, 2}, {2, 4, 6}, {1, 3, 5}, {3, 7, 5}};
+        for (const auto& f : faces) {
+            stl << "facet normal 0 0 0\nouter loop\n";
+            for (int k : f) stl << "vertex " << (k & 1 ? hi[0] : lo[0]) << " " << (k & 2 ? hi[1] : lo[1]) << " " << (k & 4 ? hi[2] : lo[2]) << "\n";
+            stl << "endloop\nendfacet\n";
+        }
+        stl << "endsolid b\n";
+    }
+    call(server, "new_assembly", {{"name", "Cell"}});
+    call(server, "place_robot", {{"id", "kuka_kr6_r900_sixx"}, {"folder", (folder / "robots").string()}});
+    const json a = call(server, "add_component", {{"path", (folder / "panel.stl").string()}});
+    call(server, "set_component", {{"id", a.contains("id") ? a["id"] : a["components"].back()["id"]}, {"name", "Panel"}});
+    call(server, "robot_program", {{"name", "Main"}, {"tool", {0, 0, 150, 0, 0, 0}}, {"bases", {{{"name", "P"}, {"frame", {330, -120, 156, 0, 0, 0}}}}}});
+    std::string g = "G90\n";
+    for (int k = 0; k < 5; ++k) {
+        const double y = 0 + 60 * k;
+        g += "G0 X-60 Y" + std::to_string(y) + " Z180\nM3\nG1 X380 F18000\nM5\n";
+    }
+    REQUIRE(call(server, "robot_gcode", {{"text", g}, {"frame", "P"}, {"output", 1}})["ok"].get<bool>());
+    const json paint = call(server, "robot_paint", {{"parts", {"Panel"}}, {"output", 1}, {"rate", 40}, {"wanted", 8}, {"facing", {0, 1, 0}},
+                                                    {"image", (folder / "paint.png").string()}});
+    INFO(paint.dump());
+    CHECK(paint["area"].get<double>() == Catch::Approx(320 * 240).epsilon(1e-6));
+    CHECK(paint["mean"].get<double>() > 8.0);
+    CHECK(paint["covered"].get<double>() > 0.8);
+    CHECK(paint["spraying"].get<double>() > 5.0);
+    CHECK(std::filesystem::file_size(folder / "paint.png") > 1000);
+    // The gun never on: nothing.
+    const json dry = call(server, "robot_paint", {{"parts", {"Panel"}}, {"output", 9}});
+    CHECK(dry["maximum"].get<double>() == 0.0);
+    std::filesystem::remove_all(folder);
+}

@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Simulácia lakovania: kužeľ pištole na nástroji robota nanáša vrstvu na vybrané diely (Gauss v kuželi, štvorec vzdialenosti, sklon plochy), pištoľ zapnutá výstupom; najmenšia, priemerná a najväčšia hrúbka, podiel plochy s želanou hrúbkou a obrázok vrstvy vo farbách. Okno Lakovanie, MCP `robot_paint`.
 - Zváranie s rozkyvom: dráha horáka kývaná naprieč zvarom - cikcak, sínus, krúžky, trojuholník; šírka a krok voliteľné, nástroj ostáva natočený pozdĺž zvaru (okno Dráha, MCP `robot_curve` s `weave`).
 - Obrábanie a 3D tlač robotom z G-kódu (CAM, slicer): G0/G1/G2/G3 (I J aj R), G90/G91, G20/G21, F, E, M3/M5 v pracovnom rámci, nástroj dole po osi Z rámca, výstup zapnutý pri rezaní alebo vytláčaní, krátke úseky zlúčené. Tlačidlo G-kód..., MCP `robot_gcode`.
 - Mapa kolízií bunky: ktoré dvojice (robot, komponent, * ) sa nekontrolujú - v kolíziách pohybu, plánovači aj kontrole; okno Mapa kolízií, MCP `collision_map`.

@@ -3049,5 +3049,18 @@
  "Weave length:": "Longitud de oscilación:",
  "Weave width each side:": "Ancho de oscilación a cada lado:",
  "Weave:": "Oscilación:",
- "Zigzag": "Zigzag"
+ "Zigzag": "Zigzag",
+ "At the distance:": "A la distancia:",
+ "Count only the faces turned up (the painted side)": "Contar solo las caras hacia arriba (el lado pintado)",
+ "Film %1 to %2 µm, mean %3 µm; %4 % of the area has at least %5 µm. Blue: none, green: as wanted, red: twice or more. Faces hidden from the gun are not taken into account.": "Película de %1 a %2 µm, media %3 µm; el %4 % del área tiene al menos %5 µm. Azul: nada, verde: lo deseado, rojo: el doble o más. No se tienen en cuenta las caras ocultas a la pistola.",
+ "Film per second, straight on:": "Película por segundo, perpendicular:",
+ "Film wanted:": "Película deseada:",
+ "Gun on with output:": "Pistola activada con la salida:",
+ "Paint Film": "Película de pintura",
+ "Paint": "Pintura",
+ "Paint...": "Pintura...",
+ "Painted parts:": "Piezas pintadas:",
+ "Spray cone:": "Cono de pulverización:",
+ "Spray painting simulated: the film the program's gun lays on the parts, its thickness and where it is too thin": "Pintura por pulverización simulada: la película que la pistola del programa deja en las piezas, su espesor y dónde es demasiado fina",
+ "always": "siempre"
 }
