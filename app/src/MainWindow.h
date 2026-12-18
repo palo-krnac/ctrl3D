@@ -179,6 +179,9 @@ private:
     void sensorsDialog();
     void driveSizing();
     void motionStudy();
+    QString robotFolder(const QString& id);
+    void placeRobot(const QString& id);
+    void robotJog(const QString& name = QString());
     void layoutDrawing();
     void hydraulicSchematic();
     void pipeRack();

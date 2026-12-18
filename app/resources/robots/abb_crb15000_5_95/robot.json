@@ -1,0 +1,214 @@
+{
+ "id": "abb_crb15000_5_95",
+ "maker": "ABB",
+ "name": "CRB 15000 (GoFa) 5/0.95",
+ "payload": 5,
+ "reach": 950,
+ "source": "https://github.com/ros-industrial/abb (abb_crb15000_support/crb15000_5_95)",
+ "licence": "Apache-2.0",
+ "notice": "Model data from the ROS-Industrial project; check it against the maker's data sheet before relying on it.",
+ "up": "z",
+ "links": [
+  {
+   "name": "base_link",
+   "mesh": "link_0.stl",
+   "triangles": 2960
+  },
+  {
+   "name": "link_1",
+   "mesh": "link_1.stl",
+   "triangles": 2315
+  },
+  {
+   "name": "link_2",
+   "mesh": "link_2.stl",
+   "triangles": 3496
+  },
+  {
+   "name": "link_3",
+   "mesh": "link_3.stl",
+   "triangles": 3547
+  },
+  {
+   "name": "link_4",
+   "mesh": "link_4.stl",
+   "triangles": 4688
+  },
+  {
+   "name": "link_5",
+   "mesh": "link_5.stl",
+   "triangles": 3563
+  },
+  {
+   "name": "link_6",
+   "mesh": "link_6.stl",
+   "triangles": 3425
+  }
+ ],
+ "joints": [
+  {
+   "name": "axis 1",
+   "urdf": "joint_1",
+   "type": "revolute",
+   "parent": 0,
+   "child": 1,
+   "xyz": [
+    0.0,
+    0.0,
+    265.0
+   ],
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "low": -180.0,
+   "high": 180.0,
+   "speed": 125.0
+  },
+  {
+   "name": "axis 2",
+   "urdf": "joint_2",
+   "type": "revolute",
+   "parent": 1,
+   "child": 2,
+   "xyz": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "low": -180.0,
+   "high": 180.0,
+   "speed": 125.0
+  },
+  {
+   "name": "axis 3",
+   "urdf": "joint_3",
+   "type": "revolute",
+   "parent": 2,
+   "child": 3,
+   "xyz": [
+    0.0,
+    0.0,
+    444.0
+   ],
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "low": -225.0,
+   "high": 85.0,
+   "speed": 140.0
+  },
+  {
+   "name": "axis 4",
+   "urdf": "joint_4",
+   "type": "revolute",
+   "parent": 3,
+   "child": 4,
+   "xyz": [
+    0.0,
+    0.0,
+    110.0
+   ],
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "low": -180.0,
+   "high": 180.0,
+   "speed": 200.0
+  },
+  {
+   "name": "axis 5",
+   "urdf": "joint_5",
+   "type": "revolute",
+   "parent": 4,
+   "child": 5,
+   "xyz": [
+    470.0,
+    0.0,
+    0.0
+   ],
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "low": -180.0,
+   "high": 180.0,
+   "speed": 200.0
+  },
+  {
+   "name": "axis 6",
+   "urdf": "joint_6",
+   "type": "revolute",
+   "parent": 5,
+   "child": 6,
+   "xyz": [
+    101.0,
+    0.0,
+    80.0
+   ],
+   "rpy": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "low": -180.0,
+   "high": 180.0,
+   "speed": 200.0
+  }
+ ],
+ "flange": {
+  "link": 6,
+  "xyz": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "rpy": [
+   -0.0,
+   90.0,
+   0.0
+  ],
+  "frame": "tool0"
+ }
+}
