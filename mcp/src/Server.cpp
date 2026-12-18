@@ -5514,7 +5514,8 @@ struct Server::Impl {
             "the path; 'lead', 'work' and 'spin' (degrees) tilt it, and the turn about Z that keeps the wrist farthest from a "
             "singularity is chosen ('optimise', true). 'approach' mm (50) off the surface before and after, PTP "
             "there; LIN along the path at 'speed' mm/s (100), 'blend' mm between its points, 'standoff' mm off the surface (0). Returns the points added, the "
-            "path's length, problems (out of reach) and the program's run. In place of 'points': 'edge' [x, y, z] a point on "
+            "path's length, problems (out of reach) and the program's run. 'weave' {pattern: zigzag, sine, circle or triangle; "
+            "amplitude mm each side (2); wavelength mm along (5); points per wave (8)} swings a weld across its seam. In place of 'points': 'edge' [x, y, z] a point on "
             "an edge of the model - the whole edge in one click, with 'tangent' (true) the edges going on from it smoothly "
             "(round fillets, a whole circle); or 'csv' a file of the path's points (x, y, z or x, y, z, i, j, k with the "
             "surface's normal; a header line skipped) in 'frame' ('assembly', its default; 'base', the program's own work "
@@ -5523,7 +5524,8 @@ struct Server::Impl {
                           {"spacing", {{"type", "number"}}}, {"normal", {{"type", "array"}}}, {"speed", {{"type", "number"}}}, {"blend", {{"type", "number"}}},
                           {"approach", {{"type", "number"}}}, {"lead", {{"type", "number"}}}, {"work", {{"type", "number"}}}, {"spin", {{"type", "number"}}},
                           {"optimise", {{"type", "boolean"}}}, {"standoff", {{"type", "number"}}}, {"edge", {{"type", "array"}}},
-                          {"tangent", {{"type", "boolean"}}}, {"csv", {{"type", "string"}}}, {"frame", {{"type", "string"}}}}),
+                          {"tangent", {{"type", "boolean"}}}, {"csv", {{"type", "string"}}}, {"frame", {{"type", "string"}}},
+                          {"weave", {{"type", "object"}}}}),
             [this](const json& args) {
                 namespace rb = core::robot;
                 ProgramContext c = programContext(args);
@@ -5601,6 +5603,17 @@ struct Server::Impl {
                 settings.spin = args.value("spin", 0.0);
                 settings.optimiseSpin = args.value("optimise", true);
                 settings.prefix = rb::nextCurvePrefix(c.program);
+                if (args.contains("weave")) {
+                    const json& wj = args["weave"];
+                    rb::Weave weave;
+                    weave.pattern = wj.value("pattern", std::string("zigzag"));
+                    if (weave.pattern != "zigzag" && weave.pattern != "sine" && weave.pattern != "circle" && weave.pattern != "triangle")
+                        throw ToolError("'weave' pattern is zigzag, sine, circle or triangle");
+                    weave.amplitude = wj.value("amplitude", 2.0);
+                    weave.wavelength = wj.value("wavelength", 5.0);
+                    weave.pointsPerWave = wj.value("points", 8);
+                    rb::weavePath(positions, normals, weave, &settings.along);
+                }
                 {
                     const auto all = io::programAxes(document, c.program, c.placed, c.model);
                     settings.externals.assign(all.begin() + static_cast<std::ptrdiff_t>(c.model.axes().size()), all.end());

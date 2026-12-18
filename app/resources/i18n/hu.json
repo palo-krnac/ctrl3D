@@ -3040,5 +3040,14 @@
  "Output on while cutting or extruding:": "Kimenet be vágás vagy extrudálás közben:",
  "Rapid moves (G0):": "Gyorsmenet (G0):",
  "Robot machining or 3D printing from a G-code file (a CAM's or a slicer's), in a work frame: the tool down its Z, an output on while cutting or extruding": "Robotos megmunkálás vagy 3D nyomtatás G-kód fájlból (CAM vagy szeletelő) munkakeretben: a szerszám lefelé a Z mentén, kimenet be vágás vagy extrudálás közben",
- "Tool turned about its axis:": "Szerszám elforgatva a tengelye körül:"
+ "Tool turned about its axis:": "Szerszám elforgatva a tengelye körül:",
+ "A weld's weave: the torch swung across the seam as it goes": "Varrat lengetése: a pisztoly haladás közben keresztben leng",
+ "Circles": "Körök",
+ "No weave": "Lengetés nélkül",
+ "Sine": "Szinusz",
+ "Triangle": "Háromszög",
+ "Weave length:": "Lengéshossz:",
+ "Weave width each side:": "Lengésszélesség oldalanként:",
+ "Weave:": "Lengetés:",
+ "Zigzag": "Cikcakk"
 }

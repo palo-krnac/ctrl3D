@@ -5416,3 +5416,29 @@ TEST_CASE("robot_gcode: a pocket's G-code in a work frame, the spindle output ro
     CHECK(bad["result"]["isError"].get<bool>());
     std::filesystem::remove_all(folder);
 }
+
+TEST_CASE("robot_curve with a weave: more points, swung across the seam") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_mcp_weave";
+    std::filesystem::remove_all(folder);
+    call(server, "new_assembly", {{"name", "Cell"}});
+    call(server, "place_robot", {{"id", "kuka_kr6_r900_sixx"}, {"folder", (folder / "robots").string()}});
+    call(server, "robot_program", {{"name", "Main"}, {"tool", {0, 0, 100, 0, 0, 0}}});
+    const json plain = call(server, "robot_curve", {{"points", {{450, 200, 0}, {550, 200, 0}}}, {"normal", {0, 1, 0}}, {"spacing", 10}, {"approach", 20}});
+    const json woven = call(server, "robot_curve", {{"points", {{450, 200, 0}, {550, 200, 0}}}, {"normal", {0, 1, 0}}, {"spacing", 10}, {"approach", 20},
+                                                    {"weave", {{"pattern", "zigzag"}, {"amplitude", 4}, {"wavelength", 10}}}});
+    INFO(woven.dump().substr(0, 300));
+    CHECK(woven["ok"].get<bool>());
+    CHECK(woven["points"].get<int>() == 31 + 2);
+    CHECK(plain["points"].get<int>() == 11 + 2);
+    const json prog = call(server, "robot_program", {{"name", "Main"}});
+    double lo = 1e9, hi = -1e9;
+    for (const auto& p : prog["points"]) {
+        if (p["name"].get<std::string>().rfind("C2_", 0) != 0 || p["name"] == "C2_UP" || p["name"] == "C2_OUT") continue;
+        lo = std::min(lo, p["pose"][1].get<double>()), hi = std::max(hi, p["pose"][1].get<double>());
+    }
+    CHECK(hi - lo == Catch::Approx(8).margin(0.05));  // the base's Y is across the seam (the assembly's Z)
+    const json bad = rpc(server, "tools/call", {{"name", "robot_curve"}, {"arguments", {{"points", {{450, 200, 0}, {550, 200, 0}}}, {"weave", {{"pattern", "x"}}}}}});
+    CHECK(bad["result"]["isError"].get<bool>());
+    std::filesystem::remove_all(folder);
+}

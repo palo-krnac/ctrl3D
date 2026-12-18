@@ -3040,5 +3040,14 @@
  "Output on while cutting or extruding:": "Výstup zapnutý během řezání nebo vytlačování:",
  "Rapid moves (G0):": "Rychloposuvy (G0):",
  "Robot machining or 3D printing from a G-code file (a CAM's or a slicer's), in a work frame: the tool down its Z, an output on while cutting or extruding": "Obrábění nebo 3D tisk robotem ze souboru G-kódu (z CAM nebo sliceru) v pracovním rámci: nástroj dolů po jeho Z, výstup zapnutý během řezání nebo vytlačování",
- "Tool turned about its axis:": "Nástroj otočený kolem své osy:"
+ "Tool turned about its axis:": "Nástroj otočený kolem své osy:",
+ "A weld's weave: the torch swung across the seam as it goes": "Rozkyv svaru: hořák se během pohybu kývá napříč svarem",
+ "Circles": "Kroužky",
+ "No weave": "Bez rozkyvu",
+ "Sine": "Sinus",
+ "Triangle": "Trojúhelník",
+ "Weave length:": "Délka kyvu:",
+ "Weave width each side:": "Šířka kyvu na každou stranu:",
+ "Weave:": "Rozkyv:",
+ "Zigzag": "Cikcak"
 }
