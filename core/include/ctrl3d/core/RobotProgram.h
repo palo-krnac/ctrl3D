@@ -39,6 +39,23 @@ struct ProgramStep {
     std::string comment;
 };
 
+// An axis of the cell moving with the robot: a rail it rides on, or a positioner (a turntable, a
+// tilting table) its work turns on - an assembly joint, its axis in the robot's base as it stands
+// with every external axis at 0. Points then carry its value after the robot's axes (E1, E2...);
+// LIN and CIRC go straight or round relative to the work (the positioner's frame), the robot and
+// the axes moving together.
+struct ExternalAxis {
+    std::string name;  // its joint in the assembly
+    bool revolute = false;
+    bool carriesRobot = true;  // a rail; false: a positioner
+    std::array<double, 3> point{}, direction{1, 0, 0};
+    double low = -1e9, high = 1e9, speed = 0.0;  // mm or degrees, and per second (0: 500 mm/s, 90 degrees/s)
+};
+struct ExternalRef {
+    std::string joint;
+    bool rail = true;
+};
+
 struct Program {
     std::string name = "Main";
     std::string robot = "R1";
@@ -47,6 +64,7 @@ struct Program {
     double linearAccel = 2000.0;  // mm/s2 for LIN and CIRC
     std::vector<ProgramPoint> points;
     std::vector<ProgramStep> steps;
+    std::vector<ExternalRef> externals;  // joints of the assembly that move with the robot
 
     const ProgramPoint* find(const std::string& name) const;
 };
@@ -75,8 +93,13 @@ struct ProgramRun {
     std::vector<double> axesAt(double t) const;
 };
 
-// Runs the program from 'start' (the axes where the robot stands), a sample every 'dt' s.
-ProgramRun runProgram(const RobotModel& robot, const Program& program, const std::vector<double>& start, double dt = 0.01);
+// Runs the program from 'start' (the axes where the robot stands, then its external axes'), a
+// sample every 'dt' s; 'externals' the geometry of the program's external axes, in its order.
+ProgramRun runProgram(const RobotModel& robot, const Program& program, const std::vector<double>& start, double dt = 0.01,
+                      const std::vector<ExternalAxis>& externals = {});
+// Where the tool is relative to the work: the robot's base at every external axis at 0, a
+// positioner's turn taken back - for the robot's axes and then the external axes' values.
+Transform toolInWork(const RobotModel& robot, const Program& program, const std::vector<double>& axes, const std::vector<ExternalAxis>& externals);
 
 // A path for the tool (a weld, a bead of glue, an edge to deburr) added to the program: each point
 // of it a program point with the tool's Z into the surface (against the normal), its X along the
@@ -94,6 +117,7 @@ struct CurveSettings {
     // ('spin' added to it), as path optimisation does.
     bool optimiseSpin = true;
     std::string prefix = "C1_";
+    std::vector<double> externals;  // the external axes' values the path is made at
 };
 struct CurveAdded {
     int points = 0, steps = 0;
@@ -101,6 +125,7 @@ struct CurveAdded {
     double manipulability = 0.0;  // the least along the path (0: at a singularity)
     std::vector<std::string> problems;
 };
+// (Each point gets 'settings.externals', the external axes' values, after its robot axes.)
 CurveAdded addCurve(const RobotModel& robot, Program& program, const std::vector<std::array<double, 3>>& positions,
                     const std::vector<std::array<double, 3>>& normals, const std::vector<double>& seed, const CurveSettings& settings);
 // The tool's pose on a surface: its Z against the normal, X along 'along' (or any), turned as set.
