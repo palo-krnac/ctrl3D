@@ -2980,5 +2980,9 @@
  "elbow down": "könyök lent",
  "elbow up": "könyök fent",
  "wrist flipped": "csukló átfordítva",
- "wrist not flipped": "csukló nincs átfordítva"
+ "wrist not flipped": "csukló nincs átfordítva",
+ "Kept as": "Tárolva mint",
+ "Axes: the point stays where the axes put it. A work frame: the tool's pose in it is kept, and the point moves with the frame (measured again, moved)": "Tengelyek: a pont ott marad, ahová a tengelyek teszik. Munkakeret: a szerszám helyzete abban tárolódik, és a pont a kerettel mozog (újramérve, elmozdítva)",
+ "Pose in the base": "Helyzet a bázisban",
+ "Pose in %1": "Helyzet itt: %1"
 }

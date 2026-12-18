@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Karteziánske ciele v pracovnom rámci: bod robota uložený ako poloha nástroja v base alebo v pomenovanom rámci (stĺpec Uložený ako, MCP `robot_target` s `frame` a `pose`); keď sa rámec posunie alebo znovu zameria, body sa prepočítajú v tej istej konfigurácii ramena.
 - Konfigurácia ramena (vpredu / vzadu, lakeť hore / dole, preklopené zápästie) zvoliteľná pri cieli robota (MCP `robot_target` s `config`, v okne Robot výber Konfigurácia); export zapíše KUKA S a T, ABB cfx a FANUC CONFIG podľa skutočnej konfigurácie.
 - Jednoduchá gravitácia v programe robota: diel pustený robotom padne na to, čo je pod ním (stôl, iný diel, podlaha), v simulácii, videu aj v kamere.
 - Podávač na dopravníku: kópie dielu (MCP `conveyor` `copies`) prichádzajú na pás jedna po druhej každých `feed` s, keď je miesto voľné.

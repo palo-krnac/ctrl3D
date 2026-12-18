@@ -21,6 +21,12 @@ namespace ctrl3d::core::robot {
 struct ProgramPoint {
     std::string name;          // P1...
     std::vector<double> axes;  // degrees (mm for a linear axis), the robot's axes in order
+    // A Cartesian target: the tool's pose in a work frame ('frame': a named one of the program's
+    // 'bases', empty its own 'base'). Moving the frame (or measuring it again) moves the point: its
+    // axes are solved again, in the same arm configuration.
+    bool cartesian = false;
+    std::string frame;
+    Transform pose;
 };
 
 // Message: a line for the operator; Pause: the robot stops until the operator goes on; WaitInput:
@@ -96,6 +102,13 @@ struct Program {
     const Transform& pointTool(const std::string& point) const;
     const Transform& pointBase(const std::string& point) const;
 };
+
+// The work frame a Cartesian point is in (the program's own base when it names none or one not there).
+const Transform& frameOf(const Program& p, const std::string& frame);
+// The axes of every Cartesian point solved again from its pose in its frame (after a frame, the
+// base or the tool changed); the robot's axes only, external axes kept. Returns the points it no
+// longer reaches (they keep their axes).
+std::vector<std::string> solveFramedPoints(const RobotModel& robot, Program& p);
 
 struct ProgramSample {
     double t = 0.0;

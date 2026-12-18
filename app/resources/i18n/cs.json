@@ -2980,5 +2980,9 @@
  "elbow down": "loket dole",
  "elbow up": "loket nahoře",
  "wrist flipped": "zápěstí překlopené",
- "wrist not flipped": "zápěstí nepřeklopené"
+ "wrist not flipped": "zápěstí nepřeklopené",
+ "Kept as": "Uložen jako",
+ "Axes: the point stays where the axes put it. A work frame: the tool's pose in it is kept, and the point moves with the frame (measured again, moved)": "Osy: bod zůstane tam, kam ho dají osy. Pracovní rámec: uloží se poloha nástroje v něm a bod se pohne s rámcem (znovu zaměřeným, posunutým)",
+ "Pose in the base": "Poloha v base",
+ "Pose in %1": "Poloha v %1"
 }

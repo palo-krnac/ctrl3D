@@ -2980,5 +2980,9 @@
  "elbow down": "Ellbogen unten",
  "elbow up": "Ellbogen oben",
  "wrist flipped": "Handgelenk umgeklappt",
- "wrist not flipped": "Handgelenk nicht umgeklappt"
+ "wrist not flipped": "Handgelenk nicht umgeklappt",
+ "Kept as": "Gespeichert als",
+ "Axes: the point stays where the axes put it. A work frame: the tool's pose in it is kept, and the point moves with the frame (measured again, moved)": "Achsen: der Punkt bleibt, wo die Achsen ihn hinstellen. Ein Arbeitsrahmen: die Werkzeuglage darin wird gespeichert, und der Punkt bewegt sich mit dem Rahmen (neu vermessen, verschoben)",
+ "Pose in the base": "Lage in der Basis",
+ "Pose in %1": "Lage in %1"
 }

@@ -2980,5 +2980,9 @@
  "elbow down": "coude en bas",
  "elbow up": "coude en haut",
  "wrist flipped": "poignet retourné",
- "wrist not flipped": "poignet non retourné"
+ "wrist not flipped": "poignet non retourné",
+ "Kept as": "Gardé comme",
+ "Axes: the point stays where the axes put it. A work frame: the tool's pose in it is kept, and the point moves with the frame (measured again, moved)": "Axes : le point reste là où les axes le mettent. Un repère de travail : la pose de l'outil dans ce repère est gardée, et le point suit le repère (remesuré, déplacé)",
+ "Pose in the base": "Pose dans la base",
+ "Pose in %1": "Pose dans %1"
 }
