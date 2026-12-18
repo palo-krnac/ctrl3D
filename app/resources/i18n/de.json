@@ -3012,5 +3012,11 @@
  "Shortest way: each next point the nearest": "Kürzester Weg: jeder nächste Punkt der nächstgelegene",
  "Speed between points:": "Geschwindigkeit zwischen Punkten:",
  "Speed in and out:": "Geschwindigkeit hinein und heraus:",
- "to:": "bis:"
+ "to:": "bis:",
+ "Arcs kept": "Bögen bleiben",
+ "Arcs (CIRC) written as straight pieces, none more than this off the circle - for a controller or a process without arcs": "Bögen (CIRC) als gerade Stücke geschrieben, keines weiter als dies vom Kreis - für eine Steuerung oder einen Prozess ohne Bögen",
+ "One program": "Ein Programm",
+ "Parts of ": "Teile zu ",
+ " steps": " Schritten",
+ "A long program cut into parts of at most this many steps, the program calling them in turn - for a controller's limit on lines or a slow upload": "Ein langes Programm in Teile von höchstens so vielen Schritten geteilt, die das Programm nacheinander aufruft - für die Zeilengrenze einer Steuerung oder ein langsames Hochladen"
 }

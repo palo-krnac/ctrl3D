@@ -2959,4 +2959,143 @@ ControllerFiles controllerProgram(const std::string& format, const RobotModel& r
     return out;
 }
 
+Program arcsToLines(const RobotModel& robot, const Program& in, double tolerance, std::vector<std::string>* problems) {
+    Program out = in;
+    out.steps.clear();
+    tolerance = std::max(tolerance, 0.001);
+    using V = std::array<double, 3>;
+    const auto sub = [](const V& x, const V& y) { return V{x[0] - y[0], x[1] - y[1], x[2] - y[2]}; };
+    const auto dot = [](const V& x, const V& y) { return x[0] * y[0] + x[1] * y[1] + x[2] * y[2]; };
+    const auto cross = [](const V& x, const V& y) { return V{x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]}; };
+    std::string at;
+    for (const ProgramStep& st : in.steps) {
+        const bool move = st.type == StepType::PTP || st.type == StepType::LIN || st.type == StepType::CIRC;
+        if (st.type != StepType::CIRC || at.empty() || !in.find(st.via) || !in.find(st.point)) {
+            out.steps.push_back(st);
+            if (move) at = st.point;
+            continue;
+        }
+        const Transform& tool = in.toolOf(st);
+        const auto pose = [&](const std::string& n) { return flangePose(robot, axesOf(robot, *in.find(n))) * tool; };
+        const Transform a = pose(at), b = pose(st.via), c = pose(st.point);
+        const V pa{a.m[3], a.m[7], a.m[11]}, pb{b.m[3], b.m[7], b.m[11]}, pc{c.m[3], c.m[7], c.m[11]};
+        const V u = sub(pb, pa), v = sub(pc, pa), w = cross(u, v);
+        const double ww = dot(w, w);
+        if (ww < 1e-9) {
+            // Three points on a line: through the via straight.
+            ProgramStep s1 = st;
+            s1.type = StepType::LIN;
+            s1.point = st.via;
+            s1.via.clear();
+            ProgramStep s2 = s1;
+            s2.point = st.point;
+            out.steps.push_back(s1);
+            out.steps.push_back(s2);
+            at = st.point;
+            continue;
+        }
+        const V vw = cross(v, w), wu = cross(w, u);
+        const double uu = dot(u, u), vv = dot(v, v);
+        const V centre{pa[0] + (uu * vw[0] + vv * wu[0]) / (2 * ww), pa[1] + (uu * vw[1] + vv * wu[1]) / (2 * ww), pa[2] + (uu * vw[2] + vv * wu[2]) / (2 * ww)};
+        const V ra = sub(pa, centre), rb = sub(pb, centre), rc = sub(pc, centre);
+        const double radius = std::sqrt(dot(ra, ra));
+        const double wl = std::sqrt(ww);
+        const V n{w[0] / wl, w[1] / wl, w[2] / wl};
+        const V e1{ra[0] / radius, ra[1] / radius, ra[2] / radius};
+        const V e2 = cross(n, e1);
+        const auto angle = [&](const V& r) {
+            const double t = std::atan2(dot(r, e2), dot(r, e1));
+            return t < 0 ? t + 2 * 3.14159265358979323846 : t;
+        };
+        const double end = angle(rc), mid = angle(rb);
+        // Pieces short enough that the chord stays within the tolerance of the circle.
+        const double piece = tolerance >= radius ? 3.14159265358979323846 / 2 : 2.0 * std::acos(1.0 - tolerance / radius);
+        const int pieces = std::max(2, static_cast<int>(std::ceil(end / piece)));
+        const auto qa = quaternionOf(a), qb = quaternionOf(b), qc = quaternionOf(c);
+        std::vector<double> seed = axesOf(robot, *in.find(at));
+        const ProgramPoint* endPoint = in.find(st.point);
+        const std::size_t n0 = robot.axes().size();
+        for (int k = 1; k <= pieces; ++k) {
+            ProgramStep line = st;
+            line.type = StepType::LIN;
+            line.via.clear();
+            if (k < pieces) {
+                const double t = end * k / pieces;
+                const V p{centre[0] + radius * (std::cos(t) * e1[0] + std::sin(t) * e2[0]), centre[1] + radius * (std::cos(t) * e1[1] + std::sin(t) * e2[1]),
+                          centre[2] + radius * (std::cos(t) * e1[2] + std::sin(t) * e2[2])};
+                // The tool turns from the start to the via, then from the via to the end.
+                const auto q = t <= mid ? slerp(qa, qb, mid > 0 ? t / mid : 1.0) : slerp(qb, qc, end > mid ? (t - mid) / (end - mid) : 1.0);
+                const IkResult ik = inverse(robot, fromQuaternion(q, p), seed, tool);
+                const std::string name = st.point + "_ARC" + std::to_string(k);
+                if (!ik.reached && problems) problems->push_back(name + ": out of the robot's reach");
+                seed = ik.axes;
+                std::vector<double> full = ik.axes;
+                // The external axes as at the arc's end.
+                if (endPoint && endPoint->axes.size() > n0) full.insert(full.end(), endPoint->axes.begin() + static_cast<std::ptrdiff_t>(n0), endPoint->axes.end());
+                bool replaced = false;
+                for (auto& q2 : out.points) {
+                    if (q2.name == name) q2.axes = full, replaced = true;
+                }
+                if (!replaced) out.points.push_back({name, full});
+                line.point = name;
+                line.blend = std::min(radius * piece / 3.0, std::max(st.blend, tolerance * 4.0));
+                if (k > 1) line.comment.clear();
+            }
+            out.steps.push_back(line);
+        }
+        at = st.point;
+    }
+    return out;
+}
+
+std::vector<Program> splitProgram(const Program& program, std::size_t maxSteps) {
+    if (maxSteps == 0 || program.steps.size() <= maxSteps) return {program};
+    std::vector<Program> out;
+    Program main = program;
+    main.steps.clear();
+    std::vector<Program> parts;
+    for (std::size_t from = 0, n = 1; from < program.steps.size(); from += maxSteps, ++n) {
+        Program part = program;
+        part.name = program.name + "_" + std::to_string(n);
+        part.steps.assign(program.steps.begin() + static_cast<std::ptrdiff_t>(from),
+                          program.steps.begin() + static_cast<std::ptrdiff_t>(std::min(program.steps.size(), from + maxSteps)));
+        // Only the points it goes to.
+        std::vector<ProgramPoint> used;
+        for (const auto& pt : program.points) {
+            if (std::any_of(part.steps.begin(), part.steps.end(), [&](const ProgramStep& s) { return s.point == pt.name || s.via == pt.name; })) used.push_back(pt);
+        }
+        part.points = used;
+        ProgramStep call;
+        call.type = StepType::Call;
+        call.text = part.name;
+        call.comment = "part " + std::to_string(n);
+        main.steps.push_back(call);
+        parts.push_back(std::move(part));
+    }
+    main.points.clear();
+    out.push_back(main);
+    out.insert(out.end(), parts.begin(), parts.end());
+    return out;
+}
+
+ControllerFiles exportProgram(const std::string& format, const RobotModel& robot, const Program& programIn, const std::vector<Program>& libraryIn,
+                              const ExportOptions& options) {
+    std::vector<std::string> problems;
+    std::vector<Program> library;
+    for (const auto& p : libraryIn) library.push_back(options.arcTolerance > 0 ? arcsToLines(robot, p, options.arcTolerance) : p);
+    Program program = options.arcTolerance > 0 ? arcsToLines(robot, programIn, options.arcTolerance, &problems) : programIn;
+    std::size_t parts = 0;
+    if (options.maxSteps > 0 && program.steps.size() > options.maxSteps) {
+        auto split = splitProgram(program, options.maxSteps);
+        program = split.front();
+        parts = split.size() - 1;
+        library.insert(library.end(), split.begin() + 1, split.end());
+    }
+    ControllerFiles out = controllerProgram(format, robot, program, library, options.j23);
+    if (options.arcTolerance > 0) out.notes.push_back("Arcs written as straight pieces, within " + fixed(options.arcTolerance, 3) + " mm of the circle.");
+    if (parts > 0) out.notes.push_back(program.name + " cut into " + std::to_string(parts) + " parts of at most " + std::to_string(options.maxSteps) + " steps, called in turn (no blend between parts).");
+    for (const auto& p : problems) out.notes.push_back(p);
+    return out;
+}
+
 }  // namespace ctrl3d::core::robot

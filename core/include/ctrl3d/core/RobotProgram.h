@@ -413,6 +413,21 @@ ControllerFiles doosanProgram(const RobotModel& robot, const Program& program); 
 ControllerFiles gcodeProgram(const RobotModel& robot, const Program& program);   // G-code of the tool's pose (.ngc)
 // 'format': krl rapid tp urscript inform val3 as pacscript spel pdl2 nachi melfa drl gcode.
 ControllerFiles controllerProgram(const std::string& format, const RobotModel& robot, const Program& program, double j23 = 1.0);
+
+// Every CIRC turned into LIN pieces along its circle, none more than 'tolerance' mm off it (for a
+// controller or a process that takes no arcs); the tool's turn shared out along them. Points
+// <end>_ARC1, _ARC2... added (solved from the arc's start). Problems: pieces out of reach.
+Program arcsToLines(const RobotModel& robot, const Program& program, double tolerance, std::vector<std::string>* problems = nullptr);
+// A program of more than 'maxSteps' steps (a controller's limit on lines, a slow upload) cut into
+// parts <name>_1, <name>_2... of at most that many, the program itself then only calling them in turn.
+std::vector<Program> splitProgram(const Program& program, std::size_t maxSteps);
+struct ExportOptions {
+    double arcTolerance = 0.0;  // > 0: arcs as lines (arcsToLines)
+    std::size_t maxSteps = 0;   // > 0: split (splitProgram)
+    double j23 = 1.0;
+};
+ControllerFiles exportProgram(const std::string& format, const RobotModel& robot, const Program& program, const std::vector<Program>& library,
+                              const ExportOptions& options);
 // With the programs it calls ('library': the robot's programs), each in its own files.
 ControllerFiles controllerProgram(const std::string& format, const RobotModel& robot, const Program& program, const std::vector<Program>& library,
                                   double j23 = 1.0);

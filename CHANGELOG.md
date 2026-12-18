@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Zápis programu robota: oblúky (CIRC) ako priame úseky v zadanej odchýlke od kružnice a dlhý program rozdelený na časti s najviac N krokmi, ktoré hlavný program volá postupne (okno Program robota, MCP `robot_program_export` s `arc_tolerance` a `max_steps`).
 - Dráha robota z celej hrany jedným klikom (plynulo nadväzujúce hrany spojené, celý kruh) a zo súboru CSV (x, y, z alebo s normálou) v zostave alebo v pracovnom rámci.
 - Bodová práca (vŕtanie, nitovanie, skrutkovanie, bodové zváranie): v okrúhlych otvoroch modelu danej veľkosti, v kliknutých bodoch alebo v bodoch z CSV - nad bod, dnu do hĺbky, zotrvanie so zapnutým výstupom, von; najkratšie poradie. Tlačidlo Otvory..., MCP `robot_points`.
 - Karteziánske ciele v pracovnom rámci: bod robota uložený ako poloha nástroja v base alebo v pomenovanom rámci (stĺpec Uložený ako, MCP `robot_target` s `frame` a `pose`); keď sa rámec posunie alebo znovu zameria, body sa prepočítajú v tej istej konfigurácii ramena.

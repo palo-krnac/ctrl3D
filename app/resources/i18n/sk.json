@@ -3012,5 +3012,11 @@
  "Shortest way: each next point the nearest": "Najkratšia cesta: každý ďalší bod najbližší",
  "Speed between points:": "Rýchlosť medzi bodmi:",
  "Speed in and out:": "Rýchlosť dnu a von:",
- "to:": "do:"
+ "to:": "do:",
+ "Arcs kept": "Oblúky ponechané",
+ "Arcs (CIRC) written as straight pieces, none more than this off the circle - for a controller or a process without arcs": "Oblúky (CIRC) zapísané ako priame úseky, žiadny ďalej od kružnice než toto - pre riadiaci systém alebo proces bez oblúkov",
+ "One program": "Jeden program",
+ "Parts of ": "Časti po ",
+ " steps": " krokoch",
+ "A long program cut into parts of at most this many steps, the program calling them in turn - for a controller's limit on lines or a slow upload": "Dlhý program rozdelený na časti s najviac toľkými krokmi, ktoré program volá postupne - pre limit riadkov riadiaceho systému alebo pomalé nahrávanie"
 }
