@@ -5,6 +5,11 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Delta roboty v knižnici: ABB IRB 360-1/800 a 360-8/1130 FlexPicker, FANUC M-1iA/0.5A a M-3iA/6S, KUKA KR 3 D1200 (KR DELTA), Yaskawa MPP3H:
+  - Paralelná kinematika s analytickou priamou aj inverznou úlohou: tri motory, rovnobežníkové tyče, platforma zostáva vodorovná, 4. os otáča prírubu.
+  - Ramená, tyče a platforma sa kreslia podľa polohy (v aplikácii, vo videu, v kontrole kolízií aj v plánovači).
+  - Programy, ciele na ploche, dopravníky a exporty fungujú ako pri iných robotoch.
+  - Tvary nakreslil ctrl3D podľa údajov výrobcov (bez ich CAD), veľkosti zodpovedajú katalógom len približne.
 - Program robota sa dá zapísať pre ďalšie riadiace jednotky:
   - Denso PacScript (.pcs), Epson SPEL+ (.prg), Comau PDL2 (.pdl), Nachi FD, Mitsubishi MELFA BASIC (.prg), Doosan DRL (.py).
   - G-kód polohy nástroja (.ngc): oblúky ako 5 mm úseky; výstupy M62/M63, vstupy M66.

@@ -582,5 +582,53 @@
   "payload": 80,
   "reach": 2100,
   "licence": "BSD-3-Clause (kinematics); meshes drawn by ctrl3D"
+ },
+ {
+  "id": "abb_irb360_1_800",
+  "maker": "ABB",
+  "name": "IRB 360-1/800 FlexPicker",
+  "payload": 1,
+  "reach": 400.0,
+  "licence": "ctrl3D (GPL)"
+ },
+ {
+  "id": "abb_irb360_8_1130",
+  "maker": "ABB",
+  "name": "IRB 360-8/1130 FlexPicker",
+  "payload": 8,
+  "reach": 565.0,
+  "licence": "ctrl3D (GPL)"
+ },
+ {
+  "id": "fanuc_m1ia_0_5a",
+  "maker": "FANUC",
+  "name": "M-1iA/0.5A",
+  "payload": 0.5,
+  "reach": 140.0,
+  "licence": "ctrl3D (GPL)"
+ },
+ {
+  "id": "fanuc_m3ia_6s",
+  "maker": "FANUC",
+  "name": "M-3iA/6S",
+  "payload": 6,
+  "reach": 675.0,
+  "licence": "ctrl3D (GPL)"
+ },
+ {
+  "id": "kuka_kr3_d1200",
+  "maker": "KUKA",
+  "name": "KR 3 D1200 (KR DELTA)",
+  "payload": 3,
+  "reach": 600.0,
+  "licence": "ctrl3D (GPL)"
+ },
+ {
+  "id": "yaskawa_mpp3h",
+  "maker": "Yaskawa",
+  "name": "MPP3H",
+  "payload": 3,
+  "reach": 650.0,
+  "licence": "ctrl3D (GPL)"
  }
 ]

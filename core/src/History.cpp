@@ -274,7 +274,18 @@ void SetPosesCommand::undo(Document& document) {
 bool SetJointsCommand::redo(Document& document) {
     m_oldJoints = document.joints();
     m_oldComponents = document.components();
+    if (!m_placements.empty()) {
+        // The free components first, so that joints on them (a delta's flange) follow.
+        auto components = document.components();
+        for (const auto& [id, placement] : m_placements) {
+            for (auto& c : components) {
+                if (c.id == id) c.placement = placement;
+            }
+        }
+        document.setAssembly(components, document.mates());
+    }
     if (!document.setJoints(m_joints)) {
+        document.setAssembly(m_oldComponents, document.mates());
         return false;
     }
     m_joints = document.joints();

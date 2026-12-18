@@ -5,6 +5,7 @@
 // checked against the rest - components joined by a joint, and those already touching as the
 // cell stands, left out. For the collision-free planner and for checking a run.
 
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -19,7 +20,10 @@ public:
     // 'built' is the assembly as it stands; 'driven' the joints given values, in order.
     // 'clearance' mm: nearer than that counts as a collision (pairs already that near as the cell
     // stands are left out).
-    CellCollisions(const core::Document& assembly, const AssemblyResult& built, std::vector<core::JointId> driven, double clearance = 0.0);
+    // 'freeLinks': components no joint places, where they stand for the values (a delta's rods).
+    using FreeLinks = std::function<std::vector<std::pair<core::ComponentId, core::Transform>>(const std::vector<double>&)>;
+    CellCollisions(const core::Document& assembly, const AssemblyResult& built, std::vector<core::JointId> driven, double clearance = 0.0,
+                   FreeLinks freeLinks = {});
     ~CellCollisions();
 
     bool clear(const std::vector<double>& values);
@@ -36,6 +40,7 @@ private:
     std::vector<core::Component> m_components;
     std::vector<core::Joint> m_joints;
     std::vector<core::JointId> m_driven;
+    FreeLinks m_freeLinks;
     std::vector<core::ComponentId> m_movers;
     std::vector<CollisionPair> m_ignored;
     std::vector<CollisionPair> m_restHits;
