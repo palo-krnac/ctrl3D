@@ -209,6 +209,92 @@ std::vector<double> robotAxes(const core::Document& assembly, const PlacedRobot&
     return out;
 }
 
+core::Transform robotBaseNow(const core::Document& assembly, const PlacedRobot& robot) {
+    if (!robot.links.empty()) {
+        if (const core::Component* c = assembly.findComponent(robot.links.front())) return c->placement;
+    }
+    return robot.base;
+}
+
+namespace {
+
+// A joint's axis in the assembly: a point and a direction (its base component as it stands).
+bool worldAxis(const core::Document& assembly, const core::Joint& j, std::array<double, 3>& point, std::array<double, 3>& direction) {
+    const core::Component* base = assembly.findComponent(j.base);
+    if (!base) return false;
+    point = base->placement.apply(j.point);
+    const auto o = base->placement.apply({0, 0, 0});
+    const auto d = base->placement.apply(j.direction);
+    direction = {d[0] - o[0], d[1] - o[1], d[2] - o[2]};
+    return true;
+}
+
+core::Transform worldMotion(const std::array<double, 3>& p, const std::array<double, 3>& d, bool revolute, double value) {
+    const double l = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    if (l < 1e-12) return {};
+    if (!revolute) return core::Transform::translation(d[0] / l * value, d[1] / l * value, d[2] / l * value);
+    return core::Transform::translation(p[0], p[1], p[2]) * core::Transform::rotation(d[0], d[1], d[2], value * kPi / 180.0) *
+           core::Transform::translation(-p[0], -p[1], -p[2]);
+}
+
+const core::Joint* jointNamed(const core::Document& assembly, const std::string& name) {
+    for (const auto& j : assembly.joints()) {
+        if (j.name == name) return &j;
+    }
+    return nullptr;
+}
+
+}  // namespace
+
+std::vector<core::robot::ExternalAxis> externalAxesOf(const core::Document& assembly, const core::robot::Program& program, const PlacedRobot& robot,
+                                                      std::string* error) {
+    std::vector<core::robot::ExternalAxis> out;
+    // The robot's base with every rail at 0.
+    core::Transform rails;
+    struct World {
+        std::array<double, 3> p, d;
+        const core::Joint* joint;
+        bool rail;
+    };
+    std::vector<World> world;
+    for (const auto& ref : program.externals) {
+        const core::Joint* j = jointNamed(assembly, ref.joint);
+        World w{{}, {}, j, ref.rail};
+        if (!j || !worldAxis(assembly, *j, w.p, w.d)) {
+            if (error) *error = "no joint " + ref.joint + " in the assembly";
+            return {};
+        }
+        world.push_back(w);
+        if (ref.rail) rails = rails * worldMotion(w.p, w.d, j->type == core::Joint::Type::Revolute, j->value);
+    }
+    const core::Transform base0 = rails.inverse() * robotBaseNow(assembly, robot);
+    const core::Transform toBase = base0.inverse();
+    for (const auto& w : world) {
+        core::robot::ExternalAxis e;
+        e.name = w.joint->name;
+        e.revolute = w.joint->type == core::Joint::Type::Revolute;
+        e.carriesRobot = w.rail;
+        e.point = toBase.apply(w.p);
+        const auto o = toBase.apply({0, 0, 0});
+        const auto d = toBase.apply(w.d);
+        e.direction = {d[0] - o[0], d[1] - o[1], d[2] - o[2]};
+        e.low = w.joint->low;
+        e.high = w.joint->high;
+        out.push_back(e);
+    }
+    return out;
+}
+
+std::vector<double> programAxes(const core::Document& assembly, const core::robot::Program& program, const PlacedRobot& robot,
+                                const core::robot::RobotModel& model) {
+    auto out = robotAxes(assembly, robot, model);
+    for (const auto& ref : program.externals) {
+        const core::Joint* j = jointNamed(assembly, ref.joint);
+        out.push_back(j ? j->value : 0.0);
+    }
+    return out;
+}
+
 std::optional<core::study::Timeline> programTimeline(const core::Document& assembly, const core::robot::Program& program, double fps,
                                                      core::robot::ProgramRun* runOut, std::string* error) {
     std::optional<PlacedRobot> placed;
@@ -223,7 +309,9 @@ std::optional<core::study::Timeline> programTimeline(const core::Document& assem
     if (!model) return std::nullopt;
     fps = std::clamp(fps, 1.0, 240.0);
     const auto main = model->axes();
-    const auto run = core::robot::runProgram(*model, program, robotAxes(assembly, *placed, *model), std::min(0.01, 1.0 / fps));
+    const auto externals = externalAxesOf(assembly, program, *placed, error);
+    if (externals.size() != program.externals.size()) return std::nullopt;
+    const auto run = core::robot::runProgram(*model, program, programAxes(assembly, program, *placed, *model), std::min(0.01, 1.0 / fps), externals);
     if (runOut) *runOut = run;
     core::study::Timeline line;
     line.duration = run.duration;
@@ -248,6 +336,9 @@ std::optional<core::study::Timeline> programTimeline(const core::Document& assem
         for (std::size_t k = 0; k < main.size() && k < axes.size(); ++k) {
             const auto index = static_cast<std::size_t>(main[k]);
             if (index < placed->joints.size()) f.values.push_back({placed->joints[index], axes[k]});
+        }
+        for (std::size_t k = 0; k < program.externals.size() && main.size() + k < axes.size(); ++k) {
+            if (const core::Joint* j = jointNamed(assembly, program.externals[k].joint)) f.values.push_back({j->id, axes[main.size() + k]});
         }
         return f;
     };

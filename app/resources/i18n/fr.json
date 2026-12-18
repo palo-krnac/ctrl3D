@@ -2857,5 +2857,12 @@
  "Points every:": "Points tous les :",
  "Stand-off from the surface:": "Distance à la surface :",
  "Turn the tool about its axis to keep the wrist from singularities": "Tourner l'outil autour de son axe pour éloigner le poignet des singularités",
- "Work angle (side tilt):": "Angle de travail (inclinaison latérale) :"
+ "Work angle (side tilt):": "Angle de travail (inclinaison latérale) :",
+ "A rail: the robot (its first link) rides on it. A positioner: the work turns or slides on it. Points taught from now on keep their values; points taught before get them as they stand now.": "Rail : le robot (son premier lien) roule dessus. Positionneur : la pièce tourne ou glisse dessus. Les points appris désormais gardent leurs valeurs ; ceux d'avant prennent les valeurs actuelles.",
+ "External Axes": "Axes externes",
+ "External Axes...": "Axes externes...",
+ "Joints of the assembly moving with the robot: a rail it rides on, a turntable or positioner its work turns on. Their values go with each point; LIN and CIRC then go straight relative to the work": "Liaisons de l'assemblage qui bougent avec le robot : un rail sur lequel il roule, une table tournante ou un positionneur où tourne la pièce. Leurs valeurs vont avec chaque point ; LIN et CIRC vont alors droit par rapport à la pièce",
+ "Not used": "Non utilisé",
+ "Positioner (the work moves on it)": "Positionneur (la pièce bouge dessus)",
+ "Rail (the robot rides on it)": "Rail (le robot roule dessus)"
 }

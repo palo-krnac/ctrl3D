@@ -569,7 +569,7 @@ struct Server::Impl {
         for (auto it = c.program.steps.rbegin(); it != c.program.steps.rend(); ++it) {
             if (const auto* p = c.program.find(it->point)) return p->axes;
         }
-        return io::robotAxes(document, c.placed, c.model);
+        return io::programAxes(document, c.program, c.placed, c.model);
     }
     // The robot library: 'library', else CTRL3D_ROBOTS, else the program's own (its source's in a build).
     static std::string robotLibraryFolder(const json& args) {
@@ -5170,11 +5170,14 @@ struct Server::Impl {
             "the robot stands now as those points; 'steps' [{type: PTP|LIN|CIRC|WAIT|GRIP|RELEASE|OUT, point, via (CIRC), "
             "speed (PTP %, LIN and CIRC mm/s), blend (approximation, mm), seconds (WAIT; GRIP and RELEASE 0.3), part (GRIP: a "
             "component's name, carried on the flange until RELEASE), output, value, comment}] replaces the steps; 'tool' [x, y, "
-            "z, a, b, c] the TCP on the flange; 'accel' (% of the axes'), 'linear_accel' (mm/s2). Returns the program and its "
+            "z, a, b, c] the TCP on the flange; 'accel' (% of the axes'), 'linear_accel' (mm/s2); 'external' [{joint, role: rail | "
+            "positioner}] joints of the assembly moving with the robot (a rail it rides on, a turntable its work turns on), their values "
+            "after the robot's axes in each point (E1, E2...), LIN and CIRC then relative to the work. Returns the program and its "
             "run: duration, each step's start and end, problems (out of reach, axis limits) and warnings (singularities, "
             "axes too fast). motion_study and motion_video with 'program' play and film it.",
             objectSchema({{"name", {{"type", "string"}}}, {"robot", {{"type", "string"}}}, {"points", {{"type", "array"}}}, {"teach", {{"type", "array"}}},
-                          {"steps", {{"type", "array"}}}, {"tool", {{"type", "array"}}}, {"accel", {{"type", "number"}}}, {"linear_accel", {{"type", "number"}}}}),
+                          {"steps", {{"type", "array"}}}, {"tool", {{"type", "array"}}}, {"accel", {{"type", "number"}}}, {"linear_accel", {{"type", "number"}}},
+                          {"external", {{"type", "array"}}}}),
             [this](const json& args) {
                 namespace rb = core::robot;
                 if (document.type() != DocumentType::Assembly) throw ToolError("A robot program belongs to an assembly");
@@ -5203,6 +5206,15 @@ struct Server::Impl {
                 }
                 program.accel = args.value("accel", program.accel);
                 program.linearAccel = args.value("linear_accel", program.linearAccel);
+                if (args.contains("external")) {
+                    program.externals.clear();
+                    for (const json& e : args["external"]) {
+                        const std::string joint = e.is_string() ? e.get<std::string>() : e.value("joint", std::string());
+                        if (std::none_of(document.joints().begin(), document.joints().end(), [&](const core::Joint& j) { return j.name == joint; }))
+                            throw ToolError("No joint " + joint + " in the assembly");
+                        program.externals.push_back({joint, e.is_string() || e.value("role", std::string("rail")) != "positioner"});
+                    }
+                }
                 const auto setPoint = [&](const std::string& n, std::vector<double> axes) {
                     for (auto& p : program.points) {
                         if (p.name == n) {
@@ -5216,7 +5228,7 @@ struct Server::Impl {
                     for (const json& p : args["points"]) setPoint(p.at("name").get<std::string>(), p.at("axes").get<std::vector<double>>());
                 }
                 if (args.contains("teach")) {
-                    for (const json& n : args["teach"]) setPoint(n.get<std::string>(), io::robotAxes(document, *placed, *model));
+                    for (const json& n : args["teach"]) setPoint(n.get<std::string>(), io::programAxes(document, program, *placed, *model));
                 }
                 if (args.contains("steps")) {
                     program.steps.clear();
@@ -5245,12 +5257,16 @@ struct Server::Impl {
                 auto properties = document.properties();
                 properties[key] = rb::programText(program);
                 history.execute(document, std::make_unique<core::SetRouteCommand>(document.components(), document.mates(), properties, "Robot program " + name));
-                const auto run = rb::runProgram(*model, program, io::robotAxes(document, *placed, *model));
+                std::string extError;
+                const auto externals = io::externalAxesOf(document, program, *placed, &extError);
+                if (externals.size() != program.externals.size()) throw ToolError(extError);
+                const auto run = rb::runProgram(*model, program, io::programAxes(document, program, *placed, *model), 0.01, externals);
                 json points = json::array(), steps = json::array();
                 for (const auto& p : program.points) {
                     const auto tcp = rb::flangePose(*model, p.axes) * program.tool;
                     const auto abc = rb::toRpy(tcp);
                     points.push_back({{"name", p.name}, {"axes", p.axes}, {"pose", {tcp.m[3], tcp.m[7], tcp.m[11], abc[2], abc[1], abc[0]}}});
+                    (void)0;
                 }
                 for (std::size_t i = 0; i < program.steps.size(); ++i) {
                     const auto& st = program.steps[i];
@@ -5291,7 +5307,7 @@ struct Server::Impl {
                 const auto built = assemblyBuilder.build(document);
                 const auto path = geom::followCurve(built, picked, options);
                 // Into the robot's base.
-                const core::Transform toBase = c.placed.base.inverse();
+                const core::Transform toBase = io::robotBaseNow(document, c.placed).inverse();
                 std::vector<std::array<double, 3>> positions, normals;
                 double length = 0.0;
                 for (std::size_t i = 0; i < path.size(); ++i) {
@@ -5315,10 +5331,15 @@ struct Server::Impl {
                 settings.spin = args.value("spin", 0.0);
                 settings.optimiseSpin = args.value("optimise", true);
                 settings.prefix = rb::nextCurvePrefix(c.program);
+                {
+                    const auto all = io::programAxes(document, c.program, c.placed, c.model);
+                    settings.externals.assign(all.begin() + static_cast<std::ptrdiff_t>(c.model.axes().size()), all.end());
+                }
                 const auto added = rb::addCurve(c.model, c.program, positions, normals, lastAxes(c), settings);
                 if (!added.problems.empty()) throw ToolError(added.problems.front());
                 keepProgram(c, "Robot path");
-                const auto run = rb::runProgram(c.model, c.program, io::robotAxes(document, c.placed, c.model));
+                const auto run = rb::runProgram(c.model, c.program, io::programAxes(document, c.program, c.placed, c.model), 0.01,
+                                                io::externalAxesOf(document, c.program, c.placed));
                 json pts = json::array();
                 for (const auto& p : path) pts.push_back({{"position", p.position}, {"normal", p.normal}});
                 return json{{"prefix", settings.prefix}, {"points", added.points}, {"steps", added.steps}, {"length", length}, {"path", pts},
@@ -5347,7 +5368,7 @@ struct Server::Impl {
                 }
                 std::array<double, 3> along{0, 0, 0};
                 if (args.contains("along")) along = {args["along"].at(0).get<double>(), args["along"].at(1).get<double>(), args["along"].at(2).get<double>()};
-                const core::Transform toBase = c.placed.base.inverse();
+                const core::Transform toBase = io::robotBaseNow(document, c.placed).inverse();
                 const auto o = toBase.apply({0, 0, 0});
                 const auto toDir = [&](const std::array<double, 3>& v) {
                     const auto w = toBase.apply(v);
@@ -5361,12 +5382,15 @@ struct Server::Impl {
                     const auto ik = rb::inverse(c.model, t, seed, c.program.tool);
                     if (!ik.reached) throw ToolError(n + ": out of the robot's reach");
                     seed = ik.axes;
+                    std::vector<double> full = ik.axes;
+                    const auto all = io::programAxes(document, c.program, c.placed, c.model);
+                    full.insert(full.end(), all.begin() + static_cast<std::ptrdiff_t>(c.model.axes().size()), all.end());
                     bool replaced = false;
                     for (auto& p : c.program.points) {
-                        if (p.name == n) p.axes = ik.axes, replaced = true;
+                        if (p.name == n) p.axes = full, replaced = true;
                     }
-                    if (!replaced) c.program.points.push_back({n, ik.axes});
-                    out[n] = ik.axes;
+                    if (!replaced) c.program.points.push_back({n, full});
+                    out[n] = full;
                 };
                 const double approach = args.value("approach", 0.0);
                 if (approach > 0) {

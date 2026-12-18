@@ -2857,5 +2857,12 @@
  "Points every:": "Body každých:",
  "Stand-off from the surface:": "Odstup od plochy:",
  "Turn the tool about its axis to keep the wrist from singularities": "Otočiť nástroj okolo jeho osi, aby zápästie nešlo do singularít",
- "Work angle (side tilt):": "Pracovný uhol (bočný náklon):"
+ "Work angle (side tilt):": "Pracovný uhol (bočný náklon):",
+ "A rail: the robot (its first link) rides on it. A positioner: the work turns or slides on it. Points taught from now on keep their values; points taught before get them as they stand now.": "Dráha: robot (jeho prvý článok) na nej jazdí. Polohovadlo: obrobok sa na ňom otáča alebo posúva. Body naučené odteraz si držia ich hodnoty; skôr naučené body dostanú hodnoty, ako stoja teraz.",
+ "External Axes": "Externé osi",
+ "External Axes...": "Externé osi...",
+ "Joints of the assembly moving with the robot: a rail it rides on, a turntable or positioner its work turns on. Their values go with each point; LIN and CIRC then go straight relative to the work": "Kĺby zostavy, ktoré sa hýbu s robotom: dráha, po ktorej jazdí, otočný stôl alebo polohovadlo, na ktorom sa otáča obrobok. Ich hodnoty idú s každým bodom; LIN a CIRC potom idú rovno voči obrobku",
+ "Not used": "Nepoužité",
+ "Positioner (the work moves on it)": "Polohovadlo (obrobok sa na ňom hýbe)",
+ "Rail (the robot rides on it)": "Dráha (robot na nej jazdí)"
 }

@@ -192,13 +192,53 @@ std::vector<double> ProgramRun::axesAt(double t) const {
     return out;
 }
 
-ProgramRun runProgram(const RobotModel& robot, const Program& program, const std::vector<double>& start, double dt) {
+namespace {
+
+Transform axisMotion(const ExternalAxis& e, double value) {
+    const auto& p = e.point;
+    const auto& d = e.direction;
+    const double l = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    if (l < 1e-12) return {};
+    if (!e.revolute) return Transform::translation(d[0] / l * value, d[1] / l * value, d[2] / l * value);
+    return Transform::translation(p[0], p[1], p[2]) * Transform::rotation(d[0], d[1], d[2], value * kDeg) * Transform::translation(-p[0], -p[1], -p[2]);
+}
+
+// The rails' motion of the robot's base, and the positioners' of the work, for the external values
+// (after 'n' robot axes in 'axes').
+Transform railsAt(const std::vector<ExternalAxis>& externals, const std::vector<double>& axes, std::size_t n) {
+    Transform t;
+    for (std::size_t k = 0; k < externals.size(); ++k) {
+        if (externals[k].carriesRobot) t = t * axisMotion(externals[k], n + k < axes.size() ? axes[n + k] : 0.0);
+    }
+    return t;
+}
+Transform positionersAt(const std::vector<ExternalAxis>& externals, const std::vector<double>& axes, std::size_t n) {
+    Transform t;
+    for (std::size_t k = 0; k < externals.size(); ++k) {
+        if (!externals[k].carriesRobot) t = t * axisMotion(externals[k], n + k < axes.size() ? axes[n + k] : 0.0);
+    }
+    return t;
+}
+
+}  // namespace
+
+Transform toolInWork(const RobotModel& robot, const Program& program, const std::vector<double>& axes, const std::vector<ExternalAxis>& externals) {
+    const std::size_t n = robot.axes().size();
+    std::vector<double> arm(axes.begin(), axes.begin() + static_cast<std::ptrdiff_t>(std::min(n, axes.size())));
+    return positionersAt(externals, axes, n).inverse() * railsAt(externals, axes, n) * flangePose(robot, arm) * program.tool;
+}
+
+ProgramRun runProgram(const RobotModel& robot, const Program& program, const std::vector<double>& start, double dt,
+                      const std::vector<ExternalAxis>& externals) {
     ProgramRun run;
     dt = std::clamp(dt, 0.001, 0.1);
     const auto main = robot.axes();
     const std::size_t n = main.size();
+    const std::size_t m = externals.size();
+    const std::size_t N = n + m;
     std::vector<double> q = start;
-    q.resize(n, 0.0);
+    q.resize(N, 0.0);
+    const auto externalSpeed = [](const ExternalAxis& e) { return e.speed > 0 ? e.speed : (e.revolute ? 90.0 : 500.0); };
     const double accelShare = std::clamp(program.accel, 1.0, 100.0) / 100.0;
     const double rampBase = 0.25 / accelShare;  // s for an axis to reach its top speed at 100 %
     std::vector<Segment> segments;
@@ -209,7 +249,7 @@ ProgramRun runProgram(const RobotModel& robot, const Program& program, const std
     double lastRamp = 0.0;  // the last move's ramp, for approximation
     double pendingBlend = 0.0;
     bool stopped = false;
-    const auto pose = [&](const std::vector<double>& axes) { return flangePose(robot, axes) * program.tool; };
+    const auto pose = [&](const std::vector<double>& axes) { return toolInWork(robot, program, axes, externals); };
     const auto pointAxes = [&](const std::string& name, int stepIndex, std::vector<double>& out) {
         const ProgramPoint* p = program.find(name);
         if (!p) {
@@ -217,7 +257,15 @@ ProgramRun runProgram(const RobotModel& robot, const Program& program, const std
             return false;
         }
         out = p->axes;
-        out.resize(n, 0.0);
+        out.resize(N, 0.0);
+        for (std::size_t k = 0; k < m; ++k) {
+            const ExternalAxis& e = externals[k];
+            if (out[n + k] < e.low - 1e-6 || out[n + k] > e.high + 1e-6) {
+                run.problems.push_back("step " + std::to_string(stepIndex + 1) + ": " + name + " has " + e.name + " at " + fixed(out[n + k], 1) + ", outside its " +
+                                       fixed(e.low, 0) + " .. " + fixed(e.high, 0));
+                return false;
+            }
+        }
         for (std::size_t k = 0; k < n; ++k) {
             const RobotJoint& j = robot.joints[static_cast<std::size_t>(main[k])];
             if (out[k] < j.low - 1e-6 || out[k] > j.high + 1e-6) {
@@ -254,14 +302,19 @@ ProgramRun runProgram(const RobotModel& robot, const Program& program, const std
                 const Trapezoid t = trapezoid(target[k] - q[k], v, v / rampBase);
                 if (t.total > slowest.total) slowest = t;
             }
+            for (std::size_t k = 0; k < m; ++k) {
+                const double v = externalSpeed(externals[k]) * share;
+                const Trapezoid t = trapezoid(target[n + k] - q[n + k], v, v / rampBase);
+                if (t.total > slowest.total) slowest = t;
+            }
             Segment s;
             s.step = si;
             s.ramp = slowest.ramp;
             const int count = std::max(1, static_cast<int>(std::ceil(slowest.total / dt)));
             for (int f = 0; f <= count; ++f) {
                 const double a = profile(f * dt, count * dt, slowest.ramp * count * dt / std::max(slowest.total, 1e-9));
-                std::vector<double> x(n);
-                for (std::size_t k = 0; k < n; ++k) x[k] = q[k] + a * (target[k] - q[k]);
+                std::vector<double> x(N);
+                for (std::size_t k = 0; k < N; ++k) x[k] = q[k] + a * (target[k] - q[k]);
                 s.path.push_back(std::move(x));
             }
             if (slowest.total <= 0) s.path.resize(1);
@@ -318,7 +371,12 @@ ProgramRun runProgram(const RobotModel& robot, const Program& program, const std
             const double v = std::max(0.1, step.speed);
             const Trapezoid tl = trapezoid(length, v, program.linearAccel * accelShare);
             const Trapezoid tr = trapezoid(angleBetween(q0, q1), 180.0, 720.0 * accelShare);
-            const Trapezoid t = tl.total >= tr.total ? tl : tr;
+            Trapezoid t = tl.total >= tr.total ? tl : tr;
+            for (std::size_t k = 0; k < m; ++k) {
+                const double ve = externalSpeed(externals[k]);
+                const Trapezoid te = trapezoid(target[n + k] - q[n + k], ve, ve / rampBase);
+                if (te.total > t.total) t = te;
+            }
             Segment s;
             s.step = si;
             s.ramp = t.ramp;
@@ -334,12 +392,17 @@ ProgramRun runProgram(const RobotModel& robot, const Program& program, const std
                 } else {
                     for (int k = 0; k < 3; ++k) p[k] = p0[k] + a * (p1[k] - p0[k]);
                 }
-                const Transform goal = fromQuaternion(slerp(q0, q1, a), p);
+                Transform goal = fromQuaternion(slerp(q0, q1, a), p);
+                // The external axes going over together; the robot's flange where the work wants it.
+                std::vector<double> e(N, 0.0);
+                for (std::size_t k = 0; k < m; ++k) e[n + k] = q[n + k] + a * (target[n + k] - q[n + k]);
+                if (m > 0) goal = railsAt(externals, e, n).inverse() * positionersAt(externals, e, n) * goal;
                 std::vector<double> x;
                 if (f == 0) {
                     x = q;
                 } else {
-                    const IkResult ik = inverse(robot, goal, seed, program.tool);
+                    std::vector<double> arm(seed.begin(), seed.begin() + static_cast<std::ptrdiff_t>(n));
+                    const IkResult ik = inverse(robot, goal, arm, program.tool);
                     if (!ik.reached) {
                         run.problems.push_back("step " + std::to_string(i + 1) + ": " + toString(step.type) + " to " + step.point +
                                                " leaves the robot's reach (or meets an axis limit) at " + fixed(100.0 * a, 0) + " % of the way");
@@ -347,6 +410,8 @@ ProgramRun runProgram(const RobotModel& robot, const Program& program, const std
                         break;
                     }
                     x = ik.axes;
+                    x.resize(N, 0.0);
+                    for (std::size_t k = 0; k < m; ++k) x[n + k] = e[n + k];
                     for (std::size_t k = 0; k < n && !warnedSpeed; ++k) {
                         const RobotJoint& j = robot.joints[static_cast<std::size_t>(main[k])];
                         const double speed = std::fabs(x[k] - seed[k]) / dt;
@@ -409,7 +474,7 @@ ProgramRun runProgram(const RobotModel& robot, const Program& program, const std
     run.duration = clock;
     const int count = static_cast<int>(std::ceil(clock / dt - 1e-9));
     std::vector<double> origin = start;
-    origin.resize(n, 0.0);
+    origin.resize(N, 0.0);
     for (int f = 0; f <= count; ++f) {
         const double t = std::min(clock, f * dt);
         ProgramSample sample;
@@ -419,7 +484,7 @@ ProgramRun runProgram(const RobotModel& robot, const Program& program, const std
             if (s.path.empty() || t < s.start - 1e-9) continue;
             const double local = t - s.start;
             const std::size_t at = std::min(s.path.size() - 1, static_cast<std::size_t>(std::llround(local / dt)));
-            for (std::size_t k = 0; k < n; ++k) sample.axes[k] += s.path[at][k] - s.path.front()[k];
+            for (std::size_t k = 0; k < N; ++k) sample.axes[k] += s.path[at][k] - s.path.front()[k];
             if (local <= s.duration(dt) + 1e-9) sample.step = s.step;
         }
         run.samples.push_back(std::move(sample));
@@ -497,7 +562,7 @@ CurveAdded addCurve(const RobotModel& robot, Program& program, const std::vector
         if (s.approach > 0) wanted.push_back({s.prefix + "UP", offset(poses.front(), s.approach)});
         for (std::size_t i = 0; i < poses.size(); ++i) wanted.push_back({s.prefix + std::to_string(i + 1), poses[i]});
         if (s.approach > 0) wanted.push_back({s.prefix + "OUT", offset(poses.back(), s.approach)});
-        std::vector<double> q = seed;
+        std::vector<double> q(seed.begin(), seed.begin() + static_cast<std::ptrdiff_t>(std::min(seed.size(), robot.axes().size())));
         q.resize(robot.axes().size(), 0.0);
         sol.worst = 1e300;
         for (const auto& [name, pose] : wanted) {
@@ -526,7 +591,9 @@ CurveAdded addCurve(const RobotModel& robot, Program& program, const std::vector
             for (std::size_t k = 0; k < q.size() && !sol.points.empty(); ++k) jump = std::max(jump, std::fabs(ik.axes[k] - q[k]));
             q = ik.axes;
             sol.worst = std::min(sol.worst, manipulability(robot, q, program.tool) / (1.0 + std::max(0.0, jump - 45.0) / 10.0));
-            sol.points.push_back({name, q});
+            std::vector<double> full = q;
+            full.insert(full.end(), s.externals.begin(), s.externals.end());
+            sol.points.push_back({name, full});
         }
         sol.ok = true;
         return sol;
@@ -645,6 +712,7 @@ std::string programText(const Program& p) {
     out << "program|" << clean(p.name) << "|" << clean(p.robot) << "\ntool|";
     for (std::size_t i = 0; i < 12; ++i) out << (i ? " " : "") << num(p.tool.m[i], 12);
     out << "\naccel|" << num(p.accel) << "|" << num(p.linearAccel) << "\n";
+    for (const auto& e : p.externals) out << "external|" << clean(e.joint) << "|" << (e.rail ? "rail" : "positioner") << "\n";
     for (const auto& pt : p.points) {
         out << "point|" << clean(pt.name) << "|";
         for (std::size_t i = 0; i < pt.axes.size(); ++i) out << (i ? " " : "") << num(pt.axes[i], 12);
@@ -675,6 +743,8 @@ std::optional<Program> programFromText(const std::string& text) {
         } else if (f[0] == "accel") {
             p.accel = d(1, 100.0);
             p.linearAccel = d(2, 2000.0);
+        } else if (f[0] == "external" && f.size() >= 2) {
+            p.externals.push_back({f[1], f.size() < 3 || f[2] != "positioner"});
         } else if (f[0] == "point" && f.size() >= 3) {
             ProgramPoint pt;
             pt.name = f[1];
@@ -729,6 +799,19 @@ std::vector<std::string> cartesianPoints(const Program& p) {
     return out;
 }
 
+// A point's external axes' values (E1...), six of them.
+std::string externalText(const RobotModel& robot, const ProgramPoint& pt, const char* format) {
+    const std::size_t n = robot.axes().size();
+    std::string out;
+    for (std::size_t k = 0; k < 6; ++k) {
+        const double v = n + k < pt.axes.size() ? pt.axes[n + k] : 0.0;
+        char b[64];
+        std::snprintf(b, sizeof b, format, static_cast<int>(k + 1), v);
+        out += b;
+    }
+    return out;
+}
+
 std::vector<double> axesOf(const RobotModel& robot, const ProgramPoint& pt) {
     std::vector<double> a = pt.axes;
     a.resize(robot.axes().size(), 0.0);
@@ -754,12 +837,12 @@ ControllerFiles krlProgram(const RobotModel& robot, const Program& p) {
         const auto a = axesOf(robot, pt);
         dat << "DECL E6AXIS X" << identifier(pt.name, "P") << "={";
         for (std::size_t k = 0; k < 6; ++k) dat << (k ? "," : "") << "A" << k + 1 << " " << fixed(k < a.size() ? a[k] : 0.0);
-        dat << ",E1 0.0,E2 0.0,E3 0.0,E4 0.0,E5 0.0,E6 0.0}\n";
+        dat << externalText(robot, pt, ",E%d %.3f") << "}\n";
     }
     for (const auto& n : lin) {
         const ProgramPoint* pt = p.find(n);
         if (!pt) continue;
-        dat << "DECL E6POS XL" << identifier(n, "P") << "={" << abc(flangePose(robot, axesOf(robot, *pt)) * p.tool) << ",E1 0.0,E2 0.0,E3 0.0,E4 0.0,E5 0.0,E6 0.0}\n";
+        dat << "DECL E6POS XL" << identifier(n, "P") << "={" << abc(flangePose(robot, axesOf(robot, *pt)) * p.tool) << externalText(robot, *pt, ",E%d %.3f") << "}\n";
     }
     dat << "ENDDAT\n";
     for (std::size_t i = 0; i < p.steps.size(); ++i) {
@@ -792,6 +875,7 @@ ControllerFiles krlProgram(const RobotModel& robot, const Program& p) {
     out.files.push_back({name + ".dat", dat.str()});
     out.notes.push_back("PTP points as axes (E6AXIS), LIN and CIRC targets as the tool's pose in the robot's base (E6POS, $BASE = $NULLFRAME).");
     out.notes.push_back("$TOOL is set from the program's tool; on a real cell use the controller's TOOL_DATA instead.");
+    if (!p.externals.empty()) out.notes.push_back("External axes as E1..E6 (mm or degrees); the controller's coupled kinematics ($ROBROOT on a rail, $BASE on a positioner) must match the cell.");
     return out;
 }
 
@@ -811,7 +895,13 @@ ControllerFiles rapidProgram(const RobotModel& robot, const Program& p) {
         const auto a = axesOf(robot, pt);
         mod << "    CONST jointtarget j" << identifier(pt.name, "P") << " := [[";
         for (std::size_t k = 0; k < 6; ++k) mod << (k ? "," : "") << fixed(k < a.size() ? a[k] : 0.0);
-        mod << "],[9E9,9E9,9E9,9E9,9E9,9E9]];\n";
+        std::string ext = externalText(robot, pt, ",%.3f");
+        // RAPID: an unused external axis is 9E9.
+        const std::size_t used = pt.axes.size() > robot.axes().size() ? pt.axes.size() - robot.axes().size() : 0;
+        std::string extax;
+        for (std::size_t k = 0; k < 6; ++k) extax += (k ? "," : "") + (k < used ? fixed(pt.axes[robot.axes().size() + k]) : std::string("9E9"));
+        (void)ext;
+        mod << "],[" << extax << "]];\n";
     }
     for (const auto& n : lin) {
         const ProgramPoint* pt = p.find(n);
@@ -819,8 +909,11 @@ ControllerFiles rapidProgram(const RobotModel& robot, const Program& p) {
         const auto a = axesOf(robot, *pt);
         const auto quadrant = [&](std::size_t k) { return k < a.size() ? static_cast<int>(std::floor(a[k] / 90.0)) : 0; };
         const Transform t = flangePose(robot, a) * p.tool;
+        const std::size_t used = pt->axes.size() > robot.axes().size() ? pt->axes.size() - robot.axes().size() : 0;
+        std::string extax;
+        for (std::size_t k = 0; k < 6; ++k) extax += (k ? "," : "") + (k < used ? fixed(pt->axes[robot.axes().size() + k]) : std::string("9E9"));
         mod << "    CONST robtarget p" << identifier(n, "P") << " := [" << xyz(t) << "," << quat(t) << ",[" << quadrant(0) << "," << quadrant(3) << ","
-            << quadrant(5) << ",0],[9E9,9E9,9E9,9E9,9E9,9E9]];\n";
+            << quadrant(5) << ",0],[" << extax << "]];\n";
     }
     std::ostringstream body;
     for (std::size_t i = 0; i < p.steps.size(); ++i) {
@@ -891,6 +984,9 @@ ControllerFiles tpProgram(const RobotModel& robot, const Program& p, double j23)
         a[2] += j23 * a[1];
         pos << "P[" << k << ":\"" << n << "\"]{\n   GP1:\n\tUF : 0, UT : 1,\n";
         for (std::size_t i = 0; i < 6; ++i) pos << "\tJ" << i + 1 << "=" << fixed(a[i]) << " deg" << (i == 5 ? "\n" : (i % 3 == 2 ? ",\n" : ",\t"));
+        if (pt && pt->axes.size() > robot.axes().size()) {
+            for (std::size_t k = robot.axes().size(); k < pt->axes.size(); ++k) pos << "\tE" << k - robot.axes().size() + 1 << "=" << fixed(pt->axes[k]) << "\n";
+        }
         pos << "};\n";
         return k;
     };
