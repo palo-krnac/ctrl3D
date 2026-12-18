@@ -657,7 +657,127 @@ def convert(robot, packages, out_root):
     return data, warnings, cell
 
 
+# ---- The makers' own colours ----
+# ABB: Graphite White with the red label on the lower arm (a plain red patch where the maker puts its
+# logo; the logo itself is not drawn); KUKA: KUKA orange; FANUC: its yellow (CR: green, CRX: white).
+WHITE, RED, KUKA_ORANGE, FANUC_YELLOW, DARK = (0.94, 0.94, 0.92), (0.88, 0.0, 0.06), (1.0, 0.42, 0.07), (0.98, 0.78, 0.0), (0.16, 0.16, 0.16)
+
+
+def hsv(c):
+    import colorsys
+    return colorsys.rgb_to_hsv(*c)
+
+
+def palette(maker, rid, c):
+    h, s_, v = hsv(c)
+    if rid == "abb_crb15000_5_95":
+        return WHITE if v > 0.3 else (0.62, 0.63, 0.64)
+    if maker == "ABB":
+        if s_ > 0.8 and (h < 0.03 or h > 0.97) and v > 0.5:
+            return RED  # its own red label (IRB 1200)
+        if v < 0.25:
+            return DARK
+        return WHITE
+    if maker == "KUKA":
+        if v < 0.2:
+            return c
+        if (0.0 <= h <= 0.12 and s_ > 0.45) or rid == "kuka_kr3_r540" and v > 0.85:
+            return KUKA_ORANGE
+        if s_ < 0.35 and 0.35 < v < 0.7:
+            return (0.22, 0.22, 0.22)  # motors and the base, dark grey
+        return c
+    if maker == "FANUC":
+        if 0.1 < h < 0.18 and s_ > 0.6:
+            return FANUC_YELLOW
+        return c
+    return c
+
+
+def rgb_of(attr):
+    return (((attr >> 10) & 31) / 31.0, ((attr >> 5) & 31) / 31.0, (attr & 31) / 31.0)
+
+
+def label(rec):
+    """A plain red plate on each flat side of a lower arm, where ABB puts its label (the logo
+    itself is not drawn): two triangles each, just off the surface."""
+    v = rec["v"].astype(np.float64)
+    centre = v.mean(axis=1)
+    nrm = np.cross(v[:, 1] - v[:, 0], v[:, 2] - v[:, 0])
+    area = np.linalg.norm(nrm, axis=1) / 2.0
+    nrm = nrm / np.where(area > 0, 2 * area, 1).reshape(-1, 1)
+    lo, hi = v.reshape(-1, 3).min(axis=0), v.reshape(-1, 3).max(axis=0)
+    along = 2 if (hi[2] - lo[2]) >= (hi[0] - lo[0]) else 0
+    across = 0 if along == 2 else 2
+    length, width = hi[along] - lo[along], hi[across] - lo[across]
+    out = []
+    for side in (1, -1):
+        band = (nrm[:, 1] * side > 0.95) & (centre[:, along] > lo[along] + 0.35 * length) & (centre[:, along] < lo[along] + 0.75 * length)
+        if area[band].sum() < 0.05 * length * width:
+            continue
+        # The flat face with the most area there: its height, and its extent across.
+        ys = np.round(centre[band, 1] * side, 0)
+        weights = {}
+        for y, a in zip(ys, area[band]):
+            weights[y] = weights.get(y, 0.0) + a
+        y0 = max(weights, key=weights.get)
+        face = band & (np.abs(centre[:, 1] * side - y0) < 1.0)
+        pts = v[face].reshape(-1, 3)
+        c_al = np.median(pts[:, along])
+        c_ac = np.median(pts[:, across])
+        span_ac = np.percentile(pts[:, across], 85) - np.percentile(pts[:, across], 15)
+        w2, h2 = 0.32 * span_ac, 0.11 * length
+        y = side * (y0 + 0.6)
+        corners = []
+        for da, dc in ((-h2, -w2), (h2, -w2), (h2, w2), (-h2, w2)):
+            p = [0.0, y, 0.0]
+            p[along] = c_al + da
+            p[across] = c_ac + dc
+            corners.append(p)
+        tri = [(0, 1, 2), (0, 2, 3)]
+        for t in tri:
+            r = np.zeros(1, dtype=rec.dtype)
+            q = [corners[t[0]], corners[t[1]], corners[t[2]]]
+            nn = np.cross(np.subtract(q[1], q[0]), np.subtract(q[2], q[0]))
+            if nn[1] * side < 0:
+                q = [q[0], q[2], q[1]]
+            r["v"] = np.array(q)
+            r["n"] = [0, side, 0]
+            r["a"] = rgb555(RED)
+            out.append(r)
+    return np.concatenate(out) if out else np.zeros(0, dtype=rec.dtype)
+
+
+def recolour(folder, maker, rid):
+    """The links' colours to the maker's, and ABB's red label on the lower arm's sides."""
+    data = json.load(open(os.path.join(folder, "robot.json")))
+    for i, link in enumerate(data["links"]):
+        path = os.path.join(folder, link["mesh"])
+        b = bytearray(open(path, "rb").read())
+        n = struct.unpack("<I", b[80:84])[0]
+        rec = np.frombuffer(bytes(b[84:84 + 50 * n]), dtype=np.dtype([("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")])).copy()
+        cache = {}
+        for k in range(n):
+            a = int(rec["a"][k])
+            if a not in cache:
+                cache[a] = rgb555(palette(maker, rid, rgb_of(a)))
+            rec["a"][k] = cache[a]
+        if maker == "ABB" and rid != "abb_crb15000_5_95" and i == 2 and not any(rgb_of(int(x)) == rgb_of(rgb555(RED)) for x in rec["a"]):
+            rec = np.concatenate([rec, label(rec)])
+            n = len(rec)
+            b[80:84] = struct.pack("<I", n)
+            b = b[:84]
+            b += bytearray(50 * n)
+        b[84:84 + 50 * n] = rec.tobytes()
+        open(path, "wb").write(bytes(b))
+
+
 def main():
+    if sys.argv[1] == "--recolour":
+        out = sys.argv[2]
+        for r in ROBOTS:
+            if os.path.isdir(os.path.join(out, r[0])):
+                recolour(os.path.join(out, r[0]), r[1], r[0])
+        return
     src, out = sys.argv[1], sys.argv[2]
     only = set(sys.argv[3:])
     packages = packages_in(src)
@@ -670,6 +790,7 @@ def main():
         except Exception as e:  # noqa: BLE001
             print("FAILED", r[0], type(e).__name__, e)
             continue
+        recolour(os.path.join(out, r[0]), r[1], r[0])
         tris = sum(l["triangles"] for l in data["links"])
         print(f"{r[0]:26s} {len(data['joints'])} joints, {tris:6d} triangles of {cell}", ("; " + "; ".join(warnings)) if warnings else "")
         index.append({k: data[k] for k in ("id", "maker", "name", "payload", "reach", "licence")})

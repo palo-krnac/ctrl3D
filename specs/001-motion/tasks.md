@@ -50,7 +50,7 @@ Značky: `[ ]` čaká, `[x]` hotové. Každá skupina je jeden PR s testami, pre
 - [x] Program robota: body, PTP / LIN / CIRC, rýchlosť, zaoblenie, čakanie, výstupy, uchopenie a pustenie dielu
 - [x] Obálka dosahu
 - [x] Export KRL, RAPID, TP
-- [ ] Farby robotov podľa výrobcov (ABB biela s červeným logom, KUKA oranžová, FANUC žltá...)
+- [x] Farby robotov podľa výrobcov (ABB biela s červeným logom, KUKA oranžová, FANUC žltá...)
 
 ### 8.1 Čo má RoboDK a čo z toho chceme (aby nič nechýbalo)
 Inštrukcie programu:
