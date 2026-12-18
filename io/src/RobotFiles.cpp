@@ -141,6 +141,65 @@ std::optional<core::robot::RobotModel> loadRobot(const std::string& folder, std:
     return r;
 }
 
+bool saveRobot(const core::robot::RobotModel& r, const std::string& folder, std::string* error) {
+    json j;
+    j["id"] = r.id;
+    j["maker"] = r.maker;
+    j["name"] = r.name;
+    j["licence"] = r.licence;
+    j["source"] = r.source;
+    j["notice"] = r.notice;
+    j["payload"] = r.payload;
+    j["reach"] = r.reach;
+    j["up"] = "z";
+    json links = json::array();
+    for (std::size_t i = 0; i < r.links.size(); ++i) links.push_back({{"name", r.links[i]}, {"mesh", i < r.meshes.size() ? r.meshes[i] : std::string()}});
+    j["links"] = links;
+    json joints = json::array();
+    for (const auto& k : r.joints) {
+        json x{{"name", k.name},
+               {"urdf", k.urdf},
+               {"type", k.revolute ? "revolute" : "prismatic"},
+               {"parent", k.parent},
+               {"child", k.child},
+               {"xyz", {k.xyz[0], k.xyz[1], k.xyz[2]}},
+               {"rpy", {k.rpy[0], k.rpy[1], k.rpy[2]}},
+               {"axis", {k.axis[0], k.axis[1], k.axis[2]}},
+               {"low", k.low},
+               {"high", k.high},
+               {"speed", k.speed}};
+        if (k.mimic >= 0) x["mimic"] = {{"joint", k.mimic}, {"ratio", k.mimicRatio}, {"offset", k.mimicOffset}};
+        joints.push_back(x);
+    }
+    j["joints"] = joints;
+    if (r.flangeLink >= 0) {
+        const auto rpy = core::robot::toRpy(r.flange);
+        j["flange"] = {{"link", r.flangeLink}, {"xyz", {r.flange.m[3], r.flange.m[7], r.flange.m[11]}}, {"rpy", {rpy[0], rpy[1], rpy[2]}}};
+    }
+    std::error_code ec;
+    fs::create_directories(pathOf(folder), ec);
+    std::ofstream out(pathOf(folder) / "robot.json");
+    out << j.dump(1);
+    if (!out) {
+        if (error) *error = folder + ": cannot write robot.json";
+        return false;
+    }
+    return true;
+}
+
+RosNames rosNamesOf(const core::Document& assembly) {
+    RosNames out;
+    const auto robots = robotsOf(assembly);
+    for (const PlacedRobot& r : robots) {
+        const auto model = loadRobot(r.folder);
+        if (!model) continue;
+        const std::string prefix = robots.size() > 1 ? r.name + "_" : std::string();
+        for (std::size_t i = 0; i < r.joints.size() && i < model->joints.size(); ++i) out.joints[r.joints[i]] = prefix + model->joints[i].urdf;
+        for (std::size_t i = 0; i < r.links.size() && i < model->links.size(); ++i) out.links[r.links[i]] = prefix + model->links[i];
+    }
+    return out;
+}
+
 core::Transform robotBase(const std::array<double, 3>& position, double turnDegrees) {
     // Turned about the vertical, then Z up to Y up (a turn of -90 degrees about X).
     return core::Transform::translation(position[0], position[1], position[2]) * core::Transform::rotation(0, 1, 0, turnDegrees * kPi / 180.0) *

@@ -740,6 +740,18 @@ QWidget* MainWindow::buildRibbon() {
                    tr("Moves a robot placed from the Library (Robots): axis by axis, or its tool to a pose (X, Y, Z, A, B, C in its "
                       "base) by inverse kinematics, jogged step by step; its tool on the flange; a pose kept for a motion study"),
                    [this] { robotJog(); });
+    assemblyAction("urdf-import", "urdf-import", tr("Import URDF"),
+                   tr("A robot or mechanism from ROS: a URDF or xacro file (its arguments asked for), its STL or COLLADA meshes "
+                      "from the ROS packages around it; a component per body, a joint per moving joint keeping its ROS name"),
+                   [this] { importUrdf(); });
+    assemblyAction("ros-export", "ros-export", tr("Export to ROS"),
+                   tr("The assembly as a ROS 2 description package: URDF with a link per component and a joint per joint, "
+                      "meshes, package.xml, CMakeLists.txt, launch files for RViz and for the live link"),
+                   [this] { exportRos(); });
+    assemblyAction("ros-link", "ros-link", tr("ROS Link"),
+                   tr("The live link with ROS through rosbridge: the assembly following a robot's /joint_states, publishing its "
+                      "own joints, sending a motion study to a joint trajectory controller"),
+                   [this] { rosLink(); });
     assemblyAction("motion-study", "motion-study", tr("Motion Study"),
                    tr("The assembly moving over time: its joints driven by a drive train's move (a load's travel, a shaft's "
                       "turning) or through its poses; play, step and scrub it, check collisions frame by frame, film it as a video "

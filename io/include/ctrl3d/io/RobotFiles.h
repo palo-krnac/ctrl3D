@@ -5,6 +5,7 @@
 // link, one joint per axis (passive linkage joints following theirs), its base where it is put,
 // the world's Y up (a robot description has Z up) - kept in the assembly by name.
 
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -22,6 +23,9 @@ struct RobotEntry {
 std::vector<RobotEntry> robotLibrary(const std::string& folder);
 // A robot from its folder (robot.json); 'error' set when it cannot be read.
 std::optional<core::robot::RobotModel> loadRobot(const std::string& folder, std::string* error = nullptr);
+
+// Writes a robot's robot.json into 'folder' (its meshes are written beside it by whoever made them).
+bool saveRobot(const core::robot::RobotModel& robot, const std::string& folder, std::string* error = nullptr);
 
 // A robot standing in an assembly.
 struct PlacedRobot {
@@ -50,6 +54,14 @@ struct RobotPlacement {
 std::optional<RobotPlacement> placeRobot(const core::Document& assembly, const std::string& folder, const std::string& meshFolder,
                                          const std::string& name, const std::array<double, 3>& position, double turnDegrees,
                                          std::string* error = nullptr);
+// The names ROS knows the assembly's robots' joints and links by: each robot's own (its URDF's), with
+// the robot's name in front when there are several robots.
+struct RosNames {
+    std::map<core::ComponentId, std::string> links;
+    std::map<core::JointId, std::string> joints;
+};
+RosNames rosNamesOf(const core::Document& assembly);
+
 // The base frame of a robot standing at 'position' turned 'turnDegrees': Z up becomes Y up.
 core::Transform robotBase(const std::array<double, 3>& position, double turnDegrees);
 

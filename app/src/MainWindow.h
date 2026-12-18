@@ -182,6 +182,9 @@ private:
     QString robotFolder(const QString& id);
     void placeRobot(const QString& id);
     void robotJog(const QString& name = QString());
+    void importUrdf();
+    void exportRos();
+    void rosLink();
     void layoutDrawing();
     void hydraulicSchematic();
     void pipeRack();
@@ -421,6 +424,7 @@ private:
     std::array<double, 3> m_reachLocal = {0, 0, 0};
     std::vector<ctrl3d::core::Joint> m_reachJoints;
     double m_playStep = 0.0;
+    QPointer<QDialog> m_rosWindow;  // the live link with ROS, while it is open
     QPointer<QSlider> m_jointSlider;
     QPointer<QDoubleSpinBox> m_jointSpin;
     QPointer<QPushButton> m_jointPlay;
