@@ -107,7 +107,7 @@ void MainWindow::motionStudy() {
             for (const auto& p : ctrl3d::io::programsOf(m_document)) {
                 if (p.name != study.program) continue;
                 std::string error;
-                if (auto line = ctrl3d::io::programTimeline(m_document, p, study.fps, nullptr, &error)) return *line;
+                if (auto line = ctrl3d::io::programTimeline(m_document, p, study.fps, nullptr, &error, gravity())) return *line;
                 st::Timeline bad;
                 bad.problems.push_back(error);
                 return bad;
