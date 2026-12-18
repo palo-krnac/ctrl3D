@@ -6,6 +6,7 @@
 // the world's Y up (a robot description has Z up) - kept in the assembly by name.
 
 #include <map>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -77,8 +78,11 @@ std::vector<core::robot::Program> programsOf(const core::Document& assembly);
 // A robot program run in the assembly as a motion study's frames: its robot's joints over time
 // (from where they stand), each part it grips carried on its flange until it lets go. 'run' gets
 // the run itself (its problems, warnings, step times); 'error' when its robot is not there.
+// 'fall' (optional, gravity): how far a part let go at its place among the components then falls.
+using FallDistance = std::function<double(core::ComponentId part, const std::vector<core::Component>& now)>;
 std::optional<core::study::Timeline> programTimeline(const core::Document& assembly, const core::robot::Program& program, double fps,
-                                                     core::robot::ProgramRun* run = nullptr, std::string* error = nullptr);
+                                                     core::robot::ProgramRun* run = nullptr, std::string* error = nullptr,
+                                                     const FallDistance& fall = {});
 // The geometry of a program's external axes (its joints in the assembly) in the robot's base as it
 // stands with them at 0; 'error' names a joint that is not there.
 std::vector<core::robot::ExternalAxis> externalAxesOf(const core::Document& assembly, const core::robot::Program& program, const PlacedRobot& robot,

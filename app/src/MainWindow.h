@@ -349,6 +349,8 @@ private:
     // the joints go only as far as nothing new is hit.
     void previewJoints(std::vector<ctrl3d::core::Joint> joints, bool held = false);
     // A motion study's frame in the view: its joints, and the parts a robot carries then.
+    // Gravity for robot program runs: a part let go falls onto what is under it.
+    std::function<double(ctrl3d::core::ComponentId, const std::vector<ctrl3d::core::Component>&)> gravity();
     void previewFrame(const ctrl3d::core::study::Frame& frame);
     std::vector<ctrl3d::geom::CollisionPair> collisionsAt(const std::vector<ctrl3d::core::Component>& now,
                                                            bool everything = false);

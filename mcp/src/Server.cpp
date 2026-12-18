@@ -28,6 +28,7 @@
 #include "ctrl3d/core/Toolbox.h"
 #include "ctrl3d/geom/AssemblyModel.h"
 #include "ctrl3d/geom/CellCollisions.h"
+#include "ctrl3d/geom/Gravity.h"
 #include "ctrl3d/geom/Collision.h"
 #include "ctrl3d/geom/CurveFollow.h"
 #include "ctrl3d/geom/DrawingExport.h"
@@ -452,12 +453,22 @@ struct Server::Impl {
         }
         return s;
     }
+    // Gravity for a robot program's run: a part let go falls onto what is under it (the assembly
+    // built the first time it is needed).
+    io::FallDistance gravity() {
+        auto built = std::make_shared<std::optional<geom::AssemblyResult>>();
+        return [this, built](core::ComponentId part, const std::vector<core::Component>& now) {
+            if (!*built) *built = assemblyBuilder.build(document);
+            return geom::fallDistance(**built, document.components(), now, part);
+        };
+    }
+
     core::study::Timeline timelineOf(const core::study::Study& s) {
         if (!s.program.empty()) {
             for (const auto& p : io::programsOf(document)) {
                 if (p.name != s.program) continue;
                 std::string error;
-                auto line = io::programTimeline(document, p, s.fps, nullptr, &error);
+                auto line = io::programTimeline(document, p, s.fps, nullptr, &error, gravity());
                 if (!line) throw ToolError(error);
                 return *line;
             }

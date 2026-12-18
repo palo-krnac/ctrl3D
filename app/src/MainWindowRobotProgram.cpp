@@ -350,7 +350,7 @@ void MainWindow::robotProgram() {
         state->line.reset();
         if (!state->model) return;
         std::string error;
-        state->line = ctrl3d::io::programTimeline(m_document, state->program, 30.0, &state->result, &error);
+        state->line = ctrl3d::io::programTimeline(m_document, state->program, 30.0, &state->result, &error, gravity());
         QStringList lines;
         lines << tr("<b>%1 s</b> for %2 steps.").arg(state->result.duration, 0, 'f', 2).arg(state->program.steps.size());
         for (const auto& p : state->result.problems) lines << QStringLiteral("<span style='color:#d33'>") + QString::fromStdString(p).toHtmlEscaped() + QStringLiteral("</span>");
@@ -598,7 +598,7 @@ void MainWindow::robotProgram() {
         else if (found) {
             state->quiet = false;
             std::string e;
-            state->line = ctrl3d::io::programTimeline(m_document, state->program, 30.0, &state->result, &e);
+            state->line = ctrl3d::io::programTimeline(m_document, state->program, 30.0, &state->result, &e, gravity());
             report->setText(tr("<b>%1 s</b> for %2 steps.").arg(state->result.duration, 0, 'f', 2).arg(state->program.steps.size()));
         } else {
             report->setText(tr("A new program: teach points where the robot stands, then add the steps between them."));
@@ -1545,7 +1545,7 @@ void MainWindow::robotProgram() {
         }
         if (!state->line) {
             std::string error;
-            state->line = ctrl3d::io::programTimeline(m_document, state->program, 30.0, &state->result, &error);
+            state->line = ctrl3d::io::programTimeline(m_document, state->program, 30.0, &state->result, &error, gravity());
             if (!state->line) {
                 report->setText(QString::fromStdString(error));
                 return;
