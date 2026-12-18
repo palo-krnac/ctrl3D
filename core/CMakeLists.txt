@@ -32,6 +32,7 @@ add_library(ctrl3d_core STATIC
   src/Linear.cpp
   src/Motion.cpp
   src/MotionTime.cpp
+  src/MotionStudy.cpp
   src/Sensor.cpp
   src/Cables.cpp
   src/PipeWall.cpp

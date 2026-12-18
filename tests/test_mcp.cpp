@@ -4516,6 +4516,40 @@ TEST_CASE("linear_axis lays out a linear axis and checks it; linear_check checks
     std::filesystem::remove_all(folder);
 }
 
+TEST_CASE("a linear axis gets its joints; motion_study drives them; motion_video films it") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_study";
+    std::filesystem::remove_all(folder);
+    call(server, "new_assembly", {{"name", "Axis"}});
+    const json made = call(server, "linear_axis", {{"name", "X"}, {"size", 15}, {"stroke", 200}, {"folder", (folder / "parts").string()}});
+    CHECK(made["joints"].get<int>() >= 6);  // the table, four carriages, nut, bracket... and the screw
+    const json elements = {{{"tag", "-M1"}, {"type", "motor"}, {"kind", "servo"}, {"params", {{"n", 3000}, {"P", 0.2}, {"nN", 3000}, {"J", 0.00002}}}},
+                           {{"tag", "-W1"}, {"type", "screw"}, {"from", "-M1"}, {"params", {{"lead", 5}}}},
+                           {{"tag", "-R1"}, {"type", "linear load"}, {"from", "-W1"}, {"params", {{"m", 10}}}}};
+    call(server, "motion", {{"name", "X drive"}, {"elements", elements}, {"keep", true}});
+    const json s = call(server, "motion_study", {{"name", "Axis X"},
+                                                 {"drive", "X drive"},
+                                                 {"profile", {{"element", "-R1"}, {"distance", 200}, {"speed", 0.2}, {"accel", 2}, {"dwell", 0.1}}},
+                                                 {"bindings", {{{"joint", "X"}, {"element", "-R1"}}}},
+                                                 {"fps", 10},
+                                                 {"keep", true},
+                                                 {"at", 0.6},
+                                                 {"collisions", true}});
+    INFO(s.dump());
+    CHECK(s["kept"].get<bool>());
+    CHECK(s["frames"].get<int>() > 20);
+    CHECK(s["at"]["joints"][0]["value"].get<double>() == Catch::Approx(s["at"]["position"].get<double>()));
+    CHECK(s["collisions"].empty());
+    // The kept one, by its name alone.
+    CHECK(call(server, "motion_study", {{"name", "Axis X"}})["frames"] == s["frames"]);
+    const json v = call(server, "motion_video", {{"name", "Axis X"}, {"path", (folder / "frames").string()}, {"width", 160}, {"height", 90}, {"every", 10}});
+    CHECK(v["frames"].get<int>() >= 3);
+    CHECK(std::filesystem::exists(folder / "frames" / "frame_00001.png"));
+    CHECK(callExpectingToolError(server, "motion_study", {{"name", "Other"}, {"drive", "None"}})["content"][0]["text"].get<std::string>().find("No drive train") !=
+          std::string::npos);
+    std::filesystem::remove_all(folder);
+}
+
 TEST_CASE("motion_sizing sizes a drive train over a move") {
     Server server;
     const json elements = {{{"tag", "-M1"}, {"type", "motor"}, {"kind", "servo"}, {"params", {{"n", 3000}, {"P", 0.75}, {"nN", 3000}, {"J", 0.0002}}}},

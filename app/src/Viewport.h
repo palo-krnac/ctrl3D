@@ -159,6 +159,8 @@ public:
     ViewState viewState() const { return {m_rotation, m_pan, m_scale}; }
     void setViewState(const ViewState& state);
     void zoomToFit();
+    // The way the view looks at the model (world to view, row by row), for pictures made elsewhere.
+    std::array<float, 9> viewRotation() const { return camera(1.0f).rotation; }
 
     // Enters sketch mode on the plane described by planeInfo (its plane,
     // offset and flipped fields) and turns the view to face that plane.
