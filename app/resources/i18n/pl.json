@@ -3062,5 +3062,12 @@
  "Painted parts:": "Lakierowane części:",
  "Spray cone:": "Stożek natrysku:",
  "Spray painting simulated: the film the program's gun lays on the parts, its thickness and where it is too thin": "Symulacja natrysku: powłoka nakładana przez pistolet programu na części, jej grubość i gdzie jest za cienka",
- "always": "zawsze"
+ "always": "zawsze",
+ "Add Joint": "Dodaj przegub",
+ "Each row: a joint of a mechanism, its value open and closed. Rows with the same mechanism name move together, when its output comes on (GRIP, OUT on) and off (RELEASE, OUT off).": "Każdy wiersz: przegub mechanizmu, jego wartość otwarta i zamknięta. Wiersze o tej samej nazwie mechanizmu poruszają się razem, gdy jego wyjście się włącza (GRIP, OUT wł.) i wyłącza (RELEASE, OUT wył.).",
+ "Join the tool's moving parts with joints first (Assembly > Joint): a finger sliding on the gripper's body, the body on the robot's flange.": "Najpierw połącz ruchome części narzędzia przegubami (Złożenie > Przegub): palec przesuwny na korpusie chwytaka, korpus na kołnierzu robota.",
+ "Mechanism": "Mechanizm",
+ "Mechanisms": "Mechanizmy",
+ "Mechanisms...": "Mechanizmy...",
+ "The tool's own moving parts - a gripper's fingers, a slide or cylinder: joints that close when an output comes on (GRIP, OUT) and open when it goes off": "Własne ruchome części narzędzia - palce chwytaka, sanie lub siłownik: przeguby zamykające się, gdy wyjście się włącza (GRIP, OUT), i otwierające, gdy się wyłącza"
 }

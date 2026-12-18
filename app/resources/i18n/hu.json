@@ -3062,5 +3062,12 @@
  "Painted parts:": "Festett alkatrészek:",
  "Spray cone:": "Szórókúp:",
  "Spray painting simulated: the film the program's gun lays on the parts, its thickness and where it is too thin": "Szórófestés szimulációja: a program pisztolya által felvitt réteg, vastagsága és hol túl vékony",
- "always": "mindig"
+ "always": "mindig",
+ "Add Joint": "Csukló hozzáadása",
+ "Each row: a joint of a mechanism, its value open and closed. Rows with the same mechanism name move together, when its output comes on (GRIP, OUT on) and off (RELEASE, OUT off).": "Minden sor: egy mechanizmus csuklója, nyitott és zárt értéke. Az azonos nevű mechanizmus sorai együtt mozognak, amikor a kimenete bekapcsol (GRIP, OUT be) és kikapcsol (RELEASE, OUT ki).",
+ "Join the tool's moving parts with joints first (Assembly > Joint): a finger sliding on the gripper's body, the body on the robot's flange.": "Előbb kösd össze a szerszám mozgó részeit csuklókkal (Összeállítás > Csukló): ujj csúszik a megfogó testén, a test a robot karimáján.",
+ "Mechanism": "Mechanizmus",
+ "Mechanisms": "Mechanizmusok",
+ "Mechanisms...": "Mechanizmusok...",
+ "The tool's own moving parts - a gripper's fingers, a slide or cylinder: joints that close when an output comes on (GRIP, OUT) and open when it goes off": "A szerszám saját mozgó részei - megfogó ujjai, szán vagy henger: csuklók, amelyek zárnak, amikor egy kimenet bekapcsol (GRIP, OUT), és nyitnak, amikor kikapcsol"
 }

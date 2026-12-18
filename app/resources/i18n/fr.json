@@ -3062,5 +3062,12 @@
  "Painted parts:": "Pièces peintes :",
  "Spray cone:": "Cône de pulvérisation :",
  "Spray painting simulated: the film the program's gun lays on the parts, its thickness and where it is too thin": "Peinture au pistolet simulée : le film que le pistolet du programme dépose sur les pièces, son épaisseur et où il est trop mince",
- "always": "toujours"
+ "always": "toujours",
+ "Add Joint": "Ajouter une liaison",
+ "Each row: a joint of a mechanism, its value open and closed. Rows with the same mechanism name move together, when its output comes on (GRIP, OUT on) and off (RELEASE, OUT off).": "Chaque ligne : une liaison d'un mécanisme, sa valeur ouverte et fermée. Les lignes du même mécanisme bougent ensemble quand sa sortie s'active (GRIP, OUT actif) et se désactive (RELEASE, OUT inactif).",
+ "Join the tool's moving parts with joints first (Assembly > Joint): a finger sliding on the gripper's body, the body on the robot's flange.": "Reliez d'abord les pièces mobiles de l'outil par des liaisons (Assemblage > Liaison) : un doigt coulissant sur le corps de la pince, le corps sur la bride du robot.",
+ "Mechanism": "Mécanisme",
+ "Mechanisms": "Mécanismes",
+ "Mechanisms...": "Mécanismes...",
+ "The tool's own moving parts - a gripper's fingers, a slide or cylinder: joints that close when an output comes on (GRIP, OUT) and open when it goes off": "Les pièces mobiles de l'outil - doigts d'une pince, coulisse ou vérin : des liaisons qui se ferment quand une sortie s'active (GRIP, OUT) et s'ouvrent quand elle se désactive"
 }

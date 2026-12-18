@@ -3062,5 +3062,12 @@
  "Painted parts:": "Lakované díly:",
  "Spray cone:": "Kužel stříkání:",
  "Spray painting simulated: the film the program's gun lays on the parts, its thickness and where it is too thin": "Simulace stříkání: vrstva, kterou pistole programu nanese na díly, její tloušťka a kde je příliš tenká",
- "always": "vždy"
+ "always": "vždy",
+ "Add Joint": "Přidat kloub",
+ "Each row: a joint of a mechanism, its value open and closed. Rows with the same mechanism name move together, when its output comes on (GRIP, OUT on) and off (RELEASE, OUT off).": "Každý řádek: kloub mechanismu, jeho hodnota otevřená a zavřená. Řádky se stejným jménem mechanismu se pohybují spolu, když se jeho výstup zapne (GRIP, OUT zap.) a vypne (RELEASE, OUT vyp.).",
+ "Join the tool's moving parts with joints first (Assembly > Joint): a finger sliding on the gripper's body, the body on the robot's flange.": "Nejprve spoj pohyblivé části nástroje klouby (Sestava > Kloub): prst posuvný na těle chapadla, tělo na přírubě robota.",
+ "Mechanism": "Mechanismus",
+ "Mechanisms": "Mechanismy",
+ "Mechanisms...": "Mechanismy...",
+ "The tool's own moving parts - a gripper's fingers, a slide or cylinder: joints that close when an output comes on (GRIP, OUT) and open when it goes off": "Vlastní pohyblivé části nástroje - prsty chapadla, posuv nebo válec: klouby, které se zavřou, když se zapne výstup (GRIP, OUT), a otevřou, když se vypne"
 }
