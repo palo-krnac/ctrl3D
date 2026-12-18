@@ -267,6 +267,7 @@ struct CurveSettings {
     bool optimiseSpin = true;
     std::string prefix = "C1_";
     std::vector<double> externals;  // the external axes' values the path is made at
+    std::vector<std::array<double, 3>> along;  // the tool's X at each point (else from its neighbours)
 };
 struct CurveAdded {
     int points = 0, steps = 0;
@@ -336,6 +337,19 @@ struct CsvCurve {
 std::optional<CsvCurve> curveFromCsv(const std::string& text, std::string* error = nullptr);
 // A prefix for a new path's points: C1_, C2_... (the first not in the program).
 std::string nextCurvePrefix(const Program& program);
+// A weld's weave: the path swung across itself (in the surface, square to the path) 'amplitude' mm
+// each side, once every 'wavelength' mm along it - zigzag, sine, circle (loops along the path) or
+// triangle (a zigzag that also steps back), 'dwell' points kept at the sides. Positions and normals
+// as for addCurve, resampled.
+struct Weave {
+    std::string pattern = "zigzag";
+    double amplitude = 2.0;
+    double wavelength = 5.0;
+    int pointsPerWave = 8;  // sine and circle
+};
+// 'tangents' gets the path's own direction at each new point (the tool's X along it, not swinging).
+void weavePath(std::vector<std::array<double, 3>>& positions, std::vector<std::array<double, 3>>& normals, const Weave& weave,
+               std::vector<std::array<double, 3>>* tangents = nullptr);
 
 // The robot's reach in its base's XZ plane (A1 at 0, the wrist straight): the outer and inner
 // edges of where the flange (or the tool) can be, mm, as closed polylines.
