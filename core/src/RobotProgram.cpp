@@ -427,6 +427,171 @@ ProgramRun runProgram(const RobotModel& robot, const Program& program, const std
     return run;
 }
 
+Transform surfacePose(const std::array<double, 3>& p, const std::array<double, 3>& n, const std::array<double, 3>& along, double lead, double work, double spin) {
+    const auto norm = [](std::array<double, 3> v) {
+        const double l = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+        if (l > 1e-12) {
+            for (double& x : v) x /= l;
+        }
+        return v;
+    };
+    const auto z = norm({-n[0], -n[1], -n[2]});
+    std::array<double, 3> x = along;
+    const double d = x[0] * z[0] + x[1] * z[1] + x[2] * z[2];
+    for (int k = 0; k < 3; ++k) x[k] -= d * z[k];
+    if (std::sqrt(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]) < 1e-9) {
+        // No direction along: any square to Z.
+        x = std::fabs(z[0]) < 0.9 ? std::array<double, 3>{1, 0, 0} : std::array<double, 3>{0, 1, 0};
+        const double e = x[0] * z[0] + x[1] * z[1] + x[2] * z[2];
+        for (int k = 0; k < 3; ++k) x[k] -= e * z[k];
+    }
+    x = norm(x);
+    const std::array<double, 3> y{z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]};
+    Transform t;
+    t.m = {x[0], y[0], z[0], p[0], x[1], y[1], z[1], p[1], x[2], y[2], z[2], p[2]};
+    return t * Transform::rotation(0, 1, 0, lead * kDeg) * Transform::rotation(1, 0, 0, work * kDeg) * Transform::rotation(0, 0, 1, spin * kDeg);
+}
+
+std::string nextCurvePrefix(const Program& program) {
+    for (int k = 1;; ++k) {
+        const std::string prefix = "C" + std::to_string(k) + "_";
+        bool used = false;
+        for (const auto& pt : program.points) used = used || pt.name.rfind(prefix, 0) == 0;
+        if (!used) return prefix;
+    }
+}
+
+CurveAdded addCurve(const RobotModel& robot, Program& program, const std::vector<std::array<double, 3>>& positions,
+                    const std::vector<std::array<double, 3>>& normals, const std::vector<double>& seed, const CurveSettings& s) {
+    CurveAdded out;
+    if (positions.empty()) {
+        out.problems.push_back("the path has no points");
+        return out;
+    }
+    const auto offset = [&](const Transform& t, double d) {
+        Transform o = t;
+        for (int k = 0; k < 3; ++k) o.m[static_cast<std::size_t>(k * 4 + 3)] -= t.m[static_cast<std::size_t>(k * 4 + 2)] * d;
+        return o;
+    };
+    // The points' axes for a turn about the tool's Z, each from the one before; the least
+    // manipulability along them.
+    struct Solution {
+        bool ok = false;
+        std::vector<ProgramPoint> points;
+        double worst = 0.0;
+        std::string problem;
+        std::size_t poses = 0;
+    };
+    const auto solve = [&](double spin) {
+        Solution sol;
+        std::vector<Transform> poses;
+        for (std::size_t i = 0; i < positions.size(); ++i) {
+            const auto& a = positions[i == 0 ? 0 : i - 1];
+            const auto& b = positions[i + 1 < positions.size() ? i + 1 : i];
+            std::array<double, 3> along{b[0] - a[0], b[1] - a[1], b[2] - a[2]};
+            if (positions.size() == 1) along = {0, 0, 0};
+            poses.push_back(offset(surfacePose(positions[i], i < normals.size() ? normals[i] : std::array<double, 3>{0, 0, 1}, along, s.lead, s.work, spin), s.standoff));
+        }
+        sol.poses = poses.size();
+        std::vector<std::pair<std::string, Transform>> wanted;
+        if (s.approach > 0) wanted.push_back({s.prefix + "UP", offset(poses.front(), s.approach)});
+        for (std::size_t i = 0; i < poses.size(); ++i) wanted.push_back({s.prefix + std::to_string(i + 1), poses[i]});
+        if (s.approach > 0) wanted.push_back({s.prefix + "OUT", offset(poses.back(), s.approach)});
+        std::vector<double> q = seed;
+        q.resize(robot.axes().size(), 0.0);
+        sol.worst = 1e300;
+        for (const auto& [name, pose] : wanted) {
+            IkResult ik = inverse(robot, pose, q, program.tool);
+            // A big turn from the last point (a corner): there in steps, each solved from the one before.
+            for (int parts = 2; !ik.reached && parts <= 32; parts *= 2) {
+                const Transform from = flangePose(robot, q) * program.tool;
+                const auto q0 = quaternionOf(from), q1 = quaternionOf(pose);
+                std::vector<double> step = q;
+                bool ok = true;
+                for (int k = 1; k <= parts && ok; ++k) {
+                    const double f = static_cast<double>(k) / parts;
+                    const std::array<double, 3> p{from.m[3] + f * (pose.m[3] - from.m[3]), from.m[7] + f * (pose.m[7] - from.m[7]), from.m[11] + f * (pose.m[11] - from.m[11])};
+                    const IkResult part = inverse(robot, fromQuaternion(slerp(q0, q1, f), p), step, program.tool);
+                    ok = part.reached;
+                    if (ok) step = part.axes;
+                    if (k == parts) ik = part;
+                }
+            }
+            if (!ik.reached) {
+                sol.problem = name + ": out of the robot's reach (" + fixed(ik.positionError, 1) + " mm, " + fixed(ik.angleError, 1) + " degrees off)";
+                return sol;
+            }
+            // Its wrist must not turn round between neighbouring points (a flip on the way).
+            double jump = 0.0;
+            for (std::size_t k = 0; k < q.size() && !sol.points.empty(); ++k) jump = std::max(jump, std::fabs(ik.axes[k] - q[k]));
+            q = ik.axes;
+            sol.worst = std::min(sol.worst, manipulability(robot, q, program.tool) / (1.0 + std::max(0.0, jump - 45.0) / 10.0));
+            sol.points.push_back({name, q});
+        }
+        sol.ok = true;
+        return sol;
+    };
+    Solution best = solve(s.spin);
+    out.spin = s.spin;
+    if (s.optimiseSpin) {
+        for (int k = 1; k < 12; ++k) {
+            const double spin = s.spin + 30.0 * k;
+            Solution other = solve(spin);
+            if (other.ok && (!best.ok || other.worst > best.worst * 1.05)) {
+                best = std::move(other);
+                out.spin = std::fmod(spin, 360.0);
+            }
+        }
+    }
+    if (!best.ok) {
+        out.problems.push_back(best.problem);
+        return out;
+    }
+    out.manipulability = best.worst;
+    std::vector<ProgramPoint>& points = best.points;
+    const std::size_t poseCount = best.poses;
+    for (auto& p : points) {
+        bool replaced = false;
+        for (auto& existing : program.points) {
+            if (existing.name == p.name) {
+                existing.axes = p.axes;
+                replaced = true;
+            }
+        }
+        if (!replaced) program.points.push_back(p);
+        ++out.points;
+    }
+    std::size_t i = 0;
+    if (s.approach > 0) {
+        ProgramStep st;
+        st.type = StepType::PTP;
+        st.point = points[i++].name;
+        st.speed = s.approachSpeed;
+        st.comment = "path " + s.prefix.substr(0, s.prefix.size() - 1) + ": approach";
+        program.steps.push_back(st);
+        ++out.steps;
+    }
+    for (std::size_t k = 0; k < poseCount; ++k) {
+        ProgramStep st;
+        st.type = StepType::LIN;
+        st.point = points[i++].name;
+        st.speed = k == 0 ? std::min(s.speed, 250.0) : s.speed;
+        st.blend = k + 1 < poseCount ? s.blend : 0.0;
+        program.steps.push_back(st);
+        ++out.steps;
+    }
+    if (s.approach > 0) {
+        ProgramStep st;
+        st.type = StepType::LIN;
+        st.point = points[i++].name;
+        st.speed = 250.0;
+        st.comment = "retract";
+        program.steps.push_back(st);
+        ++out.steps;
+    }
+    return out;
+}
+
 ReachEnvelope reachEnvelope(const RobotModel& robot, const Transform& tool, int steps) {
     ReachEnvelope out;
     const auto main = robot.axes();
