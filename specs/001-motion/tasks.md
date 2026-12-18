@@ -65,7 +65,7 @@ Inštrukcie programu:
 Ciele:
 - [x] Ciele v kĺboch (osi)
 - [x] Ciele na povrchu (klik na plochu: normála, v kúte os kúta), priblíženie a odsun
-- [ ] Karteziánske ciele v rámci (base / work object)
+- [x] Karteziánske ciele v rámci (base / work object)
 - [x] Konfigurácia ramena (flip / up / top, KUKA S a T, ABB cf, FANUC config) zvoliteľná pri cieli
 
 Projekty výroby:

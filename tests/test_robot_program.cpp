@@ -983,3 +983,34 @@ TEST_CASE("arm configurations: front or back, elbow up or down, wrist flipped or
     const bool back = std::find(seen.begin(), seen.end(), want) != seen.end();
     CHECK(inverseIn(r, target, home, want, tool).has_value() == back);
 }
+
+TEST_CASE("Cartesian points: kept with their frame and pose, solved again when the frame moves") {
+    const RobotModel r = kr6();
+    Program p;
+    p.tool = Transform::translation(0, 0, 100);
+    p.bases.push_back({"Jig", Transform::translation(500, 0, 300)});
+    ProgramPoint pt;
+    pt.name = "P1";
+    pt.cartesian = true;
+    pt.frame = "Jig";
+    pt.pose = fromRpy(0, 0, 0, 0, 180, 0);
+    pt.axes = {0, -90, 90, 0, 90, 0};
+    p.points.push_back(pt);
+    CHECK(solveFramedPoints(r, p).empty());
+    auto at = flangePose(r, p.points[0].axes) * p.tool;
+    CHECK(at.m[3] == Approx(500).margin(0.02));
+    CHECK(at.m[11] == Approx(300).margin(0.02));
+    const auto back = programFromText(programText(p));
+    REQUIRE(back);
+    REQUIRE(back->points.size() == 1);
+    CHECK(back->points[0].cartesian);
+    CHECK(back->points[0].frame == "Jig");
+    CHECK(back->points[0].pose.m[2] == Approx(p.points[0].pose.m[2]).margin(1e-9));
+    p.bases[0].frame = Transform::translation(400, 100, 250);
+    const auto before = armConfig(r, p.points[0].axes);
+    CHECK(solveFramedPoints(r, p).empty());
+    at = flangePose(r, p.points[0].axes) * p.tool;
+    CHECK(at.m[3] == Approx(400).margin(0.02));
+    CHECK(at.m[7] == Approx(100).margin(0.02));
+    CHECK(armConfig(r, p.points[0].axes) == before);  // the same configuration
+}

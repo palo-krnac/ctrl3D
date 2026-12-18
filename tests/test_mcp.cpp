@@ -5164,3 +5164,33 @@ TEST_CASE("robot_target: an arm configuration asked for, every one that reaches 
     CHECK(ls.find("'F U T") != std::string::npos);
     std::filesystem::remove_all(folder);
 }
+
+TEST_CASE("robot_target: Cartesian targets in a work frame follow it when it moves") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_mcp_frames";
+    std::filesystem::remove_all(folder);
+    call(server, "new_assembly", {{"name", "Cell"}});
+    call(server, "place_robot", {{"id", "kuka_kr6_r900_sixx"}, {"folder", (folder / "robots").string()}});
+    call(server, "robot_program", {{"name", "Main"}, {"tool", {0, 0, 100, 0, 0, 0}}, {"bases", {{{"name", "Fixture"}, {"frame", {450, -100, 200, 0, 0, 0}}}}}});
+    // The tool pointing down, 20 mm over the fixture's corner and 50 mm along its X.
+    call(server, "robot_target", {{"name", "Main"}, {"point", "A"}, {"frame", "Fixture"}, {"pose", {0, 0, 20, 0, 180, 0}}});
+    call(server, "robot_target", {{"name", "Main"}, {"point", "B"}, {"frame", "Fixture"}, {"pose", {50, 0, 20, 0, 180, 0}}});
+    json run = call(server, "robot_program", {{"name", "Main"}, {"steps", {{{"type", "PTP"}, {"point", "A"}}, {{"type", "LIN"}, {"point", "B"}, {"base", "Fixture"}}}}});
+    REQUIRE(run["ok"].get<bool>());
+    REQUIRE(run["points"].size() == 2);
+    CHECK(run["points"][0]["frame"] == "Fixture");
+    CHECK(run["points"][0]["pose"][0].get<double>() == Catch::Approx(450).margin(0.05));
+    CHECK(run["points"][0]["pose"][2].get<double>() == Catch::Approx(220).margin(0.05));
+    // The fixture measured again: 30 mm further out, turned 90 degrees about Z.
+    run = call(server, "robot_program", {{"name", "Main"}, {"bases", {{{"name", "Fixture"}, {"frame", {480, -100, 200, 90, 0, 0}}}}}});
+    REQUIRE(run["ok"].get<bool>());
+    CHECK(run["points"][0]["pose"][0].get<double>() == Catch::Approx(480).margin(0.05));
+    CHECK(run["points"][1]["pose"][0].get<double>() == Catch::Approx(480).margin(0.05));   // its X along the robot's Y now
+    CHECK(run["points"][1]["pose"][1].get<double>() == Catch::Approx(-50).margin(0.05));
+    CHECK(run["points"][1]["pose"][2].get<double>() == Catch::Approx(220).margin(0.05));
+    // Out of reach: the points keep their axes, a warning says so.
+    run = call(server, "robot_program", {{"name", "Main"}, {"bases", {{{"name", "Fixture"}, {"frame", {3000, 0, 0, 0, 0, 0}}}}}});
+    CHECK_FALSE(run["ok"].get<bool>());
+    CHECK(run["warnings"].dump().find("out of reach where its work frame is now") != std::string::npos);
+    std::filesystem::remove_all(folder);
+}
