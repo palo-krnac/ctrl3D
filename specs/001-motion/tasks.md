@@ -95,7 +95,7 @@ Externé osi a mechanizmy:
 
 Reálny robot a rozhrania:
 - [x] ROS (rosbridge): sledovanie aj posielanie trajektórie
-- [ ] Ovládače pre priame pripojenie k riadiacim systémom (KUKA RSI / EKI, ABB EGM / RWS, FANUC Stream Motion, URScript cez socket)
+- [x] Ovládače pre priame pripojenie k riadiacim systémom (KUKA RSI, ABB EGM, FANUC Stream Motion, URScript cez socket; EKI a RWS zatiaľ nie; vyskúšané proti simulovaným riadeniam)
 - [x] API pre AI agentov (MCP); [ ] Python API
 
 Postprocesory (okrem KRL, RAPID, TP):

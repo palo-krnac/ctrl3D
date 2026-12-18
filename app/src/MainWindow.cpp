@@ -759,6 +759,10 @@ QWidget* MainWindow::buildRibbon() {
                    tr("The live link with ROS through rosbridge: the assembly following a robot's /joint_states, publishing its "
                       "own joints, sending a motion study to a joint trajectory controller"),
                    [this] { rosLink(); });
+    assemblyAction("robot-link", "robot-link", tr("Controller Link"),
+                   tr("The live link with a real robot's controller - KUKA RSI, ABB EGM, FANUC Stream Motion, Universal Robots: "
+                      "the assembly following the robot, a robot program run on it at reduced speed"),
+                   [this] { robotLink(); });
     assemblyAction("motion-study", "motion-study", tr("Motion Study"),
                    tr("The assembly moving over time: its joints driven by a drive train's move (a load's travel, a shaft's "
                       "turning) or through its poses; play, step and scrub it, check collisions frame by frame, film it as a video "

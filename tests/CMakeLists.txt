@@ -36,6 +36,7 @@ add_executable(ctrl3d_tests
   test_robot.cpp
   test_urdf.cpp
   test_robot_program.cpp
+  test_robot_drivers.cpp
   test_curve.cpp
   test_piping.cpp
   test_weldment.cpp
