@@ -178,6 +178,7 @@ private:
     void motionModel();
     void sensorsDialog();
     void driveSizing();
+    void motionStudy();
     void layoutDrawing();
     void hydraulicSchematic();
     void pipeRack();

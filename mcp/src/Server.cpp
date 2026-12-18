@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <algorithm>
 #include <fstream>
+#include <filesystem>
 #include <array>
 #include <functional>
 #include <istream>
@@ -20,6 +21,7 @@
 #include "ctrl3d/core/Document.h"
 #include "ctrl3d/core/History.h"
 #include "ctrl3d/core/Motion.h"
+#include "ctrl3d/core/MotionStudy.h"
 #include "ctrl3d/core/Piping.h"
 #include "ctrl3d/core/Toolbox.h"
 #include "ctrl3d/geom/AssemblyModel.h"
@@ -37,6 +39,7 @@
 #include "ctrl3d/io/PipeRouteFiles.h"
 #include "ctrl3d/io/Xlsx.h"
 #include "ctrl3d/view/PathTracer.h"
+#include "ctrl3d/view/Video.h"
 
 namespace ctrl3d::mcp {
 namespace {
@@ -384,6 +387,100 @@ struct Server::Impl {
     }
 
     // Rebuilds the solid from the feature tree and describes the result.
+    // A study from a tool's arguments: the one kept under 'name', changed by what is given.
+    core::study::Study studyFrom(const json& args) {
+        namespace st = core::study;
+        st::Study s;
+        s.name = args.value("name", std::string("Study"));
+        const auto kept = document.properties().find(std::string(st::kStudyProperty) + s.name);
+        if (kept != document.properties().end()) {
+            if (auto found = st::studyFromText(kept->second)) s = *found;
+        }
+        if (args.value("poses", false)) s.drive.clear();
+        s.drive = args.value("drive", s.drive);
+        s.fps = args.value("fps", s.fps);
+        if (args.contains("profile")) {
+            const json& p = args["profile"];
+            auto& m = s.profile;
+            m.element = p.value("element", m.element);
+            m.distance = p.value("distance", m.distance);
+            m.speed = p.value("speed", m.speed);
+            m.accel = p.value("accel", m.accel);
+            m.ramp = p.value("ramp", m.ramp);
+            m.jerk = p.value("jerk", m.jerk);
+            m.dwell = p.value("dwell", m.dwell);
+            m.back = p.value("back", m.back);
+            m.cycles = p.value("cycles", m.cycles);
+            m.run = p.value("run", m.run);
+        }
+        if (args.contains("bindings")) {
+            s.bindings.clear();
+            for (const json& b : args["bindings"]) {
+                st::Binding bind;
+                const json& j = b.value("joint", json());
+                if (j.is_number_integer()) bind.joint = j.get<core::JointId>();
+                else if (j.is_string()) {
+                    for (const core::Joint& each : document.joints()) {
+                        if (each.name == j.get<std::string>()) bind.joint = each.id;
+                    }
+                }
+                if (document.findJoint(bind.joint) == nullptr) throw ToolError("No joint " + j.dump() + " in the assembly");
+                bind.element = b.value("element", std::string());
+                bind.quantity = b.value("quantity", std::string("position"));
+                bind.scale = b.value("scale", 1.0);
+                bind.offset = b.value("offset", 0.0);
+                s.bindings.push_back(bind);
+            }
+        }
+        return s;
+    }
+    core::study::Timeline timelineOf(const core::study::Study& s) {
+        if (s.drive.empty()) return core::study::posesTimeline(document.joints(), document.poses(), s.fps);
+        for (const auto& m : io::motionModelsOf(document)) {
+            if (m.name == s.drive) return core::study::timeline(s, m);
+        }
+        throw ToolError("No drive train " + s.drive + " in the assembly");
+    }
+    // The pairs of components that run into each other during the motion, and when.
+    json studyCollisions(const core::study::Timeline& line) {
+        const auto built = assemblyBuilder.build(document);
+        geom::CollisionChecker checker;
+        std::vector<core::ComponentId> movers;
+        std::vector<std::vector<core::Component>> placed;
+        for (const auto& f : line.frames) {
+            std::vector<core::Component> now = document.components();
+            core::applyJoints(now, core::study::jointsAt(document.joints(), f));
+            placed.push_back(std::move(now));
+        }
+        for (std::size_t i = 0; i < document.components().size(); ++i) {
+            for (const auto& now : placed) {
+                if (!(now[i].placement == placed.front()[i].placement)) {
+                    movers.push_back(now[i].id);
+                    break;
+                }
+            }
+        }
+        std::map<std::pair<core::ComponentId, core::ComponentId>, std::pair<double, double>> when;
+        if (!movers.empty()) {
+            // What already touches as assembled (a carriage round its rail) is how it is meant to be.
+            const auto rest = checker.check(built.mesh, built.parts, document.components(), document.components(), movers, {});
+            for (std::size_t k = 0; k < placed.size(); ++k) {
+                for (const geom::CollisionPair& p : checker.check(built.mesh, built.parts, document.components(), placed[k], movers, rest)) {
+                    const auto key = std::minmax(p.a, p.b);
+                    auto found = when.find(key);
+                    if (found == when.end()) when[key] = {line.frames[k].t, line.frames[k].t};
+                    else found->second.second = line.frames[k].t;
+                }
+            }
+        }
+        json out = json::array();
+        for (const auto& [pair, span] : when) {
+            const core::Component* a = document.findComponent(pair.first);
+            const core::Component* b = document.findComponent(pair.second);
+            out.push_back({{"a", a ? a->name : std::string()}, {"b", b ? b->name : std::string()}, {"from", span.first}, {"to", span.second}});
+        }
+        return out;
+    }
     json modelJson() {
         if (document.type() == DocumentType::Assembly) {
             const geom::AssemblyResult built = assemblyBuilder.build(document);
@@ -4510,7 +4607,8 @@ struct Server::Impl {
             "safety) and the screw (ISO 3408-5 life, speed and torque, critical speed and buckling of its span). 'direction' x "
             "(default), y (standing up) or z turns it. 'sensors' adds its limit switches and home sensor (inductive M12 on "
             "brackets, a steel flag under the table; -B1 limit-, -B2 home, -B3 limit+) and checks where they switch and that the "
-            "axis stops at 'decel' (m/s2, 5) before its ends. Parts saved into "
+            "axis stops at 'decel' (m/s2, 5) before its ends. 'joints' (true) makes it move: the table on its rails (0 to "
+            "the stroke), what it carries with it, the screw turning (360/lead degrees per mm). Parts saved into "
             "'folder', named '<name>: <part>', those moving with the table marked ' [moving]'. 'plan_only' lays nothing. Undoable.",
             objectSchema({{"name", {{"type", "string"}}},
                           {"size", {{"type", "integer"}}},
@@ -4532,6 +4630,7 @@ struct Server::Impl {
                           {"direction", {{"type", "string"}, {"enum", {"x", "y", "z"}}}},
                           {"sensors", {{"type", "boolean"}}},
                           {"decel", {{"type", "number"}}},
+                          {"joints", {{"type", "boolean"}}},
                           {"folder", {{"type", "string"}}},
                           {"plan_only", {{"type", "boolean"}}}}),
             [this](const json& args) {
@@ -4600,7 +4699,17 @@ struct Server::Impl {
                                                                                      "Linear axis " + axis.name))) {
                     throw ToolError("The axis could not be placed");
                 }
+                // Its joints, so that it moves: the table on the rails, what it carries, the screw turning.
+                int jointCount = 0;
+                if (args.value("joints", true)) {
+                    auto joints = document.joints();
+                    const auto added = io::linearAxisJoints(document, axis.name);
+                    jointCount = static_cast<int>(added.size());
+                    joints.insert(joints.end(), added.begin(), added.end());
+                    if (!added.empty()) history.execute(document, std::make_unique<core::SetJointsCommand>(std::move(joints), "Axis joints " + axis.name));
+                }
                 json out = report(made->plan);
+                out["joints"] = jointCount;
                 out["name"] = axis.name;
                 out["partsSaved"] = made->parts;
                 out["model"] = modelJson();
@@ -4770,6 +4879,119 @@ struct Server::Impl {
                     out["csv"] = args["csv"];
                 }
                 return out;
+            });
+        add("motion_study",
+            "A motion study of the open assembly: its joints driven over time by a drive train's move ('drive', a kept one; "
+            "'profile' as for motion_sizing: element, distance, speed, accel, ramp, jerk, dwell, back, cycles, run) through "
+            "'bindings' [{joint (id or name), element (a tag of the drive), quantity ('position': its output's travel in mm or "
+            "degrees, 'angle': its input shaft's turning in degrees), scale (joint units per mm or degree, 1), offset}], or "
+            "through its poses ('poses': true), at 'fps' (30). 'name' (Study) keeps it with 'keep'; with only 'name' the kept one "
+            "is taken. Returns its duration and frames; 'at' (s) the joints and the drive's values then; 'collisions' every "
+            "pair of components that run into each other during it (not those that already touch as assembled), with when "
+            "(from, to) - the whole motion checked frame by "
+            "frame.",
+            objectSchema({{"name", {{"type", "string"}}}, {"drive", {{"type", "string"}}}, {"profile", {{"type", "object"}}},
+                          {"bindings", {{"type", "array"}}}, {"poses", {{"type", "boolean"}}}, {"fps", {{"type", "number"}}},
+                          {"keep", {{"type", "boolean"}}}, {"at", {{"type", "number"}}}, {"collisions", {{"type", "boolean"}}}}),
+            [this](const json& args) {
+                if (document.type() != DocumentType::Assembly) throw ToolError("The open document is not an assembly");
+                const core::study::Study study = studyFrom(args);
+                const core::study::Timeline line = timelineOf(study);
+                if (!line.problems.empty()) throw ToolError(line.problems.front());
+                json out{{"name", study.name}, {"duration", line.duration}, {"frames", line.frames.size()}, {"fps", study.fps},
+                         {"element", line.element}, {"warnings", line.warnings}};
+                if (args.contains("at")) {
+                    const auto& f = line.frames[core::study::frameAt(line, args["at"].get<double>())];
+                    json joints = json::array();
+                    for (const core::Joint& j : core::study::jointsAt(document.joints(), f)) joints.push_back({{"id", j.id}, {"name", j.name}, {"value", j.value}});
+                    out["at"] = {{"t", f.t}, {"joints", joints}, {"position", f.position}, {"speed", f.speed}, {"motorSpeed", f.motorSpeed},
+                                 {"motorTorque", f.motorTorque}, {"diameter", f.diameter}};
+                }
+                if (args.value("collisions", false)) out["collisions"] = studyCollisions(line);
+                if (args.value("keep", false)) {
+                    auto properties = document.properties();
+                    properties[std::string(core::study::kStudyProperty) + study.name] = core::study::studyText(study);
+                    if (!history.execute(document, std::make_unique<core::SetRouteCommand>(document.components(), document.mates(), properties,
+                                                                                         "Study " + study.name))) {
+                        throw ToolError("The study could not be kept");
+                    }
+                    out["kept"] = true;
+                }
+                return out;
+            });
+        add("motion_video",
+            "Films a motion study of the open assembly (one kept under 'name', or given as for motion_study): every frame drawn "
+            "(shaded, with edges) at 'width' x 'height' (1280 x 720), the camera 'fixed' (isometric, the whole motion in view) or "
+            "'orbit' (going round the model by 'orbit' degrees, 90, over the film), written to 'path': .mp4 (H.264), .webm or .gif "
+            "through ffmpeg, or a folder of PNG pictures (frame_00001.png...). 'every' takes every n-th frame (1); 'overlay' (true) "
+            "writes the time and the drive's values (position, speed, motor speed, torque, power) in the picture. Returns the "
+            "frames written.",
+            objectSchema({{"name", {{"type", "string"}}}, {"drive", {{"type", "string"}}}, {"profile", {{"type", "object"}}},
+                          {"bindings", {{"type", "array"}}}, {"poses", {{"type", "boolean"}}}, {"fps", {{"type", "number"}}},
+                          {"path", {{"type", "string"}}}, {"width", {{"type", "integer"}}}, {"height", {{"type", "integer"}}},
+                          {"camera", {{"type", "string"}, {"enum", {"fixed", "orbit"}}}}, {"orbit", {{"type", "number"}}},
+                          {"every", {{"type", "integer"}}}, {"overlay", {{"type", "boolean"}}}}, {"path"}),
+            [this](const json& args) {
+                if (document.type() != DocumentType::Assembly) throw ToolError("The open document is not an assembly");
+                const core::study::Study study = studyFrom(args);
+                const core::study::Timeline line = timelineOf(study);
+                if (!line.problems.empty()) throw ToolError(line.problems.front());
+                const int width = std::clamp(args.value("width", 1280), 16, 7680) & ~1, height = std::clamp(args.value("height", 720), 16, 4320) & ~1;
+                const int every = std::max(1, args.value("every", 1));
+                const std::string path = args["path"].get<std::string>();
+                const std::string ext = std::filesystem::path(path).extension().string();
+                std::unique_ptr<view::FrameSink> sink;
+                if (ext == ".mp4" || ext == ".webm" || ext == ".gif") {
+                    sink = view::ffmpegVideo(path, width, height, study.fps / every);
+                    if (!sink) throw ToolError("ffmpeg is not installed: give a folder for PNG pictures instead");
+                } else {
+                    sink = view::pngSequence(path);
+                }
+                const auto built = assemblyBuilder.build(document);
+                const bool orbit = args.value("camera", std::string("fixed")) == "orbit";
+                const double sweep = args.value("orbit", 90.0);
+                view::Style style;
+                style.background = 0xFFF4F5F7;
+                // The camera fitted to the whole motion: the meshes of its first, middle and last frames together.
+                geom::Mesh span;
+                for (const std::size_t k : {std::size_t(0), line.frames.size() / 2, line.frames.size() - 1}) {
+                    std::vector<core::Component> now = document.components();
+                    core::applyJoints(now, core::study::jointsAt(document.joints(), line.frames[k]));
+                    const auto m = view::posedMesh(built, document.components(), now);
+                    span.positions.insert(span.positions.end(), m.positions.begin(), m.positions.end());
+                }
+                int written = 0;
+                for (std::size_t k = 0; k < line.frames.size(); k += every) {
+                    std::vector<core::Component> now = document.components();
+                    core::applyJoints(now, core::study::jointsAt(document.joints(), line.frames[k]));
+                    const geom::Mesh mesh = view::posedMesh(built, document.components(), now);
+                    const double turn = orbit && line.duration > 0.0 ? sweep * line.frames[k].t / line.duration : 0.0;
+                    const auto cam = view::fitCamera(span, width, height, view::isometricRotation(), turn, 0.1);
+                    auto picture = view::renderPicture(mesh, cam, width, height, style);
+                    if (args.value("overlay", true)) {
+                        const auto& f = line.frames[k];
+                        char a[96], b[96], c[96];
+                        std::snprintf(a, sizeof a, "%s  T %.2f S", study.name.c_str(), f.t);
+                        std::vector<std::string> lines{a};
+                        if (!study.drive.empty()) {
+                            std::snprintf(b, sizeof b, "%s %.1f %s  V %.3f %s", line.element.c_str(), f.position, line.linear ? "MM" : "REV", f.speed,
+                                          line.linear ? "M/S" : "MIN-1");
+                            std::snprintf(c, sizeof c, "MOTOR %.0f MIN-1  %.2f NM  %.2f KW", f.motorSpeed, f.motorTorque, f.motorPower / 1000.0);
+                            lines.push_back(b);
+                            lines.push_back(c);
+                            if (f.diameter > 0.0) {
+                                char d[96];
+                                std::snprintf(d, sizeof d, "D %.1f MM  T %.0f N", f.diameter, f.tension);
+                                lines.push_back(d);
+                            }
+                        }
+                        view::drawText(picture, width, height, width / 60, height / 40, lines, std::max(1, height / 360));
+                    }
+                    if (!sink->add(picture, width, height)) throw ToolError(sink->error());
+                    ++written;
+                }
+                if (!sink->finish()) throw ToolError(sink->error().empty() ? "The video could not be finished" : sink->error());
+                return json{{"path", path}, {"frames", written}, {"duration", line.duration}, {"size", {width, height}}};
             });
         add("motion_schematic",
             "The motion schematic of a motion model kept in the open assembly ('name', else the first) saved to 'path' "

@@ -31,6 +31,7 @@ add_executable(ctrl3d_tests
   test_toolbox.cpp
   test_sensor.cpp
   test_motion_time.cpp
+  test_motion_study.cpp
   test_piping.cpp
   test_weldment.cpp
 )
