@@ -13,6 +13,9 @@
 #include "ctrl3d/view/Video.h"
 
 #ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
 #include <mfapi.h>
 #include <mferror.h>
@@ -223,7 +226,7 @@ public:
         IMFMediaType* in = nullptr;
         bool ok = SUCCEEDED(MFCreateMediaType(&out)) && SUCCEEDED(out->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video)) &&
                   SUCCEEDED(out->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_H264)) &&
-                  SUCCEEDED(out->SetUINT32(MF_MT_AVG_BITRATE, static_cast<UINT32>(std::min(40e6, m_width * m_height * m_fps * 0.15)))) &&
+                  SUCCEEDED(out->SetUINT32(MF_MT_AVG_BITRATE, static_cast<UINT32>((std::min)(40e6, m_width * m_height * m_fps * 0.15)))) &&
                   SUCCEEDED(out->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive)) &&
                   SUCCEEDED(MFSetAttributeSize(out, MF_MT_FRAME_SIZE, m_width, m_height)) &&
                   SUCCEEDED(MFSetAttributeRatio(out, MF_MT_FRAME_RATE, num, den)) &&
