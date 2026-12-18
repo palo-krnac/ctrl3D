@@ -221,4 +221,49 @@ std::string pointCloudPly(const CameraImage& image, int step) {
     return out.str();
 }
 
+CameraView paintView(const geom::PaintResult& paint) {
+    std::array<double, 3> lo{1e300, 1e300, 1e300}, hi{-1e300, -1e300, -1e300};
+    for (std::size_t i = 0; i + 2 < paint.mesh.positions.size(); i += 3) {
+        for (std::size_t k = 0; k < 3; ++k) {
+            lo[k] = std::min(lo[k], static_cast<double>(paint.mesh.positions[i + k]));
+            hi[k] = std::max(hi[k], static_cast<double>(paint.mesh.positions[i + k]));
+        }
+    }
+    if (lo[0] > hi[0]) lo = hi = {0, 0, 0};
+    const std::array<double, 3> centre{(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2};
+    const double size = std::max({hi[0] - lo[0], hi[2] - lo[2], 100.0});
+    CameraView v;
+    v.target = centre;
+    v.eye = {centre[0] + 0.1 * size, centre[1] + 1.3 * size, centre[2] + 0.5 * size};
+    v.up = {0, 1, 0};
+    v.fieldOfView = 45.0;
+    v.width = 960, v.height = 720;
+    v.farthest = 20 * size + 5000;
+    return v;
+}
+
+CameraImage paintPicture(const geom::AssemblyResult& built, const geom::PaintResult& paint, const std::vector<core::ComponentId>& painted,
+                         const std::vector<core::ComponentId>& leaveOut, const std::optional<CameraView>& view) {
+    geom::Mesh mesh;
+    mesh.positions = built.mesh.positions;
+    std::uint32_t faces = 0;
+    for (const auto f : built.mesh.triangleFace) faces = std::max(faces, f + 1);
+    mesh.faceColor = built.mesh.faceColor;
+    mesh.faceColor.resize(faces, 0);
+    for (const auto& part : built.parts) {
+        if (std::find(painted.begin(), painted.end(), part.component) != painted.end()) continue;
+        if (std::find(leaveOut.begin(), leaveOut.end(), part.component) != leaveOut.end()) continue;
+        for (std::size_t t = part.firstTriangle; t < part.firstTriangle + part.triangles; ++t) {
+            for (std::size_t k = 0; k < 3; ++k) mesh.indices.push_back(built.mesh.indices[3 * t + k]);
+            mesh.triangleFace.push_back(t < built.mesh.triangleFace.size() ? built.mesh.triangleFace[t] : 0);
+        }
+    }
+    const auto first = static_cast<std::uint32_t>(mesh.positions.size() / 3);
+    mesh.positions.insert(mesh.positions.end(), paint.mesh.positions.begin(), paint.mesh.positions.end());
+    for (const auto i : paint.mesh.indices) mesh.indices.push_back(first + i);
+    for (const auto f : paint.mesh.triangleFace) mesh.triangleFace.push_back(faces + f);
+    mesh.faceColor.insert(mesh.faceColor.end(), paint.mesh.faceColor.begin(), paint.mesh.faceColor.end());
+    return renderCamera(mesh, {}, view ? *view : paintView(paint));
+}
+
 }  // namespace ctrl3d::view
