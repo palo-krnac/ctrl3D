@@ -90,9 +90,11 @@ Reálny robot a rozhrania:
 - [x] API pre AI agentov (MCP); [ ] Python API
 
 Postprocesory (okrem KRL, RAPID, TP):
-- [ ] Universal Robots (URScript), Yaskawa (INFORM), Stäubli (VAL3), Kawasaki (AS), Denso, Epson (SPEL+), Comau (PDL2), Nachi, Mitsubishi (MELFA), Doosan, G-kód
+- [x] Universal Robots (URScript), Yaskawa (INFORM), Stäubli (VAL3), Kawasaki (AS)
+- [ ] Denso, Epson (SPEL+), Comau (PDL2), Nachi, Mitsubishi (MELFA), Doosan, G-kód
 - [x] ROS: import URDF/xacro, export balíka ROS 2 (URDF, meshe, launch), živé prepojenie cez rosbridge
-- [ ] Universal Robots (s ich podmienkami pre grafiku)
+- [x] Universal Robots (9, s ich podmienkami pre grafiku a copyrightom), Yaskawa (12), Stäubli (12), Kawasaki (7, kinematika; tvary kreslí ctrl3D, CAD dáta Kawasaki sa nesmú šíriť)
+- [ ] Delta roboty (paralelná kinematika: ABB IRB 360 FlexPicker, FANUC M-1iA / M-3iA, KUKA KR DELTA, Yaskawa MPP3): analytická priama a inverzná kinematika, ramená a tyče kreslené podľa polohy platformy, pick-and-place z dopravníka
 
 ## 9. Popri tom
 - [ ] Ozubenia (R10)

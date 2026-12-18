@@ -2835,5 +2835,9 @@
  "Where the program goes": "Hová kerül a program",
  "Write Program...": "Program kiírása...",
  "output=value, e.g. 3=1": "kimenet=érték, pl. 3=1",
- "Reach %1 mm from the first axis; the dot: the tool now": "Elérés %1 mm az első tengelytől; a pont: a szerszám most"
+ "Reach %1 mm from the first axis; the dot: the tool now": "Elérés %1 mm az első tengelytől; a pont: a szerszám most",
+ "Kawasaki AS (.as)": "Kawasaki AS (.as)",
+ "Universal Robots URScript (.script)": "Universal Robots URScript (.script)",
+ "Yaskawa INFORM (.JBI)": "Yaskawa INFORM (.JBI)",
+ "Staubli VAL3 (application)": "Staubli VAL3 (alkalmazás)"
 }

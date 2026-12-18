@@ -24,7 +24,7 @@ void printUsage(std::ostream& out) {
         << "  ctrl3d-cli mcp        Run the MCP server on stdin/stdout (for AI agents)\n"
         << "  ctrl3d-cli simplify-stl <in.stl> <out.stl> <triangles>\n"
         << "                        Simplify a mesh to about that many triangles, keeping its colours\n"
-        << "  ctrl3d-cli urdf <file.urdf|.xacro> <robot folder> [name:=value...] [--packages <folder>]\n"
+        << "  ctrl3d-cli urdf <file.urdf|.xacro> <robot folder> [name:=value...] [--packages <folder>] [--triangles <n>]\n"
         << "                        Turn a ROS robot description into a ctrl3D robot (folder '-': print the URDF)\n"
         << "  ctrl3d-cli --version  Print the version\n";
 }
@@ -62,6 +62,8 @@ int main(int argc, char* argv[]) {
             const std::string a = argv[i];
             if (a == "--packages" && i + 1 < argc) {
                 options.packageFolders.push_back(argv[++i]);
+            } else if (a == "--triangles" && i + 1 < argc) {
+                options.maxTriangles = static_cast<std::size_t>(std::atol(argv[++i]));
             } else if (const auto eq = a.find(":="); eq != std::string::npos) {
                 options.args[a.substr(0, eq)] = a.substr(eq + 2);
             }

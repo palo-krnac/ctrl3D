@@ -1,6 +1,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <random>
@@ -30,7 +31,11 @@ RobotModel kr6() {
 
 TEST_CASE("the robot library: every robot reads, six axes each") {
     const auto all = io::robotLibrary(library());
-    CHECK(all.size() >= 30);
+    CHECK(all.size() >= 70);
+    for (const char* maker : {"Universal Robots", "Yaskawa", "Staubli", "Kawasaki"}) {
+        INFO(maker);
+        CHECK(std::count_if(all.begin(), all.end(), [&](const io::RobotEntry& e) { return e.maker == maker; }) >= 7);
+    }
     int kuka = 0, abb = 0, fanuc = 0;
     for (const auto& e : all) {
         kuka += e.maker == "KUKA", abb += e.maker == "ABB", fanuc += e.maker == "FANUC";
