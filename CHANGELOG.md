@@ -5,6 +5,12 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Dráhy robota na modeli (okno Program robota: Na ploche..., Dráha...; MCP `robot_target`, `robot_curve`):
+  - Body sa klikajú priamo na model. Medzi dvoma bodmi na jednej hrane ide dráha po hrane, aj po zakrivenej; inak rovno. Body sa rozložia rovnomerne a rohy ostanú.
+  - Nástroj je kolmo na plochu. V kúte (kútový zvar) ide po osi kúta, na vonkajšej hrane medzi plochami. Plochy, ktoré sa dotýkajú (diel na stole), sa nerátajú, lebo rozhoduje voľný priestor okolo bodu.
+  - Nástroj má os X po dráhe a dá sa nastaviť uhol vedenia (tlačiť / ťahať), pracovný uhol a odstup od plochy.
+  - Pred dráhou a po nej je bod príchodu a odchodu, potom PTP a LIN po dráhe so zaoblením.
+  - Optimalizácia: otočenie nástroja okolo jeho osi sa vyberie tak, aby zápästie bolo čo najďalej od singularity a nepreskakovalo. Body sa hľadajú postupne, cez veľké otočenia v rohoch po krokoch.
 - Knižnica robotov: 73 robotov. Pribudli:
   - Universal Robots (UR3e, UR5e, UR7e, UR10e, UR12e, UR15, UR16e, UR20, UR30): meshe pod podmienkami UR pre grafickú dokumentáciu, ich text a copyright sú pri robotoch aj v okne Robot;
   - Yaskawa Motoman (MotoMINI, GP7 až GP225, AR2010, HC10, HC20) v modrej Motoman;

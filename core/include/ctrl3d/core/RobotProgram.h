@@ -78,6 +78,37 @@ struct ProgramRun {
 // Runs the program from 'start' (the axes where the robot stands), a sample every 'dt' s.
 ProgramRun runProgram(const RobotModel& robot, const Program& program, const std::vector<double>& start, double dt = 0.01);
 
+// A path for the tool (a weld, a bead of glue, an edge to deburr) added to the program: each point
+// of it a program point with the tool's Z into the surface (against the normal), its X along the
+// path, then tilted - 'lead' about the tool's Y (pushing or dragging), 'work' about its X (the work
+// angle), 'spin' about its Z; an approach point 'approach' mm off the first and a retract one off
+// the last; PTP to the approach, LIN along the path. Positions and normals in the robot's base, mm.
+struct CurveSettings {
+    double speed = 100.0;     // mm/s along the path
+    double blend = 0.0;       // mm between its points
+    double approach = 50.0;   // mm off the surface before and after (0: none)
+    double standoff = 0.0;    // mm the tool's point stays off the surface along the path
+    double approachSpeed = 50.0;  // % for the PTP to the approach point
+    double lead = 0.0, work = 0.0, spin = 0.0;  // degrees
+    // The turn about the tool's Z chosen so that the wrist stays farthest from a singularity
+    // ('spin' added to it), as path optimisation does.
+    bool optimiseSpin = true;
+    std::string prefix = "C1_";
+};
+struct CurveAdded {
+    int points = 0, steps = 0;
+    double spin = 0.0;            // the turn about the tool's Z used, degrees
+    double manipulability = 0.0;  // the least along the path (0: at a singularity)
+    std::vector<std::string> problems;
+};
+CurveAdded addCurve(const RobotModel& robot, Program& program, const std::vector<std::array<double, 3>>& positions,
+                    const std::vector<std::array<double, 3>>& normals, const std::vector<double>& seed, const CurveSettings& settings);
+// The tool's pose on a surface: its Z against the normal, X along 'along' (or any), turned as set.
+Transform surfacePose(const std::array<double, 3>& position, const std::array<double, 3>& normal, const std::array<double, 3>& along, double lead = 0.0,
+                      double work = 0.0, double spin = 0.0);
+// A prefix for a new path's points: C1_, C2_... (the first not in the program).
+std::string nextCurvePrefix(const Program& program);
+
 // The robot's reach in its base's XZ plane (A1 at 0, the wrist straight): the outer and inner
 // edges of where the flange (or the tool) can be, mm, as closed polylines.
 struct ReachEnvelope {
