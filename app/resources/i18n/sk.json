@@ -2972,5 +2972,13 @@
  "Place Part": "Položiť diel",
  "Start X Y Z": "Začiatok X Y Z",
  "Where (mm, the assembly's: Y up) and turned how (degrees about X Y Z)": "Kde (mm, v zostave: Y hore) a ako natočený (stupne okolo X Y Z)",
- "by": "o"
+ "by": "o",
+ "%1, %2, %3": "%1, %2, %3",
+ "<b>Not reached in that configuration</b>: the robot stays.": "<b>V tejto konfigurácii nedosiahne</b>: robot ostáva.",
+ "Configuration:": "Konfigurácia:",
+ "The arm's configuration (KUKA Status, ABB cfx, FANUC config): the same tool pose with the arm turned to the back, the elbow down or the wrist flipped. Pick one to move the robot to it.": "Konfigurácia ramena (KUKA Status, ABB cfx, FANUC config): tá istá poloha nástroja s ramenom otočeným dozadu, lakťom dole alebo preklopeným zápästím. Výberom sa robot do nej presunie.",
+ "elbow down": "lakeť dole",
+ "elbow up": "lakeť hore",
+ "wrist flipped": "zápästie preklopené",
+ "wrist not flipped": "zápästie nepreklopené"
 }

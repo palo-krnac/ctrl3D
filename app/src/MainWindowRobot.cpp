@@ -152,6 +152,21 @@ void MainWindow::robotJog(const QString& wanted) {
     }
     poseGrid->addWidget(new QLabel(tr("Step:"), poseBox), 6, 0);
     poseGrid->addWidget(step, 6, 1);
+    // The arm's configuration: the same tool pose reached another way.
+    auto* configuration = new QComboBox(poseBox);
+    configuration->setToolTip(tr("The arm's configuration (KUKA Status, ABB cfx, FANUC config): the same tool pose with the arm "
+                                 "turned to the back, the elbow down or the wrist flipped. Pick one to move the robot to it."));
+    for (int k = 0; k < 8; ++k) {
+        rb::ArmConfig c;
+        c.front = !(k & 4);
+        c.elbowUp = !(k & 2);
+        c.flip = k & 1;
+        configuration->addItem(tr("%1, %2, %3").arg(c.front ? tr("Front") : tr("Back"), c.elbowUp ? tr("elbow up") : tr("elbow down"),
+                                                    c.flip ? tr("wrist flipped") : tr("wrist not flipped")),
+                               k);
+    }
+    poseGrid->addWidget(new QLabel(tr("Configuration:"), poseBox), 7, 0);
+    poseGrid->addWidget(configuration, 7, 1, 1, 3);
     auto* status = new QLabel(dialog);
     status->setWordWrap(true);
     layout->addWidget(status);
@@ -210,6 +225,12 @@ void MainWindow::robotJog(const QString& wanted) {
         const auto abc = rb::toRpy(tcp);
         const double values[6] = {tcp.m[3], tcp.m[7], tcp.m[11], abc[2], abc[1], abc[0]};
         for (int k = 0; k < 6; ++k) pose[k]->setValue(values[k]);
+        const bool arm = !state->robot->delta && state->robot->axes().size() >= 6;
+        configuration->setEnabled(arm);
+        if (arm) {
+            const rb::ArmConfig c = rb::armConfig(*state->robot, state->axes);
+            configuration->setCurrentIndex((c.front ? 0 : 4) + (c.elbowUp ? 0 : 2) + (c.flip ? 1 : 0));
+        }
         const double m = rb::manipulability(*state->robot, state->axes, state->placed.tool);
         status->setText(m < 0.01 ? tr("<b>Near a singularity</b>: the axes turn fast for small moves of the tool.") : QString());
         state->quiet = false;
@@ -301,6 +322,22 @@ void MainWindow::robotJog(const QString& wanted) {
             show(false);
         });
     }
+    connect(configuration, &QComboBox::activated, dialog, [=](int index) {
+        if (state->quiet || !state->robot) return;
+        rb::ArmConfig want;
+        want.front = !(index & 4);
+        want.elbowUp = !(index & 2);
+        want.flip = index & 1;
+        const auto target = rb::flangePose(*state->robot, state->axes) * state->placed.tool;
+        const auto ik = rb::inverseIn(*state->robot, target, state->axes, want, state->placed.tool);
+        if (!ik) {
+            show(false);
+            status->setText(tr("<b>Not reached in that configuration</b>: the robot stays."));
+            return;
+        }
+        state->axes = ik->axes;
+        show(true);
+    });
     connect(which, &QComboBox::currentIndexChanged, dialog, load);
     connect(home, &QPushButton::clicked, dialog, [=] {
         std::fill(state->axes.begin(), state->axes.end(), 0.0);

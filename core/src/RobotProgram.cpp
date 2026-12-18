@@ -1622,6 +1622,23 @@ std::vector<double> axesOf(const RobotModel& robot, const ProgramPoint& pt) {
     return a;
 }
 
+// KUKA's Status and Turn of a pose: S bit 0 the wrist behind axis 1, bit 1 the elbow up, bit 2 axis 5 negative; T bit k axis k+1 negative.
+std::string kukaStatusTurn(const RobotModel& robot, const std::vector<double>& a) {
+    if (robot.delta || a.size() < 6) return "";
+    const ArmConfig c = armConfig(robot, a);
+    const int status = (c.front ? 0 : 1) | (c.elbowUp ? 2 : 0) | (c.flip ? 4 : 0);
+    int turn = 0;
+    for (std::size_t k = 0; k < 6; ++k) turn |= a[k] < 0 ? (1 << k) : 0;
+    return ",S " + std::to_string(status) + ",T " + std::to_string(turn);
+}
+
+// ABB's cfx: 4 the wrist behind axis 1, 2 the elbow down, 1 axis 5 negative.
+int cfx(const RobotModel& robot, const std::vector<double>& a) {
+    if (robot.delta || a.size() < 6) return 0;
+    const ArmConfig c = armConfig(robot, a);
+    return (c.front ? 0 : 4) + (c.elbowUp ? 0 : 2) + (c.flip ? 1 : 0);
+}
+
 }  // namespace
 
 ControllerFiles krlProgram(const RobotModel& robot, const Program& p) {
@@ -1646,7 +1663,9 @@ ControllerFiles krlProgram(const RobotModel& robot, const Program& p) {
     for (const auto& n : lin) {
         const ProgramPoint* pt = p.find(n);
         if (!pt) continue;
-        dat << "DECL E6POS XL" << identifier(n, "P") << "={" << abc(p.pointBase(n).inverse() * flangePose(robot, axesOf(robot, *pt)) * p.pointTool(n)) << externalText(robot, *pt, ",E%d %.3f") << "}\n";
+        const auto a = axesOf(robot, *pt);
+        dat << "DECL E6POS XL" << identifier(n, "P") << "={" << abc(p.pointBase(n).inverse() * flangePose(robot, a) * p.pointTool(n)) << kukaStatusTurn(robot, a)
+            << externalText(robot, *pt, ",E%d %.3f") << "}\n";
     }
     dat << "ENDDAT\n";
     const Transform* toolNow = &p.tool;
@@ -1755,7 +1774,7 @@ ControllerFiles rapidProgram(const RobotModel& robot, const Program& p, bool ent
         std::string extax;
         for (std::size_t k = 0; k < 6; ++k) extax += (k ? "," : "") + (k < used ? fixed(pt->axes[robot.axes().size() + k]) : std::string("9E9"));
         mod << "    LOCAL CONST robtarget p" << identifier(n, "P") << " := [" << xyz(t) << "," << quat(t) << ",[" << quadrant(0) << "," << quadrant(3) << ","
-            << quadrant(5) << ",0],[" << extax << "]];\n";
+            << quadrant(5) << "," << cfx(robot, a) << "],[" << extax << "]];\n";
     }
     std::ostringstream body;
     for (std::size_t i = 0; i < p.steps.size(); ++i) {
@@ -1856,8 +1875,9 @@ ControllerFiles tpProgram(const RobotModel& robot, const Program& p, double j23)
             }
         }
         const auto a = pt ? axesOf(robot, *pt) : std::vector<double>(6, 0.0);
-        const bool flip = a.size() > 4 && a[4] < 0;
-        pos << "P[" << k << ":\"" << n << "\"]{\n   GP1:\n\tUF : 0, UT : " << ut << ",\t\tCONFIG : '" << (flip ? "F" : "N") << " U T, 0, 0, 0',\n"
+        const ArmConfig cf = armConfig(robot, a);
+        pos << "P[" << k << ":\"" << n << "\"]{\n   GP1:\n\tUF : 0, UT : " << ut << ",\t\tCONFIG : '" << (cf.flip ? "F" : "N") << " " << (cf.elbowUp ? "U" : "D") << " "
+            << (cf.front ? "T" : "B") << ", 0, 0, 0',\n"
             << "\tX = " << fixed(t.m[3]) << "  mm,\tY = " << fixed(t.m[7]) << "  mm,\tZ = " << fixed(t.m[11]) << "  mm,\n"
             << "\tW = " << fixed(wpr[0]) << " deg,\tP = " << fixed(wpr[1]) << " deg,\tR = " << fixed(wpr[2]) << " deg\n};\n";
         return k;
