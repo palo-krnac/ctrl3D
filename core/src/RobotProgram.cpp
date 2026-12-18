@@ -3,6 +3,7 @@
 #include "ctrl3d/core/RobotProgram.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -363,6 +364,209 @@ CurveAdded addPointWork(const RobotModel& robot, Program& program, std::vector<s
     program.steps.insert(program.steps.end(), steps.begin(), steps.end());
     out.points = static_cast<int>(points.size());
     out.steps = static_cast<int>(steps.size());
+    return out;
+}
+
+std::vector<GcodeMove> parseGcode(const std::string& text, std::string* error, double arcPiece) {
+    std::vector<GcodeMove> out;
+    std::array<double, 3> at{0, 0, 0};
+    double feed = 0.0, unit = 1.0, e = 0.0;
+    bool absolute = true, absoluteE = true, spindle = false, any = false;
+    int motion = 0;
+    std::istringstream in(text);
+    int lineNo = 0;
+    for (std::string line; std::getline(in, line);) {
+        ++lineNo;
+        // Comments: ( ... ) and ; to the end.
+        std::string t;
+        int depth = 0;
+        for (const char ch : line) {
+            if (ch == ';') break;
+            if (ch == '(') ++depth;
+            else if (ch == ')') depth = std::max(0, depth - 1);
+            else if (depth == 0) t += static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+        }
+        std::map<char, double> w;
+        std::vector<int> g, m;
+        for (std::size_t i = 0; i < t.size();) {
+            const char c = t[i];
+            if (!std::isalpha(static_cast<unsigned char>(c))) {
+                ++i;
+                continue;
+            }
+            char* end = nullptr;
+            const double v = std::strtod(t.c_str() + i + 1, &end);
+            if (end == t.c_str() + i + 1) {
+                ++i;
+                continue;
+            }
+            if (c == 'G') g.push_back(static_cast<int>(std::lround(v * 10)));
+            else if (c == 'M') m.push_back(static_cast<int>(v));
+            else w[c] = v;
+            i = static_cast<std::size_t>(end - t.c_str());
+        }
+        for (const int k : g) {
+            if (k == 0 || k == 10 || k == 20 || k == 30) motion = k / 10;
+            else if (k == 900) absolute = true;
+            else if (k == 910) absolute = false;
+            else if (k == 200) unit = 25.4;
+            else if (k == 210) unit = 1.0;
+            else if (k == 920 && w.count('E')) e = w['E'];
+        }
+        for (const int k : m) {
+            if (k == 3 || k == 4) spindle = true;
+            else if (k == 5) spindle = false;
+            else if (k == 82) absoluteE = true;
+            else if (k == 83) absoluteE = false;
+        }
+        if (w.count('F')) feed = w['F'] * unit / 60.0;
+        const bool moves = w.count('X') || w.count('Y') || w.count('Z');
+        if (!moves || std::find(g.begin(), g.end(), 920) != g.end()) {
+            if (w.count('E') && std::find(g.begin(), g.end(), 920) == g.end()) e = absoluteE ? w['E'] : e + w['E'];
+            continue;
+        }
+        std::array<double, 3> to = at;
+        const char axes[3] = {'X', 'Y', 'Z'};
+        for (int k = 0; k < 3; ++k) {
+            if (!w.count(axes[k])) continue;
+            to[static_cast<std::size_t>(k)] = absolute ? w[axes[k]] * unit : at[static_cast<std::size_t>(k)] + w[axes[k]] * unit;
+        }
+        bool extrude = false;
+        if (w.count('E')) {
+            const double next = absoluteE ? w['E'] : e + w['E'];
+            extrude = next > e + 1e-9;
+            e = next;
+        }
+        const bool working = spindle || extrude;
+        if (motion == 2 || motion == 3) {
+            // An arc in XY round I J from the start (or of radius R), Z going straight.
+            double cx, cy;
+            if (w.count('I') || w.count('J')) {
+                cx = at[0] + w['I'] * unit;
+                cy = at[1] + w['J'] * unit;
+            } else if (w.count('R')) {
+                const double r = w['R'] * unit, dx = to[0] - at[0], dy = to[1] - at[1], d = std::hypot(dx, dy);
+                if (d < 1e-9 || d > 2 * std::fabs(r) + 1e-6) {
+                    if (error) *error = "Line " + std::to_string(lineNo) + ": an arc with a radius too small";
+                    return {};
+                }
+                const double h = std::sqrt(std::max(0.0, r * r - d * d / 4)) * ((motion == 2) == (r > 0) ? -1.0 : 1.0);
+                cx = at[0] + dx / 2 - h * dy / d;
+                cy = at[1] + dy / 2 + h * dx / d;
+            } else {
+                if (error) *error = "Line " + std::to_string(lineNo) + ": an arc without I J or R";
+                return {};
+            }
+            const double r = std::hypot(at[0] - cx, at[1] - cy);
+            double a0 = std::atan2(at[1] - cy, at[0] - cx), a1 = std::atan2(to[1] - cy, to[0] - cx);
+            const double twoPi = 2 * 3.14159265358979323846;
+            double sweep = motion == 3 ? a1 - a0 : a0 - a1;
+            while (sweep <= 1e-9) sweep += twoPi;
+            if (std::hypot(to[0] - at[0], to[1] - at[1]) < 1e-9) sweep = twoPi;  // a whole circle
+            const int pieces = std::max(1, static_cast<int>(std::ceil(sweep * r / std::max(0.01, arcPiece))));
+            for (int k = 1; k <= pieces; ++k) {
+                const double f = static_cast<double>(k) / pieces;
+                const double a = a0 + (motion == 3 ? 1.0 : -1.0) * sweep * f;
+                GcodeMove mv;
+                mv.position = k == pieces ? to : std::array<double, 3>{cx + r * std::cos(a), cy + r * std::sin(a), at[2] + (to[2] - at[2]) * f};
+                mv.speed = feed;
+                mv.working = working;
+                out.push_back(mv);
+            }
+        } else {
+            GcodeMove mv;
+            mv.position = to;
+            mv.rapid = motion == 0;
+            mv.speed = motion == 0 ? 0.0 : feed;
+            mv.working = working && motion != 0;
+            out.push_back(mv);
+        }
+        at = to;
+        any = true;
+    }
+    if (!any && error) *error = "No moves in the G-code";
+    return out;
+}
+
+std::string nextGcodePrefix(const Program& program) {
+    for (int n = 1;; ++n) {
+        const std::string prefix = "G" + std::to_string(n) + "_";
+        if (std::none_of(program.points.begin(), program.points.end(), [&](const ProgramPoint& p) { return p.name.rfind(prefix, 0) == 0; })) return prefix;
+    }
+}
+
+CurveAdded addGcode(const RobotModel& robot, Program& program, const std::vector<GcodeMove>& movesIn, const std::vector<double>& seed, const GcodeSettings& s) {
+    CurveAdded out;
+    // Short moves merged (a slicer's tiny segments): kept where the kind of move changes.
+    std::vector<GcodeMove> moves;
+    for (const auto& m : movesIn) {
+        if (!moves.empty() && moves.back().rapid == m.rapid && moves.back().working == m.working && std::fabs(moves.back().speed - m.speed) < 1e-9) {
+            const auto& p = moves.back().position;
+            if (std::sqrt(std::pow(m.position[0] - p[0], 2) + std::pow(m.position[1] - p[1], 2) + std::pow(m.position[2] - p[2], 2)) < s.minimumStep) {
+                moves.back().position = m.position;
+                continue;
+            }
+        }
+        moves.push_back(m);
+    }
+    if (moves.empty()) {
+        out.problems.push_back("no moves");
+        return out;
+    }
+    const Transform frame = frameOf(program, s.frame);
+    // The tool's Z down the frame's Z: turned half round about the frame's X, then by 'spin'.
+    const Transform down = fromRpy(0, 0, 0, 180.0, 0.0, s.spin);
+    const std::size_t n = robot.axes().size();
+    std::vector<double> q(seed.begin(), seed.begin() + static_cast<std::ptrdiff_t>(std::min(seed.size(), n)));
+    q.resize(n, 0.0);
+    bool on = false;
+    out.manipulability = 1e300;
+    for (std::size_t i = 0; i < moves.size(); ++i) {
+        const auto& mv = moves[i];
+        Transform pose = frame * Transform::translation(mv.position[0], mv.position[1], mv.position[2]) * down;
+        const IkResult ik = inverse(robot, pose, q, program.tool);
+        const std::string name = s.prefix + std::to_string(i + 1);
+        if (!ik.reached) {
+            out.problems.push_back(name + ": out of the robot's reach (" + fixed(ik.positionError, 1) + " mm off) - G-code move " + std::to_string(i + 1));
+            return out;
+        }
+        q = ik.axes;
+        out.manipulability = std::min(out.manipulability, manipulability(robot, q, program.tool));
+        std::vector<double> full = q;
+        full.insert(full.end(), s.externals.begin(), s.externals.end());
+        bool replaced = false;
+        for (auto& p : program.points) {
+            if (p.name == name) p.axes = full, replaced = true;
+        }
+        if (!replaced) program.points.push_back({name, full});
+        ++out.points;
+        if (s.output > 0 && mv.working != on) {
+            ProgramStep io;
+            io.type = StepType::Output;
+            io.output = s.output;
+            io.value = mv.working;
+            program.steps.push_back(io);
+            ++out.steps;
+            on = mv.working;
+        }
+        ProgramStep st;
+        st.type = i == 0 ? StepType::PTP : StepType::LIN;
+        st.point = name;
+        st.speed = i == 0 ? 50.0 : (mv.rapid || mv.speed <= 0 ? s.rapidSpeed : mv.speed);
+        st.blend = i + 1 < moves.size() ? s.blend : 0.0;
+        st.base = s.frame;
+        if (i == 0) st.comment = "G-code " + s.prefix.substr(0, s.prefix.size() - 1) + ": " + std::to_string(moves.size()) + " moves";
+        program.steps.push_back(st);
+        ++out.steps;
+    }
+    if (s.output > 0 && on) {
+        ProgramStep io;
+        io.type = StepType::Output;
+        io.output = s.output;
+        io.value = false;
+        program.steps.push_back(io);
+        ++out.steps;
+    }
     return out;
 }
 

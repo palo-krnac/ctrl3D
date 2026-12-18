@@ -3031,5 +3031,14 @@
  "Ticked: the pair is checked for collisions. Untick a gripper's fingers and the part they hold, a dress pack and its robot. A robot with itself: its links among each other.": "Marcado: el par se comprueba por colisiones. Desmarque los dedos de una pinza y la pieza que sujetan, un paquete de cables y su robot. Un robot consigo mismo: sus eslabones entre sí.",
  "Time": "Tiempo",
  "Where the cycle's time goes, step by step: moving, waiting, switching; the slowest steps": "Adónde va el tiempo del ciclo, paso a paso: movimiento, espera, conmutación; los pasos más lentos",
- "Which pairs of the cell are checked for collisions: leave out a gripper's fingers in its part, a dress pack on its robot": "Qué pares de la célula se comprueban por colisiones: omita los dedos de una pinza en su pieza, un paquete de cables en su robot"
+ "Which pairs of the cell are checked for collisions: leave out a gripper's fingers in its part, a dress pack on its robot": "Qué pares de la célula se comprueban por colisiones: omita los dedos de una pinza en su pieza, un paquete de cables en su robot",
+ "Coordinates in:": "Coordenadas en:",
+ "G-code (*.nc *.ngc *.gcode *.tap *.cnc *.txt);;All files (*)": "Código G (*.nc *.ngc *.gcode *.tap *.cnc *.txt);;Todos los archivos (*)",
+ "G-code": "Código G",
+ "G-code...": "Código G...",
+ "G-code: %1 moves, %2 points.": "Código G: %1 movimientos, %2 puntos.",
+ "Output on while cutting or extruding:": "Salida activa al cortar o extruir:",
+ "Rapid moves (G0):": "Movimientos rápidos (G0):",
+ "Robot machining or 3D printing from a G-code file (a CAM's or a slicer's), in a work frame: the tool down its Z, an output on while cutting or extruding": "Mecanizado o impresión 3D con robot desde un archivo de código G (de un CAM o un laminador) en un marco de trabajo: la herramienta hacia abajo por su Z, una salida activa al cortar o extruir",
+ "Tool turned about its axis:": "Herramienta girada sobre su eje:"
 }
