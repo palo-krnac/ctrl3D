@@ -26,8 +26,11 @@ struct ProgramPoint {
 // Message: a line for the operator; Pause: the robot stops until the operator goes on; WaitInput:
 // waits for an input ('output' its number, 'value' the state); Call: runs another program of the
 // same robot ('text' its name) and comes back. Show and Hide: a part ('part', by name) appears or
-// goes in the simulation (a part fed in, a part taken away) - nothing for the controller.
-enum class StepType { PTP, LIN, CIRC, Wait, Grip, Release, Output, Message, Pause, WaitInput, Call, Show, Hide };
+// goes in the simulation (a part fed in, a part taken away) - nothing for the controller. Place: a
+// part put somewhere in the simulation ('text' "x y z a b c", mm and degrees about X Y Z; 'value'
+// true: moved by that from where it is). Home: PTP to the program's point HOME (all axes 0 without
+// one).
+enum class StepType { PTP, LIN, CIRC, Wait, Grip, Release, Output, Message, Pause, WaitInput, Call, Show, Hide, Place, Home };
 const char* toString(StepType type);
 bool stepTypeFromString(const std::string& text, StepType& type);
 
@@ -124,15 +127,24 @@ struct ConveyorSetup {
     int output = 0;
     int sensor = 0;
     std::vector<ConveyorPart> parts;
+    // A feeder: its parts (copies standing where the first goes on) put on one after another,
+    // every 'feed' seconds while it runs and the place is clear; 0: all on from the start.
+    double feed = 0.0;
 };
-// How a part went along a conveyor: its 's' at times (straight between them).
+// How a part went along a conveyor: its 's' at times (straight between them); when it was on the
+// belt (shown) and when not; one a robot put down on it: from where ('dropT' >= 0, 'dropS').
 struct ConveyorTrack {
     std::string part;
     std::array<double, 3> direction{1, 0, 0};
     double s0 = 0.0;
     std::vector<std::pair<double, double>> keys;  // t, s
+    std::vector<std::pair<double, bool>> shown;   // t, there or not (a feeder's parts)
+    double dropT = -1.0, dropS = 0.0;
     double at(double t) const;
 };
+// Where a part a robot lets go comes down on a conveyor: the conveyor's index and the part's 's'
+// there, from the robot's axes then (the assembly knows where the belts are).
+using DropOnto = std::function<std::optional<std::pair<std::size_t, double>>(const std::string& part, const std::vector<double>& axes)>;
 
 struct ProgramRun {
     std::vector<ProgramSample> samples;  // every dt
@@ -149,11 +161,15 @@ struct ProgramRun {
 // Runs the program from 'start' (the axes where the robot stands, then its external axes'), a
 // sample every 'dt' s; 'externals' the geometry of the program's external axes, in its order.
 ProgramRun runProgram(const RobotModel& robot, const Program& program, const std::vector<double>& start, double dt = 0.01,
-                      const std::vector<ExternalAxis>& externals = {}, const std::vector<ConveyorSetup>& conveyors = {});
+                      const std::vector<ExternalAxis>& externals = {}, const std::vector<ConveyorSetup>& conveyors = {},
+                      const DropOnto& drop = {});
 // The same run, the programs it calls ('library': the robot's programs) run where they are called.
 // Steps, their times and events stay the caller's: a call's step spans what it called.
 ProgramRun runProgram(const RobotModel& robot, const Program& program, const std::vector<Program>& library, const std::vector<double>& start,
-                      double dt = 0.01, const std::vector<ExternalAxis>& externals = {}, const std::vector<ConveyorSetup>& conveyors = {});
+                      double dt = 0.01, const std::vector<ExternalAxis>& externals = {}, const std::vector<ConveyorSetup>& conveyors = {},
+                      const DropOnto& drop = {});
+// The program with its HOME steps as PTP moves to its point HOME (added at all axes 0 when it has none).
+Program withHome(const Program& program, std::size_t axes);
 
 // The conveyors of a cell as the program runs: outputs switch them, a robot takes parts off,
 // parts appear; inputs read their sensors.
@@ -165,6 +181,8 @@ public:
     void setOutput(int output, bool on, double t);
     void take(const std::string& part, double t);
     void show(const std::string& part, bool shown, double t);
+    // A part put down on belt 'belt' at 's' (a robot let it go there).
+    void drop(const std::string& part, std::size_t belt, double s, double t);
     // Whether input n is on now, and whether a sensor reads it at all.
     bool input(int n) const;
     bool hasSensor(int n) const;
@@ -178,11 +196,15 @@ private:
         double s = 0.0, s0 = 0.0;
         bool on = true;  // on the belt (shown, not taken)
         std::vector<std::pair<double, double>> keys;
+        std::vector<std::pair<double, bool>> shown;
+        bool waiting = false;  // a feeder's, not fed in yet
+        double dropT = -1.0, dropS = 0.0;
     };
     struct Belt {
         ConveyorSetup setup;
         bool running = false;
         std::vector<Part> parts;
+        double nextFeed = 0.0;
     };
     std::vector<Belt> m_belts;
     std::vector<bool> m_outputs = std::vector<bool>(256, false);
@@ -293,6 +315,11 @@ struct Conveyor {
     double speed = 200.0, travel = 500.0, pitch = 100.0;
     int output = 0, sensor = 0;
     std::vector<std::string> parts;
+    double feed = 0.0;  // a feeder: seconds between parts (they all stand where the first goes on)
+    // Where parts go on a belt that starts empty (an outfeed the robot puts parts on): its end stop
+    // 'travel' mm on from here along the direction.
+    bool hasStart = false;
+    std::array<double, 3> start{0, 0, 0};
 };
 constexpr const char* kConveyorProperty = "Conveyor ";
 std::string conveyorText(const Conveyor& conveyor);

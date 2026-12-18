@@ -166,13 +166,15 @@ const char* toString(StepType type) {
         case StepType::Call: return "CALL";
         case StepType::Show: return "SHOW";
         case StepType::Hide: return "HIDE";
+        case StepType::Place: return "PLACE";
+        case StepType::Home: return "HOME";
     }
     return "PTP";
 }
 
 bool stepTypeFromString(const std::string& text, StepType& type) {
     for (StepType t : {StepType::PTP, StepType::LIN, StepType::CIRC, StepType::Wait, StepType::Grip, StepType::Release, StepType::Output,
-                       StepType::Message, StepType::Pause, StepType::WaitInput, StepType::Call, StepType::Show, StepType::Hide}) {
+                       StepType::Message, StepType::Pause, StepType::WaitInput, StepType::Call, StepType::Show, StepType::Hide, StepType::Place, StepType::Home}) {
         if (text == toString(t)) {
             type = t;
             return true;
@@ -221,6 +223,8 @@ std::string conveyorText(const Conveyor& c) {
     out.precision(10);
     out << "conveyor|" << c.name << "\ndirection|" << c.direction[0] << " " << c.direction[1] << " " << c.direction[2] << "\nspeed|" << c.speed
         << "\ntravel|" << c.travel << "\npitch|" << c.pitch << "\noutput|" << c.output << "\nsensor|" << c.sensor << "\n";
+    if (c.feed > 0) out << "feed|" << c.feed << "\n";
+    if (c.hasStart) out << "start|" << c.start[0] << " " << c.start[1] << " " << c.start[2] << "\n";
     for (const auto& p : c.parts) out << "part|" << p << "\n";
     return out.str();
 }
@@ -279,6 +283,8 @@ std::optional<Conveyor> conveyorFromText(const std::string& text) {
         else if (key == "output") v >> c.output;
         else if (key == "sensor") v >> c.sensor;
         else if (key == "part") c.parts.push_back(value);
+        else if (key == "feed") v >> c.feed;
+        else if (key == "start") c.hasStart = static_cast<bool>(v >> c.start[0] >> c.start[1] >> c.start[2]);
     }
     const double l = std::sqrt(c.direction[0] * c.direction[0] + c.direction[1] * c.direction[1] + c.direction[2] * c.direction[2]);
     if (!any || l < 1e-9) return std::nullopt;
@@ -304,7 +310,16 @@ ConveyorSim::ConveyorSim(std::vector<ConveyorSetup> conveyors) {
         Belt b;
         b.setup = c;
         b.running = c.output == 0;
-        for (const auto& p : c.parts) b.parts.push_back({p.name, p.s, p.s, true, {{0.0, p.s}}});
+        for (const auto& p : c.parts) {
+            Part part{p.name, p.s, p.s, true, {{0.0, p.s}}, {}, false, -1.0, 0.0};
+            if (c.feed > 0) {
+                // A feeder's parts wait off the belt; the first goes on at once.
+                part.on = false;
+                part.waiting = true;
+                part.shown.push_back({0.0, false});
+            }
+            b.parts.push_back(std::move(part));
+        }
         m_belts.push_back(std::move(b));
     }
 }
@@ -315,6 +330,23 @@ void ConveyorSim::advance(double t) {
         const double step = std::min(dt, t - m_t);
         m_t += step;
         for (auto& b : m_belts) {
+            // A feeder puts its next part on when it is time and the place where it goes on is clear.
+            if (b.setup.feed > 0 && (b.running || m_t <= step + 1e-12) && m_t - step >= b.nextFeed - 1e-12) {
+                Part* next = nullptr;
+                double nearest = 1e300;
+                for (auto& p : b.parts) {
+                    if (p.waiting && !next) next = &p;
+                    if (p.on) nearest = std::min(nearest, std::abs(p.s - (next ? next->s0 : p.s0)));
+                }
+                if (next && nearest >= b.setup.pitch - 1e-6) {
+                    next->waiting = false;
+                    next->on = true;
+                    next->s = next->s0;
+                    next->keys.push_back({m_t - step, next->s});
+                    next->shown.push_back({m_t - step, true});
+                    b.nextFeed = m_t - step + b.setup.feed;
+                }
+            }
             if (!b.running || b.setup.speed <= 0) continue;
             // From the front: each goes on as far as the end, or the one before it less the pitch.
             std::vector<Part*> on;
@@ -369,6 +401,27 @@ void ConveyorSim::take(const std::string& part, double t) {
     }
 }
 
+void ConveyorSim::drop(const std::string& part, std::size_t belt, double s, double t) {
+    advance(t);
+    if (belt >= m_belts.size()) return;
+    take(part, t);
+    for (auto& b : m_belts) {
+        auto it = std::find_if(b.parts.begin(), b.parts.end(), [&](const Part& p) { return p.name == part; });
+        if (&b == &m_belts[belt]) {
+            if (it == b.parts.end()) {
+                b.parts.push_back({part, s, s, true, {{t, s}}, {}, false, t, s});
+            } else {
+                it->on = true;
+                it->waiting = false;
+                it->s = s;
+                it->keys.push_back({t, s});
+                it->dropT = t;
+                it->dropS = s;
+            }
+        }
+    }
+}
+
 void ConveyorSim::show(const std::string& part, bool shown, double t) {
     advance(t);
     for (auto& b : m_belts) {
@@ -411,7 +464,10 @@ std::optional<double> ConveyorSim::whenInput(int n, bool value, double t, double
 std::vector<ConveyorTrack> ConveyorSim::tracks() const {
     std::vector<ConveyorTrack> out;
     for (const auto& b : m_belts) {
-        for (const auto& p : b.parts) out.push_back({p.name, b.setup.direction, p.s0, p.keys});
+        for (const auto& p : b.parts) {
+            ConveyorTrack track{p.name, b.setup.direction, p.s0, p.keys, p.shown, p.dropT, p.dropS};
+            out.push_back(std::move(track));
+        }
     }
     return out;
 }
@@ -481,14 +537,32 @@ Program expandCalls(const Program& program, const std::vector<Program>& library,
     return out;
 }
 
+Program withHome(const Program& program, std::size_t axes) {
+    const bool any = std::any_of(program.steps.begin(), program.steps.end(), [](const ProgramStep& s) { return s.type == StepType::Home; });
+    if (!any) return program;
+    Program out = program;
+    if (!out.find("HOME")) {
+        std::vector<double> zero(axes, 0.0);
+        for (std::size_t k = 0; k < out.externals.size(); ++k) zero.push_back(0.0);
+        out.points.push_back({"HOME", zero});
+    }
+    for (auto& s : out.steps) {
+        if (s.type != StepType::Home) continue;
+        s.type = StepType::PTP;
+        s.point = "HOME";
+        if (s.speed <= 0) s.speed = 100;
+    }
+    return out;
+}
+
 ProgramRun runProgram(const RobotModel& robot, const Program& program, const std::vector<Program>& library, const std::vector<double>& start, double dt,
-                      const std::vector<ExternalAxis>& externals, const std::vector<ConveyorSetup>& conveyors) {
+                      const std::vector<ExternalAxis>& externals, const std::vector<ConveyorSetup>& conveyors, const DropOnto& drop) {
     const bool calls = std::any_of(program.steps.begin(), program.steps.end(), [](const ProgramStep& s) { return s.type == StepType::Call; });
-    if (!calls) return runProgram(robot, program, start, dt, externals, conveyors);
+    if (!calls) return runProgram(robot, program, start, dt, externals, conveyors, drop);
     std::vector<int> origin;
     std::vector<std::string> problems;
     const Program whole = expandCalls(program, library, &origin, &problems);
-    ProgramRun run = runProgram(robot, whole, start, dt, externals, conveyors);
+    ProgramRun run = runProgram(robot, whole, start, dt, externals, conveyors, drop);
     const auto mainStep = [&](int k) { return k >= 0 && static_cast<std::size_t>(k) < origin.size() ? origin[static_cast<std::size_t>(k)] : k; };
     for (auto& sample : run.samples) sample.step = mainStep(sample.step);
     for (auto& e : run.events) e.step = mainStep(e.step);
@@ -564,11 +638,13 @@ Transform toolInWork(const RobotModel& robot, const Program& program, const std:
     return toolInWork(robot, program.tool, axes, externals);
 }
 
-ProgramRun runProgram(const RobotModel& robot, const Program& program, const std::vector<double>& start, double dt,
-                      const std::vector<ExternalAxis>& externals, const std::vector<ConveyorSetup>& conveyors) {
+ProgramRun runProgram(const RobotModel& robot, const Program& programIn, const std::vector<double>& start, double dt,
+                      const std::vector<ExternalAxis>& externals, const std::vector<ConveyorSetup>& conveyors, const DropOnto& drop) {
+    const Program program = withHome(programIn, robot.axes().size());
     ProgramRun run;
     ConveyorSim belts(conveyors);
     std::vector<std::string> takenOff;  // gripped, still where the belt has them
+    std::vector<std::string> heldNow;   // what the robot holds
     // A part first shown is not on its belt until then.
     {
         std::vector<std::string> seen;
@@ -796,12 +872,16 @@ ProgramRun runProgram(const RobotModel& robot, const Program& program, const std
             e.type = step.type;
             e.part = step.part;
             e.output = step.output;
-            e.value = step.type == StepType::Output || step.type == StepType::WaitInput ? step.value : step.type == StepType::Grip;
+            e.value = step.type == StepType::Output || step.type == StepType::WaitInput || step.type == StepType::Place ? step.value : step.type == StepType::Grip;
             e.text = step.text;
             if (step.type == StepType::Wait) {
                 seconds = std::max(0.0, step.seconds);
             } else if (step.type == StepType::Show || step.type == StepType::Hide) {
                 belts.show(step.part, step.type == StepType::Show, clock);
+                run.events.push_back(e);
+            } else if (step.type == StepType::Place) {
+                belts.take(step.part, clock);  // put somewhere else: off any belt, out of the robot's hand
+                std::erase(heldNow, step.part);
                 run.events.push_back(e);
             } else if (step.type == StepType::WaitInput && belts.hasSensor(step.output)) {
                 // A conveyor's sensor: until a part gets there (or leaves).
@@ -820,6 +900,17 @@ ProgramRun runProgram(const RobotModel& robot, const Program& program, const std
                 seconds = step.type == StepType::Output ? 0.0 : std::max(0.0, step.seconds > 0 ? step.seconds : 0.3);
                 if (step.type == StepType::Output) belts.setOutput(step.output, step.value, clock);
                 if (step.type == StepType::Grip) takenOff.push_back(step.part);  // off its belt once the robot moves it away
+                if (step.type == StepType::Release && drop) {
+                    // Let go over a belt: it goes on with it.
+                    for (const auto& part : heldNow) {
+                        if (const auto onto = drop(part, q)) belts.drop(part, onto->first, onto->second, clock + seconds);
+                    }
+                }
+                if (step.type == StepType::Grip) heldNow.push_back(step.part);
+                if (step.type == StepType::Release) {
+                    if (step.part.empty()) heldNow.clear();
+                    else std::erase(heldNow, step.part);
+                }
                 run.events.push_back(e);
             }
             if (seconds > 0) {
@@ -1463,6 +1554,9 @@ std::optional<Program> programFromText(const std::string& text) {
 
 namespace {
 
+// A simulation-only step's word in a controller program's comment.
+const char* simWord(StepType t) { return t == StepType::Show ? "show " : t == StepType::Hide ? "hide " : "place "; }
+
 // Text for a controller's string: no quotes or line breaks, at most 'most' characters.
 std::string plainText(const std::string& text, std::size_t most) {
     std::string out;
@@ -1597,7 +1691,9 @@ ControllerFiles krlProgram(const RobotModel& robot, const Program& p) {
             case StepType::WaitInput: src << "WAIT FOR " << (s.value ? "" : "NOT ") << "$IN[" << s.output << "]\n"; break;
             case StepType::Call: src << identifier(s.text, "P") << "( )\n"; break;
             case StepType::Show:
-            case StepType::Hide: src << "; simulation: " << (s.type == StepType::Show ? "show " : "hide ") << s.part << "\n"; break;
+            case StepType::Hide:
+            case StepType::Place:
+            case StepType::Home: src << "; simulation: " << simWord(s.type) << s.part << "\n"; break;
         }
     }
     src << "END\n";
@@ -1697,7 +1793,9 @@ ControllerFiles rapidProgram(const RobotModel& robot, const Program& p, bool ent
             case StepType::WaitInput: body << "        WaitDI di" << s.output << ", " << (s.value ? 1 : 0) << ";\n"; break;
             case StepType::Call: body << "        " << identifier(s.text, "P") << ";\n"; break;
             case StepType::Show:
-            case StepType::Hide: body << "        ! simulation: " << (s.type == StepType::Show ? "show " : "hide ") << s.part << "\n"; break;
+            case StepType::Hide:
+            case StepType::Place:
+            case StepType::Home: body << "        ! simulation: " << simWord(s.type) << s.part << "\n"; break;
         }
     }
     mod << "\n    PROC " << (entry ? std::string("main") : identifier(p.name, "P")) << "()\n        ConfL \\Off;\n        AccSet " << fixed(p.accel, 0) << ", 100;\n" << body.str() << "    ENDPROC\nENDMODULE\n";
@@ -1804,7 +1902,9 @@ ControllerFiles tpProgram(const RobotModel& robot, const Program& p, double j23)
             case StepType::WaitInput: add("WAIT DI[" + std::to_string(s.output) + "]=" + (s.value ? "ON" : "OFF")); break;
             case StepType::Call: add("CALL " + upper(identifier(s.text, "P"))); break;
             case StepType::Show:
-            case StepType::Hide: add("  !sim " + std::string(s.type == StepType::Show ? "show " : "hide ") + plainText(s.part, 20)); break;
+            case StepType::Hide:
+            case StepType::Place:
+            case StepType::Home: add("  !sim " + std::string(simWord(s.type)) + plainText(s.part, 20)); break;
         }
     }
     std::ostringstream ls;
@@ -1928,7 +2028,9 @@ ControllerFiles urProgram(const RobotModel& robot, const Program& p) {
                 break;
             case StepType::Call: s << "  " << identifier(st.text, "P") << "()\n"; break;
             case StepType::Show:
-            case StepType::Hide: s << "  # simulation: " << (st.type == StepType::Show ? "show " : "hide ") << st.part << "\n"; break;
+            case StepType::Hide:
+            case StepType::Place:
+            case StepType::Home: s << "  # simulation: " << simWord(st.type) << st.part << "\n"; break;
         }
     }
     s << "end\n" << name << "()\n";
@@ -1989,7 +2091,9 @@ ControllerFiles informProgram(const RobotModel& robot, const Program& p) {
             case StepType::WaitInput: inst << "WAIT IN#(" << st.output << ")=" << (st.value ? "ON" : "OFF") << "\n"; break;
             case StepType::Call: inst << "CALL JOB:" << upper(identifier(st.text, "P")) << "\n"; break;
             case StepType::Show:
-            case StepType::Hide: inst << "'simulation: " << (st.type == StepType::Show ? "show " : "hide ") << plainText(st.part, 24) << "\n"; break;
+            case StepType::Hide:
+            case StepType::Place:
+            case StepType::Home: inst << "'simulation: " << simWord(st.type) << plainText(st.part, 24) << "\n"; break;
         }
         ++lines;
         last = target;
@@ -2054,7 +2158,9 @@ ControllerFiles val3Program(const RobotModel& robot, const Program& p) {
             case StepType::WaitInput: code << "  waitEndMove()\n  wait(dioIn[" << st.output - 1 << "] == " << (st.value ? "true" : "false") << ")\n"; break;
             case StepType::Call: code << "  call " << identifier(st.text, "P") << "()\n"; break;
             case StepType::Show:
-            case StepType::Hide: code << "  // simulation: " << (st.type == StepType::Show ? "show " : "hide ") << st.part << "\n"; break;
+            case StepType::Hide:
+            case StepType::Place:
+            case StepType::Home: code << "  // simulation: " << simWord(st.type) << st.part << "\n"; break;
         }
     }
     code << "  waitEndMove()\nend\n";
@@ -2134,7 +2240,9 @@ ControllerFiles asProgram(const RobotModel& robot, const Program& p) {
             case StepType::WaitInput: prog << "  SWAIT " << (st.value ? "" : "-") << 1000 + st.output << "\n"; break;
             case StepType::Call: prog << "  CALL " << identifier(st.text, "p") << "\n"; break;
             case StepType::Show:
-            case StepType::Hide: prog << "  ; simulation: " << (st.type == StepType::Show ? "show " : "hide ") << st.part << "\n"; break;
+            case StepType::Hide:
+            case StepType::Place:
+            case StepType::Home: prog << "  ; simulation: " << simWord(st.type) << st.part << "\n"; break;
         }
     }
     prog << ".END\n";
@@ -2223,7 +2331,9 @@ ControllerFiles densoProgram(const RobotModel& robot, const Program& p) {
             case StepType::WaitInput: s << "  Wait IO[" << st.output << "] = " << (st.value ? "ON" : "OFF") << "\n"; break;
             case StepType::Call: s << "  Call " << identifier(st.text, "P") << "\n"; break;
             case StepType::Show:
-            case StepType::Hide: s << "  ' simulation: " << (st.type == StepType::Show ? "show " : "hide ") << st.part << "\n"; break;
+            case StepType::Hide:
+            case StepType::Place:
+            case StepType::Home: s << "  ' simulation: " << simWord(st.type) << st.part << "\n"; break;
         }
     }
     s << "  GiveArm\nEnd Sub\n";
@@ -2265,7 +2375,9 @@ ControllerFiles epsonProgram(const RobotModel& robot, const Program& p) {
             case StepType::WaitInput: s << "  Wait Sw(" << st.output << ") = " << (st.value ? "On" : "Off") << "\n"; break;
             case StepType::Call: s << "  Call " << identifier(st.text, "P") << "\n"; break;
             case StepType::Show:
-            case StepType::Hide: s << "  ' simulation: " << (st.type == StepType::Show ? "show " : "hide ") << st.part << "\n"; break;
+            case StepType::Hide:
+            case StepType::Place:
+            case StepType::Home: s << "  ' simulation: " << simWord(st.type) << st.part << "\n"; break;
         }
     }
     s << "Fend\n";
@@ -2308,7 +2420,9 @@ ControllerFiles comauProgram(const RobotModel& robot, const Program& p, bool ent
             case StepType::WaitInput: s << "  WAIT FOR $DIN[" << st.output << "] = " << (st.value ? "ON" : "OFF") << "\n"; break;
             case StepType::Call: s << "  " << identifier(st.text, "P") << "\n"; break;
             case StepType::Show:
-            case StepType::Hide: s << "  -- simulation: " << (st.type == StepType::Show ? "show " : "hide ") << st.part << "\n"; break;
+            case StepType::Hide:
+            case StepType::Place:
+            case StepType::Home: s << "  -- simulation: " << simWord(st.type) << st.part << "\n"; break;
         }
     }
     s << "END " << name << "\n";
@@ -2350,7 +2464,9 @@ ControllerFiles nachiProgram(const RobotModel& robot, const Program& p) {
             case StepType::WaitInput: s << (st.value ? "WAITI I" : "WAITJ I") << st.output << "\n"; break;
             case StepType::Call: s << "CALLP " << upper(identifier(st.text, "P")) << "\n"; break;
             case StepType::Show:
-            case StepType::Hide: s << "' simulation: " << (st.type == StepType::Show ? "show " : "hide ") << st.part << "\n"; break;
+            case StepType::Hide:
+            case StepType::Place:
+            case StepType::Home: s << "' simulation: " << simWord(st.type) << st.part << "\n"; break;
         }
     }
     s << "END\n";
@@ -2393,7 +2509,9 @@ ControllerFiles melfaProgram(const RobotModel& robot, const Program& p) {
             case StepType::WaitInput: s << "Wait M_In(" << st.output << ")=" << (st.value ? 1 : 0) << "\n"; break;
             case StepType::Call: s << "CallP \"" << upper(identifier(st.text, "P")) << "\"\n"; break;
             case StepType::Show:
-            case StepType::Hide: s << "' simulation: " << (st.type == StepType::Show ? "show " : "hide ") << st.part << "\n"; break;
+            case StepType::Hide:
+            case StepType::Place:
+            case StepType::Home: s << "' simulation: " << simWord(st.type) << st.part << "\n"; break;
         }
         s << (st.blend > 0 ? "Cnt 0\n" : "");
     }
@@ -2436,7 +2554,9 @@ ControllerFiles doosanProgram(const RobotModel& robot, const Program& p) {
             case StepType::WaitInput: s << "wait_digital_input(" << st.output << ", " << (st.value ? "ON" : "OFF") << ")\n"; break;
             case StepType::Call: s << "sub_program_run(\"" << identifier(st.text, "P") << "\")\n"; break;
             case StepType::Show:
-            case StepType::Hide: s << "# simulation: " << (st.type == StepType::Show ? "show " : "hide ") << st.part << "\n"; break;
+            case StepType::Hide:
+            case StepType::Place:
+            case StepType::Home: s << "# simulation: " << simWord(st.type) << st.part << "\n"; break;
         }
     }
     out.files.push_back({name + ".py", s.str()});
@@ -2522,7 +2642,9 @@ ControllerFiles gcodeProgram(const RobotModel& robot, const Program& p) {
             case StepType::WaitInput: s << "M66 P" << st.output << " L" << (st.value ? 3 : 4) << " Q600\n"; break;
             case StepType::Call: s << "O<" << identifier(st.text, "P") << "> call\n"; break;
             case StepType::Show:
-            case StepType::Hide: s << "(simulation: " << (st.type == StepType::Show ? "show " : "hide ") << plainText(st.part, 40) << ")\n"; break;
+            case StepType::Hide:
+            case StepType::Place:
+            case StepType::Home: s << "(simulation: " << simWord(st.type) << plainText(st.part, 40) << ")\n"; break;
         }
     }
     s << "M2\n";
@@ -2548,7 +2670,8 @@ std::string controllerFormat(const std::string& maker) {
     return "krl";
 }
 
-ControllerFiles controllerProgram(const std::string& format, const RobotModel& robot, const Program& program, double j23) {
+ControllerFiles controllerProgram(const std::string& format, const RobotModel& robot, const Program& programIn, double j23) {
+    const Program program = withHome(programIn, robot.axes().size());
     if (format == "rapid") return rapidProgram(robot, program);
     if (format == "tp") return tpProgram(robot, program, j23);
     if (format == "urscript") return urProgram(robot, program);

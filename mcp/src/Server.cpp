@@ -5321,11 +5321,13 @@ struct Server::Impl {
         add("robot_program",
             "Writes or changes a robot program kept in the open assembly ('name', Main) for a placed robot ('robot', R1) and runs "
             "it. 'points' [{name, axes}] sets taught points (axes in degrees, the robot's order); 'teach' [names] keeps where "
-            "the robot stands now as those points; 'steps' [{type: PTP|LIN|CIRC|WAIT|GRIP|RELEASE|OUT|MESSAGE|PAUSE|WAITIN|CALL|SHOW|HIDE, point, via (CIRC), "
+            "the robot stands now as those points; 'steps' [{type: PTP|LIN|CIRC|WAIT|GRIP|RELEASE|OUT|MESSAGE|PAUSE|WAITIN|CALL|SHOW|HIDE|PLACE|HOME, point, via (CIRC), "
             "speed (PTP %, LIN and CIRC mm/s), blend (approximation, mm), seconds (WAIT; GRIP and RELEASE 0.3), part (GRIP: a "
             "component's name, carried on the flange until RELEASE; SHOW and HIDE: a part appearing or going in the simulation, "
             "one first shown starting hidden), output (OUT, GRIP; WAITIN: the input), value, text (MESSAGE and "
             "PAUSE: shown to the operator), program (CALL: another program of the robot, run there and back; PAUSE and WAITIN "
+            "'seconds': how long the simulation waits for them), pose [x, y, z, a, b, c] and relative (PLACE: a part put there in the "
+            "simulation, the assembly's mm and degrees about X Y Z, or moved by it), HOME (PTP to the point HOME, all axes 0 without one; "
             "'seconds': how long the simulation waits for them), comment, tool, base}] replaces the steps; 'tool' [x, y, "
             "z, a, b, c] the TCP on the flange; 'base' [x, y, z, a, b, c] the work frame in the robot's base; 'tools' and 'bases' "
             "[{name, frame: [x, y, z, a, b, c]}] more of them by name, a move's 'tool' and 'base' choosing one; 'accel' (% of the axes'), 'linear_accel' (mm/s2); 'external' [{joint, role: rail | "
@@ -5424,8 +5426,15 @@ struct Server::Impl {
                         st.part = j.value("part", std::string());
                         st.output = j.value("output", j.value("input", 1));
                         st.text = j.value("text", j.value("program", std::string()));
+                        if (st.type == rb::StepType::Place) {
+                            const auto pose = j.value("pose", std::vector<double>{});
+                            if (pose.size() < 3) throw ToolError("Step " + std::to_string(program.steps.size() + 1) + ": PLACE needs 'pose' [x, y, z, a, b, c]");
+                            std::ostringstream t;
+                            for (std::size_t k = 0; k < 6; ++k) t << (k ? " " : "") << (k < pose.size() ? pose[k] : 0.0);
+                            st.text = t.str();
+                        }
                         if (st.type == rb::StepType::Call && st.text.empty()) throw ToolError("Step " + std::to_string(program.steps.size() + 1) + ": CALL needs 'program'");
-                        st.value = j.value("value", true);
+                        st.value = st.type == rb::StepType::Place ? j.value("relative", false) : j.value("value", true);
                         st.comment = j.value("comment", std::string());
                         st.tool = j.value("tool", std::string());
                         st.base = j.value("base", std::string());
@@ -5448,7 +5457,7 @@ struct Server::Impl {
                 const auto externals = io::externalAxesOf(document, program, *placed, &extError);
                 if (externals.size() != program.externals.size()) throw ToolError(extError);
                 const auto run = rb::runProgram(*model, program, io::programsOf(document), io::programAxes(document, program, *placed, *model), 0.01, externals,
-                                                io::conveyorSetups(document));
+                                                io::conveyorSetups(document), io::dropOntoBelts(document, *placed, *model, program.tool));
                 json points = json::array(), steps = json::array();
                 for (const auto& p : program.points) {
                     const auto tcp = rb::flangePose(*model, p.axes) * program.tool;
@@ -5531,7 +5540,8 @@ struct Server::Impl {
                 if (!added.problems.empty()) throw ToolError(added.problems.front());
                 keepProgram(c, "Robot path");
                 const auto run = rb::runProgram(c.model, c.program, io::programsOf(document), io::programAxes(document, c.program, c.placed, c.model), 0.01,
-                                                io::externalAxesOf(document, c.program, c.placed), io::conveyorSetups(document));
+                                                io::externalAxesOf(document, c.program, c.placed), io::conveyorSetups(document),
+                                                io::dropOntoBelts(document, c.placed, c.model, c.program.tool));
                 json pts = json::array();
                 for (const auto& p : path) pts.push_back({{"position", p.position}, {"normal", p.normal}});
                 return json{{"prefix", settings.prefix}, {"points", added.points}, {"steps", added.steps}, {"length", length}, {"path", pts},
@@ -5600,9 +5610,13 @@ struct Server::Impl {
             "on goes to the end stop (500), the others queued behind it 'pitch' mm apart (100); 'output' the robot's output that "
             "runs it (0: always on); 'sensor' the input on while a part stands at the end (0: none) - a program's WAITIN on it "
             "waits until a part gets there. A part the robot grips leaves the belt; SHOW of a part on it feeds it in again "
-            "where it first stood. 'remove' true removes it; no 'name' lists them.",
+            "where it first stood; a part the robot lets go over it goes on with it. 'feed' s makes it a feeder: its parts put "
+            "on one after another that often (while it runs and the place is clear); 'copies' n first makes n copies of its "
+            "first part standing where it does (<name>.1...) and adds them. 'start' [x, y, z]: where parts go on a belt that "
+            "starts empty (an outfeed), its end stop 'travel' mm on. 'remove' true removes it; no 'name' lists them.",
             objectSchema({{"name", {{"type", "string"}}}, {"parts", {{"type", "array"}}}, {"direction", {{"type", "array"}}}, {"speed", {{"type", "number"}}},
                           {"travel", {{"type", "number"}}}, {"pitch", {{"type", "number"}}}, {"output", {{"type", "integer"}}}, {"sensor", {{"type", "integer"}}},
+                          {"feed", {{"type", "number"}}}, {"copies", {{"type", "integer"}}}, {"start", {{"type", "array"}}},
                           {"remove", {{"type", "boolean"}}}}),
             [this](const json& args) {
                 namespace rb = core::robot;
@@ -5610,7 +5624,8 @@ struct Server::Impl {
                     json out = json::array();
                     for (const auto& c : io::conveyorsOf(document)) {
                         out.push_back({{"name", c.name}, {"parts", c.parts}, {"direction", c.direction}, {"speed", c.speed}, {"travel", c.travel},
-                                       {"pitch", c.pitch}, {"output", c.output}, {"sensor", c.sensor}});
+                                       {"pitch", c.pitch}, {"output", c.output}, {"sensor", c.sensor}, {"feed", c.feed},
+                                       {"start", c.hasStart ? json(c.start) : json()}});
                     }
                     return out;
                 };
@@ -5637,6 +5652,33 @@ struct Server::Impl {
                     c.pitch = args.value("pitch", c.pitch);
                     c.output = args.value("output", c.output);
                     c.sensor = args.value("sensor", c.sensor);
+                    c.feed = std::max(0.0, args.value("feed", c.feed));
+                    if (args.contains("start")) {
+                        const auto v = args["start"].get<std::vector<double>>();
+                        if (v.size() < 3) throw ToolError("'start' is x, y, z");
+                        c.start = {v[0], v[1], v[2]};
+                        c.hasStart = true;
+                    }
+                    const int copies = std::clamp(args.value("copies", 0), 0, 500);
+                    if (copies > 0) {
+                        if (c.parts.empty()) throw ToolError("'copies' copies the conveyor's first part: give 'parts'");
+                        const core::Component* first = nullptr;
+                        for (const auto& x : document.components()) {
+                            if (x.name == c.parts.front()) first = &x;
+                        }
+                        if (!first) throw ToolError("No component " + c.parts.front() + " in the assembly");
+                        const core::Component source = *first;
+                        for (int k = 1; k <= copies; ++k) {
+                            core::Component copy = source;
+                            copy.id = 0;
+                            copy.name = source.name + "." + std::to_string(k);
+                            if (std::any_of(document.components().begin(), document.components().end(), [&](const core::Component& x) { return x.name == copy.name; }))
+                                continue;  // made before
+                            if (!history.execute(document, std::make_unique<core::AddComponentCommand>(std::move(copy)))) throw ToolError("A copy could not be added");
+                            c.parts.push_back(source.name + "." + std::to_string(k));
+                        }
+                        properties = document.properties();
+                    }
                     for (const auto& part : c.parts) {
                         if (std::none_of(document.components().begin(), document.components().end(), [&](const core::Component& x) { return x.name == part; }))
                             throw ToolError("No component " + part + " in the assembly");

@@ -255,6 +255,63 @@ std::vector<core::robot::Conveyor> conveyorsOf(const core::Document& assembly) {
     return out;
 }
 
+namespace {
+
+// Where a conveyor's parts go: along its direction to its end stop, through where its first part stands.
+struct BeltLine {
+    std::array<double, 3> direction{1, 0, 0}, through{0, 0, 0};
+    double end = 0.0;  // the end stop, along the direction
+};
+std::vector<BeltLine> beltLinesOf(const core::Document& assembly) {
+    std::vector<BeltLine> out;
+    for (const auto& c : conveyorsOf(assembly)) {
+        BeltLine line;
+        line.direction = c.direction;
+        double lead = -1e300;
+        bool any = false;
+        for (const auto& name : c.parts) {
+            for (const auto& comp : assembly.components()) {
+                if (comp.name != name) continue;
+                const auto& m = comp.placement.m;
+                lead = std::max(lead, m[3] * c.direction[0] + m[7] * c.direction[1] + m[11] * c.direction[2]);
+                if (!any) line.through = {m[3], m[7], m[11]};
+                any = true;
+            }
+        }
+        line.end = any ? lead + c.travel : 0.0;
+        if (!any && c.hasStart) {
+            line.through = c.start;
+            line.end = c.start[0] * c.direction[0] + c.start[1] * c.direction[1] + c.start[2] * c.direction[2] + c.travel;
+        }
+        out.push_back(line);
+    }
+    return out;
+}
+
+}  // namespace
+
+core::robot::DropOnto dropOntoBelts(const core::Document& assembly, const PlacedRobot& placed, const core::robot::RobotModel& model, const core::Transform& tool) {
+    const std::vector<BeltLine> lines = beltLinesOf(assembly);
+    if (lines.empty()) return {};
+    const std::size_t n = model.axes().size();
+    return [lines, placed, model, tool, n](const std::string&, const std::vector<double>& axes) -> std::optional<std::pair<std::size_t, double>> {
+        const std::vector<double> arm(axes.begin(), axes.begin() + static_cast<std::ptrdiff_t>(std::min(axes.size(), n)));
+        const core::Transform tcp = placed.base * core::robot::flangePose(model, arm) * tool;
+        const std::array<double, 3> p{tcp.m[3], tcp.m[7], tcp.m[11]};
+        for (std::size_t i = 0; i < lines.size(); ++i) {
+            const auto& l = lines[i];
+            const std::array<double, 3> d{p[0] - l.through[0], p[1] - l.through[1], p[2] - l.through[2]};
+            const double along = d[0] * l.direction[0] + d[1] * l.direction[1] + d[2] * l.direction[2];
+            const std::array<double, 3> across{d[0] - along * l.direction[0], d[1] - along * l.direction[1], d[2] - along * l.direction[2]};
+            // Above the line its parts go along (the world's Y is up), within a hand's breadth across it, short of the end.
+            const double sideways = std::hypot(across[0], across[2]);
+            const double s = (p[0] * l.direction[0] + p[1] * l.direction[1] + p[2] * l.direction[2]) - l.end;
+            if (across[1] > -20.0 && across[1] < 400.0 && sideways < 120.0 && s < 0.0) return std::pair{i, s};
+        }
+        return std::nullopt;
+    };
+}
+
 std::vector<core::robot::ConveyorSetup> conveyorSetups(const core::Document& assembly, std::vector<std::string>* problems) {
     std::vector<core::robot::ConveyorSetup> out;
     for (const auto& c : conveyorsOf(assembly)) {
@@ -282,6 +339,7 @@ std::vector<core::robot::ConveyorSetup> conveyorSetups(const core::Document& ass
         double lead = -1e300;
         for (const auto& [n, a] : along) lead = std::max(lead, a);
         for (const auto& [n, a] : along) setup.parts.push_back({n, a - lead - c.travel});
+        setup.feed = c.feed;
         out.push_back(std::move(setup));
     }
     return out;
@@ -412,8 +470,9 @@ std::optional<core::study::Timeline> programTimeline(const core::Document& assem
     if (externals.size() != program.externals.size()) return std::nullopt;
     std::vector<std::string> beltProblems;
     const auto belts = conveyorSetups(assembly, &beltProblems);
+    const core::robot::DropOnto drop = dropOntoBelts(assembly, *placed, *model, program.tool);
     auto run = core::robot::runProgram(*model, program, programsOf(assembly), programAxes(assembly, program, *placed, *model), std::min(0.01, 1.0 / fps),
-                                       externals, belts);
+                                       externals, belts, drop);
     run.warnings.insert(run.warnings.end(), beltProblems.begin(), beltProblems.end());
     if (runOut) *runOut = run;
     core::study::Timeline line;
@@ -456,7 +515,16 @@ std::optional<core::study::Timeline> programTimeline(const core::Document& assem
         for (const auto& track : run.conveyed) {
             const core::Component* c = componentNamed(track.part);
             if (!c) continue;
-            const double d = track.at(t) - track.s0;
+            // A feeder's part: there only once fed in (and not after it is hidden again).
+            if (!track.shown.empty()) {
+                bool there = true;
+                for (const auto& [when, on] : track.shown) {
+                    if (when <= t + 1e-9) there = on;
+                }
+                if (!there) f.hidden.push_back(c->id);
+            }
+            if (track.dropT >= 0.0 && t >= track.dropT - 1e-9) continue;  // put down by the robot: moved from where it was let go
+            const double d = (track.dropT >= 0.0 ? std::min(track.at(t), track.at(track.dropT - 1e-6)) : track.at(t)) - track.s0;
             if (std::abs(d) < 1e-9) continue;
             f.carried.push_back({c->id, 0, core::Transform::translation(track.direction[0] * d, track.direction[1] * d, track.direction[2] * d) * c->placement});
         }
@@ -497,6 +565,35 @@ std::optional<core::study::Timeline> programTimeline(const core::Document& assem
         core::study::Frame f = frameValues(t);
         while (nextEvent < run.events.size() && run.events[nextEvent].t <= t + 1e-9) {
             const auto& e = run.events[nextEvent++];
+            if (e.type == core::robot::StepType::Place) {
+                // Put somewhere: where it is now moved by the pose, or at the pose.
+                const core::Component* part = findPart(e.part);
+                if (!part) {
+                    line.warnings.push_back("place: no component " + e.part + " in the assembly");
+                    continue;
+                }
+                std::istringstream v(e.text);
+                double x = 0, y = 0, z = 0, a = 0, b = 0, c = 0;
+                v >> x >> y >> z >> a >> b >> c;
+                const core::Transform pose = core::robot::fromRpy(x, y, z, a, b, c);
+                core::study::Frame at = frameValues(e.t);
+                for (const Held& h : parts) at.carried.push_back({h.part, h.held ? holder : 0, h.offset});
+                const auto now = core::study::componentsAt(assembly.components(), assembly.joints(), at);
+                core::Transform was = part->placement;
+                for (const auto& comp : now) {
+                    if (comp.id == part->id) was = comp.placement;
+                }
+                // Moved: by the pose's shift and its turn about the part's own origin.
+                core::Transform turned = pose;
+                turned.m[3] = turned.m[7] = turned.m[11] = 0.0;
+                const core::Transform placed = e.value ? core::Transform::translation(x, y, z) * core::Transform::translation(was.m[3], was.m[7], was.m[11]) * turned *
+                                                             core::Transform::translation(-was.m[3], -was.m[7], -was.m[11]) * was
+                                                       : pose;
+                auto it = std::find_if(parts.begin(), parts.end(), [&](const Held& h) { return h.part == part->id; });
+                if (it == parts.end()) parts.push_back({part->id, false, placed});
+                else it->held = false, it->offset = placed;
+                continue;
+            }
             if (e.type != core::robot::StepType::Grip && e.type != core::robot::StepType::Release) continue;
             // Where everything stands at the event.
             core::study::Frame at = frameValues(e.t);
@@ -531,7 +628,19 @@ std::optional<core::study::Timeline> programTimeline(const core::Document& assem
                 }
             }
         }
-        for (const Held& h : parts) f.carried.push_back({h.part, h.held ? holder : 0, h.offset});
+        for (const Held& h : parts) {
+            core::Transform offset = h.offset;
+            if (!h.held) {
+                // Let go on a belt: it goes on with it.
+                const core::Component* c = assembly.findComponent(h.part);
+                for (const auto& track : run.conveyed) {
+                    if (!c || track.part != c->name || track.dropT < 0.0 || t < track.dropT - 1e-9) continue;
+                    const double d = track.at(t) - track.dropS;
+                    offset = core::Transform::translation(track.direction[0] * d, track.direction[1] * d, track.direction[2] * d) * h.offset;
+                }
+            }
+            f.carried.push_back({h.part, h.held ? holder : 0, offset});
+        }
         line.frames.push_back(std::move(f));
         if (t >= run.duration) break;
     }

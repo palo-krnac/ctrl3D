@@ -4904,6 +4904,71 @@ TEST_CASE("camera and camera_image: a vision system's picture, depth, point clou
     std::filesystem::remove_all(folder);
 }
 
+TEST_CASE("a feeder of copies, an outfeed the robot puts parts on, PLACE and HOME through MCP") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_mcp_feeder";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+    {
+        std::ofstream stl(folder / "part.stl");
+        stl << "solid b\n";
+        const int faces[12][3] = {{0, 2, 1}, {1, 2, 3}, {4, 5, 6}, {5, 7, 6}, {0, 1, 4}, {1, 5, 4}, {2, 6, 3}, {3, 6, 7}, {0, 4, 2}, {2, 4, 6}, {1, 3, 5}, {3, 7, 5}};
+        for (const auto& f : faces) {
+            stl << "facet normal 0 0 0\nouter loop\n";
+            for (int k : f) stl << "vertex " << (k & 1 ? 40 : -40) << " " << (k & 2 ? 80 : 0) << " " << (k & 4 ? 40 : -40) << "\n";
+            stl << "endloop\nendfacet\n";
+        }
+        stl << "endsolid b\n";
+    }
+    call(server, "new_assembly", {{"name", "Cell"}});
+    call(server, "place_robot", {{"id", "kuka_kr6_r900_sixx"}, {"folder", (folder / "robots").string()}});
+    const json a = call(server, "add_component", {{"path", (folder / "part.stl").string()}, {"position", {550, 300, -1000}}});
+    const auto id = a.contains("id") ? a["id"].get<std::uint64_t>() : a["components"].back()["id"].get<std::uint64_t>();
+    call(server, "set_component", {{"id", id}, {"name", "Part"}});
+    const json belts = call(server, "conveyor", {{"name", "In"}, {"parts", {"Part"}}, {"copies", 2}, {"feed", 1.0}, {"direction", {0, 0, 1}},
+                                                  {"speed", 400}, {"travel", 955}, {"output", 1}, {"sensor", 1}});
+    CHECK(belts["conveyors"][0]["parts"].size() == 3);
+    CHECK(belts["conveyors"][0]["feed"] == 1.0);
+    call(server, "conveyor", {{"name", "Out"}, {"direction", {-1, 0, 0}}, {"speed", 300}, {"travel", 800}, {"output", 1}, {"start", {0, 250, 450}}});
+    call(server, "robot_program", {{"name", "Main"}, {"tool", {0, 0, 150, 0, 0, 0}}, {"points", {{{"name", "HOME"}, {"axes", {0, -90, 90, 0, 90, 0}}}}},
+                                   {"steps", {{{"type", "PTP"}, {"point", "HOME"}}}}});
+    call(server, "robot_target", {{"name", "Main"}, {"point", "PU"}, {"position", {550, 520, -45}}, {"normal", {0, 1, 0}}});
+    call(server, "robot_target", {{"name", "Main"}, {"point", "PK"}, {"position", {550, 380, -45}}, {"normal", {0, 1, 0}}});
+    call(server, "robot_target", {{"name", "Main"}, {"point", "OU"}, {"position", {0, 470, 450}}, {"normal", {0, 1, 0}}});
+    call(server, "robot_target", {{"name", "Main"}, {"point", "OK"}, {"position", {0, 335, 450}}, {"normal", {0, 1, 0}}});
+    json steps = {{{"type", "HOME"}}, {{"type", "OUT"}, {"output", 1}}};
+    for (const char* part : {"Part", "Part.1"}) {
+        steps.push_back({{"type", "WAITIN"}, {"input", 1}});
+        steps.push_back({{"type", "PTP"}, {"point", "PU"}});
+        steps.push_back({{"type", "LIN"}, {"point", "PK"}});
+        steps.push_back({{"type", "GRIP"}, {"part", part}});
+        steps.push_back({{"type", "LIN"}, {"point", "PU"}});
+        steps.push_back({{"type", "PTP"}, {"point", "OU"}});
+        steps.push_back({{"type", "LIN"}, {"point", "OK"}});
+        steps.push_back({{"type", "RELEASE"}});
+        steps.push_back({{"type", "LIN"}, {"point", "OU"}});
+    }
+    steps.push_back({{"type", "PLACE"}, {"part", "Part.2"}, {"pose", {-300, 0, -500, 0, 0, 0}}});
+    steps.push_back({{"type", "HOME"}});
+    callExpectingToolError(server, "robot_program", {{"name", "Main"}, {"steps", {{{"type", "PLACE"}, {"part", "Part"}}}}});
+    const json run = call(server, "robot_program", {{"name", "Main"}, {"steps", steps}});
+    INFO(run.dump().substr(0, 600));
+    CHECK(run["ok"].get<bool>());
+    CHECK(call(server, "motion_study", {{"program", "Main"}, {"collisions", true}})["collisions"].empty());
+    // Where the parts end: the two on the outfeed carried to its end, the third put at its pose.
+    call(server, "camera", {{"name", "Top"}, {"position", {0, 3500, 0}}, {"target", {0, 0, 0}}, {"fov", 70}, {"width", 400}, {"height", 400}});
+    const json shot = call(server, "camera_image", {{"name", "Top"}, {"program", "Main"}, {"t", run["duration"].get<double>()}});
+    std::map<std::string, std::vector<double>> at;
+    for (const auto& s : shot["seen"]) at[s["name"].get<std::string>()] = s["centre"].get<std::vector<double>>();
+    REQUIRE(at.count("Part.2"));
+    CHECK(at["Part.2"][0] == Catch::Approx(-300).margin(10));
+    CHECK(at["Part.2"][2] == Catch::Approx(-500).margin(10));
+    REQUIRE(at.count("Part"));
+    CHECK(at["Part"][0] < -300.0);  // carried along the outfeed (-X) from where it was let go at 0
+    CHECK(at["Part"][2] == Catch::Approx(450).margin(15));
+    std::filesystem::remove_all(folder);
+}
+
 TEST_CASE("motion_sizing sizes a drive train over a move") {
     Server server;
     const json elements = {{{"tag", "-M1"}, {"type", "motor"}, {"kind", "servo"}, {"params", {{"n", 3000}, {"P", 0.75}, {"nN", 3000}, {"J", 0.0002}}}},
