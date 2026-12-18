@@ -38,6 +38,7 @@
 #include "Icons.h"
 #include "Theme.h"
 #include "VideoWriter.h"
+#include "ctrl3d/io/RobotFiles.h"
 #include "Viewport.h"
 #include "ctrl3d/core/History.h"
 #include "ctrl3d/core/MotionStudy.h"
@@ -98,6 +99,22 @@ void MainWindow::motionStudy() {
     auto* source = new QComboBox(dialog);
     source->addItem(tr("Through the poses"), QString());
     for (const auto& d : state->drives) source->addItem(tr("Drive train %1").arg(QString::fromStdString(d.name)), QString::fromStdString(d.name));
+    for (const auto& p : ctrl3d::io::programsOf(m_document))
+        source->addItem(tr("Robot program %1").arg(QString::fromStdString(p.name)), QStringLiteral("program:") + QString::fromStdString(p.name));
+    // The frames of a study: by its drive, its robot program or through the poses.
+    const auto lineOf = [this](const st::Study& study, const mo::Model* m) {
+        if (!study.program.empty()) {
+            for (const auto& p : ctrl3d::io::programsOf(m_document)) {
+                if (p.name != study.program) continue;
+                std::string error;
+                if (auto line = ctrl3d::io::programTimeline(m_document, p, study.fps, nullptr, &error)) return *line;
+                st::Timeline bad;
+                bad.problems.push_back(error);
+                return bad;
+            }
+        }
+        return m != nullptr ? st::timeline(study, *m) : st::posesTimeline(m_document.joints(), m_document.poses(), study.fps);
+    };
     form->addRow(tr("Moved by:"), source);
     const auto number = [&](double low, double high, int decimals, double value, const QString& suffix = QString()) {
         auto* box = new QDoubleSpinBox(dialog);
@@ -254,7 +271,9 @@ void MainWindow::motionStudy() {
         st::Study s = state->study;
         s.name = name->currentText().trimmed().toStdString();
         if (s.name.empty()) s.name = "Study";
-        s.drive = source->currentData().toString().toStdString();
+        const QString from = source->currentData().toString();
+        s.program = from.startsWith(QStringLiteral("program:")) ? from.mid(8).toStdString() : std::string();
+        s.drive = s.program.empty() ? from.toStdString() : std::string();
         mo::MoveProfile& p = s.profile;
         p.element = element->currentData().toString().toStdString();
         p.distance = distance->value(), p.speed = speed->value(), p.accel = accel->value(), p.jerk = jerk->value();
@@ -276,7 +295,7 @@ void MainWindow::motionStudy() {
         if (state->line.frames.empty()) return;
         const std::size_t k = st::frameAt(state->line, state->time);
         const st::Frame& f = state->line.frames[k];
-        previewJoints(st::jointsAt(m_document.joints(), f));
+        previewFrame(f);
         {
             const QSignalBlocker quiet(slider);
             slider->setValue(static_cast<int>(k));
@@ -304,7 +323,7 @@ void MainWindow::motionStudy() {
         const mo::Model* m = drive();
         profileBox->setEnabled(m != nullptr);
         bindBox->setEnabled(m != nullptr);
-        state->line = m != nullptr ? st::timeline(state->study, *m) : st::posesTimeline(m_document.joints(), m_document.poses(), state->study.fps);
+        state->line = lineOf(state->study, m);
         if (!state->line.problems.empty()) {
             values->setText(QStringLiteral("<b>%1</b>").arg(QString::fromStdString(state->line.problems.front()).toHtmlEscaped()));
             slider->setRange(0, 0);
@@ -360,7 +379,8 @@ void MainWindow::motionStudy() {
         }
         addRow(b);
     };
-    source->setCurrentIndex(std::max(0, source->findData(QString::fromStdString(state->study.drive))));
+    source->setCurrentIndex(std::max(0, source->findData(state->study.program.empty() ? QString::fromStdString(state->study.drive)
+                                                                                     : QStringLiteral("program:") + QString::fromStdString(state->study.program))));
     fillElements();
     fillBindings();
     rebuild();
@@ -452,8 +472,7 @@ void MainWindow::motionStudy() {
         ctrl3d::geom::CollisionChecker checker;
         std::vector<std::vector<ctrl3d::core::Component>> placed;
         for (const auto& f : state->line.frames) {
-            std::vector<ctrl3d::core::Component> now = m_document.components();
-            ctrl3d::core::applyJoints(now, st::jointsAt(m_document.joints(), f));
+            std::vector<ctrl3d::core::Component> now = st::componentsAt(m_document.components(), m_document.joints(), f);
             placed.push_back(std::move(now));
         }
         std::vector<ctrl3d::core::ComponentId> movers;
@@ -554,7 +573,7 @@ void MainWindow::motionStudy() {
         st::Study study = state->study;
         study.fps = fps->value();
         const mo::Model* m = drive();
-        const st::Timeline line = m != nullptr ? st::timeline(study, *m) : st::posesTimeline(m_document.joints(), m_document.poses(), study.fps);
+        const st::Timeline line = lineOf(study, m);
         QString error;
         auto writer = VideoWriter::open(path, s.width(), s.height(), study.fps / every, &error);
         if (!writer) {
@@ -571,8 +590,7 @@ void MainWindow::motionStudy() {
         const auto rotation = m_viewport->viewRotation();
         ctrl3d::geom::Mesh span;
         for (const std::size_t k : {std::size_t(0), line.frames.size() / 2, line.frames.size() - 1}) {
-            std::vector<ctrl3d::core::Component> now = m_document.components();
-            ctrl3d::core::applyJoints(now, st::jointsAt(m_document.joints(), line.frames[k]));
+            std::vector<ctrl3d::core::Component> now = st::componentsAt(m_document.components(), m_document.joints(), line.frames[k]);
             const auto mesh = ctrl3d::view::posedMesh(built, m_document.components(), now);
             span.positions.insert(span.positions.end(), mesh.positions.begin(), mesh.positions.end());
         }
@@ -588,8 +606,7 @@ void MainWindow::motionStudy() {
                 break;
             }
             const st::Frame& fr = line.frames[k];
-            std::vector<ctrl3d::core::Component> now = m_document.components();
-            ctrl3d::core::applyJoints(now, st::jointsAt(m_document.joints(), fr));
+            std::vector<ctrl3d::core::Component> now = st::componentsAt(m_document.components(), m_document.joints(), fr);
             const auto mesh = ctrl3d::view::posedMesh(built, m_document.components(), now);
             const double turn = line.duration > 0.0 ? sweep * fr.t / line.duration : 0.0;
             const auto cam = ctrl3d::view::fitCamera(span, s.width(), s.height(), rotation, turn, 0.1);

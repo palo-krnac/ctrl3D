@@ -5,6 +5,14 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Program robota (karta Pohyb > Program robota, MCP `robot_program`, `robot_program_export`, `robot_reach`):
+  - Body sa učia tam, kde robot stojí.
+  - Kroky: PTP (všetky osi synchronne, % rýchlosti), LIN (nástroj po priamke, mm/s, natočenie sa mení rovnomerne), CIRC (oblúk cez pomocný bod), zaoblenie v mm, čakanie, výstupy.
+  - GRIP vezme diel (komponent podľa mena) a nesie ho na prírube, RELEASE ho pustí tam, kde je.
+  - Spustí sa v pohľade s posuvníkom času a ukáže, čo nejde: bod mimo dosahu, os za limitom, os nad svoju rýchlosť pri singularite, iná konfigurácia ramena.
+  - Okno Dosah kreslí obálku pracovného priestoru zboku.
+  - Program sa zapíše pre KUKA (KRL .src a .dat), ABB (RAPID .mod) aj FANUC (TP .LS, J3 voči vodorovine).
+  - Pohybová štúdia a video vedia prehrať aj robotický program vrátane neseného dielu.
 - ROS (spolupráca s ROS 1 aj ROS 2), karta Pohyb:
   - Import URDF: robot alebo mechanizmus zo súboru URDF alebo xacro. Xacro sa rozvinie celé: argumenty (program sa na ne spýta), include, makrá s blokmi, vlastnosti s rozsahmi, if/unless, výrazy ako v Pythone, súbory YAML, `$(find)`. Meshe STL aj COLLADA (farby, jednotky, os hore) sa hľadajú v balíkoch ROS okolo súboru. Každé teleso je komponent (pevné články sa zlúčia), každý pohyblivý kĺb je kĺb s menom z ROS a kĺby mimic idú za svojím. Takto sa načítajú všetky roboty ROS-Industrial aj Universal Robots.
   - Export do ROS: zostava sa zapíše ako popisný balík ROS 2. Obsahuje URDF (článok pre každý komponent, kĺb pre každý kĺb, väzby ako mimic, Z hore), meshe v metroch, package.xml, CMakeLists.txt, spúšťacie súbory pre RViz a pre rosbridge a README. Roboty si ponechajú mená kĺbov (joint_a1, shoulder_pan_joint), takže sedia na /joint_states skutočného robota.

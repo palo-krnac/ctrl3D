@@ -119,6 +119,7 @@
     <file alias="motion-study.svg">icons/motion-study.svg</file>
     <file alias="mesh.svg">icons/mesh.svg</file>
     <file alias="robot-arm.svg">icons/robot-arm.svg</file>
+    <file alias="robot-program.svg">icons/robot-program.svg</file>
     <file alias="urdf-import.svg">icons/urdf-import.svg</file>
     <file alias="ros-export.svg">icons/ros-export.svg</file>
     <file alias="ros-link.svg">icons/ros-link.svg</file>

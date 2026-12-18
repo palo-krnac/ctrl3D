@@ -11,7 +11,9 @@
 #include <vector>
 
 #include "ctrl3d/core/Document.h"
+#include "ctrl3d/core/MotionStudy.h"
 #include "ctrl3d/core/Robot.h"
+#include "ctrl3d/core/RobotProgram.h"
 
 namespace ctrl3d::io {
 
@@ -54,6 +56,16 @@ struct RobotPlacement {
 std::optional<RobotPlacement> placeRobot(const core::Document& assembly, const std::string& folder, const std::string& meshFolder,
                                          const std::string& name, const std::array<double, 3>& position, double turnDegrees,
                                          std::string* error = nullptr);
+// The robot programs kept in the assembly (property kProgramProperty + name).
+std::vector<core::robot::Program> programsOf(const core::Document& assembly);
+// A robot program run in the assembly as a motion study's frames: its robot's joints over time
+// (from where they stand), each part it grips carried on its flange until it lets go. 'run' gets
+// the run itself (its problems, warnings, step times); 'error' when its robot is not there.
+std::optional<core::study::Timeline> programTimeline(const core::Document& assembly, const core::robot::Program& program, double fps,
+                                                     core::robot::ProgramRun* run = nullptr, std::string* error = nullptr);
+// The axes a placed robot stands at in the assembly now.
+std::vector<double> robotAxes(const core::Document& assembly, const PlacedRobot& robot, const core::robot::RobotModel& model);
+
 // The names ROS knows the assembly's robots' joints and links by: each robot's own (its URDF's), with
 // the robot's name in front when there are several robots.
 struct RosNames {
