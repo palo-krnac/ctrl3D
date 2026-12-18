@@ -37,6 +37,9 @@ public:
 
     // Forgets every component: for another assembly.
     void clear();
+    // A gap to keep: components nearer than this count as colliding too (0: only going into each other).
+    void setClearance(double mm);
+    double clearance() const;
 
     // 'mesh' and 'parts' are the assembly with its components at 'shown';
     // the question is asked for the components at 'now'. Only pairs with at

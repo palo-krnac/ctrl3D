@@ -2892,5 +2892,18 @@
  "Work frame, 3 points": "Arbeitskoordinatensystem, 3 Punkte",
  "Work frame: X %1  Y %2  Z %3  A %4  B %5  C %6 (in the robot's base)": "Arbeitskoordinatensystem: X %1  Y %2  Z %3  A %4  B %5  C %6 (in der Roboterbasis)",
  "Work frame: the robot's base (LIN and CIRC targets written in it)": "Arbeitskoordinatensystem: die Roboterbasis (LIN- und CIRC-Ziele darin geschrieben)",
- "clear of the cell (planned)": "kollisionsfrei (geplant)"
+ "clear of the cell (planned)": "kollisionsfrei (geplant)",
+ "Add Tool": "Werkzeug hinzufügen",
+ "Add Work Frame": "Arbeitskoordinatensystem hinzufügen",
+ "An end of the move is nearer than the clearance to something: planned without it.": "Ein Ende der Bewegung ist näher als der Abstand an etwas: ohne ihn geplant.",
+ "Base 1": "Basis 1",
+ "More tools and work frames by name; each move chooses its own (TOOL_DATA and BASE_DATA, tooldata and wobjdata, UTOOL)": "Weitere Werkzeuge und Arbeitskoordinatensysteme nach Namen; jede Bewegung wählt ihre (TOOL_DATA und BASE_DATA, tooldata und wobjdata, UTOOL)",
+ "The gap Clear Path keeps from the cell (the robot's own links only must not cross)": "Der Abstand, den der kollisionsfreie Weg zur Zelle hält (die eigenen Glieder des Roboters dürfen sich nur nicht schneiden)",
+ "Tool / frame": "Werkzeug / System",
+ "Tool 1 and Base 1 are the program's own (above). These come after them, by name: a tool's TCP on the flange, a work frame in the robot's base (X Y Z mm, A B C degrees).": "Werkzeug 1 und Basis 1 sind die des Programms (oben). Diese folgen danach, nach Namen: der TCP eines Werkzeugs am Flansch, ein Arbeitskoordinatensystem in der Roboterbasis (X Y Z mm, A B C Grad).",
+ "Tool 1": "Werkzeug 1",
+ "Tool": "Werkzeug",
+ "Tools && Frames...": "Werkzeuge && Systeme...",
+ "Tools and Frames": "Werkzeuge und Systeme",
+ "Work frame": "Arbeitskoordinatensystem"
 }

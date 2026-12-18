@@ -159,11 +159,73 @@ bool cross(const Triangle& a, const Triangle& b, double depth) {
     return std::min(a1, b1) - std::max(a0, b0) > 1e-9;
 }
 
+// The nearest two points of segments pq and rs: the squared distance.
+double segmentGap2(const Vec& p, const Vec& q, const Vec& r, const Vec& t) {
+    const Vec d1 = sub(q, p), d2 = sub(t, r), w = sub(p, r);
+    const double a = dot(d1, d1), e = dot(d2, d2), f = dot(d2, w);
+    double s = 0.0, u = 0.0;
+    if (a < 1e-18 && e < 1e-18) return dot(w, w);
+    if (a < 1e-18) {
+        u = std::clamp(f / e, 0.0, 1.0);
+    } else {
+        const double c = dot(d1, w);
+        if (e < 1e-18) {
+            s = std::clamp(-c / a, 0.0, 1.0);
+        } else {
+            const double b = dot(d1, d2), den = a * e - b * b;
+            s = den > 1e-18 ? std::clamp((b * f - c * e) / den, 0.0, 1.0) : 0.0;
+            u = (b * s + f) / e;
+            if (u < 0.0) {
+                u = 0.0;
+                s = std::clamp(-c / a, 0.0, 1.0);
+            } else if (u > 1.0) {
+                u = 1.0;
+                s = std::clamp((b - c) / a, 0.0, 1.0);
+            }
+        }
+    }
+    const Vec x{p[0] + d1[0] * s - r[0] - d2[0] * u, p[1] + d1[1] * s - r[1] - d2[1] * u, p[2] + d1[2] * s - r[2] - d2[2] * u};
+    return dot(x, x);
+}
+
+// A point's squared distance to a triangle, when it lies over the triangle (else the edges answer).
+bool overTriangle(const Vec& p, const Triangle& t, double& gap2) {
+    const Vec n = cross(sub(t.v[1], t.v[0]), sub(t.v[2], t.v[0]));
+    const double nn = dot(n, n);
+    if (nn < 1e-18) return false;
+    for (int i = 0; i < 3; ++i) {
+        if (dot(cross(sub(t.v[(i + 1) % 3], t.v[i]), sub(p, t.v[i])), n) < 0.0) return false;
+    }
+    const double h = dot(sub(p, t.v[0]), n);
+    gap2 = h * h / nn;
+    return true;
+}
+
+// Whether two triangles come nearer than 'gap' (without crossing).
+bool near(const Triangle& a, const Triangle& b, double gap) {
+    const double g2 = gap * gap;
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            if (segmentGap2(a.v[i], a.v[(i + 1) % 3], b.v[j], b.v[(j + 1) % 3]) < g2) return true;
+        }
+    }
+    double d2 = 0.0;
+    for (int i = 0; i < 3; ++i) {
+        if (overTriangle(a.v[i], b, d2) && d2 < g2) return true;
+        if (overTriangle(b.v[i], a, d2) && d2 < g2) return true;
+    }
+    return false;
+}
+
 }  // namespace
 
 struct CollisionChecker::Impl {
     std::map<core::ComponentId, Collider> colliders;
+    double clearance = 0.0;
 };
+
+void CollisionChecker::setClearance(double mm) { m_impl->clearance = std::max(0.0, mm); }
+double CollisionChecker::clearance() const { return m_impl->clearance; }
 
 CollisionChecker::CollisionChecker() : m_impl(std::make_unique<Impl>()) {}
 CollisionChecker::~CollisionChecker() = default;
@@ -284,7 +346,8 @@ std::vector<CollisionPair> CollisionChecker::check(const Mesh& mesh, const std::
     for (std::size_t i = 0; i < present.size(); ++i) {
         for (std::size_t j = i + 1; j < present.size(); ++j) {
             const core::ComponentId a = present[i], b = present[j];
-            if ((!isMover(a) && !isMover(b)) || isIgnored(a, b) || !worldBoxes[a].meets(worldBoxes[b])) {
+            const double gap = m_impl->clearance;
+            if ((!isMover(a) && !isMover(b)) || isIgnored(a, b) || !worldBoxes[a].meets(worldBoxes[b], gap)) {
                 continue;
             }
             Collider& first = prepare(a);
@@ -303,7 +366,7 @@ std::vector<CollisionPair> CollisionChecker::check(const Mesh& mesh, const std::
                 stack.pop_back();
                 const Node& nodeA = first.nodes[static_cast<std::size_t>(na)];
                 const Node& nodeB = second.nodes[static_cast<std::size_t>(nb)];
-                if (!nodeA.box.meets(moved(nodeB.box, across))) {
+                if (!nodeA.box.meets(moved(nodeB.box, across), gap)) {
                     continue;
                 }
                 const bool leafA = nodeA.left < 0, leafB = nodeB.left < 0;
@@ -314,7 +377,8 @@ std::vector<CollisionPair> CollisionChecker::check(const Mesh& mesh, const std::
                             p = across.apply(p);
                         }
                         for (int t = nodeA.first; t < nodeA.first + nodeA.count && !hit; ++t) {
-                            hit = cross(first.triangles[static_cast<std::size_t>(t)], other, depth);
+                            const Triangle& mine = first.triangles[static_cast<std::size_t>(t)];
+                            hit = cross(mine, other, depth) || (gap > 0.0 && near(mine, other, gap));
                         }
                     }
                 } else if (leafB || (!leafA && dot(sub(nodeA.box.high, nodeA.box.low), sub(nodeA.box.high, nodeA.box.low)) >=

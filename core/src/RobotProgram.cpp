@@ -181,6 +181,34 @@ const ProgramPoint* Program::find(const std::string& wanted) const {
     return nullptr;
 }
 
+const Transform& Program::toolOf(const ProgramStep& step) const {
+    for (const auto& t : tools) {
+        if (!step.tool.empty() && t.name == step.tool) return t.frame;
+    }
+    return tool;
+}
+
+const Transform& Program::baseOf(const ProgramStep& step) const {
+    for (const auto& b : bases) {
+        if (!step.base.empty() && b.name == step.base) return b.frame;
+    }
+    return base;
+}
+
+const Transform& Program::pointTool(const std::string& point) const {
+    for (const auto& s : steps) {
+        if ((s.type == StepType::LIN || s.type == StepType::CIRC) && (s.point == point || (s.type == StepType::CIRC && s.via == point))) return toolOf(s);
+    }
+    return tool;
+}
+
+const Transform& Program::pointBase(const std::string& point) const {
+    for (const auto& s : steps) {
+        if ((s.type == StepType::LIN || s.type == StepType::CIRC) && (s.point == point || (s.type == StepType::CIRC && s.via == point))) return baseOf(s);
+    }
+    return base;
+}
+
 std::vector<double> ProgramRun::axesAt(double t) const {
     if (samples.empty()) return {};
     if (t <= samples.front().t) return samples.front().axes;
@@ -224,10 +252,14 @@ Transform positionersAt(const std::vector<ExternalAxis>& externals, const std::v
 
 }  // namespace
 
-Transform toolInWork(const RobotModel& robot, const Program& program, const std::vector<double>& axes, const std::vector<ExternalAxis>& externals) {
+Transform toolInWork(const RobotModel& robot, const Transform& tool, const std::vector<double>& axes, const std::vector<ExternalAxis>& externals) {
     const std::size_t n = robot.axes().size();
     std::vector<double> arm(axes.begin(), axes.begin() + static_cast<std::ptrdiff_t>(std::min(n, axes.size())));
-    return positionersAt(externals, axes, n).inverse() * railsAt(externals, axes, n) * flangePose(robot, arm) * program.tool;
+    return positionersAt(externals, axes, n).inverse() * railsAt(externals, axes, n) * flangePose(robot, arm) * tool;
+}
+
+Transform toolInWork(const RobotModel& robot, const Program& program, const std::vector<double>& axes, const std::vector<ExternalAxis>& externals) {
+    return toolInWork(robot, program.tool, axes, externals);
 }
 
 ProgramRun runProgram(const RobotModel& robot, const Program& program, const std::vector<double>& start, double dt,
@@ -251,7 +283,6 @@ ProgramRun runProgram(const RobotModel& robot, const Program& program, const std
     double lastRamp = 0.0;  // the last move's ramp, for approximation
     double pendingBlend = 0.0;
     bool stopped = false;
-    const auto pose = [&](const std::vector<double>& axes) { return toolInWork(robot, program, axes, externals); };
     const auto pointAxes = [&](const std::string& name, int stepIndex, std::vector<double>& out) {
         const ProgramPoint* p = program.find(name);
         if (!p) {
@@ -329,7 +360,9 @@ ProgramRun runProgram(const RobotModel& robot, const Program& program, const std
                 stopped = true;
                 break;
             }
-            const Transform from = pose(q), to = pose(target);
+            const Transform& stepTool = program.toolOf(step);
+            const auto poseWith = [&](const std::vector<double>& axes) { return toolInWork(robot, stepTool, axes, externals); };
+            const Transform from = poseWith(q), to = poseWith(target);
             const auto p0 = position(from), p1 = position(to);
             const auto q0 = quaternionOf(from), q1 = quaternionOf(to);
             // The path: a line, or the arc through the via point.
@@ -338,7 +371,7 @@ ProgramRun runProgram(const RobotModel& robot, const Program& program, const std
             double radius = 0.0, sweep = 0.0;
             bool arc = false;
             if (step.type == StepType::CIRC) {
-                const auto pv = position(pose(via));
+                const auto pv = position(poseWith(via));
                 const std::array<double, 3> a{pv[0] - p0[0], pv[1] - p0[1], pv[2] - p0[2]}, b{p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]};
                 const std::array<double, 3> nrm{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
                 const double nn = nrm[0] * nrm[0] + nrm[1] * nrm[1] + nrm[2] * nrm[2];
@@ -404,7 +437,7 @@ ProgramRun runProgram(const RobotModel& robot, const Program& program, const std
                     x = q;
                 } else {
                     std::vector<double> arm(seed.begin(), seed.begin() + static_cast<std::ptrdiff_t>(n));
-                    const IkResult ik = inverse(robot, goal, arm, program.tool);
+                    const IkResult ik = inverse(robot, goal, arm, stepTool);
                     if (!ik.reached) {
                         run.problems.push_back("step " + std::to_string(i + 1) + ": " + toString(step.type) + " to " + step.point +
                                                " leaves the robot's reach (or meets an axis limit) at " + fixed(100.0 * a, 0) + " % of the way");
@@ -1003,6 +1036,16 @@ std::string programText(const Program& p) {
         for (std::size_t i = 0; i < 12; ++i) out << (i ? " " : "") << num(p.base.m[i], 12);
     }
     out << "\naccel|" << num(p.accel) << "|" << num(p.linearAccel) << "\n";
+    for (const auto& t : p.tools) {
+        out << "toolframe|" << clean(t.name) << "|";
+        for (std::size_t i = 0; i < 12; ++i) out << (i ? " " : "") << num(t.frame.m[i], 12);
+        out << "\n";
+    }
+    for (const auto& b : p.bases) {
+        out << "baseframe|" << clean(b.name) << "|";
+        for (std::size_t i = 0; i < 12; ++i) out << (i ? " " : "") << num(b.frame.m[i], 12);
+        out << "\n";
+    }
     for (const auto& e : p.externals) out << "external|" << clean(e.joint) << "|" << (e.rail ? "rail" : "positioner") << "\n";
     for (const auto& pt : p.points) {
         out << "point|" << clean(pt.name) << "|";
@@ -1011,7 +1054,9 @@ std::string programText(const Program& p) {
     }
     for (const auto& s : p.steps) {
         out << "step|" << toString(s.type) << "|" << clean(s.point) << "|" << clean(s.via) << "|" << num(s.speed) << "|" << num(s.blend) << "|"
-            << num(s.seconds) << "|" << clean(s.part) << "|" << s.output << "|" << (s.value ? 1 : 0) << "|" << clean(s.comment) << "\n";
+            << num(s.seconds) << "|" << clean(s.part) << "|" << s.output << "|" << (s.value ? 1 : 0) << "|" << clean(s.comment);
+        if (!s.tool.empty() || !s.base.empty()) out << "|" << clean(s.tool) << "|" << clean(s.base);
+        out << "\n";
     }
     return out.str();
 }
@@ -1034,6 +1079,12 @@ std::optional<Program> programFromText(const std::string& text) {
         } else if (f[0] == "base" && f.size() >= 2) {
             std::istringstream v(f[1]);
             for (std::size_t i = 0; i < 12; ++i) v >> p.base.m[i];
+        } else if ((f[0] == "toolframe" || f[0] == "baseframe") && f.size() >= 3) {
+            NamedFrame nf;
+            nf.name = f[1];
+            std::istringstream v(f[2]);
+            for (std::size_t i = 0; i < 12; ++i) v >> nf.frame.m[i];
+            (f[0] == "toolframe" ? p.tools : p.bases).push_back(nf);
         } else if (f[0] == "accel") {
             p.accel = d(1, 100.0);
             p.linearAccel = d(2, 2000.0);
@@ -1057,6 +1108,8 @@ std::optional<Program> programFromText(const std::string& text) {
             s.output = static_cast<int>(d(8, 1.0));
             s.value = f.size() > 9 ? f[9] != "0" : true;
             s.comment = f.size() > 10 ? f[10] : std::string();
+            s.tool = f.size() > 11 ? f[11] : std::string();
+            s.base = f.size() > 12 ? f[12] : std::string();
             p.steps.push_back(s);
         }
     }
@@ -1082,6 +1135,21 @@ std::string upper(std::string s) {
 }
 
 // The points LIN and CIRC go to (or through): their poses are written as well.
+// A tool's or frame's number on the controller: 1 the program's own, 2... the named ones in order.
+int toolNumber(const Program& p, const std::string& name) {
+    for (std::size_t k = 0; k < p.tools.size(); ++k) {
+        if (!name.empty() && p.tools[k].name == name) return static_cast<int>(k) + 2;
+    }
+    return 1;
+}
+int baseNumber(const Program& p, const std::string& name) {
+    for (std::size_t k = 0; k < p.bases.size(); ++k) {
+        if (!name.empty() && p.bases[k].name == name) return static_cast<int>(k) + 2;
+    }
+    return 1;
+}
+bool moves(const ProgramStep& s) { return s.type == StepType::PTP || s.type == StepType::LIN || s.type == StepType::CIRC; }
+
 std::vector<std::string> cartesianPoints(const Program& p) {
     std::vector<std::string> out;
     for (const auto& s : p.steps) {
@@ -1136,12 +1204,26 @@ ControllerFiles krlProgram(const RobotModel& robot, const Program& p) {
     for (const auto& n : lin) {
         const ProgramPoint* pt = p.find(n);
         if (!pt) continue;
-        dat << "DECL E6POS XL" << identifier(n, "P") << "={" << abc(p.base.inverse() * flangePose(robot, axesOf(robot, *pt)) * p.tool) << externalText(robot, *pt, ",E%d %.3f") << "}\n";
+        dat << "DECL E6POS XL" << identifier(n, "P") << "={" << abc(p.pointBase(n).inverse() * flangePose(robot, axesOf(robot, *pt)) * p.pointTool(n)) << externalText(robot, *pt, ",E%d %.3f") << "}\n";
     }
     dat << "ENDDAT\n";
+    const Transform* toolNow = &p.tool;
+    const Transform* baseNow = &p.base;
     for (std::size_t i = 0; i < p.steps.size(); ++i) {
         const ProgramStep& s = p.steps[i];
         if (!s.comment.empty()) src << "; " << s.comment << "\n";
+        if (moves(s)) {
+            // Another tool or work frame for this move (TOOL_DATA[n], BASE_DATA[n] on a real cell).
+            if (&p.toolOf(s) != toolNow) {
+                toolNow = &p.toolOf(s);
+                src << "$TOOL = {" << abc(*toolNow) << "} ; tool " << toolNumber(p, s.tool) << (s.tool.empty() ? std::string() : " " + s.tool) << "\n";
+            }
+            if (&p.baseOf(s) != baseNow) {
+                baseNow = &p.baseOf(s);
+                src << "$BASE = " << (*baseNow == Transform{} ? std::string("$NULLFRAME") : "{" + abc(*baseNow) + "}") << " ; base " << baseNumber(p, s.base)
+                    << (s.base.empty() ? std::string() : " " + s.base) << "\n";
+            }
+        }
         const std::string approx = s.blend > 0 ? " C_DIS" : "";
         if (s.blend > 0) src << "$APO.CDIS = " << fixed(s.blend, 1) << "\n";
         switch (s.type) {
@@ -1187,6 +1269,20 @@ ControllerFiles rapidProgram(const RobotModel& robot, const Program& p) {
     mod << "MODULE " << name << "\n    ! Written by ctrl3D for " << robot.name << ". Check it at reduced speed first.\n";
     mod << "    PERS wobjdata wCtrl3D := [FALSE,TRUE,\"\",[" << xyz(p.base) << "," << quat(p.base) << "],[[0,0,0],[1,0,0,0]]];\n";
     mod << "    PERS tooldata tCtrl3D := [TRUE," << "[" << xyz(p.tool) << "," << quat(p.tool) << "],[1,[0,0,1],[1,0,0,0],0,0,0]];\n";
+    for (const auto& b : p.bases) mod << "    PERS wobjdata w" << identifier(b.name, "W") << " := [FALSE,TRUE,\"\",[" << xyz(b.frame) << "," << quat(b.frame) << "],[[0,0,0],[1,0,0,0]]];\n";
+    for (const auto& t : p.tools) mod << "    PERS tooldata t" << identifier(t.name, "T") << " := [TRUE," << "[" << xyz(t.frame) << "," << quat(t.frame) << "],[1,[0,0,1],[1,0,0,0],0,0,0]];\n";
+    const auto toolName = [&](const ProgramStep& st) {
+        for (const auto& t : p.tools) {
+            if (!st.tool.empty() && t.name == st.tool) return "t" + identifier(t.name, "T");
+        }
+        return std::string("tCtrl3D");
+    };
+    const auto wobjName = [&](const ProgramStep& st) {
+        for (const auto& b : p.bases) {
+            if (!st.base.empty() && b.name == st.base) return "w" + identifier(b.name, "W");
+        }
+        return std::string("wCtrl3D");
+    };
     for (const auto& pt : p.points) {
         const auto a = axesOf(robot, pt);
         mod << "    CONST jointtarget j" << identifier(pt.name, "P") << " := [[";
@@ -1204,7 +1300,7 @@ ControllerFiles rapidProgram(const RobotModel& robot, const Program& p) {
         if (!pt) continue;
         const auto a = axesOf(robot, *pt);
         const auto quadrant = [&](std::size_t k) { return k < a.size() ? static_cast<int>(std::floor(a[k] / 90.0)) : 0; };
-        const Transform t = p.base.inverse() * flangePose(robot, a) * p.tool;
+        const Transform t = p.pointBase(n).inverse() * flangePose(robot, a) * p.pointTool(n);
         const std::size_t used = pt->axes.size() > robot.axes().size() ? pt->axes.size() - robot.axes().size() : 0;
         std::string extax;
         for (std::size_t k = 0; k < 6; ++k) extax += (k ? "," : "") + (k < used ? fixed(pt->axes[robot.axes().size() + k]) : std::string("9E9"));
@@ -1226,13 +1322,13 @@ ControllerFiles rapidProgram(const RobotModel& robot, const Program& p) {
         switch (s.type) {
             case StepType::PTP:
                 body << "        VelSet " << fixed(s.speed, 0) << ", 5000;\n        MoveAbsJ j" << identifier(s.point, "P") << "\\NoEOffs, vmax, " << zone
-                     << ", tCtrl3D;\n        VelSet 100, 5000;\n";
+                     << ", " << toolName(s) << ";\n        VelSet 100, 5000;\n";
                 break;
             case StepType::LIN:
             case StepType::CIRC:
                 mod << "    CONST speeddata v" << id << " := [" << fixed(s.speed, 1) << ",500,5000,1000];\n";
-                if (s.type == StepType::LIN) body << "        MoveL p" << identifier(s.point, "P") << ", v" << id << ", " << zone << ", tCtrl3D\\WObj:=wCtrl3D;\n";
-                else body << "        MoveC p" << identifier(s.via, "P") << ", p" << identifier(s.point, "P") << ", v" << id << ", " << zone << ", tCtrl3D\\WObj:=wCtrl3D;\n";
+                if (s.type == StepType::LIN) body << "        MoveL p" << identifier(s.point, "P") << ", v" << id << ", " << zone << ", " << toolName(s) << "\\WObj:=" << wobjName(s) << ";\n";
+                else body << "        MoveC p" << identifier(s.via, "P") << ", p" << identifier(s.point, "P") << ", v" << id << ", " << zone << ", " << toolName(s) << "\\WObj:=" << wobjName(s) << ";\n";
                 break;
             case StepType::Wait: body << "        WaitTime " << fixed(s.seconds, 2) << ";\n"; break;
             case StepType::Grip:
@@ -1292,17 +1388,29 @@ ControllerFiles tpProgram(const RobotModel& robot, const Program& p, double j23)
         const int k = next++;
         cart[n] = k;
         const ProgramPoint* pt = p.find(n);
-        const Transform t = pt ? flangePose(robot, axesOf(robot, *pt)) * p.tool : Transform{};
+        const Transform t = pt ? flangePose(robot, axesOf(robot, *pt)) * p.pointTool(n) : Transform{};
         const auto wpr = toRpy(t);
+        int ut = 1;
+        for (const auto& st : p.steps) {
+            if ((st.type == StepType::LIN || st.type == StepType::CIRC) && (st.point == n || st.via == n)) {
+                ut = toolNumber(p, st.tool);
+                break;
+            }
+        }
         const auto a = pt ? axesOf(robot, *pt) : std::vector<double>(6, 0.0);
         const bool flip = a.size() > 4 && a[4] < 0;
-        pos << "P[" << k << ":\"" << n << "\"]{\n   GP1:\n\tUF : 0, UT : 1,\t\tCONFIG : '" << (flip ? "F" : "N") << " U T, 0, 0, 0',\n"
+        pos << "P[" << k << ":\"" << n << "\"]{\n   GP1:\n\tUF : 0, UT : " << ut << ",\t\tCONFIG : '" << (flip ? "F" : "N") << " U T, 0, 0, 0',\n"
             << "\tX = " << fixed(t.m[3]) << "  mm,\tY = " << fixed(t.m[7]) << "  mm,\tZ = " << fixed(t.m[11]) << "  mm,\n"
             << "\tW = " << fixed(wpr[0]) << " deg,\tP = " << fixed(wpr[1]) << " deg,\tR = " << fixed(wpr[2]) << " deg\n};\n";
         return k;
     };
+    int utNow = 1;
     for (const auto& s : p.steps) {
         if (!s.comment.empty()) add("  !" + s.comment.substr(0, 30));
+        if (s.type == StepType::LIN || s.type == StepType::CIRC) {
+            const int ut = toolNumber(p, s.tool);
+            if (ut != utNow) add("UTOOL_NUM=" + std::to_string(utNow = ut));
+        }
         switch (s.type) {
             case StepType::PTP:
                 add("J P[" + std::to_string(jointRegister(s.point)) + "] " + std::to_string(std::clamp(static_cast<int>(std::lround(s.speed)), 1, 100)) + "% " +
@@ -1335,7 +1443,7 @@ ControllerFiles tpProgram(const RobotModel& robot, const Program& p, double j23)
        << "      TASK_PRIORITY\t= 50,\n      TIME_SLICE\t= 0,\n      BUSY_LAMP_OFF\t= 0,\n      ABORT_REQUEST\t= 0,\n      PAUSE_REQUEST\t= 0;\n"
        << "DEFAULT_GROUP\t= 1,*,*,*,*;\n/MN\n" << mn.str() << "/POS\n" << pos.str() << "/END\n";
     out.files.push_back({name + ".LS", ls.str()});
-    out.notes.push_back("Joint positions with J3 against the horizontal (J3 + " + fixed(j23, 0) + " x J2), FANUC's way; tool frame UT 1 and user frame UF 0 must be set on the controller.");
+    out.notes.push_back("Joint positions with J3 against the horizontal (J3 + " + fixed(j23, 0) + " x J2), FANUC's way; tool frame UT 1 (UT 2... the program's named tools) and user frame UF 0 must be set on the controller.");
     out.notes.push_back("Load the .LS on the controller (ASCII upload option) or convert it with ROBOGUIDE / maketp.");
     (void)lin;
     return out;
@@ -1384,7 +1492,7 @@ std::array<double, 3> zyz(const Transform& tr) {
 
 Transform toolPose(const RobotModel& robot, const Program& p, const std::string& name) {
     const ProgramPoint* pt = p.find(name);
-    return pt ? flangePose(robot, axesOf(robot, *pt)) * p.tool : Transform{};
+    return pt ? flangePose(robot, axesOf(robot, *pt)) * p.pointTool(name) : Transform{};
 }
 
 }  // namespace
@@ -1408,8 +1516,13 @@ ControllerFiles urProgram(const RobotModel& robot, const Program& p) {
     std::ostringstream s;
     s << "# Written by ctrl3D for " << robot.name << ". Run it slowly first (speed slider down).\ndef " << name << "():\n  set_tcp(" << tcp(p.tool) << ")\n";
     const double a = std::clamp(p.accel, 1.0, 100.0) / 100.0;
+    const Transform* tcpNow = &p.tool;
     for (const auto& st : p.steps) {
         if (!st.comment.empty()) s << "  # " << st.comment << "\n";
+        if ((st.type == StepType::LIN || st.type == StepType::CIRC) && &p.toolOf(st) != tcpNow) {
+            tcpNow = &p.toolOf(st);
+            s << "  set_tcp(" << tcp(*tcpNow) << ")" << (st.tool.empty() ? std::string() : "  # " + st.tool) << "\n";
+        }
         const std::string r = ", r=" + fixed(st.blend / 1000.0, 4);
         switch (st.type) {
             case StepType::PTP: {

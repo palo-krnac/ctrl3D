@@ -17,13 +17,17 @@ namespace ctrl3d::geom {
 class CellCollisions {
 public:
     // 'built' is the assembly as it stands; 'driven' the joints given values, in order.
-    CellCollisions(const core::Document& assembly, const AssemblyResult& built, std::vector<core::JointId> driven);
+    // 'clearance' mm: nearer than that counts as a collision (pairs already that near as the cell
+    // stands are left out).
+    CellCollisions(const core::Document& assembly, const AssemblyResult& built, std::vector<core::JointId> driven, double clearance = 0.0);
     ~CellCollisions();
 
     bool clear(const std::vector<double>& values);
     // The pairs that run into each other at those values.
     std::vector<CollisionPair> hits(const std::vector<double>& values);
     const std::vector<core::ComponentId>& movers() const { return m_movers; }
+    // What moves and already runs into what stands, as the cell stands now (not left out).
+    const std::vector<CollisionPair>& restHits() const { return m_restHits; }
 
 private:
     std::vector<core::Component> placed(const std::vector<double>& values) const;
@@ -34,7 +38,11 @@ private:
     std::vector<core::JointId> m_driven;
     std::vector<core::ComponentId> m_movers;
     std::vector<CollisionPair> m_ignored;
+    std::vector<CollisionPair> m_restHits;
     std::unique_ptr<CollisionChecker> m_checker;
+    // With a clearance: kept between what moves and what stands (the robot's own links only must not cross).
+    std::unique_ptr<CollisionChecker> m_gapChecker;
+    std::vector<CollisionPair> m_gapIgnored;
 };
 
 }  // namespace ctrl3d::geom

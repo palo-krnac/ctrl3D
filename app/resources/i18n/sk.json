@@ -2892,5 +2892,18 @@
  "Work frame, 3 points": "Pracovný systém, 3 body",
  "Work frame: X %1  Y %2  Z %3  A %4  B %5  C %6 (in the robot's base)": "Pracovný systém: X %1  Y %2  Z %3  A %4  B %5  C %6 (v základni robota)",
  "Work frame: the robot's base (LIN and CIRC targets written in it)": "Pracovný systém: základňa robota (ciele LIN a CIRC sa zapisujú v nej)",
- "clear of the cell (planned)": "bez kolízií s bunkou (naplánované)"
+ "clear of the cell (planned)": "bez kolízií s bunkou (naplánované)",
+ "Add Tool": "Pridať nástroj",
+ "Add Work Frame": "Pridať pracovný systém",
+ "An end of the move is nearer than the clearance to something: planned without it.": "Koniec pohybu je k niečomu bližšie ako odstup: naplánované bez neho.",
+ "Base 1": "Báza 1",
+ "More tools and work frames by name; each move chooses its own (TOOL_DATA and BASE_DATA, tooldata and wobjdata, UTOOL)": "Ďalšie nástroje a pracovné systémy podľa mena; každý pohyb si zvolí svoj (TOOL_DATA a BASE_DATA, tooldata a wobjdata, UTOOL)",
+ "The gap Clear Path keeps from the cell (the robot's own links only must not cross)": "Odstup, ktorý Dráha bez kolízií drží od bunky (vlastné články robota sa len nesmú pretínať)",
+ "Tool / frame": "Nástroj / systém",
+ "Tool 1 and Base 1 are the program's own (above). These come after them, by name: a tool's TCP on the flange, a work frame in the robot's base (X Y Z mm, A B C degrees).": "Nástroj 1 a Báza 1 sú vlastné programu (vyššie). Tieto idú po nich, podľa mena: TCP nástroja na prírube, pracovný systém v základni robota (X Y Z mm, A B C stupne).",
+ "Tool 1": "Nástroj 1",
+ "Tool": "Nástroj",
+ "Tools && Frames...": "Nástroje a systémy...",
+ "Tools and Frames": "Nástroje a systémy",
+ "Work frame": "Pracovný systém"
 }

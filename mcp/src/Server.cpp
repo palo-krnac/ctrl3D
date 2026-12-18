@@ -5170,15 +5170,16 @@ struct Server::Impl {
             "it. 'points' [{name, axes}] sets taught points (axes in degrees, the robot's order); 'teach' [names] keeps where "
             "the robot stands now as those points; 'steps' [{type: PTP|LIN|CIRC|WAIT|GRIP|RELEASE|OUT, point, via (CIRC), "
             "speed (PTP %, LIN and CIRC mm/s), blend (approximation, mm), seconds (WAIT; GRIP and RELEASE 0.3), part (GRIP: a "
-            "component's name, carried on the flange until RELEASE), output, value, comment}] replaces the steps; 'tool' [x, y, "
-            "z, a, b, c] the TCP on the flange; 'accel' (% of the axes'), 'linear_accel' (mm/s2); 'external' [{joint, role: rail | "
+            "component's name, carried on the flange until RELEASE), output, value, comment, tool, base}] replaces the steps; 'tool' [x, y, "
+            "z, a, b, c] the TCP on the flange; 'base' [x, y, z, a, b, c] the work frame in the robot's base; 'tools' and 'bases' "
+            "[{name, frame: [x, y, z, a, b, c]}] more of them by name, a move's 'tool' and 'base' choosing one; 'accel' (% of the axes'), 'linear_accel' (mm/s2); 'external' [{joint, role: rail | "
             "positioner}] joints of the assembly moving with the robot (a rail it rides on, a turntable its work turns on), their values "
             "after the robot's axes in each point (E1, E2...), LIN and CIRC then relative to the work. Returns the program and its "
             "run: duration, each step's start and end, problems (out of reach, axis limits) and warnings (singularities, "
             "axes too fast). motion_study and motion_video with 'program' play and film it.",
             objectSchema({{"name", {{"type", "string"}}}, {"robot", {{"type", "string"}}}, {"points", {{"type", "array"}}}, {"teach", {{"type", "array"}}},
                           {"steps", {{"type", "array"}}}, {"tool", {{"type", "array"}}}, {"accel", {{"type", "number"}}}, {"linear_accel", {{"type", "number"}}},
-                          {"external", {{"type", "array"}}}}),
+                          {"external", {{"type", "array"}}}, {"tools", {{"type", "array"}}}, {"bases", {{"type", "array"}}}}),
             [this](const json& args) {
                 namespace rb = core::robot;
                 if (document.type() != DocumentType::Assembly) throw ToolError("A robot program belongs to an assembly");
@@ -5207,6 +5208,23 @@ struct Server::Impl {
                 }
                 program.accel = args.value("accel", program.accel);
                 program.linearAccel = args.value("linear_accel", program.linearAccel);
+                // More tools and work frames by name: [{name, frame: [x, y, z, a, b, c]}].
+                const auto namedFrames = [&](const char* key, std::vector<rb::NamedFrame>& into) {
+                    if (!args.contains(key)) return;
+                    into.clear();
+                    for (const json& f : args[key]) {
+                        const auto v = f.value("frame", std::vector<double>{0, 0, 0, 0, 0, 0});
+                        if (v.size() < 6) throw ToolError(std::string("'") + key + "' frames are x, y, z, a, b, c");
+                        into.push_back({f.at("name").get<std::string>(), rb::fromRpy(v[0], v[1], v[2], v[5], v[4], v[3])});
+                    }
+                };
+                namedFrames("tools", program.tools);
+                namedFrames("bases", program.bases);
+                if (args.contains("base")) {
+                    const auto t = args["base"].get<std::vector<double>>();
+                    if (t.size() < 6) throw ToolError("'base' is x, y, z, a, b, c");
+                    program.base = rb::fromRpy(t[0], t[1], t[2], t[5], t[4], t[3]);
+                }
                 if (args.contains("external")) {
                     program.externals.clear();
                     for (const json& e : args["external"]) {
@@ -5248,6 +5266,13 @@ struct Server::Impl {
                         st.output = j.value("output", 1);
                         st.value = j.value("value", true);
                         st.comment = j.value("comment", std::string());
+                        st.tool = j.value("tool", std::string());
+                        st.base = j.value("base", std::string());
+                        const auto known = [](const std::vector<rb::NamedFrame>& list, const std::string& name) {
+                            return name.empty() || std::any_of(list.begin(), list.end(), [&](const rb::NamedFrame& f) { return f.name == name; });
+                        };
+                        if (!known(program.tools, st.tool)) throw ToolError("No tool '" + st.tool + "' in the program ('tools')");
+                        if (!known(program.bases, st.base)) throw ToolError("No work frame '" + st.base + "' in the program ('bases')");
                         if ((st.type == rb::StepType::PTP || st.type == rb::StepType::LIN || st.type == rb::StepType::CIRC) && !program.find(st.point)) {
                             throw ToolError("Step " + std::to_string(program.steps.size() + 1) + ": no point " + st.point);
                         }
@@ -5466,10 +5491,11 @@ struct Server::Impl {
             "Makes a move of a robot program ('name', Main; 'robot') clear of the cell: plans a way in the axes (RRT-Connect, "
             "then shortened) from the point before step 'step' (1 = first) to its point, around everything in the assembly - "
             "the robot's own links, the tool and what it carries, its external axes - and puts the way's points before the "
-            "step as PTP moves (<point>_V1...). 'resolution' degrees between checks (1), 'tries' (3000), 'seconds' (20), "
+            "step as PTP moves (<point>_V1...). 'clearance' mm kept from the cell (10; the robot's own links only must not "
+            "cross; dropped when an end of the move is nearer), 'resolution' degrees between checks (1), 'tries' (3000), 'seconds' (20), "
             "'apply' false only reports. Returns the waypoints, checks and time; 'collisions' lists what the program's "
             "steps would hit as they were.",
-            objectSchema({{"name", {{"type", "string"}}}, {"robot", {{"type", "string"}}}, {"step", {{"type", "integer"}}}, {"resolution", {{"type", "number"}}},
+            objectSchema({{"name", {{"type", "string"}}}, {"robot", {{"type", "string"}}}, {"step", {{"type", "integer"}}}, {"resolution", {{"type", "number"}}}, {"clearance", {{"type", "number"}}},
                           {"tries", {{"type", "integer"}}}, {"seconds", {{"type", "number"}}}, {"apply", {{"type", "boolean"}}}},
                          {"step"}),
             [this](const json& args) {
@@ -5495,17 +5521,26 @@ struct Server::Impl {
                     }
                 }
                 const geom::AssemblyResult built = assemblyBuilder.build(document);
-                geom::CellCollisions cell(document, built, driven);
+                double clearance = args.value("clearance", 10.0);
+                auto cell = std::make_unique<geom::CellCollisions>(document, built, driven, clearance);
+                json notes = json::array();
+                if (clearance > 0 && (!cell->clear(start) || !cell->clear(goal->axes))) {
+                    // An end nearer than the gap (a point on a table): only crossing counts then.
+                    notes.push_back("an end of the move is nearer than " + std::to_string(static_cast<int>(clearance)) +
+                                    " mm to something: planned without the clearance");
+                    clearance = 0.0;
+                    cell = std::make_unique<geom::CellCollisions>(document, built, driven, 0.0);
+                }
                 rb::PlanOptions o;
                 o.resolution = args.value("resolution", 1.0);
                 o.maxSamples = args.value("tries", 3000);
                 o.maxSeconds = args.value("seconds", 20.0);
-                const auto plan = rb::planFreePath(c.model, start, goal->axes, [&](const std::vector<double>& q) { return cell.clear(q); }, o);
+                const auto plan = rb::planFreePath(c.model, start, goal->axes, [&](const std::vector<double>& q) { return cell->clear(q); }, o);
                 json hits = json::array();
                 if (!plan.ok) {
                     const std::vector<double>* ends[2] = {&start, &goal->axes};
                     for (const std::vector<double>* q : ends) {
-                        for (const auto& h : cell.hits(*q)) {
+                        for (const auto& h : cell->hits(*q)) {
                             const auto* a = document.findComponent(h.a);
                             const auto* b = document.findComponent(h.b);
                             hits.push_back({{"a", a ? a->name : std::string()}, {"b", b ? b->name : std::string()}, {"at", std::string(q == &start ? "start" : "goal")}});
@@ -5541,7 +5576,7 @@ struct Server::Impl {
                 }
                 for (const auto& w : plan.waypoints) way.push_back(w);
                 return json{{"ok", plan.ok}, {"waypoints", way}, {"names", names}, {"samples", plan.samples}, {"checks", plan.checks},
-                            {"seconds", plan.seconds}, {"problem", plan.problem}, {"collisions", hits}};
+                            {"seconds", plan.seconds}, {"problem", plan.problem}, {"collisions", hits}, {"clearance", clearance}, {"notes", notes}};
             });
         add("robot_program_export",
             "Writes a kept robot program ('name', Main) in its robot's controller language into 'folder': 'format' krl (KUKA: .src "
