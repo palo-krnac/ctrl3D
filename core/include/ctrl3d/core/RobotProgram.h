@@ -23,7 +23,10 @@ struct ProgramPoint {
     std::vector<double> axes;  // degrees (mm for a linear axis), the robot's axes in order
 };
 
-enum class StepType { PTP, LIN, CIRC, Wait, Grip, Release, Output };
+// Message: a line for the operator; Pause: the robot stops until the operator goes on; WaitInput:
+// waits for an input ('output' its number, 'value' the state); Call: runs another program of the
+// same robot ('text' its name) and comes back.
+enum class StepType { PTP, LIN, CIRC, Wait, Grip, Release, Output, Message, Pause, WaitInput, Call };
 const char* toString(StepType type);
 bool stepTypeFromString(const std::string& text, StepType& type);
 
@@ -33,11 +36,12 @@ struct ProgramStep {
     std::string via;     // CIRC: the point the arc goes through
     double speed = 100;  // PTP: % of the axes' top speed; LIN and CIRC: mm/s
     double blend = 0;    // approximation distance, mm (0: stop exactly)
-    double seconds = 0;  // Wait
+    double seconds = 0;  // Wait; Pause and WaitInput: how long the simulation takes for them (the operator, the signal)
     std::string part;    // Grip: the component the tool takes (by name)
     int output = 1;      // Output, Grip and Release: the output's number (Grip sets it, Release clears it)
     bool value = true;   // Output
     std::string comment;
+    std::string text;    // Message and Pause: the text shown; Call: the program called
     std::string tool;    // the named tool this move goes with (empty: the program's own)
     std::string base;    // and the named work frame
 };
@@ -101,6 +105,7 @@ struct ProgramEvent {
     std::string part;
     int output = 0;
     bool value = false;
+    std::string text;  // Message, Pause, Call
 };
 struct ProgramRun {
     std::vector<ProgramSample> samples;  // every dt
@@ -117,6 +122,15 @@ struct ProgramRun {
 // sample every 'dt' s; 'externals' the geometry of the program's external axes, in its order.
 ProgramRun runProgram(const RobotModel& robot, const Program& program, const std::vector<double>& start, double dt = 0.01,
                       const std::vector<ExternalAxis>& externals = {});
+// The same run, the programs it calls ('library': the robot's programs) run where they are called.
+// Steps, their times and events stay the caller's: a call's step spans what it called.
+ProgramRun runProgram(const RobotModel& robot, const Program& program, const std::vector<Program>& library, const std::vector<double>& start,
+                      double dt = 0.01, const std::vector<ExternalAxis>& externals = {});
+// The program with every call replaced by what it calls (points, tools and frames of a called
+// program prefixed "<name>."); 'origin' says for each step which step of 'program' it came from.
+Program expandCalls(const Program& program, const std::vector<Program>& library, std::vector<int>* origin = nullptr,
+                    std::vector<std::string>* problems = nullptr);
+
 // Where the tool is relative to the work: the robot's base at every external axis at 0, a
 // positioner's turn taken back - for the robot's axes and then the external axes' values.
 Transform toolInWork(const RobotModel& robot, const Program& program, const std::vector<double>& axes, const std::vector<ExternalAxis>& externals);
@@ -217,7 +231,8 @@ struct ControllerFiles {
     std::vector<std::string> notes;
 };
 ControllerFiles krlProgram(const RobotModel& robot, const Program& program);
-ControllerFiles rapidProgram(const RobotModel& robot, const Program& program);
+// 'entry': the program the controller starts (PROC main); a called one is PROC <its name>.
+ControllerFiles rapidProgram(const RobotModel& robot, const Program& program, bool entry = true);
 ControllerFiles tpProgram(const RobotModel& robot, const Program& program, double j23 = 1.0);
 // Universal Robots URScript (.script; poses in UR's base frame, turned half round from ROS's base_link),
 // Yaskawa INFORM (.JBI, robot coordinates), Staubli VAL3 (an application: .pjx, start.pgx, .dtx),
@@ -229,5 +244,8 @@ ControllerFiles asProgram(const RobotModel& robot, const Program& program);
 // The language a maker's robots speak: krl, rapid, tp, urscript, inform, val3, as.
 std::string controllerFormat(const std::string& maker);
 ControllerFiles controllerProgram(const std::string& format, const RobotModel& robot, const Program& program, double j23 = 1.0);
+// With the programs it calls ('library': the robot's programs), each in its own files.
+ControllerFiles controllerProgram(const std::string& format, const RobotModel& robot, const Program& program, const std::vector<Program>& library,
+                                  double j23 = 1.0);
 
 }  // namespace ctrl3d::core::robot

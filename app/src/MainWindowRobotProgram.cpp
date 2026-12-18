@@ -20,6 +20,8 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
+#include <tuple>
 #include <QMessageBox>
 #include <QPainter>
 #include <QPainterPath>
@@ -169,7 +171,7 @@ void MainWindow::robotProgram() {
     auto* stepsBox = new QGroupBox(tr("Steps"), split);
     auto* stepsLayout = new QVBoxLayout(stepsBox);
     auto* steps = new QTableWidget(0, 8, stepsBox);
-    steps->setHorizontalHeaderLabels({tr("Move"), tr("To"), tr("Via"), tr("Speed"), tr("Blend mm"), tr("Part / s / output"), tr("Tool / frame"), tr("Comment")});
+    steps->setHorizontalHeaderLabels({tr("Move"), tr("To"), tr("Via"), tr("Speed"), tr("Blend mm"), tr("Part / s / I/O / text"), tr("Tool / frame"), tr("Comment")});
     steps->horizontalHeader()->setSectionResizeMode(7, QHeaderView::Stretch);
     steps->setSelectionBehavior(QAbstractItemView::SelectRows);
     steps->verticalHeader()->setDefaultSectionSize(28);
@@ -188,6 +190,20 @@ void MainWindow::robotProgram() {
         stepButtons->addWidget(b);
         adders.append({type, b});
     }
+    auto* moreSteps = new QPushButton(tr("More"), stepsBox);
+    auto* moreMenu = new QMenu(moreSteps);
+    QList<QPair<rb::StepType, QAction*>> moreAdders;
+    for (auto [type, label, tip] : {std::tuple{rb::StepType::Message, tr("Message"), tr("Shows a line to the operator")},
+                                    std::tuple{rb::StepType::Pause, tr("Pause"), tr("The robot stops until the operator goes on")},
+                                    std::tuple{rb::StepType::WaitInput, tr("Wait for Input"), tr("Waits until an input is on (or off)")},
+                                    std::tuple{rb::StepType::Call, tr("Call Program"), tr("Runs another program of this robot and comes back")}}) {
+        QAction* a = moreMenu->addAction(label);
+        a->setToolTip(tip);
+        moreAdders.append({type, a});
+    }
+    moreMenu->setToolTipsVisible(true);
+    moreSteps->setMenu(moreMenu);
+    stepButtons->addWidget(moreSteps);
     stepButtons->addStretch();
     auto* up = new QPushButton(QStringLiteral("↑"), stepsBox);
     auto* down = new QPushButton(QStringLiteral("↓"), stepsBox);
@@ -354,7 +370,8 @@ void MainWindow::robotProgram() {
             rb::ProgramStep& s = state->program.steps[static_cast<std::size_t>(i)];
             const bool move = s.type == rb::StepType::PTP || s.type == rb::StepType::LIN || s.type == rb::StepType::CIRC;
             auto* type = new QComboBox(steps);
-            for (auto t : {rb::StepType::PTP, rb::StepType::LIN, rb::StepType::CIRC, rb::StepType::Wait, rb::StepType::Grip, rb::StepType::Release, rb::StepType::Output})
+            for (auto t : {rb::StepType::PTP, rb::StepType::LIN, rb::StepType::CIRC, rb::StepType::Wait, rb::StepType::Grip, rb::StepType::Release, rb::StepType::Output,
+                           rb::StepType::Message, rb::StepType::Pause, rb::StepType::WaitInput, rb::StepType::Call})
                 type->addItem(QString::fromLatin1(rb::toString(t)), static_cast<int>(t));
             type->setCurrentIndex(type->findData(static_cast<int>(s.type)));
             steps->setCellWidget(i, 0, type);
@@ -421,6 +438,42 @@ void MainWindow::robotProgram() {
                     auto& st = state->program.steps[static_cast<std::size_t>(i)];
                     st.output = std::max(1, kv.value(0).toInt());
                     st.value = kv.value(1, QStringLiteral("1")).trimmed() != QStringLiteral("0");
+                    keep();
+                });
+            }
+            if (s.type == rb::StepType::WaitInput) {
+                auto* c = new QLineEdit(QStringLiteral("%1=%2").arg(s.output).arg(s.value ? 1 : 0), steps);
+                c->setToolTip(tr("input=value it waits for, e.g. 3=1"));
+                steps->setCellWidget(i, 5, c);
+                connect(c, &QLineEdit::editingFinished, steps, [=] {
+                    const QStringList kv = c->text().split(QLatin1Char('='));
+                    auto& st = state->program.steps[static_cast<std::size_t>(i)];
+                    st.output = std::max(1, kv.value(0).toInt());
+                    st.value = kv.value(1, QStringLiteral("1")).trimmed() != QStringLiteral("0");
+                    keep();
+                });
+            }
+            if (s.type == rb::StepType::Message || s.type == rb::StepType::Pause) {
+                auto* c = new QLineEdit(QString::fromStdString(s.text), steps);
+                c->setPlaceholderText(tr("Text for the operator"));
+                c->setMinimumWidth(180);
+                steps->setCellWidget(i, 5, c);
+                connect(c, &QLineEdit::editingFinished, steps, [=] {
+                    state->program.steps[static_cast<std::size_t>(i)].text = c->text().toStdString();
+                    keep();
+                });
+            }
+            if (s.type == rb::StepType::Call) {
+                auto* c = new QComboBox(steps);
+                c->setEditable(true);
+                for (const auto& other : ctrl3d::io::programsOf(m_document)) {
+                    if (other.robot == state->program.robot && other.name != state->program.name) c->addItem(QString::fromStdString(other.name));
+                }
+                c->setCurrentText(QString::fromStdString(s.text));
+                c->setMinimumWidth(140);
+                steps->setCellWidget(i, 5, c);
+                connect(c, &QComboBox::currentTextChanged, steps, [=](const QString& t) {
+                    state->program.steps[static_cast<std::size_t>(i)].text = t.toStdString();
                     keep();
                 });
             }
@@ -773,6 +826,21 @@ void MainWindow::robotProgram() {
                                      .arg(added.spin, 0, 'f', 0),
                                  8000);
     });
+    const auto addOther = [=, this](rb::StepType type) {
+        rb::ProgramStep s;
+        s.type = type;
+        if (type == rb::StepType::Call) {
+            for (const auto& other : ctrl3d::io::programsOf(m_document)) {
+                if (other.robot == state->program.robot && other.name != state->program.name) s.text = other.name;
+            }
+        }
+        const int at = steps->currentRow() >= 0 ? steps->currentRow() + 1 : static_cast<int>(state->program.steps.size());
+        state->program.steps.insert(state->program.steps.begin() + std::min<std::size_t>(static_cast<std::size_t>(at), state->program.steps.size()), s);
+        (*fillSteps)();
+        steps->selectRow(at);
+        keep();
+    };
+    for (const auto& [type, action] : moreAdders) connect(action, &QAction::triggered, dialog, [=, type = type] { addOther(type); });
     for (const auto& [type, button] : adders) {
         connect(button, &QPushButton::clicked, dialog, [=, type = type] {
             rb::ProgramStep s;
@@ -1094,7 +1162,22 @@ void MainWindow::robotProgram() {
         previewFrame(state->line->frames[k]);
         const QSignalBlocker quiet(scrub);
         scrub->setValue(state->line->duration > 0 ? static_cast<int>(1000 * state->time / state->line->duration) : 0);
-        clock->setText(tr("%1 of %2 s").arg(state->time, 0, 'f', 2).arg(state->line->duration, 0, 'f', 2));
+        QString said;
+        for (const auto& e : state->result.events) {
+            if (e.t > state->time + 1e-9) break;
+            // Shown while its step lasts, and a moment after.
+            const auto step = static_cast<std::size_t>(std::max(0, e.step));
+            const double until = (step < state->result.stepEnd.size() ? state->result.stepEnd[step] : e.t) + 1.5;
+            if (state->time > until) {
+                said.clear();
+                continue;
+            }
+            if (e.type == rb::StepType::Message) said = tr("Message: %1").arg(QString::fromStdString(e.text));
+            else if (e.type == rb::StepType::Pause) said = tr("Paused: %1").arg(QString::fromStdString(e.text));
+            else if (e.type == rb::StepType::WaitInput) said = tr("Waiting for input %1 = %2").arg(e.output).arg(e.value ? 1 : 0);
+        }
+        clock->setText(tr("%1 of %2 s").arg(state->time, 0, 'f', 2).arg(state->line->duration, 0, 'f', 2) +
+                       (said.isEmpty() ? QString() : QStringLiteral("   ") + said));
         for (std::size_t i = 0; i < state->result.stepStart.size(); ++i) {
             if (state->time >= state->result.stepStart[i] - 1e-9 && state->time <= state->result.stepEnd[i] + 1e-9) {
                 const QSignalBlocker q2(steps);
@@ -1161,7 +1244,7 @@ void MainWindow::robotProgram() {
         if (folder.isEmpty()) return;
         settings.setValue(QStringLiteral("robot/exportFolder"), folder);
         const QString f = format->currentData().toString();
-        const rb::ControllerFiles files = rb::controllerProgram(f.toStdString(), *state->model, state->program);
+        const rb::ControllerFiles files = rb::controllerProgram(f.toStdString(), *state->model, state->program, ctrl3d::io::programsOf(m_document));
         QStringList written;
         for (const auto& [name, text] : files.files) {
             const QString path = QDir(folder).filePath(QString::fromStdString(name));

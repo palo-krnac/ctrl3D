@@ -136,7 +136,7 @@ TEST_CASE("a robot program: approximation shortens it, a point out of reach stop
     CHECK(withWait.events[0].t == Approx(withWait.stepEnd[1]).margin(1e-9));
     CHECK(withWait.duration == Approx(withWait.stepEnd[0] + 0.5 + 0.3).margin(0.02));
     // Text round trip.
-    p.steps.push_back({StepType::CIRC, "B", "C", 300, 20, 0, "", 2, true, "arc"});
+    p.steps.push_back({StepType::CIRC, "B", "C", 300, 20, 0, "", 2, true, "arc", "", "", ""});
     const auto back = programFromText(programText(p));
     REQUIRE(back);
     CHECK(back->points.size() == p.points.size());
@@ -442,4 +442,127 @@ TEST_CASE("named tools and work frames: each move with its own, kept and written
     CHECK(ls.find("UT : 2") != std::string::npos);
     const std::string ur = urProgram(r, *back).files[0].second;
     CHECK(ur.find("# Gun") != std::string::npos);
+}
+
+TEST_CASE("messages, pauses, waiting for an input and calling another program") {
+    const RobotModel r = kr6();
+    Program sub;
+    sub.name = "Pick";
+    sub.robot = "R1";
+    sub.tool = Transform::translation(0, 0, 200);
+    sub.points = {{"P1", {20, -80, 90, 0, 60, 0}}};
+    ProgramStep ptp;
+    ptp.type = StepType::PTP;
+    ptp.point = "P1";
+    sub.steps = {ptp};
+    Program main;
+    main.name = "Main";
+    main.robot = "R1";
+    main.points = {{"HOME", {0, -90, 90, 0, 90, 0}}, {"P1", {-30, -70, 80, 0, 70, 0}}};
+    ProgramStep home = ptp;
+    home.point = "HOME";
+    ProgramStep msg;
+    msg.type = StepType::Message;
+    msg.text = "Load the \"part\"";
+    ProgramStep pause;
+    pause.type = StepType::Pause;
+    pause.text = "Check";
+    pause.seconds = 2.0;
+    ProgramStep wait;
+    wait.type = StepType::WaitInput;
+    wait.output = 4;
+    wait.value = false;
+    wait.seconds = 0.5;
+    ProgramStep call;
+    call.type = StepType::Call;
+    call.text = "Pick";
+    main.steps = {home, msg, pause, wait, call, home};
+    const std::vector<Program> library{main, sub};
+
+    // Run alone the call is a warning; with the library the called program runs there.
+    const auto alone = runProgram(r, main, main.points[0].axes);
+    CHECK(alone.ok);
+    CHECK_FALSE(alone.warnings.empty());
+    const auto run = runProgram(r, main, library, main.points[0].axes);
+    REQUIRE(run.ok);
+    REQUIRE(run.stepStart.size() == main.steps.size());
+    CHECK(run.stepEnd[2] - run.stepStart[2] == Approx(2.0).margin(0.02));  // the pause as long as simulated
+    CHECK(run.stepEnd[3] - run.stepStart[3] == Approx(0.5).margin(0.02));
+    CHECK(run.stepEnd[4] > run.stepStart[4] + 0.2);  // the call moves the robot to Pick's P1
+    CHECK(run.duration > alone.duration);
+    // The call goes to Pick's P1, not Main's.
+    const auto atCall = run.axesAt(run.stepEnd[4]);
+    CHECK(atCall[0] == Approx(20).margin(0.01));
+    int messages = 0;
+    for (const auto& e : run.events) messages += e.type == StepType::Message && e.text == msg.text;
+    CHECK(messages == 1);
+    std::vector<int> origin;
+    const Program whole = expandCalls(main, library, &origin);
+    REQUIRE(whole.steps.size() == main.steps.size());  // the call replaced by Pick's one step
+    CHECK(whole.steps[4].point == "Pick.P1");
+    CHECK(origin[4] == 4);
+    CHECK(whole.toolOf(whole.steps[4]).m[11] == Approx(200));  // with Pick's own tool
+    // A program calling itself is a problem, not a hang.
+    Program loop = sub;
+    ProgramStep again = call;
+    loop.steps.push_back(again);
+    std::vector<std::string> problems;
+    expandCalls(loop, {loop}, nullptr, &problems);
+    CHECK_FALSE(problems.empty());
+    ProgramStep missing = call;
+    missing.text = "Nowhere";
+    Program lost = main;
+    lost.steps = {missing};
+    CHECK_FALSE(runProgram(r, lost, library, main.points[0].axes).ok);
+
+    const auto back = programFromText(programText(main));
+    REQUIRE(back);
+    CHECK(back->steps[1].type == StepType::Message);
+    CHECK(back->steps[1].text == msg.text);
+    CHECK(back->steps[3].type == StepType::WaitInput);
+    CHECK(back->steps[3].output == 4);
+    CHECK_FALSE(back->steps[3].value);
+    CHECK(back->steps[4].text == "Pick");
+
+    const auto krl = controllerProgram("krl", r, main, library);
+    REQUIRE(krl.files.size() == 4);  // Main.src/.dat and Pick.src/.dat
+    CHECK(krl.files[0].second.find("MsgNotify(\"Load the  part \")") != std::string::npos);
+    CHECK(krl.files[0].second.find("HALT") != std::string::npos);
+    CHECK(krl.files[0].second.find("WAIT FOR NOT $IN[4]") != std::string::npos);
+    CHECK(krl.files[0].second.find("Pick( )") != std::string::npos);
+    const std::string rapid = rapidProgram(r, main).files[0].second;
+    CHECK(rapid.find("WaitDI di4, 0;") != std::string::npos);
+    CHECK(rapid.find("        Pick;") != std::string::npos);
+    CHECK(rapid.find("Stop;") != std::string::npos);
+    const std::string tp = tpProgram(r, main).files[0].second;
+    CHECK(tp.find("WAIT DI[4]=OFF") != std::string::npos);
+    CHECK(tp.find("CALL PICK") != std::string::npos);
+    CHECK(tp.find("PAUSE") != std::string::npos);
+    CHECK(urProgram(r, main).files[0].second.find("get_standard_digital_in(3) != False") != std::string::npos);
+    CHECK(informProgram(r, main).files[0].second.find("CALL JOB:PICK") != std::string::npos);
+    CHECK(asProgram(r, main).files[0].second.find("SWAIT -1004") != std::string::npos);
+    CHECK(val3Program(r, main).files[1].second.find("call Pick()") != std::string::npos);
+}
+
+TEST_CASE("RAPID: a called program is a procedure by its name, its data local to its module") {
+    const RobotModel r = kr6();
+    Program sub;
+    sub.name = "Pick";
+    sub.robot = "R1";
+    sub.points = {{"HOME", {10, -80, 90, 0, 60, 0}}};
+    ProgramStep ptp;
+    ptp.point = "HOME";
+    sub.steps = {ptp};
+    Program main = sub;
+    main.name = "Main";
+    ProgramStep call;
+    call.type = StepType::Call;
+    call.text = "Pick";
+    main.steps.push_back(call);
+    const auto files = controllerProgram("rapid", r, main, {main, sub});
+    REQUIRE(files.files.size() == 2);
+    CHECK(files.files[0].second.find("PROC main()") != std::string::npos);
+    CHECK(files.files[1].second.find("PROC Pick()") != std::string::npos);
+    CHECK(files.files[1].second.find("PROC main()") == std::string::npos);
+    CHECK(files.files[1].second.find("LOCAL CONST jointtarget jHOME") != std::string::npos);  // both have a HOME
 }

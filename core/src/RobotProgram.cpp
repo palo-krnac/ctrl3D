@@ -160,12 +160,17 @@ const char* toString(StepType type) {
         case StepType::Grip: return "GRIP";
         case StepType::Release: return "RELEASE";
         case StepType::Output: return "OUT";
+        case StepType::Message: return "MESSAGE";
+        case StepType::Pause: return "PAUSE";
+        case StepType::WaitInput: return "WAITIN";
+        case StepType::Call: return "CALL";
     }
     return "PTP";
 }
 
 bool stepTypeFromString(const std::string& text, StepType& type) {
-    for (StepType t : {StepType::PTP, StepType::LIN, StepType::CIRC, StepType::Wait, StepType::Grip, StepType::Release, StepType::Output}) {
+    for (StepType t : {StepType::PTP, StepType::LIN, StepType::CIRC, StepType::Wait, StepType::Grip, StepType::Release, StepType::Output,
+                       StepType::Message, StepType::Pause, StepType::WaitInput, StepType::Call}) {
         if (text == toString(t)) {
             type = t;
             return true;
@@ -207,6 +212,101 @@ const Transform& Program::pointBase(const std::string& point) const {
         if ((s.type == StepType::LIN || s.type == StepType::CIRC) && (s.point == point || (s.type == StepType::CIRC && s.via == point))) return baseOf(s);
     }
     return base;
+}
+
+namespace {
+
+void expandInto(const Program& program, const std::vector<Program>& library, const std::string& prefix, int depth, int originStep, Program& out,
+                std::vector<int>& origin, std::vector<std::string>& problems, std::vector<std::string>& stack) {
+    // This program's own tool and frame, and its named ones, under its prefix (the main one keeps its names).
+    const std::string ownTool = prefix.empty() ? std::string() : prefix + "#tool";
+    const std::string ownBase = prefix.empty() ? std::string() : prefix + "#base";
+    if (!prefix.empty()) {
+        out.tools.push_back({ownTool, program.tool});
+        out.bases.push_back({ownBase, program.base});
+        for (const auto& t : program.tools) out.tools.push_back({prefix + t.name, t.frame});
+        for (const auto& b : program.bases) out.bases.push_back({prefix + b.name, b.frame});
+        for (const auto& pt : program.points) out.points.push_back({prefix + pt.name, pt.axes});
+    }
+    for (std::size_t i = 0; i < program.steps.size(); ++i) {
+        const ProgramStep& st = program.steps[i];
+        const int from = depth == 0 ? static_cast<int>(i) : originStep;
+        if (st.type != StepType::Call) {
+            ProgramStep copy = st;
+            if (!prefix.empty()) {
+                if (!copy.point.empty()) copy.point = prefix + copy.point;
+                if (!copy.via.empty()) copy.via = prefix + copy.via;
+                copy.tool = copy.tool.empty() ? ownTool : prefix + copy.tool;
+                copy.base = copy.base.empty() ? ownBase : prefix + copy.base;
+            }
+            out.steps.push_back(copy);
+            origin.push_back(from);
+            continue;
+        }
+        const Program* called = nullptr;
+        for (const auto& p : library) {
+            if (p.name == st.text && p.robot == program.robot) called = &p;
+        }
+        if (!called) {
+            problems.push_back("step " + std::to_string(from + 1) + ": no program " + st.text + " of robot " + program.robot + " to call");
+            continue;
+        }
+        if (std::find(stack.begin(), stack.end(), called->name) != stack.end() || depth >= 8) {
+            problems.push_back("step " + std::to_string(from + 1) + ": " + st.text + " calls itself (round and round)");
+            continue;
+        }
+        if (called->externals.size() != out.externals.size()) {
+            problems.push_back("step " + std::to_string(from + 1) + ": " + st.text + " has other external axes than " + out.name);
+            continue;
+        }
+        stack.push_back(called->name);
+        expandInto(*called, library, prefix + called->name + ".", depth + 1, from, out, origin, problems, stack);
+        stack.pop_back();
+    }
+}
+
+}  // namespace
+
+Program expandCalls(const Program& program, const std::vector<Program>& library, std::vector<int>* origin, std::vector<std::string>* problems) {
+    Program out = program;
+    out.steps.clear();
+    std::vector<int> from;
+    std::vector<std::string> found;
+    std::vector<std::string> stack{program.name};
+    expandInto(program, library, std::string(), 0, 0, out, from, found, stack);
+    if (origin) *origin = from;
+    if (problems) problems->insert(problems->end(), found.begin(), found.end());
+    return out;
+}
+
+ProgramRun runProgram(const RobotModel& robot, const Program& program, const std::vector<Program>& library, const std::vector<double>& start, double dt,
+                      const std::vector<ExternalAxis>& externals) {
+    const bool calls = std::any_of(program.steps.begin(), program.steps.end(), [](const ProgramStep& s) { return s.type == StepType::Call; });
+    if (!calls) return runProgram(robot, program, start, dt, externals);
+    std::vector<int> origin;
+    std::vector<std::string> problems;
+    const Program whole = expandCalls(program, library, &origin, &problems);
+    ProgramRun run = runProgram(robot, whole, start, dt, externals);
+    const auto mainStep = [&](int k) { return k >= 0 && static_cast<std::size_t>(k) < origin.size() ? origin[static_cast<std::size_t>(k)] : k; };
+    for (auto& sample : run.samples) sample.step = mainStep(sample.step);
+    for (auto& e : run.events) e.step = mainStep(e.step);
+    std::vector<double> begin(program.steps.size(), -1.0), end(program.steps.size(), -1.0);
+    for (std::size_t k = 0; k < run.stepStart.size() && k < origin.size(); ++k) {
+        const auto m = static_cast<std::size_t>(origin[k]);
+        if (begin[m] < 0) begin[m] = run.stepStart[k];
+        end[m] = std::max(end[m], k < run.stepEnd.size() ? run.stepEnd[k] : run.stepStart[k]);
+    }
+    // A call that found nothing takes no time, where the step before it ended.
+    double last = 0.0;
+    for (std::size_t m = 0; m < begin.size(); ++m) {
+        if (begin[m] < 0) begin[m] = end[m] = last;
+        last = end[m];
+    }
+    run.stepStart = begin;
+    run.stepEnd = end;
+    run.problems.insert(run.problems.begin(), problems.begin(), problems.end());
+    run.ok = run.problems.empty();
+    return run;
 }
 
 std::vector<double> ProgramRun::axesAt(double t) const {
@@ -483,9 +583,17 @@ ProgramRun runProgram(const RobotModel& robot, const Program& program, const std
             e.type = step.type;
             e.part = step.part;
             e.output = step.output;
-            e.value = step.type == StepType::Output ? step.value : step.type == StepType::Grip;
+            e.value = step.type == StepType::Output || step.type == StepType::WaitInput ? step.value : step.type == StepType::Grip;
+            e.text = step.text;
             if (step.type == StepType::Wait) {
                 seconds = std::max(0.0, step.seconds);
+            } else if (step.type == StepType::Message || step.type == StepType::Pause || step.type == StepType::WaitInput || step.type == StepType::Call) {
+                // The operator or the signal: as long as the step says (0: at once).
+                seconds = std::max(0.0, step.seconds);
+                if (step.type == StepType::Call) {
+                    run.warnings.push_back("step " + std::to_string(i + 1) + ": calls " + step.text + ", not run here (run with the robot's programs)");
+                }
+                run.events.push_back(e);
             } else {
                 seconds = step.type == StepType::Output ? 0.0 : std::max(0.0, step.seconds > 0 ? step.seconds : 0.3);
                 run.events.push_back(e);
@@ -1055,7 +1163,8 @@ std::string programText(const Program& p) {
     for (const auto& s : p.steps) {
         out << "step|" << toString(s.type) << "|" << clean(s.point) << "|" << clean(s.via) << "|" << num(s.speed) << "|" << num(s.blend) << "|"
             << num(s.seconds) << "|" << clean(s.part) << "|" << s.output << "|" << (s.value ? 1 : 0) << "|" << clean(s.comment);
-        if (!s.tool.empty() || !s.base.empty()) out << "|" << clean(s.tool) << "|" << clean(s.base);
+        if (!s.tool.empty() || !s.base.empty() || !s.text.empty()) out << "|" << clean(s.tool) << "|" << clean(s.base);
+        if (!s.text.empty()) out << "|" << clean(s.text);
         out << "\n";
     }
     return out.str();
@@ -1110,6 +1219,7 @@ std::optional<Program> programFromText(const std::string& text) {
             s.comment = f.size() > 10 ? f[10] : std::string();
             s.tool = f.size() > 11 ? f[11] : std::string();
             s.base = f.size() > 12 ? f[12] : std::string();
+            s.text = f.size() > 13 ? f[13] : std::string();
             p.steps.push_back(s);
         }
     }
@@ -1121,6 +1231,13 @@ std::optional<Program> programFromText(const std::string& text) {
 // The controllers' languages.
 
 namespace {
+
+// Text for a controller's string: no quotes or line breaks, at most 'most' characters.
+std::string plainText(const std::string& text, std::size_t most) {
+    std::string out;
+    for (char c : text) out.push_back(c == '"' || c == '\'' || c == '\n' || c == '\r' ? ' ' : c);
+    return out.substr(0, most);
+}
 
 std::string identifier(const std::string& name, const std::string& prefix) {
     std::string out;
@@ -1244,6 +1361,10 @@ ControllerFiles krlProgram(const RobotModel& robot, const Program& p) {
                 src << "; release\n$OUT[" << s.output << "] = FALSE\nWAIT SEC " << fixed(s.seconds > 0 ? s.seconds : 0.3, 2) << "\n";
                 break;
             case StepType::Output: src << "$OUT[" << s.output << "] = " << (s.value ? "TRUE" : "FALSE") << "\n"; break;
+            case StepType::Message: src << "MsgNotify(\"" << plainText(s.text, 80) << "\")\n"; break;
+            case StepType::Pause: src << (s.text.empty() ? std::string() : "MsgNotify(\"" + plainText(s.text, 80) + "\")\n") << "HALT\n"; break;
+            case StepType::WaitInput: src << "WAIT FOR " << (s.value ? "" : "NOT ") << "$IN[" << s.output << "]\n"; break;
+            case StepType::Call: src << identifier(s.text, "P") << "( )\n"; break;
         }
     }
     src << "END\n";
@@ -1256,7 +1377,7 @@ ControllerFiles krlProgram(const RobotModel& robot, const Program& p) {
     return out;
 }
 
-ControllerFiles rapidProgram(const RobotModel& robot, const Program& p) {
+ControllerFiles rapidProgram(const RobotModel& robot, const Program& p, bool entry) {
     ControllerFiles out;
     const std::string name = identifier(p.name, "P");
     const auto lin = cartesianPoints(p);
@@ -1267,10 +1388,10 @@ ControllerFiles rapidProgram(const RobotModel& robot, const Program& p) {
     };
     const auto xyz = [](const Transform& t) { return "[" + fixed(t.m[3]) + "," + fixed(t.m[7]) + "," + fixed(t.m[11]) + "]"; };
     mod << "MODULE " << name << "\n    ! Written by ctrl3D for " << robot.name << ". Check it at reduced speed first.\n";
-    mod << "    PERS wobjdata wCtrl3D := [FALSE,TRUE,\"\",[" << xyz(p.base) << "," << quat(p.base) << "],[[0,0,0],[1,0,0,0]]];\n";
-    mod << "    PERS tooldata tCtrl3D := [TRUE," << "[" << xyz(p.tool) << "," << quat(p.tool) << "],[1,[0,0,1],[1,0,0,0],0,0,0]];\n";
-    for (const auto& b : p.bases) mod << "    PERS wobjdata w" << identifier(b.name, "W") << " := [FALSE,TRUE,\"\",[" << xyz(b.frame) << "," << quat(b.frame) << "],[[0,0,0],[1,0,0,0]]];\n";
-    for (const auto& t : p.tools) mod << "    PERS tooldata t" << identifier(t.name, "T") << " := [TRUE," << "[" << xyz(t.frame) << "," << quat(t.frame) << "],[1,[0,0,1],[1,0,0,0],0,0,0]];\n";
+    mod << "    LOCAL PERS wobjdata wCtrl3D := [FALSE,TRUE,\"\",[" << xyz(p.base) << "," << quat(p.base) << "],[[0,0,0],[1,0,0,0]]];\n";
+    mod << "    LOCAL PERS tooldata tCtrl3D := [TRUE," << "[" << xyz(p.tool) << "," << quat(p.tool) << "],[1,[0,0,1],[1,0,0,0],0,0,0]];\n";
+    for (const auto& b : p.bases) mod << "    LOCAL PERS wobjdata w" << identifier(b.name, "W") << " := [FALSE,TRUE,\"\",[" << xyz(b.frame) << "," << quat(b.frame) << "],[[0,0,0],[1,0,0,0]]];\n";
+    for (const auto& t : p.tools) mod << "    LOCAL PERS tooldata t" << identifier(t.name, "T") << " := [TRUE," << "[" << xyz(t.frame) << "," << quat(t.frame) << "],[1,[0,0,1],[1,0,0,0],0,0,0]];\n";
     const auto toolName = [&](const ProgramStep& st) {
         for (const auto& t : p.tools) {
             if (!st.tool.empty() && t.name == st.tool) return "t" + identifier(t.name, "T");
@@ -1285,7 +1406,7 @@ ControllerFiles rapidProgram(const RobotModel& robot, const Program& p) {
     };
     for (const auto& pt : p.points) {
         const auto a = axesOf(robot, pt);
-        mod << "    CONST jointtarget j" << identifier(pt.name, "P") << " := [[";
+        mod << "    LOCAL CONST jointtarget j" << identifier(pt.name, "P") << " := [[";
         for (std::size_t k = 0; k < 6; ++k) mod << (k ? "," : "") << fixed(k < a.size() ? a[k] : 0.0);
         std::string ext = externalText(robot, pt, ",%.3f");
         // RAPID: an unused external axis is 9E9.
@@ -1304,7 +1425,7 @@ ControllerFiles rapidProgram(const RobotModel& robot, const Program& p) {
         const std::size_t used = pt->axes.size() > robot.axes().size() ? pt->axes.size() - robot.axes().size() : 0;
         std::string extax;
         for (std::size_t k = 0; k < 6; ++k) extax += (k ? "," : "") + (k < used ? fixed(pt->axes[robot.axes().size() + k]) : std::string("9E9"));
-        mod << "    CONST robtarget p" << identifier(n, "P") << " := [" << xyz(t) << "," << quat(t) << ",[" << quadrant(0) << "," << quadrant(3) << ","
+        mod << "    LOCAL CONST robtarget p" << identifier(n, "P") << " := [" << xyz(t) << "," << quat(t) << ",[" << quadrant(0) << "," << quadrant(3) << ","
             << quadrant(5) << ",0],[" << extax << "]];\n";
     }
     std::ostringstream body;
@@ -1315,7 +1436,7 @@ ControllerFiles rapidProgram(const RobotModel& robot, const Program& p) {
         std::string zone = "fine";
         if (s.blend > 0 && (s.type == StepType::PTP || s.type == StepType::LIN || s.type == StepType::CIRC)) {
             const double b = s.blend;
-            mod << "    CONST zonedata z" << id << " := [FALSE," << fixed(b, 1) << "," << fixed(1.5 * b, 1) << "," << fixed(1.5 * b, 1) << "," << fixed(0.15 * b, 2)
+            mod << "    LOCAL CONST zonedata z" << id << " := [FALSE," << fixed(b, 1) << "," << fixed(1.5 * b, 1) << "," << fixed(1.5 * b, 1) << "," << fixed(0.15 * b, 2)
                 << "," << fixed(1.5 * b, 1) << "," << fixed(0.15 * b, 2) << "];\n";
             zone = "z" + id;
         }
@@ -1326,7 +1447,7 @@ ControllerFiles rapidProgram(const RobotModel& robot, const Program& p) {
                 break;
             case StepType::LIN:
             case StepType::CIRC:
-                mod << "    CONST speeddata v" << id << " := [" << fixed(s.speed, 1) << ",500,5000,1000];\n";
+                mod << "    LOCAL CONST speeddata v" << id << " := [" << fixed(s.speed, 1) << ",500,5000,1000];\n";
                 if (s.type == StepType::LIN) body << "        MoveL p" << identifier(s.point, "P") << ", v" << id << ", " << zone << ", " << toolName(s) << "\\WObj:=" << wobjName(s) << ";\n";
                 else body << "        MoveC p" << identifier(s.via, "P") << ", p" << identifier(s.point, "P") << ", v" << id << ", " << zone << ", " << toolName(s) << "\\WObj:=" << wobjName(s) << ";\n";
                 break;
@@ -1338,9 +1459,13 @@ ControllerFiles rapidProgram(const RobotModel& robot, const Program& p) {
                 body << "        ! release\n        SetDO doGrip" << s.output << ", 0;\n        WaitTime " << fixed(s.seconds > 0 ? s.seconds : 0.3, 2) << ";\n";
                 break;
             case StepType::Output: body << "        SetDO do" << s.output << ", " << (s.value ? 1 : 0) << ";\n"; break;
+            case StepType::Message: body << "        TPWrite \"" << plainText(s.text, 80) << "\";\n"; break;
+            case StepType::Pause: body << (s.text.empty() ? std::string() : "        TPWrite \"" + plainText(s.text, 80) + "\";\n") << "        Stop;\n"; break;
+            case StepType::WaitInput: body << "        WaitDI di" << s.output << ", " << (s.value ? 1 : 0) << ";\n"; break;
+            case StepType::Call: body << "        " << identifier(s.text, "P") << ";\n"; break;
         }
     }
-    mod << "\n    PROC main()\n        ConfL \\Off;\n        AccSet " << fixed(p.accel, 0) << ", 100;\n" << body.str() << "    ENDPROC\nENDMODULE\n";
+    mod << "\n    PROC " << (entry ? std::string("main") : identifier(p.name, "P")) << "()\n        ConfL \\Off;\n        AccSet " << fixed(p.accel, 0) << ", 100;\n" << body.str() << "    ENDPROC\nENDMODULE\n";
     out.files.push_back({name + ".mod", mod.str()});
     out.notes.push_back("PTP as MoveAbsJ to the taught axes; LIN and CIRC targets in the work object wCtrl3D (the program's work frame), ConfL off.");
     out.notes.push_back("The digital outputs (doGrip1, do1...) must exist in the controller's I/O configuration.");
@@ -1436,6 +1561,13 @@ ControllerFiles tpProgram(const RobotModel& robot, const Program& p, double j23)
                 add("WAIT " + fixed(s.seconds > 0 ? s.seconds : 0.3, 2) + "(sec)");
                 break;
             case StepType::Output: add("DO[" + std::to_string(s.output) + "]=" + (s.value ? "ON" : "OFF")); break;
+            case StepType::Message: add("MESSAGE[" + plainText(s.text, 24) + "]"); break;
+            case StepType::Pause:
+                if (!s.text.empty()) add("MESSAGE[" + plainText(s.text, 24) + "]");
+                add("PAUSE");
+                break;
+            case StepType::WaitInput: add("WAIT DI[" + std::to_string(s.output) + "]=" + (s.value ? "ON" : "OFF")); break;
+            case StepType::Call: add("CALL " + upper(identifier(s.text, "P"))); break;
         }
     }
     std::ostringstream ls;
@@ -1552,6 +1684,12 @@ ControllerFiles urProgram(const RobotModel& robot, const Program& p) {
                 s << "  set_digital_out(" << st.output - 1 << ", False)\n  sleep(" << fixed(st.seconds > 0 ? st.seconds : 0.3, 2) << ")\n";
                 break;
             case StepType::Output: s << "  set_digital_out(" << st.output - 1 << ", " << (st.value ? "True" : "False") << ")\n"; break;
+            case StepType::Message: s << "  textmsg(\"" << plainText(st.text, 80) << "\")\n"; break;
+            case StepType::Pause: s << "  popup(\"" << plainText(st.text.empty() ? std::string("Paused") : st.text, 80) << "\", blocking=True)\n"; break;
+            case StepType::WaitInput:
+                s << "  while get_standard_digital_in(" << st.output - 1 << ") != " << (st.value ? "True" : "False") << ":\n    sync()\n  end\n";
+                break;
+            case StepType::Call: s << "  " << identifier(st.text, "P") << "()\n"; break;
         }
     }
     s << "end\n" << name << "()\n";
@@ -1604,6 +1742,13 @@ ControllerFiles informProgram(const RobotModel& robot, const Program& p) {
                 ++lines;
                 break;
             case StepType::Output: inst << "DOUT OT#(" << st.output << ") " << (st.value ? "ON" : "OFF") << "\n"; break;
+            case StepType::Message: inst << "MSG \"" << plainText(st.text, 32) << "\"\n"; break;
+            case StepType::Pause:
+                if (!st.text.empty()) inst << "MSG \"" << plainText(st.text, 32) << "\"\n";
+                inst << "PAUSE\n";
+                break;
+            case StepType::WaitInput: inst << "WAIT IN#(" << st.output << ")=" << (st.value ? "ON" : "OFF") << "\n"; break;
+            case StepType::Call: inst << "CALL JOB:" << upper(identifier(st.text, "P")) << "\n"; break;
         }
         ++lines;
         last = target;
@@ -1663,6 +1808,10 @@ ControllerFiles val3Program(const RobotModel& robot, const Program& p) {
                 code << "  waitEndMove()\n  dioGrip[" << st.output - 1 << "] = false\n  delay(" << fixed(st.seconds > 0 ? st.seconds : 0.3, 2) << ")\n";
                 break;
             case StepType::Output: code << "  waitEndMove()\n  dioGrip[" << st.output - 1 << "] = " << (st.value ? "true" : "false") << "\n"; break;
+            case StepType::Message: code << "  putln(\"" << plainText(st.text, 80) << "\")\n"; break;
+            case StepType::Pause: code << "  waitEndMove()\n  popUpMsg(\"" << plainText(st.text.empty() ? std::string("Paused") : st.text, 80) << "\")\n  stopMove()\n"; break;
+            case StepType::WaitInput: code << "  waitEndMove()\n  wait(dioIn[" << st.output - 1 << "] == " << (st.value ? "true" : "false") << ")\n"; break;
+            case StepType::Call: code << "  call " << identifier(st.text, "P") << "()\n"; break;
         }
     }
     code << "  waitEndMove()\nend\n";
@@ -1734,6 +1883,13 @@ ControllerFiles asProgram(const RobotModel& robot, const Program& p) {
                 prog << "  BREAK\n  SIGNAL -" << st.output << "\n  TWAIT " << fixed(st.seconds > 0 ? st.seconds : 0.3, 2) << "\n";
                 break;
             case StepType::Output: prog << "  SIGNAL " << (st.value ? "" : "-") << st.output << "\n"; break;
+            case StepType::Message: prog << "  PRINT \"" << plainText(st.text, 80) << "\"\n"; break;
+            case StepType::Pause:
+                if (!st.text.empty()) prog << "  PRINT \"" << plainText(st.text, 80) << "\"\n";
+                prog << "  PAUSE\n";
+                break;
+            case StepType::WaitInput: prog << "  SWAIT " << (st.value ? "" : "-") << 1000 + st.output << "\n"; break;
+            case StepType::Call: prog << "  CALL " << identifier(st.text, "p") << "\n"; break;
         }
     }
     prog << ".END\n";
@@ -1777,6 +1933,37 @@ ControllerFiles controllerProgram(const std::string& format, const RobotModel& r
     if (format == "val3") return val3Program(robot, program);
     if (format == "as") return asProgram(robot, program);
     return krlProgram(robot, program);
+}
+
+ControllerFiles controllerProgram(const std::string& format, const RobotModel& robot, const Program& program, const std::vector<Program>& library, double j23) {
+    ControllerFiles out = controllerProgram(format, robot, program, j23);
+    std::vector<std::string> done{program.name};
+    std::vector<const Program*> todo{&program};
+    while (!todo.empty()) {
+        const Program* p = todo.back();
+        todo.pop_back();
+        for (const auto& st : p->steps) {
+            if (st.type != StepType::Call || std::find(done.begin(), done.end(), st.text) != done.end()) continue;
+            done.push_back(st.text);
+            const Program* called = nullptr;
+            for (const auto& q : library) {
+                if (q.name == st.text && q.robot == program.robot) called = &q;
+            }
+            if (!called) {
+                out.notes.push_back(program.name + " calls " + st.text + ", which this robot has no program of: write it on the controller.");
+                continue;
+            }
+            // RAPID: a called program is a procedure by its name, not another main.
+            const ControllerFiles more = format == "rapid" ? rapidProgram(robot, *called, false) : controllerProgram(format, robot, *called, j23);
+            out.files.insert(out.files.end(), more.files.begin(), more.files.end());
+            todo.push_back(called);
+        }
+    }
+    if (done.size() > 1) {
+        out.notes.push_back(format == "urscript" ? "Called programs are in their own scripts: put their def ... end before the calling script's moves (or load them as URCap functions)."
+                                                 : "Called programs are written too, each in its own files: load them with the main program.");
+    }
+    return out;
 }
 
 }  // namespace ctrl3d::core::robot

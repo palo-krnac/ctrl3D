@@ -2905,5 +2905,20 @@
  "Tool": "Szerszám",
  "Tools && Frames...": "Szerszámok && rendszerek...",
  "Tools and Frames": "Szerszámok és rendszerek",
- "Work frame": "Munka-koordinátarendszer"
+ "Work frame": "Munka-koordinátarendszer",
+ "Call Program": "Program hívása",
+ "Message": "Üzenet",
+ "Message: %1": "Üzenet: %1",
+ "More": "Továbbiak",
+ "Part / s / I/O / text": "Alkatrész / s / I/O / szöveg",
+ "Pause": "Szünet",
+ "Paused: %1": "Szünet: %1",
+ "Runs another program of this robot and comes back": "Lefuttatja a robot egy másik programját, majd visszatér",
+ "Shows a line to the operator": "Egy sort mutat a kezelőnek",
+ "Text for the operator": "Szöveg a kezelőnek",
+ "The robot stops until the operator goes on": "A robot megáll, amíg a kezelő nem folytatja",
+ "Wait for Input": "Bemenetre várás",
+ "Waiting for input %1 = %2": "Várakozás a(z) %1 bemenetre = %2",
+ "Waits until an input is on (or off)": "Vár, amíg egy bemenet be- (vagy ki-) kapcsol",
+ "input=value it waits for, e.g. 3=1": "bemenet=várt érték, pl. 3=1"
 }
