@@ -5,6 +5,12 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Externé osi robota (okno Program robota: Externé osi...; MCP `robot_program` s parametrom `external`):
+  - Ľubovoľný kĺb zostavy môže byť dráha, na ktorej robot jazdí (7. os), alebo polohovadlo či otočný stôl, na ktorom sa hýbe obrobok.
+  - Body si nesú ich hodnoty (E1, E2...).
+  - PTP synchronizuje robota s osami. LIN a CIRC idú rovno, prípadne po oblúku, voči obrobku a robot pri tom dorovnáva pohyb dráhy aj stola. Napríklad pri zvare po dlhom nosníku ide robot na dráhe, pri otáčaní stola ostáva horák na hrane.
+  - Ciele na ploche a dráhy po modeli berú robota tam, kde práve stojí na dráhe.
+  - Export: KUKA E1..E6, ABB extax, FANUC E1.
 - Dráhy robota na modeli (okno Program robota: Na ploche..., Dráha...; MCP `robot_target`, `robot_curve`):
   - Body sa klikajú priamo na model. Medzi dvoma bodmi na jednej hrane ide dráha po hrane, aj po zakrivenej; inak rovno. Body sa rozložia rovnomerne a rohy ostanú.
   - Nástroj je kolmo na plochu. V kúte (kútový zvar) ide po osi kúta, na vonkajšej hrane medzi plochami. Plochy, ktoré sa dotýkajú (diel na stole), sa nerátajú, lebo rozhoduje voľný priestor okolo bodu.

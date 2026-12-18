@@ -63,6 +63,15 @@ std::vector<core::robot::Program> programsOf(const core::Document& assembly);
 // the run itself (its problems, warnings, step times); 'error' when its robot is not there.
 std::optional<core::study::Timeline> programTimeline(const core::Document& assembly, const core::robot::Program& program, double fps,
                                                      core::robot::ProgramRun* run = nullptr, std::string* error = nullptr);
+// The geometry of a program's external axes (its joints in the assembly) in the robot's base as it
+// stands with them at 0; 'error' names a joint that is not there.
+std::vector<core::robot::ExternalAxis> externalAxesOf(const core::Document& assembly, const core::robot::Program& program, const PlacedRobot& robot,
+                                                      std::string* error = nullptr);
+// Where the robot's base is in the assembly now (its first link: on a rail it moves).
+core::Transform robotBaseNow(const core::Document& assembly, const PlacedRobot& robot);
+// The robot's axes now and then its program's external axes' values.
+std::vector<double> programAxes(const core::Document& assembly, const core::robot::Program& program, const PlacedRobot& robot,
+                                const core::robot::RobotModel& model);
 // The axes a placed robot stands at in the assembly now.
 std::vector<double> robotAxes(const core::Document& assembly, const PlacedRobot& robot, const core::robot::RobotModel& model);
 
