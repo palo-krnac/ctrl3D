@@ -304,6 +304,24 @@ void MainWindow::robotProgram() {
     auto* close = new QPushButton(tr("Close"), dialog);
     bottom->addWidget(new QLabel(tr("For the controller:"), dialog));
     bottom->addWidget(format);
+    auto* arcs = new QDoubleSpinBox(dialog);
+    arcs->setRange(0, 5);
+    arcs->setDecimals(2);
+    arcs->setSingleStep(0.05);
+    arcs->setSuffix(QStringLiteral(" mm"));
+    arcs->setSpecialValueText(tr("Arcs kept"));
+    arcs->setToolTip(tr("Arcs (CIRC) written as straight pieces, none more than this off the circle - for a controller or a process "
+                        "without arcs"));
+    auto* maxSteps = new QSpinBox(dialog);
+    maxSteps->setRange(0, 100000);
+    maxSteps->setSingleStep(100);
+    maxSteps->setSpecialValueText(tr("One program"));
+    maxSteps->setPrefix(tr("Parts of "));
+    maxSteps->setSuffix(tr(" steps"));
+    maxSteps->setToolTip(tr("A long program cut into parts of at most this many steps, the program calling them in turn - for a "
+                            "controller's limit on lines or a slow upload"));
+    bottom->addWidget(arcs);
+    bottom->addWidget(maxSteps);
     bottom->addWidget(exportButton);
     bottom->addStretch();
     bottom->addWidget(close);
@@ -1793,7 +1811,10 @@ void MainWindow::robotProgram() {
         if (folder.isEmpty()) return;
         settings.setValue(QStringLiteral("robot/exportFolder"), folder);
         const QString f = format->currentData().toString();
-        const rb::ControllerFiles files = rb::controllerProgram(f.toStdString(), *state->model, state->program, ctrl3d::io::programsOf(m_document));
+        rb::ExportOptions options;
+        options.arcTolerance = arcs->value();
+        options.maxSteps = static_cast<std::size_t>(maxSteps->value());
+        const rb::ControllerFiles files = rb::exportProgram(f.toStdString(), *state->model, state->program, ctrl3d::io::programsOf(m_document), options);
         QStringList written;
         for (const auto& [name, text] : files.files) {
             const QString path = QDir(folder).filePath(QString::fromStdString(name));

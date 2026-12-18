@@ -1031,3 +1031,65 @@ TEST_CASE("curveFromCsv reads x y z (and normals), skips a header and comments, 
     CHECK(error.find("Line 1") != std::string::npos);
     CHECK_FALSE(curveFromCsv("x y z\n", &error));
 }
+
+TEST_CASE("arcs as lines within a tolerance; a long program cut into parts it calls") {
+    const RobotModel r = kr6();
+    Program p;
+    p.tool = Transform::translation(0, 0, 100);
+    const auto at = [&](const std::string& name, double angle) {
+        const double a = angle * 3.14159265358979323846 / 180.0;
+        const auto ik = inverse(r, fromRpy(500 + 100 * std::cos(a), 100 * std::sin(a), 400, 0, 180, 0), {0, -90, 90, 0, 90, 0}, p.tool);
+        REQUIRE(ik.reached);
+        p.points.push_back({name, ik.axes});
+    };
+    at("A", 0);
+    at("B", 90);
+    at("C", 180);
+    ProgramStep s1;
+    s1.type = StepType::PTP;
+    s1.point = "A";
+    ProgramStep s2;
+    s2.type = StepType::CIRC;
+    s2.via = "B";
+    s2.point = "C";
+    s2.speed = 100;
+    p.steps = {s1, s2};
+    std::vector<std::string> problems;
+    const Program lines = arcsToLines(r, p, 0.1, &problems);
+    CHECK(problems.empty());
+    CHECK(std::none_of(lines.steps.begin(), lines.steps.end(), [](const ProgramStep& s) { return s.type == StepType::CIRC; }));
+    const int expected = static_cast<int>(std::ceil(3.14159265358979323846 / (2 * std::acos(1 - 0.1 / 100))));
+    CHECK(static_cast<int>(lines.steps.size()) == 1 + expected);
+    CHECK(lines.steps.back().point == "C");
+    for (const auto& s : lines.steps) {
+        if (s.point.find("_ARC") == std::string::npos) continue;
+        const auto t = flangePose(r, lines.find(s.point)->axes) * p.tool;
+        CHECK(std::hypot(t.m[3] - 500, t.m[7]) == Approx(100).margin(0.01));
+        CHECK(t.m[11] == Approx(400).margin(0.01));
+    }
+    // Cut into parts.
+    Program big = p;
+    big.name = "Big";
+    big.steps.clear();
+    for (int k = 0; k < 25; ++k) {
+        ProgramStep s;
+        s.type = StepType::PTP;
+        s.point = k % 2 ? "A" : "C";
+        big.steps.push_back(s);
+    }
+    const auto parts = splitProgram(big, 10);
+    REQUIRE(parts.size() == 4);
+    CHECK(parts[0].name == "Big");
+    CHECK(parts[0].steps.size() == 3);
+    CHECK(parts[0].steps[1].type == StepType::Call);
+    CHECK(parts[0].steps[1].text == "Big_2");
+    CHECK(parts[3].steps.size() == 5);
+    CHECK(splitProgram(big, 100).size() == 1);
+    ExportOptions options;
+    options.maxSteps = 10;
+    options.arcTolerance = 0.5;
+    const auto files = exportProgram("krl", r, big, {}, options);
+    int src = 0;
+    for (const auto& f : files.files) src += f.first.ends_with(".src") ? 1 : 0;
+    CHECK(src == 4);
+}
