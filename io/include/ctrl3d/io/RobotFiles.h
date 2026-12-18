@@ -43,6 +43,10 @@ std::string placedRobotText(const PlacedRobot& robot);
 std::optional<PlacedRobot> placedRobotFromText(const std::string& text);
 constexpr const char* kRobotProperty = "Robot ";
 std::vector<PlacedRobot> robotsOf(const core::Document& assembly);
+// The links a robot's joints do not place (a delta's rods, platform and flange): where they stand
+// in the assembly for its axes. None for a robot of joints only.
+std::vector<std::pair<core::ComponentId, core::Transform>> robotFreeLinks(const PlacedRobot& robot, const core::robot::RobotModel& model,
+                                                                          const std::vector<double>& axes);
 
 // Places 'robot' (from 'folder', its meshes copied into 'meshFolder') in the assembly at
 // 'position' (mm) turned 'turnDegrees' about the vertical: its components, joints and the property

@@ -5590,14 +5590,18 @@ struct Server::Impl {
                 }
                 const geom::AssemblyResult built = assemblyBuilder.build(document);
                 double clearance = args.value("clearance", 10.0);
-                auto cell = std::make_unique<geom::CellCollisions>(document, built, driven, clearance);
+                const auto freeLinks = [&](const std::vector<double>& q) {
+                    const std::vector<double> arm(q.begin(), q.begin() + static_cast<std::ptrdiff_t>(std::min(q.size(), c.model.axes().size())));
+                    return io::robotFreeLinks(c.placed, c.model, arm);
+                };
+                auto cell = std::make_unique<geom::CellCollisions>(document, built, driven, clearance, freeLinks);
                 json notes = json::array();
                 if (clearance > 0 && (!cell->clear(start) || !cell->clear(goal->axes))) {
                     // An end nearer than the gap (a point on a table): only crossing counts then.
                     notes.push_back("an end of the move is nearer than " + std::to_string(static_cast<int>(clearance)) +
                                     " mm to something: planned without the clearance");
                     clearance = 0.0;
-                    cell = std::make_unique<geom::CellCollisions>(document, built, driven, 0.0);
+                    cell = std::make_unique<geom::CellCollisions>(document, built, driven, 0.0, freeLinks);
                 }
                 rb::PlanOptions o;
                 o.resolution = args.value("resolution", 1.0);
@@ -5761,7 +5765,7 @@ struct Server::Impl {
                     const std::size_t index = static_cast<std::size_t>(main[k]);
                     if (index < placed.joints.size()) core::driveJoint(joints, placed.joints[index], axes[k]);
                 }
-                if (!history.execute(document, std::make_unique<core::SetJointsCommand>(std::move(joints), "Move robot " + name))) {
+                if (!history.execute(document, std::make_unique<core::SetJointsCommand>(std::move(joints), "Move robot " + name, io::robotFreeLinks(placed, *model, axes)))) {
                     throw ToolError("The robot's joints could not be set");
                 }
                 const auto tcp = rb::flangePose(*model, axes) * placed.tool;

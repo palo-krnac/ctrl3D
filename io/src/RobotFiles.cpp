@@ -122,6 +122,19 @@ std::optional<core::robot::RobotModel> loadRobot(const std::string& folder, std:
             }
             r.joints.push_back(k);
         }
+        if (j->contains("delta") && (*j)["delta"].is_object()) {
+            const json& d = (*j)["delta"];
+            core::robot::DeltaGeometry g;
+            g.baseRadius = d.value("baseRadius", g.baseRadius);
+            g.platformRadius = d.value("platformRadius", g.platformRadius);
+            g.upperArm = d.value("upperArm", g.upperArm);
+            g.lowerArm = d.value("lowerArm", g.lowerArm);
+            g.rodGap = d.value("rodGap", g.rodGap);
+            g.height = d.value("height", g.height);
+            g.flangeDrop = d.value("flangeDrop", g.flangeDrop);
+            g.fourth = d.value("fourth", g.fourth);
+            r.delta = g;
+        }
         if (j->contains("flange") && !(*j)["flange"].is_null()) {
             const json& f = (*j)["flange"];
             r.flangeLink = f.value("link", static_cast<int>(r.links.size()) - 1);
@@ -173,6 +186,11 @@ bool saveRobot(const core::robot::RobotModel& r, const std::string& folder, std:
         joints.push_back(x);
     }
     j["joints"] = joints;
+    if (r.delta) {
+        const auto& d = *r.delta;
+        j["delta"] = {{"baseRadius", d.baseRadius}, {"platformRadius", d.platformRadius}, {"upperArm", d.upperArm}, {"lowerArm", d.lowerArm},
+                      {"rodGap", d.rodGap},         {"height", d.height},                 {"flangeDrop", d.flangeDrop}, {"fourth", d.fourth}};
+    }
     if (r.flangeLink >= 0) {
         const auto rpy = core::robot::toRpy(r.flange);
         j["flange"] = {{"link", r.flangeLink}, {"xyz", {r.flange.m[3], r.flange.m[7], r.flange.m[11]}}, {"rpy", {rpy[0], rpy[1], rpy[2]}}};
@@ -186,6 +204,15 @@ bool saveRobot(const core::robot::RobotModel& r, const std::string& folder, std:
         return false;
     }
     return true;
+}
+
+std::vector<std::pair<core::ComponentId, core::Transform>> robotFreeLinks(const PlacedRobot& robot, const core::robot::RobotModel& model,
+                                                                          const std::vector<double>& axes) {
+    std::vector<std::pair<core::ComponentId, core::Transform>> out;
+    if (!model.delta) return out;
+    const auto poses = core::robot::linkPoses(model, axes);
+    for (std::size_t i = 4; i < poses.size() && i < robot.links.size(); ++i) out.push_back({robot.links[i], robot.base * poses[i]});
+    return out;
 }
 
 std::vector<core::robot::Conveyor> conveyorsOf(const core::Document& assembly) {
@@ -416,6 +443,11 @@ std::optional<core::study::Timeline> programTimeline(const core::Document& assem
         }
         for (std::size_t k = 0; k < program.externals.size() && main.size() + k < axes.size(); ++k) {
             if (const core::Joint* j = jointNamed(assembly, program.externals[k].joint)) f.values.push_back({j->id, axes[main.size() + k]});
+        }
+        // A delta's rods, platform and flange: where its axes put them.
+        if (model->delta) {
+            const std::vector<double> arm(axes.begin(), axes.begin() + static_cast<std::ptrdiff_t>(std::min(axes.size(), main.size())));
+            for (const auto& [id, placement] : robotFreeLinks(*placed, *model, arm)) f.carried.push_back({id, 0, placement});
         }
         return f;
     };
