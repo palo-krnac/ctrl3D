@@ -17,6 +17,8 @@ qt_add_executable(ctrl3d
   src/MainWindowSizing.cpp
   src/MainWindowStudy.cpp
   src/MainWindowRobot.cpp
+  src/MainWindowRos.cpp
+  src/RosBridge.cpp
   src/VideoWriter.cpp
   src/MainWindowRack.cpp
   src/DrawingWidget.h
@@ -60,6 +62,7 @@ target_link_libraries(ctrl3d PRIVATE
   Qt6::OpenGL
   Qt6::OpenGLWidgets
   Qt6::PrintSupport
+  Qt6::Network
   Threads::Threads
 )
 

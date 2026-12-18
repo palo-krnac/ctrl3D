@@ -4574,6 +4574,41 @@ TEST_CASE("robots lists the library; place_robot puts one in; robot_move moves i
     std::filesystem::remove_all(folder);
 }
 
+TEST_CASE("import_urdf places a ROS robot; export_ros writes the assembly as a ROS 2 package") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_mcp_ros";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder / "two_axis");
+    std::ofstream(folder / "two_axis" / "two_axis.urdf") << R"X(<robot name="two_axis">
+  <link name="base_link"><visual><geometry><box size="0.2 0.2 0.1"/></geometry></visual></link>
+  <link name="upper"><visual><origin xyz="0.15 0 0"/><geometry><box size="0.3 0.05 0.05"/></geometry></visual></link>
+  <link name="lower"><visual><origin xyz="0.1 0 0"/><geometry><cylinder radius="0.02" length="0.2"/></geometry></visual></link>
+  <joint name="shoulder" type="revolute"><parent link="base_link"/><child link="upper"/><origin xyz="0 0 0.1"/><axis xyz="0 0 1"/>
+    <limit lower="-3" upper="3" velocity="2" effort="1"/></joint>
+  <joint name="elbow" type="revolute"><parent link="upper"/><child link="lower"/><origin xyz="0.3 0 0"/><axis xyz="0 0 1"/>
+    <limit lower="-2" upper="2" velocity="2" effort="1"/></joint>
+</robot>)X";
+    call(server, "new_assembly", {{"name", "Cell"}});
+    const json placed = call(server, "import_urdf", {{"path", (folder / "two_axis" / "two_axis.urdf").string()}, {"folder", (folder / "robots").string()}});
+    CHECK(placed["name"] == "R1");
+    REQUIRE(placed["joints"].size() == 2);
+    CHECK(placed["joints"][0]["name"] == "R1 shoulder");
+    const json home = call(server, "robot_move", {{"name", "R1"}, {"axes", {0, 0}}});
+    CHECK(home["pose"][0].get<double>() == Catch::Approx(300.0).margin(0.01));  // the end of the chain: 'lower'
+    call(server, "place_robot", {{"id", "kuka_kr6_r900_sixx"}, {"folder", (folder / "robots").string()}, {"position", {1000, 0, 0}}});
+    const json exported = call(server, "export_ros", {{"folder", (folder / "pkg").string()}, {"name", "my cell"}});
+    INFO(exported.dump());
+    CHECK(exported["package"] == "my_cell");
+    CHECK(exported["joints"].get<int>() == 8);
+    const auto names = exported["jointNames"].get<std::vector<std::string>>();
+    CHECK(std::find(names.begin(), names.end(), "R1_shoulder") != names.end());
+    CHECK(std::find(names.begin(), names.end(), "R2_joint_a1") != names.end());
+    CHECK(std::filesystem::exists(folder / "pkg" / "urdf" / "my_cell.urdf"));
+    CHECK(callExpectingToolError(server, "import_urdf", {{"path", (folder / "none.urdf").string()}})["content"][0]["text"].get<std::string>().find("none.urdf") !=
+          std::string::npos);
+    std::filesystem::remove_all(folder);
+}
+
 TEST_CASE("motion_sizing sizes a drive train over a move") {
     Server server;
     const json elements = {{{"tag", "-M1"}, {"type", "motor"}, {"kind", "servo"}, {"params", {{"n", 3000}, {"P", 0.75}, {"nN", 3000}, {"J", 0.0002}}}},

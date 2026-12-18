@@ -458,6 +458,7 @@ Každá tvarovka má na všetkých koncoch zvolený úkos. Program pozná aj **p
 - **Rozvádzače:** skriňa, lišty, kanály, prístroje; vodiče kanálmi so zaplnením, výkres v mierke s kótami, zoznam vodičov, svorkovnice, export pre plan32.
 - **Lineárny pohyb:** koľajnice, vozíky, guľôčkové skrutky, matice, ložiskové jednotky; celá lineárna os jedným príkazom s výpočtom životnosti, otáčok a vzpery.
 - **Motion:** model pohonu s otáčkami, momentmi, silami a stratami, kontrola motora a prevodovky, kinematická schéma so značkami.
+- **ROS:** import URDF/xacro (meshe STL a COLLADA), export zostavy ako balíka ROS 2 (URDF, meshe, launch pre RViz), živé prepojenie cez rosbridge: /joint_states dnu aj von, trajektória do regulátora.
 - **Roboty:** 33 robotov KUKA, ABB a FANUC z ROS-Industrial, vloženie dvojklikom, jog po osiach aj v X Y Z A B C (inverzná kinematika), polohy do pohybovej štúdie a videa.
 - **Pohybová štúdia a video:** kĺby poháňané pohonom alebo polohami, časová os, kolízie v pohybe, export MP4/AVI/PNG s hodnotami v obraze.
 - **Pohybový profil:** dimenzovanie pohonu v čase - lichobežník alebo S-krivka, zotrvačnosti prepočítané na motor, špičkový a RMS moment, brzdná energia, navíjačka s rastúcim priemerom a taperom ťahu, grafy.
