@@ -263,6 +263,36 @@ CurveAdded addCurve(const RobotModel& robot, Program& program, const std::vector
 // The tool's pose on a surface: its Z against the normal, X along 'along' (or any), turned as set.
 Transform surfacePose(const std::array<double, 3>& position, const std::array<double, 3>& normal, const std::array<double, 3>& along, double lead = 0.0,
                       double work = 0.0, double spin = 0.0);
+// Point work (drilling, riveting, screwing, spot welding): at each position the tool comes square to
+// the surface (its Z against the normal) to 'approach' mm off it (PTP for the first, LIN between
+// points 'traverse' mm off the surface), goes in 'depth' mm at 'speed' mm/s, waits 'dwell' s, the
+// 'output' on there (0: none; the spindle, the rivet gun - off again after), and back out. 'order'
+// nearest: the points reordered nearest-next from the first. Names <prefix>1, <prefix>1_UP...
+struct PointWorkSettings {
+    double approach = 30.0;  // mm off the surface over each point
+    double depth = 0.0;      // mm into it (a drill's depth; 0: to the surface)
+    double speed = 20.0;     // mm/s in and out
+    double travelSpeed = 300.0;  // mm/s between points
+    double dwell = 0.0;      // s at the bottom
+    int output = 0;          // switched on at the bottom, off before leaving (0: none)
+    bool nearest = true;     // reorder nearest-next
+    double spin = 0.0;       // degrees about the tool's Z
+    std::string prefix = "H1_";
+    std::vector<double> externals;
+};
+CurveAdded addPointWork(const RobotModel& robot, Program& program, std::vector<std::array<double, 3>> positions, std::vector<std::array<double, 3>> normals,
+                        const std::vector<double>& seed, const PointWorkSettings& settings);
+// A prefix for new point work: H1_, H2_... (the first not in the program).
+std::string nextPointWorkPrefix(const Program& program);
+
+// Points from a CSV file (a curve from CAM, a measuring arm, a spreadsheet): a line "x, y, z" or
+// "x, y, z, i, j, k" (the surface's normal there) each - separated by commas, semicolons, tabs or
+// spaces; a header line, empty lines and lines starting with # skipped. Normals are given for every
+// point or for none. Returns false (and why) when there are no points or a line has too few numbers.
+struct CsvCurve {
+    std::vector<std::array<double, 3>> positions, normals;
+};
+std::optional<CsvCurve> curveFromCsv(const std::string& text, std::string* error = nullptr);
 // A prefix for a new path's points: C1_, C2_... (the first not in the program).
 std::string nextCurvePrefix(const Program& program);
 
