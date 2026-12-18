@@ -42,6 +42,7 @@
 #include "Viewport.h"
 #include "ctrl3d/core/History.h"
 #include "ctrl3d/core/MotionStudy.h"
+#include "ctrl3d/geom/AssemblyModel.h"
 #include "ctrl3d/geom/Collision.h"
 #include "ctrl3d/io/PipeRouteFiles.h"
 #include "ctrl3d/view/Video.h"
@@ -76,6 +77,9 @@ void MainWindow::motionStudy() {
         double time = 0.0;
         double speedFactor = 1.0;
         QTimer timer;
+        // The sensors and what they see through the motion, frame by frame.
+        std::vector<ctrl3d::core::sensor::PlacedSensor> sensors;
+        std::vector<ctrl3d::geom::SensorTrack> tracks;
     };
     auto state = std::make_shared<State>();
     state->drives = ctrl3d::io::motionModelsOf(m_document);
@@ -204,6 +208,10 @@ void MainWindow::motionStudy() {
     auto* values = new QLabel(timeBox);
     values->setWordWrap(true);
     timeLayout->addWidget(values);
+    auto* sensorStates = new QLabel(timeBox);
+    sensorStates->setWordWrap(true);
+    sensorStates->setToolTip(tr("The sensors at this moment, from the geometry: green on, grey off"));
+    timeLayout->addWidget(sensorStates);
     layout->addWidget(timeBox);
 
     // ---- Collisions ----
@@ -301,6 +309,17 @@ void MainWindow::motionStudy() {
             slider->setValue(static_cast<int>(k));
         }
         clock->setText(tr("%1 of %2 s").arg(f.t, 0, 'f', 2).arg(state->line.duration, 0, 'f', 2));
+        if (!state->tracks.empty()) {
+            QStringList parts;
+            for (std::size_t i = 0; i < state->sensors.size() && i < state->tracks.size(); ++i) {
+                const bool on = k < state->tracks[i].on.size() && state->tracks[i].on[k];
+                parts << QStringLiteral("<span style='color:%1'>&#9679;</span> %2").arg(on ? QStringLiteral("#2ca02c") : QStringLiteral("#9aa0a6"),
+                                                                                         QString::fromStdString(state->sensors[i].sensor.tag).toHtmlEscaped());
+            }
+            sensorStates->setText(tr("Sensors: %1").arg(parts.join(QStringLiteral("&nbsp;&nbsp; "))));
+        } else {
+            sensorStates->clear();
+        }
         if (!state->study.drive.empty()) {
             const bool lin = state->line.linear;
             QString text = tr("%1: %2 %3, %4 %5; motor %6 min⁻¹, %7 Nm, %8 kW")
@@ -328,6 +347,23 @@ void MainWindow::motionStudy() {
             values->setText(QStringLiteral("<b>%1</b>").arg(QString::fromStdString(state->line.problems.front()).toHtmlEscaped()));
             slider->setRange(0, 0);
             return;
+        }
+        // The sensors through it, from the geometry.
+        state->sensors = ctrl3d::io::sensorsOf(m_document);
+        state->tracks.clear();
+        if (!state->sensors.empty() && !state->line.frames.empty()) {
+            QApplication::setOverrideCursor(Qt::WaitCursor);
+            const auto built = m_assemblyBuilder->build(m_document, m_settings.meshQuality());
+            std::vector<std::vector<ctrl3d::core::Component>> frames;
+            for (const auto& fr : state->line.frames) {
+                auto now = st::componentsAt(m_document.components(), m_document.joints(), fr);
+                st::putAwayHidden(now, m_document.components());
+                frames.push_back(std::move(now));
+            }
+            std::map<ctrl3d::core::ComponentId, std::string> materials;
+            for (const auto& c : m_document.components()) materials[c.id] = ctrl3d::io::materialOf(m_document, c.id);
+            state->tracks = ctrl3d::geom::sensorTimeline(built, m_document.components(), frames, state->sensors, materials);
+            QApplication::restoreOverrideCursor();
         }
         slider->setRange(0, std::max(0, static_cast<int>(state->line.frames.size()) - 1));
         state->time = std::min(state->time, state->line.duration);
@@ -609,7 +645,13 @@ void MainWindow::motionStudy() {
             }
             const st::Frame& fr = line.frames[k];
             std::vector<ctrl3d::core::Component> now = st::componentsAt(m_document.components(), m_document.joints(), fr);
-            const auto mesh = ctrl3d::view::posedMesh(built, m_document.components(), now);
+            auto mesh = ctrl3d::view::posedMesh(built, m_document.components(), now);
+            // Sensors that are on, green.
+            std::vector<ctrl3d::core::ComponentId> lit;
+            for (std::size_t i = 0; i < state->sensors.size() && i < state->tracks.size() && line.frames.size() == state->line.frames.size(); ++i) {
+                if (k < state->tracks[i].on.size() && state->tracks[i].on[k]) lit.push_back(state->sensors[i].component);
+            }
+            ctrl3d::view::tintParts(mesh, built, lit, 0xFF2CA02C);
             const double turn = line.duration > 0.0 ? sweep * fr.t / line.duration : 0.0;
             const auto cam = ctrl3d::view::fitCamera(span, s.width(), s.height(), rotation, turn, 0.1);
             const auto pixels = ctrl3d::view::renderPicture(mesh, cam, s.width(), s.height(), style);
@@ -631,6 +673,14 @@ void MainWindow::motionStudy() {
                                  .arg(line.linear ? QStringLiteral("m/s") : QStringLiteral("min⁻¹"));
                     lines << tr("Motor %1 min⁻¹   %2 Nm   %3 kW").arg(qRound(fr.motorSpeed)).arg(fr.motorTorque, 0, 'f', 2).arg(fr.motorPower / 1000.0, 0, 'f', 3);
                     if (fr.diameter > 0.0) lines << tr("Roll D %1 mm   tension %2 N").arg(fr.diameter, 0, 'f', 1).arg(qRound(fr.tension));
+                }
+                if (!state->tracks.empty() && line.frames.size() == state->line.frames.size()) {
+                    QStringList on;
+                    for (std::size_t i = 0; i < state->sensors.size() && i < state->tracks.size(); ++i) {
+                        const bool lit = k < state->tracks[i].on.size() && state->tracks[i].on[k];
+                        on << QStringLiteral("%1 %2").arg(QString::fromStdString(state->sensors[i].sensor.tag), lit ? QStringLiteral("\u25CF") : QStringLiteral("\u25CB"));
+                    }
+                    lines << tr("Sensors: %1").arg(on.join(QStringLiteral("   ")));
                 }
                 const QFontMetrics fm(font);
                 int w = 0;

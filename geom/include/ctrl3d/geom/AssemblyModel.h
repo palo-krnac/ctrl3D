@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "ctrl3d/core/Document.h"
+#include "ctrl3d/core/Sensor.h"
 #include "ctrl3d/core/Piping.h"
 #include "ctrl3d/geom/Kernel.h"
 #include "ctrl3d/geom/Model.h"
@@ -158,6 +159,20 @@ struct Sensed {
 };
 Sensed senseAlong(const AssemblyResult& built, const std::array<double, 3>& origin, const std::array<double, 3>& direction, double radius,
                   double range, core::ComponentId self);
+// The same with components moved from where 'built' has them ('moved': component, the move).
+Sensed senseAlong(const AssemblyResult& built, const std::array<double, 3>& origin, const std::array<double, 3>& direction, double radius,
+                  double range, core::ComponentId self, const std::map<core::ComponentId, core::Transform>& moved);
+
+// The sensors' states through a motion: at each frame ('frames': the components then, 'shown' as
+// 'built' has them) what each sees - its switching with its hysteresis, the distance, the reading.
+// A sensor on a moving component goes with it. 'materials': the targets' materials.
+struct SensorTrack {
+    std::vector<bool> on;
+    std::vector<double> distance, value;
+};
+std::vector<SensorTrack> sensorTimeline(const AssemblyResult& built, const std::vector<core::Component>& shown,
+                                        const std::vector<std::vector<core::Component>>& frames, const std::vector<core::sensor::PlacedSensor>& sensors,
+                                        const std::map<core::ComponentId, std::string>& materials);
 
 std::vector<core::piping::RouteBox> routeObstacles(const core::Document& assembly, const AssemblyResult& built, const std::string& except);
 std::vector<core::piping::RouteBox> routeObstacles(const core::Document& assembly, const AssemblyResult& built,
