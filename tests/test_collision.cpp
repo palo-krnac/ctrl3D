@@ -3,6 +3,7 @@
 #include <cmath>
 
 #include "ctrl3d/geom/Collision.h"
+#include "ctrl3d/geom/CurveFollow.h"
 #include "ctrl3d/geom/Gravity.h"
 #include <catch2/catch_approx.hpp>
 using Catch::Approx;
@@ -157,4 +158,53 @@ TEST_CASE("gravity: a part let go falls straight down onto what is under it, or 
     CHECK(geom::fallDistance(built, scene.components, now, part) == Approx(250));
     (void)table;
     (void)block;
+}
+
+TEST_CASE("edgeAt: the clicked edge, and the edges going on smoothly from it joined") {
+    ctrl3d::geom::AssemblyResult built;
+    // A line, then a quarter arc going on tangent from its end, then a line turning 90 degrees off the arc's end.
+    std::vector<float> line{0, 0, 0, 100, 0, 0};
+    std::vector<float> arc;
+    for (int i = 0; i <= 18; ++i) {
+        const double a = -1.5707963267948966 + 1.5707963267948966 * i / 18.0;
+        arc.push_back(static_cast<float>(100 + 50 * std::cos(a)));
+        arc.push_back(static_cast<float>(50 + 50 * std::sin(a)));
+        arc.push_back(0.f);
+    }
+    std::vector<float> sharp{150, 50, 0, 150, 50, 80};  // up Z from the arc's end
+    built.mesh.edges = {arc, sharp, line};
+    const auto one = ctrl3d::geom::edgeAt(built, {50, 0.3, 0}, 1.0, false);
+    REQUIRE(one.size() == 2);
+    const auto chain = ctrl3d::geom::edgeAt(built, {50, 0.3, 0}, 1.0, true);
+    double length = 0;
+    for (std::size_t i = 1; i < chain.size(); ++i) {
+        length += std::sqrt(std::pow(chain[i][0] - chain[i - 1][0], 2) + std::pow(chain[i][1] - chain[i - 1][1], 2) + std::pow(chain[i][2] - chain[i - 1][2], 2));
+    }
+    CHECK(length == Approx(100 + 3.14159265358979 * 50 / 2).epsilon(0.005));  // the line and the arc, not the sharp one
+    CHECK(ctrl3d::geom::edgeAt(built, {50, 30, 0}, 1.0).empty());
+}
+
+TEST_CASE("holesOf: round closed edges of a size, the rim facing the given way") {
+    ctrl3d::geom::AssemblyResult built;
+    const auto circle = [](double cx, double y, double cz, double r) {
+        std::vector<float> e;
+        for (int i = 0; i <= 36; ++i) {
+            const double a = 2 * 3.14159265358979323846 * i / 36;
+            e.push_back(static_cast<float>(cx + r * std::cos(a)));
+            e.push_back(static_cast<float>(y));
+            e.push_back(static_cast<float>(cz + r * std::sin(a)));
+        }
+        return e;
+    };
+    built.mesh.edges = {circle(0, 10, 0, 4), circle(0, 0, 0, 4), circle(50, 10, 0, 4), circle(100, 10, 0, 20),
+                        {0, 0, 0, 10, 0, 0, 10, 0, 10, 0, 0, 10, 0, 0, 0}};
+    const auto all = ctrl3d::geom::holesOf(built, 5, 12);
+    CHECK(all.size() == 3);
+    const auto up = ctrl3d::geom::holesOf(built, 5, 12, std::array<double, 3>{0, 1, 0});
+    REQUIRE(up.size() == 2);
+    for (const auto& h : up) {
+        CHECK(h.diameter == Approx(8).margin(0.01));
+        CHECK(h.centre[1] == Approx(10).margin(0.01));
+        CHECK(h.normal[1] == Approx(1).margin(0.01));
+    }
 }

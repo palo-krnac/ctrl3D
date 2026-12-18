@@ -5507,24 +5507,68 @@ struct Server::Impl {
             "the path; 'lead', 'work' and 'spin' (degrees) tilt it, and the turn about Z that keeps the wrist farthest from a "
             "singularity is chosen ('optimise', true). 'approach' mm (50) off the surface before and after, PTP "
             "there; LIN along the path at 'speed' mm/s (100), 'blend' mm between its points, 'standoff' mm off the surface (0). Returns the points added, the "
-            "path's length, problems (out of reach) and the program's run.",
+            "path's length, problems (out of reach) and the program's run. In place of 'points': 'edge' [x, y, z] a point on "
+            "an edge of the model - the whole edge in one click, with 'tangent' (true) the edges going on from it smoothly "
+            "(round fillets, a whole circle); or 'csv' a file of the path's points (x, y, z or x, y, z, i, j, k with the "
+            "surface's normal; a header line skipped) in 'frame' ('assembly', its default; 'base', the program's own work "
+            "frame; or a named one of its 'bases'), the given normals used as they are.",
             objectSchema({{"name", {{"type", "string"}}}, {"robot", {{"type", "string"}}}, {"points", {{"type", "array"}}}, {"along_edges", {{"type", "boolean"}}},
                           {"spacing", {{"type", "number"}}}, {"normal", {{"type", "array"}}}, {"speed", {{"type", "number"}}}, {"blend", {{"type", "number"}}},
                           {"approach", {{"type", "number"}}}, {"lead", {{"type", "number"}}}, {"work", {{"type", "number"}}}, {"spin", {{"type", "number"}}},
-                          {"optimise", {{"type", "boolean"}}}, {"standoff", {{"type", "number"}}}},
-                         {"points"}),
+                          {"optimise", {{"type", "boolean"}}}, {"standoff", {{"type", "number"}}}, {"edge", {{"type", "array"}}},
+                          {"tangent", {{"type", "boolean"}}}, {"csv", {{"type", "string"}}}, {"frame", {{"type", "string"}}}}),
             [this](const json& args) {
                 namespace rb = core::robot;
                 ProgramContext c = programContext(args);
                 std::vector<std::array<double, 3>> picked;
-                for (const json& p : args["points"]) picked.push_back({p.at(0).get<double>(), p.at(1).get<double>(), p.at(2).get<double>()});
-                if (picked.empty()) throw ToolError("No points");
                 geom::CurveOptions options;
                 options.spacing = args.value("spacing", 10.0);
                 options.alongEdges = args.value("along_edges", true);
                 if (args.contains("normal")) options.normal = std::array<double, 3>{args["normal"].at(0).get<double>(), args["normal"].at(1).get<double>(), args["normal"].at(2).get<double>()};
                 const auto built = assemblyBuilder.build(document);
-                const auto path = geom::followCurve(built, picked, options);
+                std::vector<geom::PathPoint> path;
+                if (args.contains("csv")) {
+                    std::ifstream in(args["csv"].get<std::string>(), std::ios::binary);
+                    if (!in) throw ToolError("Cannot read " + args["csv"].get<std::string>());
+                    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                    std::string error;
+                    const auto csv = rb::curveFromCsv(text, &error);
+                    if (!csv) throw ToolError(error);
+                    // Into the assembly from the frame the file is in.
+                    const std::string frame = args.value("frame", std::string("assembly"));
+                    core::Transform toAssembly;
+                    if (frame != "assembly") {
+                        if (frame != "base" && std::none_of(c.program.bases.begin(), c.program.bases.end(), [&](const rb::NamedFrame& b) { return b.name == frame; }))
+                            throw ToolError("No work frame '" + frame + "' in the program ('bases')");
+                        toAssembly = io::robotBaseNow(document, c.placed) * rb::frameOf(c.program, frame == "base" ? std::string() : frame);
+                    }
+                    const auto o = toAssembly.apply({0, 0, 0});
+                    for (std::size_t i = 0; i < csv->positions.size(); ++i) picked.push_back(toAssembly.apply(csv->positions[i]));
+                    if (!csv->normals.empty()) {
+                        for (std::size_t i = 0; i < picked.size(); ++i) {
+                            const auto n = toAssembly.apply(csv->normals[i]);
+                            path.push_back({picked[i], {n[0] - o[0], n[1] - o[1], n[2] - o[2]}});
+                        }
+                    } else {
+                        options.alongEdges = false;
+                        if (!options.normal && frame != "assembly") {
+                            const auto n = toAssembly.apply({0, 0, 1});  // the frame's Z out of the work
+                            options.normal = std::array<double, 3>{n[0] - o[0], n[1] - o[1], n[2] - o[2]};
+                        }
+                        path = geom::followCurve(built, picked, options);
+                    }
+                } else {
+                    if (args.contains("edge")) {
+                        const std::array<double, 3> at{args["edge"].at(0).get<double>(), args["edge"].at(1).get<double>(), args["edge"].at(2).get<double>()};
+                        picked = geom::edgeAt(built, at, 1.0, args.value("tangent", true));
+                        if (picked.empty()) throw ToolError("No edge of the model within 1 mm of the point");
+                        options.alongEdges = true;
+                    } else if (args.contains("points")) {
+                        for (const json& p : args["points"]) picked.push_back({p.at(0).get<double>(), p.at(1).get<double>(), p.at(2).get<double>()});
+                    }
+                    if (picked.empty()) throw ToolError("Give 'points', 'edge' or 'csv'");
+                    path = geom::followCurve(built, picked, options);
+                }
                 // Into the robot's base.
                 const core::Transform toBase = io::robotBaseNow(document, c.placed).inverse();
                 std::vector<std::array<double, 3>> positions, normals;
@@ -5565,6 +5609,113 @@ struct Server::Impl {
                 return json{{"prefix", settings.prefix}, {"points", added.points}, {"steps", added.steps}, {"length", length}, {"path", pts},
                             {"spin", added.spin}, {"manipulability", added.manipulability},
                             {"duration", run.duration}, {"ok", run.ok}, {"problems", run.problems}, {"warnings", run.warnings}};
+            });
+        add("robot_points",
+            "Adds point work - drilling, riveting, screwing, spot welding - to a robot program ('name', Main; 'robot'): at each "
+            "of 'points' [[x, y, z]...] (on the model, in the assembly; the tool square to the surface there, or against "
+            "'normal'), or of the model's round 'holes' {'min', 'max' diameter mm, 'facing' [x, y, z] (0 1 0)}, or a 'csv' "
+            "file of points in 'frame' (as robot_curve): over it 'approach' mm (30), in 'depth' mm (0) at 'speed' mm/s (20), "
+            "'dwell' s (0) with 'output' on (0: none), back out; between points LIN at 'travel_speed' mm/s (300). 'order' "
+            "nearest (reordered nearest next, its default) or given. Returns the points and steps added, the holes found and "
+            "the program's run.",
+            objectSchema({{"name", {{"type", "string"}}}, {"robot", {{"type", "string"}}}, {"points", {{"type", "array"}}}, {"holes", {{"type", "object"}}},
+                          {"csv", {{"type", "string"}}}, {"frame", {{"type", "string"}}}, {"normal", {{"type", "array"}}}, {"approach", {{"type", "number"}}},
+                          {"depth", {{"type", "number"}}}, {"speed", {{"type", "number"}}}, {"travel_speed", {{"type", "number"}}}, {"dwell", {{"type", "number"}}},
+                          {"output", {{"type", "integer"}}}, {"order", {{"type", "string"}, {"enum", {"nearest", "given"}}}}, {"spin", {{"type", "number"}}}}),
+            [this](const json& args) {
+                namespace rb = core::robot;
+                ProgramContext c = programContext(args);
+                const auto built = assemblyBuilder.build(document);
+                std::vector<std::array<double, 3>> at, normals;  // in the assembly
+                json holes = json::array();
+                const auto vec = [](const json& v) { return std::array<double, 3>{v.at(0).get<double>(), v.at(1).get<double>(), v.at(2).get<double>()}; };
+                std::optional<std::array<double, 3>> normal;
+                if (args.contains("normal")) normal = vec(args["normal"]);
+                if (args.contains("holes")) {
+                    const json& h = args["holes"];
+                    const std::array<double, 3> facing = h.contains("facing") ? vec(h["facing"]) : std::array<double, 3>{0, 1, 0};
+                    // The work's holes, not the robots'.
+                    core::Document work = document;
+                    for (const auto& r : io::robotsOf(document)) {
+                        for (const auto id : r.links) {
+                            if (const auto* comp = work.findComponent(id)) {
+                                core::Component hidden = *comp;
+                                hidden.hidden = true;
+                                work.setComponent(id, hidden);
+                            }
+                        }
+                    }
+                    const auto parts = assemblyBuilder.build(work);
+                    for (const auto& hole : geom::holesOf(parts, h.value("min", 0.5), h.value("max", 1e6), facing)) {
+                        at.push_back(hole.centre);
+                        normals.push_back(normal ? *normal : hole.normal);
+                        holes.push_back({{"centre", hole.centre}, {"normal", hole.normal}, {"diameter", hole.diameter}});
+                    }
+                    if (at.empty()) throw ToolError("No round holes of that size on faces facing that way");
+                } else if (args.contains("csv")) {
+                    std::ifstream in(args["csv"].get<std::string>(), std::ios::binary);
+                    if (!in) throw ToolError("Cannot read " + args["csv"].get<std::string>());
+                    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                    std::string error;
+                    const auto csv = rb::curveFromCsv(text, &error);
+                    if (!csv) throw ToolError(error);
+                    const std::string frame = args.value("frame", std::string("assembly"));
+                    core::Transform toAssembly;
+                    if (frame != "assembly") {
+                        if (frame != "base" && std::none_of(c.program.bases.begin(), c.program.bases.end(), [&](const rb::NamedFrame& b) { return b.name == frame; }))
+                            throw ToolError("No work frame '" + frame + "' in the program ('bases')");
+                        toAssembly = io::robotBaseNow(document, c.placed) * rb::frameOf(c.program, frame == "base" ? std::string() : frame);
+                    }
+                    const auto o = toAssembly.apply({0, 0, 0});
+                    const auto dir = [&](const std::array<double, 3>& v) {
+                        const auto w = toAssembly.apply(v);
+                        return std::array<double, 3>{w[0] - o[0], w[1] - o[1], w[2] - o[2]};
+                    };
+                    for (std::size_t i = 0; i < csv->positions.size(); ++i) {
+                        at.push_back(toAssembly.apply(csv->positions[i]));
+                        if (normal) normals.push_back(*normal);
+                        else if (!csv->normals.empty()) normals.push_back(dir(csv->normals[i]));
+                        else if (frame != "assembly") normals.push_back(dir({0, 0, 1}));
+                        else normals.push_back(geom::surfaceNormal(built.mesh, at.back(), 1.0).value_or(std::array<double, 3>{0, 1, 0}));
+                    }
+                } else if (args.contains("points")) {
+                    for (const json& p : args["points"]) {
+                        at.push_back(vec(p));
+                        normals.push_back(normal ? *normal : geom::surfaceNormal(built.mesh, at.back(), 1.0).value_or(std::array<double, 3>{0, 1, 0}));
+                    }
+                }
+                if (at.empty()) throw ToolError("Give 'points', 'holes' or 'csv'");
+                const core::Transform toBase = io::robotBaseNow(document, c.placed).inverse();
+                const auto o = toBase.apply({0, 0, 0});
+                std::vector<std::array<double, 3>> positions, dirs;
+                for (std::size_t i = 0; i < at.size(); ++i) {
+                    positions.push_back(toBase.apply(at[i]));
+                    const auto n = toBase.apply(normals[i]);
+                    dirs.push_back({n[0] - o[0], n[1] - o[1], n[2] - o[2]});
+                }
+                rb::PointWorkSettings ws;
+                ws.approach = args.value("approach", 30.0);
+                ws.depth = args.value("depth", 0.0);
+                ws.speed = args.value("speed", 20.0);
+                ws.travelSpeed = args.value("travel_speed", 300.0);
+                ws.dwell = args.value("dwell", 0.0);
+                ws.output = args.value("output", 0);
+                ws.nearest = args.value("order", std::string("nearest")) != "given";
+                ws.spin = args.value("spin", 0.0);
+                ws.prefix = rb::nextPointWorkPrefix(c.program);
+                {
+                    const auto all = io::programAxes(document, c.program, c.placed, c.model);
+                    ws.externals.assign(all.begin() + static_cast<std::ptrdiff_t>(c.model.axes().size()), all.end());
+                }
+                const auto added = rb::addPointWork(c.model, c.program, positions, dirs, lastAxes(c), ws);
+                if (!added.problems.empty()) throw ToolError(added.problems.front());
+                keepProgram(c, "Robot point work");
+                const auto run = rb::runProgram(c.model, c.program, io::programsOf(document), io::programAxes(document, c.program, c.placed, c.model), 0.01,
+                                                io::externalAxesOf(document, c.program, c.placed), io::conveyorSetups(document),
+                                                io::dropOntoBelts(document, c.placed, c.model, c.program.tool));
+                return json{{"prefix", ws.prefix}, {"points", added.points}, {"steps", added.steps}, {"holes", holes}, {"count", at.size()},
+                            {"manipulability", added.manipulability}, {"duration", run.duration}, {"ok", run.ok}, {"problems", run.problems},
+                            {"warnings", run.warnings}};
             });
         add("robot_target",
             "Adds a point to a robot program ('name', Main; 'robot') from where the tool should be: 'point' (its name), "
