@@ -215,6 +215,37 @@ std::vector<std::pair<core::ComponentId, core::Transform>> robotFreeLinks(const 
     return out;
 }
 
+std::vector<core::robot::CellCamera> camerasOf(const core::Document& assembly) {
+    std::vector<core::robot::CellCamera> out;
+    for (const auto& [key, value] : assembly.properties()) {
+        if (key.rfind(core::robot::kCameraProperty, 0) != 0) continue;
+        if (auto c = core::robot::cameraFromText(value)) out.push_back(*c);
+    }
+    return out;
+}
+
+core::robot::CellCamera cameraNow(const core::robot::CellCamera& camera, const std::vector<core::Component>& original,
+                                  const std::vector<core::Component>& now) {
+    if (camera.mount.empty()) return camera;
+    const core::Transform* was = nullptr;
+    const core::Transform* is = nullptr;
+    for (const auto& c : original) {
+        if (c.name == camera.mount) was = &c.placement;
+    }
+    for (const auto& c : now) {
+        if (c.name == camera.mount) is = &c.placement;
+    }
+    if (!was || !is) return camera;
+    const core::Transform move = *is * was->inverse();
+    core::robot::CellCamera out = camera;
+    out.position = move.apply(camera.position);
+    out.target = move.apply(camera.target);
+    const auto o = move.apply({0, 0, 0});
+    const auto u = move.apply(camera.up);
+    out.up = {u[0] - o[0], u[1] - o[1], u[2] - o[2]};
+    return out;
+}
+
 std::vector<core::robot::Conveyor> conveyorsOf(const core::Document& assembly) {
     std::vector<core::robot::Conveyor> out;
     for (const auto& [key, value] : assembly.properties()) {

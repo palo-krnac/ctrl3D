@@ -1185,4 +1185,51 @@ bool writePng(const std::vector<std::uint32_t>& pixels, int width, int height, c
     return static_cast<bool>(out);
 }
 
+bool writePng16(const std::vector<std::uint16_t>& values, int width, int height, const std::string& path) {
+    if (width <= 0 || height <= 0 || values.size() < static_cast<std::size_t>(width) * height) {
+        return false;
+    }
+    std::vector<std::uint8_t> raw;
+    raw.reserve((static_cast<std::size_t>(width) * 2 + 1) * height);
+    for (int row = 0; row < height; ++row) {
+        raw.push_back(0);
+        for (int column = 0; column < width; ++column) {
+            const std::uint16_t v = values[static_cast<std::size_t>(row) * width + column];
+            raw.push_back(static_cast<std::uint8_t>(v >> 8));  // big-endian
+            raw.push_back(static_cast<std::uint8_t>(v));
+        }
+    }
+    std::vector<std::uint8_t> packed = {0x78, 0x01};
+    std::uint32_t a = 1, b = 0;
+    for (std::size_t at = 0; at < raw.size();) {
+        const std::size_t count = std::min<std::size_t>(65535, raw.size() - at);
+        packed.push_back(at + count == raw.size() ? 1 : 0);
+        packed.push_back(static_cast<std::uint8_t>(count));
+        packed.push_back(static_cast<std::uint8_t>(count >> 8));
+        packed.push_back(static_cast<std::uint8_t>(~count));
+        packed.push_back(static_cast<std::uint8_t>(~count >> 8));
+        for (std::size_t i = at; i < at + count; ++i) {
+            packed.push_back(raw[i]);
+            a = (a + raw[i]) % 65521u;
+            b = (b + a) % 65521u;
+        }
+        at += count;
+    }
+    put32(packed, (b << 16) | a);
+    std::vector<std::uint8_t> file = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
+    std::vector<std::uint8_t> header;
+    put32(header, static_cast<std::uint32_t>(width));
+    put32(header, static_cast<std::uint32_t>(height));
+    header.insert(header.end(), {16, 0, 0, 0, 0});  // 16 bits, grey
+    chunk(file, "IHDR", header);
+    chunk(file, "IDAT", packed);
+    chunk(file, "IEND", {});
+    std::ofstream out(std::filesystem::path(std::u8string(path.begin(), path.end())), std::ios::binary);
+    if (!out) {
+        return false;
+    }
+    out.write(reinterpret_cast<const char*>(file.data()), static_cast<std::streamsize>(file.size()));
+    return static_cast<bool>(out);
+}
+
 }  // namespace ctrl3d::view

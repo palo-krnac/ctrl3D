@@ -64,6 +64,11 @@ std::optional<RobotPlacement> placeRobot(const core::Document& assembly, const s
 // its conveyor from where it stands); 'problems' names parts not there.
 std::vector<core::robot::Conveyor> conveyorsOf(const core::Document& assembly);
 std::vector<core::robot::ConveyorSetup> conveyorSetups(const core::Document& assembly, std::vector<std::string>* problems = nullptr);
+// The cameras kept in the assembly; a camera as it stands when the components have moved from
+// 'original' to 'now' (one on a mount moves with it).
+std::vector<core::robot::CellCamera> camerasOf(const core::Document& assembly);
+core::robot::CellCamera cameraNow(const core::robot::CellCamera& camera, const std::vector<core::Component>& original,
+                                  const std::vector<core::Component>& now);
 // The robot programs kept in the assembly (property kProgramProperty + name).
 std::vector<core::robot::Program> programsOf(const core::Document& assembly);
 // A robot program run in the assembly as a motion study's frames: its robot's joints over time
