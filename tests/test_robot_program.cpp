@@ -1,0 +1,223 @@
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <cmath>
+#include <filesystem>
+
+#include "ctrl3d/core/Document.h"
+#include "ctrl3d/core/MotionStudy.h"
+#include "ctrl3d/core/RobotProgram.h"
+#include "ctrl3d/io/RobotFiles.h"
+
+using namespace ctrl3d;
+using namespace ctrl3d::core::robot;
+using Catch::Approx;
+using ctrl3d::core::Transform;
+
+namespace {
+
+RobotModel kr6() {
+    std::string error;
+    const auto r = io::loadRobot(std::string(CTRL3D_TEST_ROBOTS) + "/kuka_kr6_r900_sixx", &error);
+    INFO(error);
+    REQUIRE(r);
+    return *r;
+}
+
+Program demo() {
+    Program p;
+    p.tool = Transform::translation(0, 0, 120);
+    p.points = {{"HOME", {0, -90, 90, 0, 0, 0}}, {"A", {30, -60, 100, 0, 50, 0}}, {"B", {-30, -60, 100, 0, 50, 0}}, {"C", {0, -50, 90, 0, 50, 0}}};
+    return p;
+}
+
+std::array<double, 3> tcp(const RobotModel& r, const Program& p, const std::vector<double>& axes) {
+    const auto t = flangePose(r, axes) * p.tool;
+    return {t.m[3], t.m[7], t.m[11]};
+}
+
+}  // namespace
+
+TEST_CASE("a robot program: PTP moves every axis together, LIN keeps the tool on a line, CIRC on the arc") {
+    const RobotModel r = kr6();
+    Program p = demo();
+    ProgramStep ptp;
+    ptp.point = "A";
+    p.steps = {ptp};
+    const auto home = p.points[0].axes;
+    auto run = runProgram(r, p, home);
+    REQUIRE(run.ok);
+    // The slowest axis sets the time: A1 turns 30 degrees at its top speed with ramps; all arrive together.
+    const double a1Speed = r.joints[0].speed;
+    CHECK(run.duration >= 30.0 / a1Speed);
+    const auto mid = run.axesAt(run.duration / 2);
+    for (std::size_t k = 0; k < 6; ++k) {
+        const double share = (mid[k] - home[k]) / (p.points[1].axes[k] - home[k] + 1e-12);
+        if (std::fabs(p.points[1].axes[k] - home[k]) > 1) CHECK(share == Approx(0.5).margin(0.02));
+    }
+    CHECK(run.samples.back().axes[0] == Approx(30.0));
+    // Half the speed (and so half the acceleration, as an override does): longer.
+    p.steps[0].speed = 50;
+    CHECK(runProgram(r, p, home).duration > 1.35 * run.duration);
+    // LIN from A to B: the tool on the straight line between them.
+    ProgramStep lin;
+    lin.type = StepType::LIN;
+    lin.point = "B";
+    lin.speed = 400;
+    p.steps = {lin};
+    run = runProgram(r, p, p.points[1].axes);
+    INFO(run.problems.size());
+    REQUIRE(run.ok);
+    const auto a = tcp(r, p, p.points[1].axes), b = tcp(r, p, p.points[2].axes);
+    const double length = std::hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+    CHECK(run.duration >= length / 400.0);
+    for (double f : {0.2, 0.5, 0.8}) {
+        const auto q = tcp(r, p, run.axesAt(run.duration * f));
+        // Distance from the line.
+        const double t = ((q[0] - a[0]) * (b[0] - a[0]) + (q[1] - a[1]) * (b[1] - a[1]) + (q[2] - a[2]) * (b[2] - a[2])) / (length * length);
+        const double d = std::hypot(q[0] - a[0] - t * (b[0] - a[0]), q[1] - a[1] - t * (b[1] - a[1]), q[2] - a[2] - t * (b[2] - a[2]));
+        CHECK(d < 0.1);
+    }
+    // CIRC from A through C to B: every point as far from the centre.
+    ProgramStep circ;
+    circ.type = StepType::CIRC;
+    circ.point = "B";
+    circ.via = "C";
+    circ.speed = 300;
+    p.steps = {circ};
+    run = runProgram(r, p, p.points[1].axes);
+    REQUIRE(run.ok);
+    const auto c = tcp(r, p, p.points[3].axes);
+    // The circle's centre: on the symmetry plane y = 0 here (A and B mirror each other).
+    std::vector<std::array<double, 3>> on;
+    for (double f : {0.0, 0.25, 0.5, 0.75, 1.0}) on.push_back(tcp(r, p, run.axesAt(run.duration * f)));
+    CHECK(on[2][1] == Approx(0.0).margin(0.5));
+    CHECK(std::max(on[2][0], c[0]) >= c[0] - 0.5);  // it passes the via point's side
+    const auto dist = [](const std::array<double, 3>& u, const std::array<double, 3>& v) { return std::hypot(u[0] - v[0], u[1] - v[1], u[2] - v[2]); };
+    CHECK(dist(on[4], b) < 0.1);
+}
+
+TEST_CASE("a robot program: approximation shortens it, a point out of reach stops it, text and controllers") {
+    const RobotModel r = kr6();
+    Program p = demo();
+    ProgramStep s1, s2, s3;
+    s1.point = "A";
+    s2.point = "C";
+    s3.point = "B";
+    p.steps = {s1, s2, s3};
+    const auto exact = runProgram(r, p, p.points[0].axes);
+    for (auto& s : p.steps) s.blend = 50;
+    const auto blended = runProgram(r, p, p.points[0].axes);
+    CHECK(blended.duration < exact.duration - 0.05);
+    CHECK(blended.samples.back().axes[0] == Approx(-30.0).margin(1e-6));
+    // A LIN through the robot's own base: out of reach.
+    Program bad = demo();
+    bad.points.push_back({"BEHIND", {180, -90, 90, 0, 0, 0}});
+    bad.points.back().axes[0] = 169;
+    ProgramStep far;
+    far.type = StepType::LIN;
+    far.point = "BEHIND";
+    far.speed = 500;
+    bad.points[1].axes = {-169, -40, 40, 0, 30, 0};
+    bad.steps = {far};
+    const auto broken = runProgram(r, bad, bad.points[1].axes);
+    CHECK_FALSE(broken.ok);
+    REQUIRE_FALSE(broken.problems.empty());
+    // Waits and grips take their time; events at their times.
+    ProgramStep wait, grip;
+    wait.type = StepType::Wait;
+    wait.seconds = 0.5;
+    grip.type = StepType::Grip;
+    grip.part = "box";
+    p.steps = {s1, wait, grip};
+    p.steps[0].blend = 0;
+    const auto withWait = runProgram(r, p, p.points[0].axes);
+    REQUIRE(withWait.events.size() == 1);
+    CHECK(withWait.events[0].t == Approx(withWait.stepEnd[1]).margin(1e-9));
+    CHECK(withWait.duration == Approx(withWait.stepEnd[0] + 0.5 + 0.3).margin(0.02));
+    // Text round trip.
+    p.steps.push_back({StepType::CIRC, "B", "C", 300, 20, 0, "", 2, true, "arc"});
+    const auto back = programFromText(programText(p));
+    REQUIRE(back);
+    CHECK(back->points.size() == p.points.size());
+    REQUIRE(back->steps.size() == 4);
+    CHECK(back->steps[3].type == StepType::CIRC);
+    CHECK(back->steps[3].via == "C");
+    CHECK(back->steps[3].blend == 20);
+    CHECK(back->steps[2].part == "box");
+    CHECK(back->tool.m[11] == Approx(120.0));
+    // The controllers' programs.
+    const auto krl = krlProgram(r, *back);
+    REQUIRE(krl.files.size() == 2);
+    CHECK(krl.files[0].second.find("PTP XA") != std::string::npos);
+    CHECK(krl.files[0].second.find("CIRC XLC, XLB C_DIS") != std::string::npos);
+    CHECK(krl.files[1].second.find("DECL E6AXIS XHOME={A1 0.000,A2 -90.000,A3 90.000") != std::string::npos);
+    const auto rapid = rapidProgram(r, *back);
+    CHECK(rapid.files[0].second.find("MoveC pC, pB, v4, z4, tCtrl3D;") != std::string::npos);
+    CHECK(rapid.files[0].second.find("CONST jointtarget jA := [[30.000,-60.000,100.000") != std::string::npos);
+    const auto tp = tpProgram(r, *back);
+    CHECK(tp.files[0].first == "MAIN.LS");
+    CHECK(tp.files[0].second.find("J P[1] 100% FINE") != std::string::npos);
+    CHECK(tp.files[0].second.find("J3=40.000 deg") != std::string::npos);  // 100 + 1 x -60
+    // Reach: the KR 6 R900's 901 mm (to its wrist) and its 80 mm to the flange.
+    const auto env = reachEnvelope(r);
+    CHECK(env.reach == Approx(981.0).margin(5.0));
+    CHECK(env.outer.size() > 50);
+}
+
+TEST_CASE("a robot program in an assembly: the robot moves, the part it grips goes with it and stays where it is let go") {
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_program_cell";
+    std::filesystem::remove_all(folder);
+    core::Document cell(core::DocumentType::Assembly);
+    std::string error;
+    const auto placed = io::placeRobot(cell, std::string(CTRL3D_TEST_ROBOTS) + "/kuka_kr6_r900_sixx", folder.string(), "R1", {0, 0, 0}, 0.0, &error);
+    REQUIRE(placed);
+    auto components = placed->components;
+    core::Component box;
+    box.id = 100;
+    box.name = "box";
+    box.path = "box.stl";
+    // At the tool's place at HOME (flange at 525, 890 in the world, its Z along X).
+    box.placement = Transform::translation(645, 890, 0);
+    components.push_back(box);
+    auto properties = cell.properties();
+    properties[placed->property] = placed->propertyValue;
+    REQUIRE(cell.setAssembly(components, {}));
+    cell.setProperties(properties);
+    REQUIRE(cell.setJoints(placed->joints));
+    auto joints = cell.joints();
+    core::driveJoint(joints, placed->joints[1].id, -90);
+    core::driveJoint(joints, placed->joints[2].id, 90);
+    REQUIRE(cell.setJoints(joints));
+    Program p = demo();
+    p.robot = "R1";
+    ProgramStep grip, move, release, back;
+    grip.type = StepType::Grip;
+    grip.part = "box";
+    move.point = "A";
+    release.type = StepType::Release;
+    back.point = "HOME";
+    p.steps = {grip, move, release, back};
+    ProgramRun run;
+    const auto line = io::programTimeline(cell, p, 30.0, &run, &error);
+    INFO(error);
+    REQUIRE(line);
+    REQUIRE(run.ok);
+    const auto& last = line->frames.back();
+    const auto end = core::study::componentsAt(cell.components(), cell.joints(), last);
+    // The box went with the tool to A and stayed there.
+    const RobotModel r = kr6();
+    const auto at = (placed->placed.base * flangePose(r, p.points[1].axes) * p.tool).apply({0, 0, 0});
+    const auto boxAt = std::find_if(end.begin(), end.end(), [](const core::Component& c) { return c.id == 100; })->placement.apply({0, 0, 0});
+    CHECK(boxAt[0] == Approx(at[0]).margin(0.5));
+    CHECK(boxAt[1] == Approx(at[1]).margin(0.5));
+    CHECK(boxAt[2] == Approx(at[2]).margin(0.5));
+    // ...while the robot is back home.
+    const auto flange = std::find_if(end.begin(), end.end(), [&](const core::Component& c) { return c.id == placed->placed.links.back(); })->placement.apply({0, 0, 0});
+    CHECK(flange[0] == Approx(525.0).margin(0.5));
+    // Kept in the assembly by name.
+    properties[std::string(kProgramProperty) + "Main"] = programText(p);
+    cell.setProperties(properties);
+    REQUIRE(io::programsOf(cell).size() == 1);
+    std::filesystem::remove_all(folder);
+}

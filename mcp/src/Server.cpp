@@ -399,8 +399,10 @@ struct Server::Impl {
         if (kept != document.properties().end()) {
             if (auto found = st::studyFromText(kept->second)) s = *found;
         }
-        if (args.value("poses", false)) s.drive.clear();
+        if (args.value("poses", false)) s.drive.clear(), s.program.clear();
         s.drive = args.value("drive", s.drive);
+        s.program = args.value("program", s.program);
+        if (args.contains("drive")) s.program = args.value("program", std::string());
         s.fps = args.value("fps", s.fps);
         if (args.contains("profile")) {
             const json& p = args["profile"];
@@ -438,6 +440,16 @@ struct Server::Impl {
         return s;
     }
     core::study::Timeline timelineOf(const core::study::Study& s) {
+        if (!s.program.empty()) {
+            for (const auto& p : io::programsOf(document)) {
+                if (p.name != s.program) continue;
+                std::string error;
+                auto line = io::programTimeline(document, p, s.fps, nullptr, &error);
+                if (!line) throw ToolError(error);
+                return *line;
+            }
+            throw ToolError("No robot program " + s.program + " in the assembly");
+        }
         if (s.drive.empty()) return core::study::posesTimeline(document.joints(), document.poses(), s.fps);
         for (const auto& m : io::motionModelsOf(document)) {
             if (m.name == s.drive) return core::study::timeline(s, m);
@@ -451,8 +463,7 @@ struct Server::Impl {
         std::vector<core::ComponentId> movers;
         std::vector<std::vector<core::Component>> placed;
         for (const auto& f : line.frames) {
-            std::vector<core::Component> now = document.components();
-            core::applyJoints(now, core::study::jointsAt(document.joints(), f));
+            std::vector<core::Component> now = core::study::componentsAt(document.components(), document.joints(), f);
             placed.push_back(std::move(now));
         }
         for (std::size_t i = 0; i < document.components().size(); ++i) {
@@ -4931,14 +4942,14 @@ struct Server::Impl {
             "'profile' as for motion_sizing: element, distance, speed, accel, ramp, jerk, dwell, back, cycles, run) through "
             "'bindings' [{joint (id or name), element (a tag of the drive), quantity ('position': its output's travel in mm or "
             "degrees, 'angle': its input shaft's turning in degrees), scale (joint units per mm or degree, 1), offset}], or "
-            "through its poses ('poses': true), at 'fps' (30). 'name' (Study) keeps it with 'keep'; with only 'name' the kept one "
+            "through its poses ('poses': true), or by a robot program ('program', as robot_program keeps it), at 'fps' (30). 'name' (Study) keeps it with 'keep'; with only 'name' the kept one "
             "is taken. Returns its duration and frames; 'at' (s) the joints and the drive's values then; 'collisions' every "
             "pair of components that run into each other during it (not those that already touch as assembled), with when "
             "(from, to) - the whole motion checked frame by "
             "frame.",
             objectSchema({{"name", {{"type", "string"}}}, {"drive", {{"type", "string"}}}, {"profile", {{"type", "object"}}},
                           {"bindings", {{"type", "array"}}}, {"poses", {{"type", "boolean"}}}, {"fps", {{"type", "number"}}},
-                          {"keep", {{"type", "boolean"}}}, {"at", {{"type", "number"}}}, {"collisions", {{"type", "boolean"}}}}),
+                          {"program", {{"type", "string"}}}, {"keep", {{"type", "boolean"}}}, {"at", {{"type", "number"}}}, {"collisions", {{"type", "boolean"}}}}),
             [this](const json& args) {
                 if (document.type() != DocumentType::Assembly) throw ToolError("The open document is not an assembly");
                 const core::study::Study study = studyFrom(args);
@@ -4974,7 +4985,7 @@ struct Server::Impl {
             "frames written.",
             objectSchema({{"name", {{"type", "string"}}}, {"drive", {{"type", "string"}}}, {"profile", {{"type", "object"}}},
                           {"bindings", {{"type", "array"}}}, {"poses", {{"type", "boolean"}}}, {"fps", {{"type", "number"}}},
-                          {"path", {{"type", "string"}}}, {"width", {{"type", "integer"}}}, {"height", {{"type", "integer"}}},
+                          {"program", {{"type", "string"}}}, {"path", {{"type", "string"}}}, {"width", {{"type", "integer"}}}, {"height", {{"type", "integer"}}},
                           {"camera", {{"type", "string"}, {"enum", {"fixed", "orbit"}}}}, {"orbit", {{"type", "number"}}},
                           {"every", {{"type", "integer"}}}, {"overlay", {{"type", "boolean"}}}}, {"path"}),
             [this](const json& args) {
@@ -5001,15 +5012,13 @@ struct Server::Impl {
                 // The camera fitted to the whole motion: the meshes of its first, middle and last frames together.
                 geom::Mesh span;
                 for (const std::size_t k : {std::size_t(0), line.frames.size() / 2, line.frames.size() - 1}) {
-                    std::vector<core::Component> now = document.components();
-                    core::applyJoints(now, core::study::jointsAt(document.joints(), line.frames[k]));
+                    std::vector<core::Component> now = core::study::componentsAt(document.components(), document.joints(), line.frames[k]);
                     const auto m = view::posedMesh(built, document.components(), now);
                     span.positions.insert(span.positions.end(), m.positions.begin(), m.positions.end());
                 }
                 int written = 0;
                 for (std::size_t k = 0; k < line.frames.size(); k += every) {
-                    std::vector<core::Component> now = document.components();
-                    core::applyJoints(now, core::study::jointsAt(document.joints(), line.frames[k]));
+                    std::vector<core::Component> now = core::study::componentsAt(document.components(), document.joints(), line.frames[k]);
                     const geom::Mesh mesh = view::posedMesh(built, document.components(), now);
                     const double turn = orbit && line.duration > 0.0 ? sweep * line.frames[k].t / line.duration : 0.0;
                     const auto cam = view::fitCamera(span, width, height, view::isometricRotation(), turn, 0.1);
@@ -5111,6 +5120,161 @@ struct Server::Impl {
                 if (!exported) throw ToolError(error);
                 return json{{"package", geom::rosName(options.name)}, {"urdf", exported->urdfPath}, {"links", exported->links},
                             {"joints", exported->joints}, {"jointNames", exported->jointNames}, {"warnings", exported->warnings}};
+            });
+        add("robot_program",
+            "Writes or changes a robot program kept in the open assembly ('name', Main) for a placed robot ('robot', R1) and runs "
+            "it. 'points' [{name, axes}] sets taught points (axes in degrees, the robot's order); 'teach' [names] keeps where "
+            "the robot stands now as those points; 'steps' [{type: PTP|LIN|CIRC|WAIT|GRIP|RELEASE|OUT, point, via (CIRC), "
+            "speed (PTP %, LIN and CIRC mm/s), blend (approximation, mm), seconds (WAIT; GRIP and RELEASE 0.3), part (GRIP: a "
+            "component's name, carried on the flange until RELEASE), output, value, comment}] replaces the steps; 'tool' [x, y, "
+            "z, a, b, c] the TCP on the flange; 'accel' (% of the axes'), 'linear_accel' (mm/s2). Returns the program and its "
+            "run: duration, each step's start and end, problems (out of reach, axis limits) and warnings (singularities, "
+            "axes too fast). motion_study and motion_video with 'program' play and film it.",
+            objectSchema({{"name", {{"type", "string"}}}, {"robot", {{"type", "string"}}}, {"points", {{"type", "array"}}}, {"teach", {{"type", "array"}}},
+                          {"steps", {{"type", "array"}}}, {"tool", {{"type", "array"}}}, {"accel", {{"type", "number"}}}, {"linear_accel", {{"type", "number"}}}}),
+            [this](const json& args) {
+                namespace rb = core::robot;
+                if (document.type() != DocumentType::Assembly) throw ToolError("A robot program belongs to an assembly");
+                const std::string name = args.value("name", std::string("Main"));
+                rb::Program program;
+                program.name = name;
+                const auto key = std::string(rb::kProgramProperty) + name;
+                if (const auto kept = document.properties().find(key); kept != document.properties().end()) {
+                    if (auto p = rb::programFromText(kept->second)) program = *p;
+                }
+                program.robot = args.value("robot", program.robot);
+                std::optional<io::PlacedRobot> placed;
+                for (const auto& r : io::robotsOf(document)) {
+                    if (r.name == program.robot) placed = r;
+                }
+                if (!placed) throw ToolError("No robot " + program.robot + " in the assembly");
+                std::string error;
+                const auto model = io::loadRobot(placed->folder, &error);
+                if (!model) throw ToolError(error);
+                if (args.contains("tool")) {
+                    const auto t = args["tool"].get<std::vector<double>>();
+                    if (t.size() < 6) throw ToolError("'tool' is x, y, z, a, b, c");
+                    program.tool = rb::fromRpy(t[0], t[1], t[2], t[5], t[4], t[3]);
+                } else if (document.properties().count(key) == 0) {
+                    program.tool = placed->tool;  // a new program: the robot's own tool
+                }
+                program.accel = args.value("accel", program.accel);
+                program.linearAccel = args.value("linear_accel", program.linearAccel);
+                const auto setPoint = [&](const std::string& n, std::vector<double> axes) {
+                    for (auto& p : program.points) {
+                        if (p.name == n) {
+                            p.axes = std::move(axes);
+                            return;
+                        }
+                    }
+                    program.points.push_back({n, std::move(axes)});
+                };
+                if (args.contains("points")) {
+                    for (const json& p : args["points"]) setPoint(p.at("name").get<std::string>(), p.at("axes").get<std::vector<double>>());
+                }
+                if (args.contains("teach")) {
+                    for (const json& n : args["teach"]) setPoint(n.get<std::string>(), io::robotAxes(document, *placed, *model));
+                }
+                if (args.contains("steps")) {
+                    program.steps.clear();
+                    for (const json& j : args["steps"]) {
+                        rb::ProgramStep st;
+                        std::string type = j.value("type", std::string("PTP"));
+                        for (char& c : type) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+                        if (type == "WAITTIME") type = "WAIT";
+                        if (!rb::stepTypeFromString(type, st.type)) throw ToolError("Unknown step type " + type);
+                        st.point = j.value("point", std::string());
+                        st.via = j.value("via", std::string());
+                        st.speed = j.value("speed", st.type == rb::StepType::PTP ? 100.0 : 250.0);
+                        st.blend = j.value("blend", 0.0);
+                        st.seconds = j.value("seconds", 0.0);
+                        st.part = j.value("part", std::string());
+                        st.output = j.value("output", 1);
+                        st.value = j.value("value", true);
+                        st.comment = j.value("comment", std::string());
+                        if ((st.type == rb::StepType::PTP || st.type == rb::StepType::LIN || st.type == rb::StepType::CIRC) && !program.find(st.point)) {
+                            throw ToolError("Step " + std::to_string(program.steps.size() + 1) + ": no point " + st.point);
+                        }
+                        if (st.type == rb::StepType::CIRC && !program.find(st.via)) throw ToolError("Step " + std::to_string(program.steps.size() + 1) + ": no via point " + st.via);
+                        program.steps.push_back(st);
+                    }
+                }
+                auto properties = document.properties();
+                properties[key] = rb::programText(program);
+                history.execute(document, std::make_unique<core::SetRouteCommand>(document.components(), document.mates(), properties, "Robot program " + name));
+                const auto run = rb::runProgram(*model, program, io::robotAxes(document, *placed, *model));
+                json points = json::array(), steps = json::array();
+                for (const auto& p : program.points) {
+                    const auto tcp = rb::flangePose(*model, p.axes) * program.tool;
+                    const auto abc = rb::toRpy(tcp);
+                    points.push_back({{"name", p.name}, {"axes", p.axes}, {"pose", {tcp.m[3], tcp.m[7], tcp.m[11], abc[2], abc[1], abc[0]}}});
+                }
+                for (std::size_t i = 0; i < program.steps.size(); ++i) {
+                    const auto& st = program.steps[i];
+                    json j{{"type", rb::toString(st.type)}, {"point", st.point}, {"speed", st.speed}, {"blend", st.blend}};
+                    if (!st.via.empty()) j["via"] = st.via;
+                    if (st.type == rb::StepType::Wait) j["seconds"] = st.seconds;
+                    if (!st.part.empty()) j["part"] = st.part;
+                    if (i < run.stepStart.size()) j["start"] = run.stepStart[i], j["end"] = run.stepEnd[i];
+                    steps.push_back(j);
+                }
+                return json{{"name", program.name}, {"robot", program.robot}, {"points", points}, {"steps", steps}, {"duration", run.duration},
+                            {"ok", run.ok}, {"problems", run.problems}, {"warnings", run.warnings}};
+            });
+        add("robot_program_export",
+            "Writes a kept robot program ('name', Main) in its robot's controller language into 'folder': 'format' krl (KUKA: .src "
+            "and .dat), rapid (ABB: .mod) or tp (FANUC: .LS, 'j23' the J2/J3 coupling, 1); default by the robot's maker. Returns "
+            "the files and notes.",
+            objectSchema({{"name", {{"type", "string"}}}, {"format", {{"type", "string"}, {"enum", {"krl", "rapid", "tp"}}}}, {"folder", {{"type", "string"}}},
+                          {"j23", {{"type", "number"}}}},
+                         {"folder"}),
+            [this](const json& args) {
+                namespace rb = core::robot;
+                const std::string name = args.value("name", std::string("Main"));
+                std::optional<rb::Program> program;
+                for (const auto& p : io::programsOf(document)) {
+                    if (p.name == name) program = p;
+                }
+                if (!program) throw ToolError("No robot program " + name + " in the assembly");
+                std::optional<io::PlacedRobot> placed;
+                for (const auto& r : io::robotsOf(document)) {
+                    if (r.name == program->robot) placed = r;
+                }
+                if (!placed) throw ToolError("No robot " + program->robot + " in the assembly");
+                std::string error;
+                const auto model = io::loadRobot(placed->folder, &error);
+                if (!model) throw ToolError(error);
+                std::string format = args.value("format", std::string());
+                if (format.empty()) format = model->maker == "ABB" ? "rapid" : model->maker == "FANUC" ? "tp" : "krl";
+                const rb::ControllerFiles files = format == "rapid" ? rb::rapidProgram(*model, *program)
+                                                  : format == "tp"  ? rb::tpProgram(*model, *program, args.value("j23", 1.0))
+                                                                    : rb::krlProgram(*model, *program);
+                const std::filesystem::path folder = args["folder"].get<std::string>();
+                std::filesystem::create_directories(folder);
+                json written = json::array();
+                for (const auto& [file, text] : files.files) {
+                    std::ofstream out(folder / file, std::ios::binary);
+                    out << text;
+                    if (!out) throw ToolError("Cannot write " + (folder / file).string());
+                    written.push_back((folder / file).string());
+                }
+                return json{{"format", format}, {"files", written}, {"notes", files.notes}};
+            });
+        add("robot_reach",
+            "The reach of a placed robot ('name'): the outer and inner edges of where its flange (or its tool) gets to in its base's "
+            "XZ plane with the first axis at 0 and the wrist straight, mm, and its reach from the first axis.",
+            objectSchema({{"name", {{"type", "string"}}}, {"steps", {{"type", "integer"}}}}, {"name"}),
+            [this](const json& args) {
+                const std::string name = args["name"].get<std::string>();
+                for (const auto& r : io::robotsOf(document)) {
+                    if (r.name != name) continue;
+                    std::string error;
+                    const auto model = io::loadRobot(r.folder, &error);
+                    if (!model) throw ToolError(error);
+                    const auto env = core::robot::reachEnvelope(*model, r.tool, args.value("steps", 90));
+                    return json{{"reach", env.reach}, {"outer", env.outer}, {"inner", env.inner}};
+                }
+                throw ToolError("No robot " + name + " in the assembly");
             });
         add("robot_move",
             "Moves a robot of the open assembly ('name'): to axis values ('axes', degrees, A1 first), or its tool to a pose "

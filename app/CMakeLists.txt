@@ -17,6 +17,7 @@ qt_add_executable(ctrl3d
   src/MainWindowSizing.cpp
   src/MainWindowStudy.cpp
   src/MainWindowRobot.cpp
+  src/MainWindowRobotProgram.cpp
   src/MainWindowRos.cpp
   src/RosBridge.cpp
   src/VideoWriter.cpp

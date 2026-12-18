@@ -4609,6 +4609,40 @@ TEST_CASE("import_urdf places a ROS robot; export_ros writes the assembly as a R
     std::filesystem::remove_all(folder);
 }
 
+TEST_CASE("robot_program teaches, runs and exports a program; motion_study plays it") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_mcp_program";
+    std::filesystem::remove_all(folder);
+    call(server, "new_assembly", {{"name", "Cell"}});
+    call(server, "place_robot", {{"id", "kuka_kr6_r900_sixx"}, {"folder", (folder / "robots").string()}});
+    call(server, "robot_move", {{"name", "R1"}, {"axes", {0, -90, 90, 0, 0, 0}}});
+    call(server, "robot_program", {{"teach", {"HOME"}}});
+    REQUIRE(call(server, "robot_move", {{"name", "R1"}, {"pose", {600, 100, 400, 0, 180, 0}}})["reached"].get<bool>());
+    call(server, "robot_program", {{"teach", {"P1"}}});
+    REQUIRE(call(server, "robot_move", {{"name", "R1"}, {"pose", {600, -100, 400, 0, 180, 0}}})["reached"].get<bool>());
+    const json taught = call(server, "robot_program", {{"teach", {"P2"}}});
+    CHECK(taught["points"].size() == 3);
+    call(server, "robot_move", {{"name", "R1"}, {"axes", {0, -90, 90, 0, 0, 0}}});
+    const json run = call(server, "robot_program", {{"steps", {{{"type", "PTP"}, {"point", "P1"}, {"blend", 10}},
+                                                               {{"type", "LIN"}, {"point", "P2"}, {"speed", 200}},
+                                                               {{"type", "WAIT"}, {"seconds", 0.25}},
+                                                               {{"type", "PTP"}, {"point", "HOME"}}}}});
+    INFO(run.dump());
+    CHECK(run["ok"].get<bool>());
+    CHECK(run["steps"].size() == 4);
+    CHECK(run["duration"].get<double>() > 1.25);  // the LIN alone: 200 mm at 200 mm/s
+    const json study = call(server, "motion_study", {{"program", "Main"}});
+    CHECK(study["duration"].get<double>() == Catch::Approx(run["duration"].get<double>()).margin(0.05));
+    const json krl = call(server, "robot_program_export", {{"folder", (folder / "out").string()}});
+    CHECK(krl["format"] == "krl");
+    CHECK(std::filesystem::exists(folder / "out" / "Main.src"));
+    CHECK(call(server, "robot_program_export", {{"folder", (folder / "out").string()}, {"format", "tp"}})["files"].size() == 1);
+    CHECK(call(server, "robot_reach", {{"name", "R1"}})["reach"].get<double>() > 900.0);
+    CHECK(callExpectingToolError(server, "robot_program", {{"steps", {{{"type", "LIN"}, {"point", "NOPE"}}}}})["content"][0]["text"].get<std::string>().find("NOPE") !=
+          std::string::npos);
+    std::filesystem::remove_all(folder);
+}
+
 TEST_CASE("motion_sizing sizes a drive train over a move") {
     Server server;
     const json elements = {{{"tag", "-M1"}, {"type", "motor"}, {"kind", "servo"}, {"params", {{"n", 3000}, {"P", 0.75}, {"nN", 3000}, {"J", 0.0002}}}},
