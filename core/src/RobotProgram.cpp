@@ -1429,6 +1429,7 @@ CurveAdded addCurve(const RobotModel& robot, Program& program, const std::vector
             const auto& b = positions[i + 1 < positions.size() ? i + 1 : i];
             std::array<double, 3> along{b[0] - a[0], b[1] - a[1], b[2] - a[2]};
             if (positions.size() == 1) along = {0, 0, 0};
+            if (s.along.size() == positions.size()) along = s.along[i];
             poses.push_back(offset(surfacePose(positions[i], i < normals.size() ? normals[i] : std::array<double, 3>{0, 0, 1}, along, s.lead, s.work, spin), s.standoff));
         }
         sol.poses = poses.size();
@@ -3371,6 +3372,76 @@ std::string cycleCsv(const CycleReport& report) {
     }
     out << ";;;total;;;" << fixed(report.total, 3) << ";100.0;;;\n";
     return out.str();
+}
+
+void weavePath(std::vector<std::array<double, 3>>& positions, std::vector<std::array<double, 3>>& normals, const Weave& w,
+               std::vector<std::array<double, 3>>* tangents) {
+    using V = std::array<double, 3>;
+    if (positions.size() < 2 || w.amplitude <= 0 || w.wavelength <= 0) return;
+    normals.resize(positions.size(), normals.empty() ? V{0, 0, 1} : normals.back());
+    const auto sub = [](const V& a, const V& b) { return V{a[0] - b[0], a[1] - b[1], a[2] - b[2]}; };
+    const auto len = [](const V& a) { return std::sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]); };
+    const auto unit = [&](const V& a) {
+        const double l = len(a);
+        return l > 1e-12 ? V{a[0] / l, a[1] / l, a[2] / l} : a;
+    };
+    const auto cross = [](const V& a, const V& b) { return V{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]}; };
+    // Arc length at each point.
+    std::vector<double> at{0.0};
+    for (std::size_t i = 1; i < positions.size(); ++i) at.push_back(at.back() + len(sub(positions[i], positions[i - 1])));
+    const double total = at.back();
+    if (total < 1e-9) return;
+    // Where along the path, and how far across (in amplitudes, -1..1) and along (for the circle).
+    struct Sample {
+        double s, across, along;
+    };
+    std::vector<Sample> samples;
+    const int waves = std::max(1, static_cast<int>(std::lround(total / w.wavelength)));
+    const double wl = total / waves;
+    const double pi = 3.14159265358979323846;
+    for (int k = 0; k < waves; ++k) {
+        const double s0 = k * wl;
+        if (w.pattern == "sine" || w.pattern == "circle") {
+            const int n = std::max(4, w.pointsPerWave);
+            for (int j = 0; j < n; ++j) {
+                const double f = static_cast<double>(j) / n, a = 2 * pi * f;
+                if (w.pattern == "sine") samples.push_back({s0 + f * wl, std::sin(a), 0.0});
+                else samples.push_back({s0 + f * wl, std::sin(a), std::cos(a) - 1.0});  // a loop: back and round
+            }
+        } else if (w.pattern == "triangle") {
+            samples.push_back({s0, 0.0, 0.0});
+            samples.push_back({s0 + 0.25 * wl, 1.0, 0.0});
+            samples.push_back({s0 + 0.5 * wl, 0.0, -0.25 * wl / std::max(w.amplitude, 1e-9)});
+            samples.push_back({s0 + 0.75 * wl, -1.0, 0.0});
+        } else {  // zigzag
+            samples.push_back({s0, 0.0, 0.0});
+            samples.push_back({s0 + 0.25 * wl, 1.0, 0.0});
+            samples.push_back({s0 + 0.75 * wl, -1.0, 0.0});
+        }
+    }
+    samples.push_back({total, 0.0, 0.0});
+    std::vector<V> outP, outN, outT;
+    std::size_t seg = 0;
+    for (const auto& smp : samples) {
+        while (seg + 2 < positions.size() && at[seg + 1] < smp.s) ++seg;
+        const double l = at[seg + 1] - at[seg];
+        const double t = l > 1e-12 ? std::clamp((smp.s - at[seg]) / l, 0.0, 1.0) : 0.0;
+        const V& a = positions[seg];
+        const V& b = positions[seg + 1];
+        V p{a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t};
+        const V n = unit(V{normals[seg][0] + (normals[seg + 1][0] - normals[seg][0]) * t, normals[seg][1] + (normals[seg + 1][1] - normals[seg][1]) * t,
+                           normals[seg][2] + (normals[seg + 1][2] - normals[seg][2]) * t});
+        const V tangent = unit(sub(b, a));
+        const V across = unit(cross(n, tangent));
+        const double alongMm = smp.along * w.amplitude;
+        for (int k = 0; k < 3; ++k) p[static_cast<std::size_t>(k)] += across[static_cast<std::size_t>(k)] * smp.across * w.amplitude + tangent[static_cast<std::size_t>(k)] * alongMm;
+        outP.push_back(p);
+        outN.push_back(n);
+        outT.push_back(tangent);
+    }
+    positions = std::move(outP);
+    normals = std::move(outN);
+    if (tangents) *tangents = std::move(outT);
 }
 
 }  // namespace ctrl3d::core::robot

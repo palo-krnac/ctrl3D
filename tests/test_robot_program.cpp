@@ -1128,3 +1128,31 @@ TEST_CASE("parseGcode: G0/G1, arcs by I J and R, inches, relative moves, the spi
     CHECK(parseGcode("G2 X1 Y1\n", &error).empty());
     CHECK(error.find("I J or R") != std::string::npos);
 }
+
+TEST_CASE("weavePath swings a straight seam across itself, the tool's X kept along it") {
+    std::vector<std::array<double, 3>> p{{0, 0, 0}, {100, 0, 0}}, n{{0, 0, 1}, {0, 0, 1}}, along;
+    Weave w;
+    w.amplitude = 3;
+    w.wavelength = 10;
+    weavePath(p, n, w, &along);
+    CHECK(p.size() == 10 * 3 + 1);
+    double lo = 0, hi = 0;
+    for (const auto& q : p) {
+        lo = std::min(lo, q[1]);
+        hi = std::max(hi, q[1]);
+        CHECK(q[2] == Approx(0).margin(1e-9));
+    }
+    CHECK(hi == Approx(3));
+    CHECK(lo == Approx(-3));
+    CHECK(p.back()[0] == Approx(100));
+    CHECK(p.back()[1] == Approx(0).margin(1e-9));
+    REQUIRE(along.size() == p.size());
+    for (const auto& a : along) CHECK(a[0] == Approx(1));
+    // Circles go back along the seam.
+    std::vector<std::array<double, 3>> c{{0, 0, 0}, {100, 0, 0}}, cn;
+    w.pattern = "circle";
+    weavePath(c, cn, w);
+    bool back = false;
+    for (std::size_t i = 1; i < c.size(); ++i) back = back || c[i][0] < c[i - 1][0] - 1e-9;
+    CHECK(back);
+}

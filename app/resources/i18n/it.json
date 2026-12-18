@@ -3040,5 +3040,14 @@
  "Output on while cutting or extruding:": "Uscita attiva durante il taglio o l'estrusione:",
  "Rapid moves (G0):": "Movimenti rapidi (G0):",
  "Robot machining or 3D printing from a G-code file (a CAM's or a slicer's), in a work frame: the tool down its Z, an output on while cutting or extruding": "Lavorazione o stampa 3D con robot da un file G-code (di un CAM o di uno slicer) in un sistema di lavoro: l'utensile giù lungo la sua Z, un'uscita attiva durante il taglio o l'estrusione",
- "Tool turned about its axis:": "Utensile ruotato attorno al suo asse:"
+ "Tool turned about its axis:": "Utensile ruotato attorno al suo asse:",
+ "A weld's weave: the torch swung across the seam as it goes": "Pendolamento della saldatura: la torcia oscilla attraverso il giunto avanzando",
+ "Circles": "Cerchi",
+ "No weave": "Senza pendolamento",
+ "Sine": "Seno",
+ "Triangle": "Triangolo",
+ "Weave length:": "Passo del pendolamento:",
+ "Weave width each side:": "Ampiezza per lato:",
+ "Weave:": "Pendolamento:",
+ "Zigzag": "Zigzag"
 }
