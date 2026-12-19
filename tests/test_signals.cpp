@@ -85,3 +85,46 @@ TEST_CASE("signal bus: merged with a fresh model, kept as text, through PLCopen 
     CHECK(plan32Json(bus).find("\"s7\": \"%I4.2\"") != std::string::npos);
     CHECK_FALSE(fromTiaRows({{"Foo", "Bar"}}));
 }
+
+TEST_CASE("signal bus: a ctrl32 project as the machine's PLC - Modbus TCP variables, a starter program, a web screen") {
+    using namespace ctrl3d::core::bus;
+    Bus bus;
+    const auto add = [&](const std::string& name, const std::string& type, const std::string& direction) {
+        Signal s;
+        s.name = name;
+        s.type = type;
+        s.direction = direction;
+        bus.list.push_back(s);
+    };
+    add("B1_home", "BOOL", "input");
+    add("M1_ControlWord", "WORD", "output");
+    add("M1_StatusWord", "WORD", "input");
+    add("M1_TargetPosition", "DINT", "output");
+    add("M1_ActualPosition", "DINT", "input");
+    add("M1_ModesOfOperation", "SINT", "output");
+    add("Lamp", "BOOL", "output");
+    Ctrl32Link link;
+    link.name = "axis";
+    link.host = "192.168.1.20";
+    link.port = 1502;
+    const std::string y = ctrl32Project(bus, link);
+    INFO(y);
+    CHECK(y.find("project:\n  name: \"axis\"\n  target: raspberry_pi") != std::string::npos);
+    // Modbus addresses 0-based in the ctrl32 table: 10001 is discrete 0, 40002 holding 1 (a DINT, two registers).
+    CHECK(y.find("- name: B1_home\n    datatype: bool\n    access: ro\n    source: { modbus: { transport: tcp, ip: 192.168.1.20, port: 1502, unit: 1, "
+                 "fc: discrete, address: 0 } }") != std::string::npos);
+    CHECK(y.find("- name: M1_TargetPosition\n    datatype: i32\n    access: rw\n    source: { modbus: { transport: tcp, ip: 192.168.1.20, port: "
+                 "1502, unit: 1, fc: holding, address: 1, word_order: big } }") != std::string::npos);
+    CHECK(y.find("- name: Lamp\n    datatype: bool\n    access: rw\n    source: { modbus: { transport: tcp, ip: 192.168.1.20, port: 1502, unit: 1, "
+                 "fc: coil, address: 0 } }") != std::string::npos);
+    CHECK(y.find("- name: M1_ModesOfOperation\n    datatype: i16") != std::string::npos);
+    // The starter: the drive's operator variables and its CiA 402 walk.
+    CHECK(y.find("- { name: M1_Enable, datatype: bool, access: rw") != std::string::npos);
+    CHECK(y.find("PROGRAM Commissioning") != std::string::npos);
+    CHECK(y.find("M1_ControlWord := 31;") != std::string::npos);
+    CHECK(y.find("M1_TargetPosition := M1_Target;") != std::string::npos);
+    CHECK(y.find("M1_ModesOfOperation := 1;") != std::string::npos);
+    CHECK(y.find("END_PROGRAM") != std::string::npos);
+    CHECK(y.find("{ type: switch, rect: [100, 46, 120, 32], tag: M1_Enable") != std::string::npos);
+    CHECK(y.find("tag: M1_ActualPosition, fg: 0x07E0") != std::string::npos);
+}

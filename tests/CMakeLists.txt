@@ -40,12 +40,18 @@ add_executable(ctrl3d_tests
   test_signals.cpp
   test_virtual_drive.cpp
   test_modbus.cpp
+  test_gcode.cpp
   test_curve.cpp
   test_piping.cpp
   test_weldment.cpp
 )
 target_link_libraries(ctrl3d_tests PRIVATE ctrl3d::core ctrl3d::geom ctrl3d::io ctrl3d::mcp ctrl3d::view
   nlohmann_json::nlohmann_json Catch2::Catch2WithMain)
+
+if(TARGET ctrl3d_net)
+  target_sources(ctrl3d_tests PRIVATE test_opcua.cpp)
+  target_link_libraries(ctrl3d_tests PRIVATE ctrl3d_net)
+endif()
 
 include(Catch)
 catch_discover_tests(ctrl3d_tests)

@@ -32,10 +32,18 @@ if(NOT nlohmann_json_FOUND)
 endif()
 
 
+# OPC UA for virtual commissioning (open62541 with mbedTLS); off: no OPC UA server.
+option(CTRL3D_OPCUA "OPC UA server for virtual commissioning (open62541, mbedTLS)" ON)
+if(CTRL3D_OPCUA)
+  enable_language(C)
+  add_subdirectory(third_party/open62541)
+endif()
+
 # Layers, bottom up. A layer may only use the layers listed before it.
 add_subdirectory(core)   # document, feature tree; no Qt, no OCCT
 add_subdirectory(geom)   # the only place that talks to the geometry kernel
 add_subdirectory(io)     # reading and writing .ctrl3d files
+add_subdirectory(net)    # servers for the PLC: OPC UA (virtual commissioning)
 add_subdirectory(view)   # software renderer and picking for the 3D view; no Qt
 add_subdirectory(mcp)    # Model Context Protocol server: lets AI agents drive a session
 add_subdirectory(cli)    # headless command line tool, hosts the MCP server

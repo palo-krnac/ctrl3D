@@ -23,6 +23,7 @@ qt_add_executable(ctrl3d
   src/MainWindowSignals.cpp
   src/MainWindowVirtualDrive.cpp
   src/MainWindowCommissioning.cpp
+  src/MainWindowGCode.cpp
   src/RosBridge.cpp
   src/VideoWriter.cpp
   src/MainWindowRack.cpp
@@ -71,6 +72,9 @@ target_link_libraries(ctrl3d PRIVATE
   Threads::Threads
 )
 
+if(TARGET ctrl3d_net)
+  target_link_libraries(ctrl3d PRIVATE ctrl3d_net)
+endif()
 if(WIN32)
   target_link_libraries(ctrl3d PRIVATE mfplat mfreadwrite mfuuid ole32)
 endif()

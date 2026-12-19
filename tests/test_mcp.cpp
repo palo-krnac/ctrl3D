@@ -5636,6 +5636,13 @@ TEST_CASE("signal_bus: generated from an axis with sensors and its drive, addres
         CHECK(std::filesystem::file_size(folder / f) > 100);
     }
     call(server, "signal_bus", {{"export", {{"path", (folder / "io.json").string()}, {"format", "ctrl32"}}}});
+    call(server, "signal_bus", {{"export", {{"path", (folder / "plc.yaml").string()}, {"host", "10.0.0.5"}, {"port", 1503}}}});
+    {
+        std::ifstream f(folder / "plc.yaml");
+        const std::string y((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        CHECK(y.find("ip: 10.0.0.5, port: 1503") != std::string::npos);
+        CHECK(y.find("M1_ControlWord := 31;") != std::string::npos);
+    }
     // Read back into a new assembly: the TIA table's addresses come in.
     call(server, "new_assembly", {{"name", "Other"}});
     const json in = call(server, "signal_bus", {{"import", (folder / "tia.xlsx").string()}});
@@ -5735,6 +5742,46 @@ TEST_CASE("commissioning: the PLC's Modbus writes bring up the drive and move th
     CHECK(run["drives"][0]["state"] == "Operation enabled");
     // An input of the PLC cannot be written by it.
     const json bad = rpc(server, "tools/call", {{"name", "commissioning"}, {"arguments", {{"script", json::array({{{"write", {{"M1_StatusWord", 1}}}}})}}}});
+    CHECK(bad["result"]["isError"].get<bool>());
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);
+}
+
+TEST_CASE("gcode: a program moves an axis's joint, line by line; travel beyond the joint said; a study and a video run it") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_mcp_gcode";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+    call(server, "new_assembly", {{"name", "Axis"}});
+    call(server, "linear_axis", {{"name", "X"}, {"size", 20}, {"stroke", 300}, {"folder", folder.string()}});
+    const json r = call(server, "gcode", {{"text", "G21 G90\nG0 X10\nG1 X200 F6000\nG4 P0.5\nG1 X350\nM30\n"},
+                                          {"axes", json::array({{{"axis", "X"}, {"joint", "X"}, {"speed", 200}, {"accel", 2000}, {"mass", 10}}})},
+                                          {"line", 3}});
+    INFO(r.dump());
+    CHECK(r["problems"].empty());
+    CHECK(r["moves"].get<int>() == 4);
+    CHECK(r["dwell_time"].get<double>() == Catch::Approx(0.5));
+    REQUIRE(r["overtravel"].size() == 1);
+    CHECK(r["overtravel"][0].get<std::string>().find("line 5: X") == 0);
+    CHECK(r["axes"][0]["travel"][1].get<double>() == 300.0);
+    CHECK(r["axes"][0]["force"].get<double>() == Catch::Approx(20.0).margin(0.5));
+    CHECK(r["at_line"]["axes"]["X"].get<double>() == Catch::Approx(200.0).margin(1e-6));
+    CHECK(r["at_line"]["joints"][0]["value"].get<double>() == Catch::Approx(200.0).margin(1e-6));
+    CHECK(r["kept"].get<bool>());
+    // The kept job reads back and runs as a study: the joint at the end, the line in each frame.
+    const json again = call(server, "gcode", {{"keep", false}});
+    CHECK(again["duration"].get<double>() == Catch::Approx(r["duration"].get<double>()));
+    const json study = call(server, "motion_study", {{"gcode", "G-code"}, {"at", 100.0}, {"collisions", true}});
+    INFO(study.dump().substr(0, 600));
+    CHECK(study["duration"].get<double>() == Catch::Approx(r["duration"].get<double>()));
+    CHECK(study["at"]["line"].get<int>() == 5);
+    double x = -1;
+    for (const auto& j : study["at"]["joints"]) {
+        if (j["name"] == "X") x = j["value"].get<double>();
+    }
+    CHECK(x == Catch::Approx(300.0));  // the joint holds at its limit
+    CHECK(study["collisions"].empty());
+    const json bad = rpc(server, "tools/call", {{"name", "gcode"}, {"arguments", {{"text", "G1 X10"}, {"dialect", "heidenhain"}}}});
     CHECK(bad["result"]["isError"].get<bool>());
     std::error_code cleanup;
     std::filesystem::remove_all(folder, cleanup);
