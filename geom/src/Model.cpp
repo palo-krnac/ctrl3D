@@ -1,4 +1,5 @@
 #include "ctrl3d/geom/Model.h"
+#include "ctrl3d/geom/GearShape.h"
 
 #include "ctrl3d/geom/SketchFollow.h"
 #include "ctrl3d/core/SheetMetal.h"
@@ -2155,6 +2156,7 @@ std::vector<core::Loop> cutsOnFlat(const core::Document& document, const Flange&
                 case core::FeatureType::Fillet:
                 case core::FeatureType::Chamfer:
                 case core::FeatureType::Import:
+                case core::FeatureType::Gear:
                     ++missed;
                     break;
                 default:
@@ -3579,6 +3581,24 @@ BuildResult buildModel(Kernel& kernel, const core::Document& document, core::Fea
                 result.shape = imported;
             } else {
                 const Shape united = kernel.fuse(result.shape, imported);
+                if (united.isNull()) {
+                    fail("could not be united with the body");
+                } else {
+                    result.shape = united;
+                }
+            }
+            continue;
+        }
+
+        if (feature.type == core::FeatureType::Gear) {
+            std::string why;
+            const Shape gear = gearSolid(kernel, core::gear::specOf(feature.params), &why);
+            if (gear.isNull()) {
+                fail(why);
+            } else if (result.shape.isNull()) {
+                result.shape = gear;
+            } else {
+                const Shape united = kernel.fuse(result.shape, gear);
                 if (united.isNull()) {
                     fail("could not be united with the body");
                 } else {

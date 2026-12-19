@@ -5786,3 +5786,35 @@ TEST_CASE("gcode: a program moves an axis's joint, line by line; travel beyond t
     std::error_code cleanup;
     std::filesystem::remove_all(folder, cleanup);
 }
+
+TEST_CASE("gear: a pair designed and rated, its shifts fitted to a centre distance, files and a feature made") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_mcp_gear";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+    const json r = call(server, "gear", {{"gear", {{"module", 2}, {"teeth", 19}, {"width", 25}, {"thinning", 0.05}}},
+                                         {"mate", {{"module", 2}, {"teeth", 43}, {"width", 25}, {"thinning", 0.05}}},
+                                         {"centre_distance", 63}, {"fit", true}, {"torque", 60}, {"speed", 1400},
+                                         {"dxf", (folder / "pinion.dxf").string()},
+                                         {"assembly", (folder / "pair.ctrl3dasm").string()}});
+    INFO(r.dump());
+    CHECK(r["rating"]["problems"].empty());
+    CHECK(r["rating"]["centre_distance"].get<double>() == Catch::Approx(63.0));
+    CHECK(r["shift_sum"].get<double>() > 0.4);
+    CHECK(r["gear"]["undercut"] == false);
+    CHECK(r["rating"]["load"]["contact_safety"][0].get<double>() > 1.0);
+    CHECK(r["files"].size() == 3);
+    CHECK(std::filesystem::file_size(folder / "pinion.dxf") > 10000);
+    CHECK(r["table"][0][0] == "Normal module mn");
+    const json set = call(server, "gear", {{"planetary", {{"sun", 20}, {"planet", 16}, {"ring", 52}, {"planets", 3}, {"module", 1}}}});
+    CHECK(set["planetary"]["ratio"].get<double>() == Catch::Approx(3.6));
+    CHECK(set["planetary"]["problems"].empty());
+    // Added to the open part as a feature.
+    call(server, "new_document", json::object());
+    const json added = call(server, "gear", {{"gear", {{"teeth", 31}, {"helix_angle", 15}}}, {"add", true}});
+    CHECK(added["feature"]["type"] == "Gear");
+    const json bad = rpc(server, "tools/call", {{"name", "gear"}, {"arguments", {{"gear", {{"kind", "bevel"}}}}}});
+    CHECK(bad["result"]["isError"].get<bool>());
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);
+}

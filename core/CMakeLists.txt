@@ -34,6 +34,7 @@ add_library(ctrl3d_core STATIC
   src/MotionTime.cpp
   src/MotionStudy.cpp
   src/GCode.cpp
+  src/Gear.cpp
   src/GCodeJob.cpp
   src/Robot.cpp
   src/RobotProgram.cpp

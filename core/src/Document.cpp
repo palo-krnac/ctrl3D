@@ -73,6 +73,7 @@ std::string_view toString(FeatureType type) {
         case FeatureType::Fillet:  return "Fillet";
         case FeatureType::Chamfer: return "Chamfer";
         case FeatureType::Import:  return "Import";
+        case FeatureType::Gear:    return "Gear";
     }
     return "Feature";
 }
@@ -83,7 +84,7 @@ std::optional<FeatureType> featureTypeFromString(std::string_view text) {
           FeatureType::Cut, FeatureType::Revolve, FeatureType::LinearPattern,
           FeatureType::CircularPattern, FeatureType::Mirror, FeatureType::Shell, FeatureType::Hole, FeatureType::Sweep, FeatureType::Loft, FeatureType::Draft, FeatureType::Rib, FeatureType::BaseFlange, FeatureType::EdgeFlange, FeatureType::SketchedBend, FeatureType::Form, FeatureType::FlatPattern, FeatureType::StructuralMember, FeatureType::Thread,
           FeatureType::Fillet, FeatureType::Chamfer,
-          FeatureType::Import}) {
+          FeatureType::Import, FeatureType::Gear}) {
         if (toString(type) == text) {
             return type;
         }
@@ -678,7 +679,7 @@ bool Document::moveFeature(FeatureId id, FeatureId before, std::string* why) {
             const bool makes = feature->type == FeatureType::Extrude || feature->type == FeatureType::Revolve ||
                                feature->type == FeatureType::Sweep || feature->type == FeatureType::Loft ||
                                feature->type == FeatureType::BaseFlange || feature->type == FeatureType::Import ||
-                               feature->type == FeatureType::StructuralMember;
+                               feature->type == FeatureType::StructuralMember || feature->type == FeatureType::Gear;
             if (makes) {
                 maker = feature;
                 break;

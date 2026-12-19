@@ -191,6 +191,7 @@ private:
     void signalBus();  // the signal bus: the machine's signals to and from its PLC
     void virtualDrive();  // a virtual CiA 402 / PROFIdrive drive moving a joint
     void virtualCommissioning();
+    void gearDesigner(const QString& mode);  // one gear, a pair or a planetary set worked out and made
     void gcodeRun();  // a G-code program run on the machine's axes  // the machine served over Modbus TCP to the real PLC
     void layoutDrawing();
     void hydraulicSchematic();

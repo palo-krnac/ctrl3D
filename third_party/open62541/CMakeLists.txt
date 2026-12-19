@@ -36,6 +36,9 @@ if(WIN32)
   target_link_libraries(ctrl3d_open62541 PUBLIC ws2_32 iphlpapi bcrypt)
 elseif(APPLE)
   target_link_libraries(ctrl3d_open62541 PUBLIC m)
+  # The amalgamation asks for _XOPEN_SOURCE 600, which on macOS hides the BSD socket names it uses
+  # (SO_REUSEPORT, NI_MAXHOST, the multicast options): ask for them back.
+  target_compile_definitions(ctrl3d_open62541 PRIVATE _DARWIN_C_SOURCE)
 else()
   target_link_libraries(ctrl3d_open62541 PUBLIC m rt)
 endif()

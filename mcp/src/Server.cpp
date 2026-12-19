@@ -24,6 +24,8 @@
 #include "ctrl3d/core/Motion.h"
 #include "ctrl3d/core/MotionStudy.h"
 #include "ctrl3d/core/GCodeJob.h"
+#include "ctrl3d/core/Gear.h"
+#include "ctrl3d/io/GearFiles.h"
 #include "ctrl3d/core/Robot.h"
 #include "ctrl3d/io/RobotFiles.h"
 #include "ctrl3d/io/SignalFiles.h"
@@ -5127,6 +5129,195 @@ struct Server::Impl {
                              << ';' << x.diameter << ';' << x.tension << '\n';
                     }
                     out["csv"] = args["csv"];
+                }
+                return out;
+            });
+        add("gear",
+            "Designs cylindrical gears cut by a hob (ISO 53 basic rack, ISO 21771): the exact involute flank and the root's "
+            "trochoid. 'gear' {kind external|internal|rack, module (mn), teeth, pressure_angle (20), helix_angle (deg, + right "
+            "hand), shift (x), width, addendum, dedendum, root_radius (1, 1.25, 0.38 x mn), thinning (mm off the tooth for "
+            "backlash), bore, rim (a ring's outer diameter, a rack's height under the root)}. With 'mate' (the same keys) the "
+            "pair: 'centre_distance' (0: the shifts' own; 'fit' true splits the shift sum it needs between the two), the "
+            "working pressure angle, contact and overlap ratio, clearance, backlash, undercut, interference; with 'torque' (N m "
+            "on the pinion) and 'speed' (rpm) rated to ISO 6336 (contact and bending, method B; 'pinion_material', "
+            "'wheel_material', 'application' KA, 'quality' ISO 1328 grade, 'face_load' KHb). 'planetary' {sun, planet, ring, "
+            "planets, module, pressure_angle, width, sun_shift, planet_shift, ring_shift, ring_addendum (0.8), thinning} checks "
+            "a set (ratio, coaxial, even spacing, neighbouring planets). Writes 'dxf' (the outline for a cutting machine), "
+            "'part' (a .ctrl3d part of the gear with its drawing table's properties), 'folder' + 'assembly' (the pair or the "
+            "set in mesh: parts and an assembly); 'add' true adds the gear as a feature to the open part (undoable). Returns "
+            "the geometry (d, da, df, db, form circle, tooth and tip thickness, span over k teeth), the rating, the drawing "
+            "table rows and what is wrong.",
+            objectSchema({{"gear", {{"type", "object"}}}, {"mate", {{"type", "object"}}}, {"centre_distance", {{"type", "number"}}},
+                          {"fit", {{"type", "boolean"}}}, {"torque", {{"type", "number"}}}, {"speed", {{"type", "number"}}},
+                          {"pinion_material", {{"type", "string"}}}, {"wheel_material", {{"type", "string"}}},
+                          {"application", {{"type", "number"}}}, {"quality", {{"type", "integer"}}}, {"face_load", {{"type", "number"}}},
+                          {"planetary", {{"type", "object"}}}, {"dxf", {{"type", "string"}}}, {"part", {{"type", "string"}}},
+                          {"folder", {{"type", "string"}}}, {"assembly", {{"type", "string"}}}, {"add", {{"type", "boolean"}}}}),
+            [this](const json& args) {
+                namespace gr = core::gear;
+                const auto specFrom = [](const json& j) {
+                    gr::Spec g;
+                    if (j.contains("kind")) {
+                        const auto k = gr::kindFrom(j["kind"].get<std::string>());
+                        if (!k) throw ToolError("No gear kind " + j["kind"].get<std::string>() + " (external, internal, rack)");
+                        g.kind = *k;
+                    }
+                    g.module = j.value("module", g.module);
+                    g.teeth = j.value("teeth", g.teeth);
+                    g.pressureAngle = j.value("pressure_angle", g.pressureAngle);
+                    g.helixAngle = j.value("helix_angle", g.helixAngle);
+                    g.shift = j.value("shift", g.shift);
+                    g.width = j.value("width", g.width);
+                    g.addendum = j.value("addendum", g.addendum);
+                    g.dedendum = j.value("dedendum", g.dedendum);
+                    g.rootRadius = j.value("root_radius", g.rootRadius);
+                    g.thinning = j.value("thinning", g.thinning);
+                    g.bore = j.value("bore", g.bore);
+                    g.rim = j.value("rim", g.rim);
+                    return g;
+                };
+                const auto geometryJson = [](const gr::Spec& g) {
+                    const gr::Geometry x = gr::geometry(g);
+                    json o = {{"designation", gr::designation(g)}, {"kind", gr::kindName(g.kind)}, {"problem", gr::problem(g)},
+                              {"transverse_module", x.transverseModule}, {"transverse_pressure_angle", x.transversePressureAngle},
+                              {"tooth_thickness", x.toothThickness}, {"tip_thickness", x.tipThickness}};
+                    if (g.kind != gr::Kind::Rack) {
+                        o["reference"] = x.reference;
+                        o["base"] = x.base;
+                        o["tip"] = x.tip;
+                        o["root"] = x.root;
+                        o["form"] = x.form;
+                        o["undercut"] = x.undercut;
+                        o["min_shift"] = x.minShift;
+                        o["pointed"] = x.pointed;
+                        if (x.lead > 0.0) o["lead"] = x.lead;
+                        o["virtual_teeth"] = x.virtualTeeth;
+                    }
+                    if (g.kind == gr::Kind::External) o["span"] = {{"teeth", x.spanTeeth}, {"over", x.span}};
+                    return o;
+                };
+                json out;
+                std::vector<gr::Placed> placed;
+                if (args.contains("planetary")) {
+                    const json& j = args["planetary"];
+                    gr::Planetary set;
+                    set.sun = j.value("sun", set.sun);
+                    set.planet = j.value("planet", set.planet);
+                    set.ring = j.value("ring", set.ring);
+                    set.planets = j.value("planets", set.planets);
+                    set.module = j.value("module", set.module);
+                    set.pressureAngle = j.value("pressure_angle", set.pressureAngle);
+                    set.width = j.value("width", set.width);
+                    set.sunShift = j.value("sun_shift", set.sunShift);
+                    set.planetShift = j.value("planet_shift", set.planetShift);
+                    set.ringShift = j.value("ring_shift", set.ringShift);
+                    set.ringAddendum = j.value("ring_addendum", set.ringAddendum);
+                    set.thinning = j.value("thinning", set.thinning);
+                    const gr::PlanetaryCheck c = gr::checkPlanetary(set);
+                    out["planetary"] = {{"ratio", c.ratio}, {"sun_planet", c.sunPlanet}, {"planet_ring", c.planetRing},
+                                        {"coaxial", c.coaxial}, {"assembles", c.assembles}, {"clear", c.clear},
+                                        {"planet_gap", c.planetGap}, {"angles", c.angles}, {"problems", c.problems}};
+                    out["sun"] = geometryJson(gr::sunOf(set));
+                    out["planet"] = geometryJson(gr::planetOf(set));
+                    out["ring"] = geometryJson(gr::ringOf(set));
+                    placed = gr::layout(set);
+                } else {
+                    gr::Spec g = args.contains("gear") ? specFrom(args["gear"]) : gr::Spec{};
+                    std::optional<gr::Spec> mate;
+                    if (args.contains("mate")) {
+                        // What the mate must share with the gear, unless given: module, pressure angle, the helix
+                        // (of the other hand for an external mate).
+                        json m = args["mate"];
+                        if (!m.contains("module")) m["module"] = g.module;
+                        if (!m.contains("pressure_angle")) m["pressure_angle"] = g.pressureAngle;
+                        mate = specFrom(m);
+                        if (!m.contains("helix_angle")) mate->helixAngle = mate->kind == gr::Kind::External ? -g.helixAngle : g.helixAngle;
+                    }
+                    double centre = args.value("centre_distance", 0.0);
+                    if (mate && centre > 0.0 && args.value("fit", false)) {
+                        // The shift sum this centre distance asks for, shared in proportion to the teeth.
+                        const double sum = gr::shiftSumFor(g, *mate, centre);
+                        if (mate->kind == gr::Kind::Rack) {
+                            g.shift = sum;
+                        } else {
+                            const double share = static_cast<double>(g.teeth) / (g.teeth + mate->teeth);
+                            const double rest = sum - g.shift - mate->shift;
+                            g.shift += rest * (1.0 - share);
+                            mate->shift += rest * share;
+                        }
+                        out["shift_sum"] = sum;
+                    }
+                    out["gear"] = geometryJson(g);
+                    json rows = json::array();
+                    for (const auto& [label, value] : gr::dataRows(g, mate ? &*mate : nullptr, centre)) rows.push_back({label, value});
+                    out["table"] = rows;
+                    if (mate) {
+                        out["mate"] = geometryJson(*mate);
+                        gr::Pair pair;
+                        pair.pinion = g;
+                        pair.wheel = *mate;
+                        pair.centreDistance = centre;
+                        pair.torque = args.value("torque", 0.0);
+                        pair.speed = args.value("speed", 0.0);
+                        pair.pinionMaterial = args.value("pinion_material", pair.pinionMaterial);
+                        pair.wheelMaterial = args.value("wheel_material", pair.wheelMaterial);
+                        pair.application = args.value("application", pair.application);
+                        pair.quality = args.value("quality", pair.quality);
+                        pair.faceLoad = args.value("face_load", pair.faceLoad);
+                        const gr::Rating r = gr::rate(pair);
+                        json rating = {{"ratio", r.ratio}, {"centre_distance", r.centreDistance}, {"reference_distance", r.referenceDistance},
+                                       {"shift_sum", r.shiftSum}, {"working_pressure_angle", r.workingPressureAngle},
+                                       {"contact_ratio", r.contactRatio}, {"overlap_ratio", r.overlapRatio}, {"total_ratio", r.totalRatio},
+                                       {"clearance", {r.clearance1, r.clearance2}}, {"backlash", r.backlash},
+                                       {"normal_backlash", r.normalBacklash}, {"interference", r.interference},
+                                       {"problems", r.problems}, {"warnings", r.warnings}};
+                        if (pair.torque > 0.0) {
+                            rating["load"] = {{"pitch_speed", r.pitchSpeed}, {"tangential_force", r.tangentialForce},
+                                              {"radial_force", r.radialForce}, {"axial_force", r.axialForce}, {"KV", r.dynamic},
+                                              {"contact_stress", r.contactStress}, {"contact_safety", {r.contactSafety1, r.contactSafety2}},
+                                              {"bending_stress", {r.bendingStress1, r.bendingStress2}},
+                                              {"bending_safety", {r.bendingSafety1, r.bendingSafety2}},
+                                              {"form_factor", {r.formFactor1, r.formFactor2}},
+                                              {"stress_factor", {r.stressFactor1, r.stressFactor2}}};
+                        }
+                        out["rating"] = rating;
+                        placed = gr::layout(pair);
+                    } else {
+                        placed.push_back({g, core::Transform{}, gr::designation(g)});
+                    }
+                    if (args.contains("dxf")) {
+                        std::string error;
+                        if (!io::writeGearDxf(g, args["dxf"].get<std::string>(), error)) throw ToolError(error);
+                        out["dxf"] = args["dxf"];
+                    }
+                    if (args.contains("part")) {
+                        if (!gr::problem(g).empty()) throw ToolError(gr::problem(g));
+                        std::string error;
+                        if (!io::save(gr::part(g, mate ? &*mate : nullptr, centre), args["part"].get<std::string>(), error)) throw ToolError(error);
+                        out["part"] = args["part"];
+                    }
+                    if (args.value("add", false)) {
+                        if (document.type() != DocumentType::Part) throw ToolError("The open document is not a part");
+                        if (!gr::problem(g).empty()) throw ToolError(gr::problem(g));
+                        const FeatureId id = addAndReport(std::make_unique<core::AddFeatureCommand>(FeatureType::Gear, "", gr::paramsOf(g)));
+                        auto props = document.properties();
+                        for (const auto& [k, v] : gr::properties(g, mate ? &*mate : nullptr, centre)) props[k] = v;
+                        document.setProperties(props);
+                        out["feature"] = featureJson(requireFeature(id));
+                        out["model"] = modelJson();
+                    }
+                }
+                if (args.contains("assembly")) {
+                    const std::string assembly = args["assembly"].get<std::string>();
+                    std::string folder = args.value("folder", std::string());
+                    if (folder.empty()) {
+                        const std::u8string parent = std::filesystem::path(std::u8string(assembly.begin(), assembly.end())).parent_path().u8string();
+                        folder.assign(parent.begin(), parent.end());
+                    }
+                    std::string error;
+                    const auto files = io::saveGearSet(placed, folder, assembly, error);
+                    if (files.empty()) throw ToolError(error);
+                    out["files"] = files;
                 }
                 return out;
             });
