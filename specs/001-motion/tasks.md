@@ -36,7 +36,7 @@ Značky: `[ ]` čaká, `[x]` hotové. Každá skupina je jeden PR s testami, pre
 - [x] Rastúci kotúč navíjačky a bežiaci pás v obraze; stavy snímačov počas pohybu
 
 ## 6. PLC (R6)
-- [ ] Zbernica signálov, tabuľka, import a export
+- [x] Zbernica signálov, tabuľka, import a export
 - [ ] Virtuálny pohon CiA 402 / PROFIdrive
 - [ ] Runtime ctrl32, OPC UA, Modbus TCP, PLCSIM Advanced
 

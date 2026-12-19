@@ -1,8 +1,12 @@
 #include "ctrl3d/io/Xlsx.h"
 
+#include "Zip.h"
+
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
+#include <cstdlib>
 #include <cstdint>
 #include <cstdio>
 #include <fstream>
@@ -296,6 +300,100 @@ std::vector<XlsxSheet> cableSheets(const core::piping::CableRouting& routing) {
                              std::round(f.mass * 10.0) / 10.0, tags});
     }
     return {list, fill};
+}
+
+namespace {
+std::string unescapeXml(std::string s) {
+    const std::pair<const char*, const char*> entities[] = {{"&lt;", "<"}, {"&gt;", ">"}, {"&quot;", "\""}, {"&apos;", "'"}, {"&amp;", "&"}};
+    for (const auto& [from, to] : entities) {
+        for (std::size_t at = 0; (at = s.find(from, at)) != std::string::npos; at += std::string(to).size()) s.replace(at, std::string(from).size(), to);
+    }
+    return s;
+}
+// The text of every <t> in a piece of XML, joined (a rich text run is several).
+std::string textOf(const std::string& xml) {
+    std::string out;
+    for (std::size_t at = 0; (at = xml.find("<t", at)) != std::string::npos;) {
+        if (at + 2 < xml.size() && xml[at + 2] != '>' && xml[at + 2] != ' ') {
+            ++at;
+            continue;
+        }
+        const auto open = xml.find('>', at);
+        const auto close = xml.find("</t>", open);
+        if (open == std::string::npos || close == std::string::npos) break;
+        out += unescapeXml(xml.substr(open + 1, close - open - 1));
+        at = close + 4;
+    }
+    return out;
+}
+}  // namespace
+
+std::optional<std::vector<std::vector<std::string>>> readXlsxRows(const std::string& path, std::string* error) {
+    ZipArchive zip;
+    std::string e;
+    if (!zip.open(path, e)) {
+        if (error) *error = e.empty() ? "Not a workbook" : e;
+        return std::nullopt;
+    }
+    std::vector<std::string> shared;
+    std::string xml;
+    if (zip.contains("xl/sharedStrings.xml") && zip.read("xl/sharedStrings.xml", xml, e)) {
+        for (std::size_t at = 0; (at = xml.find("<si", at)) != std::string::npos;) {
+            const auto end = xml.find("</si>", at);
+            if (end == std::string::npos) break;
+            shared.push_back(textOf(xml.substr(at, end - at)));
+            at = end + 5;
+        }
+    }
+    std::string sheet;
+    for (const auto& name : zip.names()) {
+        if (name.rfind("xl/worksheets/sheet", 0) == 0 && (sheet.empty() || name < sheet)) sheet = name;
+    }
+    if (sheet.empty() || !zip.read(sheet, xml, e)) {
+        if (error) *error = "No sheet in the workbook";
+        return std::nullopt;
+    }
+    std::vector<std::vector<std::string>> rows;
+    for (std::size_t at = 0; (at = xml.find("<row", at)) != std::string::npos;) {
+        const auto end = xml.find("</row>", at);
+        if (end == std::string::npos) break;
+        const std::string row = xml.substr(at, end - at);
+        std::vector<std::string> cells;
+        for (std::size_t c = 0; (c = row.find("<c ", c)) != std::string::npos;) {
+            const auto tagEnd = row.find('>', c);
+            const bool empty = tagEnd != std::string::npos && row[tagEnd - 1] == '/';
+            const auto cellEnd = empty ? tagEnd + 1 : row.find("</c>", c);
+            if (tagEnd == std::string::npos || cellEnd == std::string::npos) break;
+            const std::string tag = row.substr(c, tagEnd - c);
+            const std::string body = empty ? std::string() : row.substr(tagEnd + 1, cellEnd - tagEnd - 1);
+            // The column from its reference (A1, AB12).
+            std::size_t column = cells.size();
+            if (const auto r = tag.find("r=\""); r != std::string::npos) {
+                column = 0;
+                for (std::size_t k = r + 3; k < tag.size() && std::isalpha(static_cast<unsigned char>(tag[k])); ++k) column = column * 26 + static_cast<std::size_t>(std::toupper(static_cast<unsigned char>(tag[k])) - 'A' + 1);
+                column = column > 0 ? column - 1 : 0;
+            }
+            std::string value;
+            const auto t = tag.find("t=\"");
+            const std::string type = t == std::string::npos ? std::string() : tag.substr(t + 3, tag.find('"', t + 3) - t - 3);
+            if (type == "inlineStr") {
+                value = textOf(body);
+            } else {
+                const auto v = body.find("<v>");
+                if (v != std::string::npos) value = unescapeXml(body.substr(v + 3, body.find("</v>", v) - v - 3));
+                if (type == "s") {
+                    const std::size_t k = static_cast<std::size_t>(std::atoi(value.c_str()));
+                    value = k < shared.size() ? shared[k] : std::string();
+                }
+            }
+            if (cells.size() <= column) cells.resize(column + 1);
+            cells[column] = value;
+            c = cellEnd;
+        }
+        rows.push_back(cells);
+        at = end + 6;
+    }
+    return rows;
 }
 
 }  // namespace ctrl3d::io

@@ -36,6 +36,7 @@ add_library(ctrl3d_core STATIC
   src/Robot.cpp
   src/RobotProgram.cpp
   src/RobotDrivers.cpp
+  src/Signals.cpp
   src/Sensor.cpp
   src/Cables.cpp
   src/PipeWall.cpp
