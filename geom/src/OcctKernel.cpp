@@ -35,6 +35,7 @@
 #include <BRepOffsetAPI_MakePipe.hxx>
 #include <BRepOffsetAPI_MakePipeShell.hxx>
 #include <BRepLib.hxx>
+#include <BRepCheck_Analyzer.hxx>
 #include <BRepFill.hxx>
 #include <Geom_Circle.hxx>
 #include <Geom_Line.hxx>
@@ -489,6 +490,20 @@ bool facesOf(const std::vector<core::Profile>& profiles, const Frame& frame,
     return true;
 }
 
+// A solid the kernel's checker finds sound, with a volume.
+bool validSolid(const TopoDS_Shape& shape) {
+    if (shape.IsNull()) {
+        return false;
+    }
+    BRepCheck_Analyzer check(shape);
+    if (!check.IsValid()) {
+        return false;
+    }
+    GProp_GProps props;
+    BRepGProp::VolumeProperties(shape, props);
+    return props.Mass() > 0.0;
+}
+
 // Adds 'piece' to 'whole' by a boolean union; the first piece is taken as is.
 bool unite(TopoDS_Shape& whole, const TopoDS_Shape& piece) {
     if (whole.IsNull()) {
@@ -642,19 +657,57 @@ public:
                 }
                 return {};
             };
+            // Where the sweep fails (some versions of the kernel), a smooth loft through the section
+            // turned step by step, no more than 4 degrees apart.
+            const int steps = std::max(3, static_cast<int>(std::ceil(std::fabs(twist) / (4.0 * 3.14159265358979323846 / 180.0))));
+            const auto lofted = [&](const core::Loop& loop) -> TopoDS_Shape {
+                BRepOffsetAPI_ThruSections maker(Standard_True, Standard_False);
+                for (int i = 0; i <= steps; ++i) {
+                    const double t = static_cast<double>(i) / steps;
+                    const double a = twist * t, c = std::cos(a), sn = std::sin(a);
+                    Frame turned = frame;
+                    turned.x = gp_Dir(frame.x.XYZ() * c + frame.y.XYZ() * sn);
+                    turned.y = gp_Dir(frame.y.XYZ() * c - frame.x.XYZ() * sn);
+                    turned.offset = height * t;
+                    const TopoDS_Wire wire = wireOf(loop, turned);
+                    if (wire.IsNull()) {
+                        return {};
+                    }
+                    maker.AddWire(wire);
+                }
+                maker.CheckCompatibility(Standard_False);
+                maker.Build();
+                if (!maker.IsDone()) {
+                    return {};
+                }
+                for (TopExp_Explorer it(maker.Shape(), TopAbs_SOLID); it.More(); it.Next()) {
+                    TopoDS_Solid solid = TopoDS::Solid(it.Current());
+                    BRepLib::OrientClosedSolid(solid);
+                    return solid;
+                }
+                return {};
+            };
+            const bool forceLoft = std::getenv("CTRL3D_TWIST_LOFT") != nullptr;  // tests: the fallback alone
+            const auto solidOf = [&](const core::Loop& loop, const TopoDS_Wire& wire) {
+                TopoDS_Shape shape = forceLoft ? TopoDS_Shape() : swept(wire);
+                if (shape.IsNull() || !validSolid(shape)) {
+                    shape = lofted(loop);
+                }
+                return shape;
+            };
             TopoDS_Shape result;
             for (const core::Profile& profile : profiles) {
                 const TopoDS_Wire outer = wireOf(profile.outer, frame);
                 if (outer.IsNull()) {
                     return {};
                 }
-                TopoDS_Shape body = swept(outer);
+                TopoDS_Shape body = solidOf(profile.outer, outer);
                 if (body.IsNull()) {
                     return {};
                 }
                 for (const core::Loop& hole : profile.holes) {
                     const TopoDS_Wire wire = wireOf(hole, frame);
-                    const TopoDS_Shape tool = wire.IsNull() ? TopoDS_Shape() : swept(wire);
+                    const TopoDS_Shape tool = wire.IsNull() ? TopoDS_Shape() : solidOf(hole, wire);
                     if (tool.IsNull()) {
                         return {};
                     }
