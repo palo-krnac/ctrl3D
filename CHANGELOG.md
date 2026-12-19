@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Zbernica signálov (Pohyb > Zbernica signálov): všetky signály medzi strojom a PLC zo snímačov, pohonov (CiA 402 / PROFIdrive) a programov robotov, s adresami pre SIMATIC, CODESYS, Modbus TCP, OPC UA a ctrl32 (pridelené automaticky, kontrola kolízií); export do tabuľky premenných TIA Portal (.xlsx), PLCopen XML, ctrl32, plan32 a CSV, import z TIA, PLCopen a CSV. MCP `signal_bus`.
 - Kotúč navíjačky rastie v štúdii pohybu a vo videu s priemerom navíjačky; značky na páse (unášače, spoj) obiehajú okolo bubnov s posuvom prvku. Štúdia pohybu > Kotúče a pásy..., MCP `motion_study` s `rolls` a `belts`.
 - Stavy snímačov počas pohybu: v štúdii pohybu a vo videu každý snímač podľa geometrie v každom snímku (aj snímač na pohyblivom diele), zopnutý zelený, stavy v obraze; MCP `motion_study` so `sensors` vráti kedy sa ktorý zopol a rozopol.
 - Spojenie so skutočným riadením robota (Pohyb > Spojenie s riadením): KUKA RSI, ABB EGM, FANUC Stream Motion, Universal Robots (URScript + real-time port). Zostava sleduje robota; program robota beží na ňom pri zníženej rýchlosti, krok každej osi obmedzený. Vyskúšané proti simulovaným riadeniam.

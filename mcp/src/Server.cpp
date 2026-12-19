@@ -25,6 +25,7 @@
 #include "ctrl3d/core/MotionStudy.h"
 #include "ctrl3d/core/Robot.h"
 #include "ctrl3d/io/RobotFiles.h"
+#include "ctrl3d/io/SignalFiles.h"
 #include "ctrl3d/core/Piping.h"
 #include "ctrl3d/core/Toolbox.h"
 #include "ctrl3d/geom/AssemblyModel.h"
@@ -6373,6 +6374,98 @@ struct Server::Impl {
                 }
                 return json{{"total", report.total}, {"moving", report.moving}, {"waiting", report.waiting}, {"switching", report.switching},
                             {"calling", report.calling}, {"slowest", report.slowest}, {"steps", rows}, {"ok", run.ok}};
+            });
+        add("signal_bus",
+            "The signal bus of the open assembly: every signal between the machine and its PLC - name, type (BOOL, BYTE, WORD, "
+            "INT, UINT, DWORD, DINT, UDINT, REAL), direction as the PLC sees it (input from the machine, output to it), source, "
+            "comment, and an address per target (s7, codesys, modbus, opcua, ctrl32). 'generate' true takes the signals from "
+            "the model (sensors, drives as CiA 402 / PROFIdrive axes, robots' I/O) keeping what was changed by hand; 'assign' "
+            "[targets] gives addresses to those without; 'set' [{name, type, direction, comment, address {target: address}}] "
+            "changes or adds signals; 'remove' [names]; 'import' a file (TIA Portal tag table .xlsx, PLCopen .xml, .csv) "
+            "merged in; 'export' {path, format: tia, plcopen, ctrl32, plan32, csv}. Returns the signals and what is wrong "
+            "(a name twice, two signals at one address).",
+            objectSchema({{"generate", {{"type", "boolean"}}}, {"assign", {{"type", "array"}}}, {"set", {{"type", "array"}}}, {"remove", {{"type", "array"}}},
+                          {"import", {{"type", "string"}}}, {"export", {{"type", "object"}}}}),
+            [this](const json& args) {
+                namespace sg = core::bus;
+                if (document.type() != DocumentType::Assembly) throw ToolError("The open document is not an assembly");
+                sg::Bus bus = io::busOf(document);
+                bool changed = false;
+                if (args.value("generate", false)) {
+                    bus = sg::merge(bus, io::modelSignals(document));
+                    changed = true;
+                }
+                if (args.contains("import")) {
+                    std::string error;
+                    const auto read = io::readBus(args["import"].get<std::string>(), &error);
+                    if (!read) throw ToolError(error);
+                    for (const auto& r : read->list) {
+                        auto it = std::find_if(bus.list.begin(), bus.list.end(), [&](const sg::Signal& x) { return x.name == r.name; });
+                        if (it == bus.list.end()) {
+                            bus.list.push_back(r);
+                        } else {
+                            for (const auto& [t, a] : r.address) it->address[t] = a;
+                            if (!r.comment.empty()) it->comment = r.comment;
+                            it->type = r.type;
+                        }
+                    }
+                    changed = true;
+                }
+                if (args.contains("set")) {
+                    for (const json& j : args["set"]) {
+                        const std::string name = j.at("name").get<std::string>();
+                        auto it = std::find_if(bus.list.begin(), bus.list.end(), [&](const sg::Signal& x) { return x.name == name; });
+                        if (it == bus.list.end()) {
+                            bus.list.push_back({});
+                            it = std::prev(bus.list.end());
+                            it->name = name;
+                            it->source = "by hand";
+                        }
+                        it->type = j.value("type", it->type);
+                        if (!sg::validType(it->type)) throw ToolError(name + ": no type " + it->type);
+                        it->direction = j.value("direction", it->direction);
+                        if (it->direction != "input" && it->direction != "output") throw ToolError(name + ": the direction is input or output");
+                        it->comment = j.value("comment", it->comment);
+                        if (j.contains("address")) {
+                            for (const auto& [t, a] : j["address"].items()) it->address[t] = a.get<std::string>();
+                        }
+                    }
+                    changed = true;
+                }
+                if (args.contains("remove")) {
+                    for (const json& n : args["remove"]) std::erase_if(bus.list, [&](const sg::Signal& x) { return x.name == n.get<std::string>(); });
+                    changed = true;
+                }
+                if (args.contains("assign")) {
+                    for (const json& t : args["assign"]) {
+                        const std::string target = t.get<std::string>();
+                        if (std::find(sg::targets().begin(), sg::targets().end(), target) == sg::targets().end()) throw ToolError("No target " + target);
+                        sg::assignAddresses(bus, target);
+                    }
+                    changed = true;
+                }
+                if (changed) {
+                    auto properties = document.properties();
+                    properties[sg::kBusProperty] = sg::busText(bus);
+                    history.execute(document, std::make_unique<core::SetRouteCommand>(document.components(), document.mates(), properties, "Signal bus"));
+                }
+                json out{{"problems", sg::check(bus)}};
+                if (args.contains("export")) {
+                    std::string error;
+                    const std::string path = args["export"].at("path").get<std::string>();
+                    if (!io::writeBus(bus, path, args["export"].value("format", std::string()), &error)) throw ToolError(error);
+                    out["written"] = path;
+                }
+                json list = json::array();
+                for (const auto& s : bus.list) {
+                    json a = json::object();
+                    for (const auto& [t, v] : s.address) a[t] = v;
+                    list.push_back({{"name", s.name}, {"type", s.type}, {"direction", s.direction}, {"source", s.source}, {"comment", s.comment}, {"address", a},
+                                    {"kept", s.kept}});
+                }
+                out["signals"] = list;
+                out["count"] = list.size();
+                return out;
             });
         add("tool_mechanism",
             "Sets, lists or removes a tool's mechanism - a gripper's fingers, a slide or a cylinder on the tool: 'name'; "
