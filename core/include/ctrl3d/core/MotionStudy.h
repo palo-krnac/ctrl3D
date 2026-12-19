@@ -55,6 +55,7 @@ struct Study {
     std::string name = "Study";
     std::string drive;    // a drive train kept in the assembly; empty: through the poses
     std::string program;  // a robot program kept in the assembly (it moves the robot); empty: none
+    std::string gcode;    // a G-code job kept in the assembly (it moves the machine's axes); empty: none
     motion::MoveProfile profile;
     std::vector<Binding> bindings;
     std::vector<Roll> rolls;
@@ -77,6 +78,7 @@ struct Frame {
     // The drive's values then (none through poses): its moving element's position and speed, the
     // motor's speed, torque and power, a winder's diameter and tension.
     double position = 0.0, speed = 0.0, motorSpeed = 0.0, motorTorque = 0.0, motorPower = 0.0, diameter = 0.0, tension = 0.0;
+    int line = 0;  // a G-code program's line being executed then (0: none)
 };
 struct Timeline {
     double duration = 0.0;

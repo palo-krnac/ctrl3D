@@ -44,7 +44,8 @@ Značky: `[ ]` čaká, `[x]` hotové. Každá skupina je jeden PR s testami, pre
 - [ ] PLCSIM Advanced
 
 ## 7. G-kód (R8)
-- [ ] Interpreter, plánovač, dráha, krokovanie
+- [x] Interpreter (LinuxCNC/ISO, Fanuc, Marlin), plánovač (rýchlosť, zrýchlenie, ryv, rohy, výhľad dopredu), dráha nástroja, krokovanie po riadkoch, prekročenie zdvihu, sily osí
+- [ ] Úber materiálu
 
 ## 8. Roboty (R9) - pred PLC
 - [x] Knižnica robotov z ROS-Industrial (KUKA, ABB, FANUC; kinematika, limity, rýchlosti, meshe, pasívne kĺby)

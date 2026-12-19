@@ -297,6 +297,7 @@ std::string studyText(const Study& s) {
         << num(p.accel) << "|" << num(p.ramp) << "|" << num(p.jerk) << "|" << num(p.dwell) << "|" << (p.back ? 1 : 0) << "|" << p.cycles << "|"
         << num(p.run) << "\nfps|" << num(s.fps) << "\n";
     if (!s.program.empty()) out << "program|" << s.program << "\n";
+    if (!s.gcode.empty()) out << "gcode|" << s.gcode << "\n";
     for (const Binding& b : s.bindings) {
         out << "bind|" << b.joint << "|" << b.element << "|" << b.quantity << "|" << num(b.scale) << "|" << num(b.offset) << "\n";
     }
@@ -325,6 +326,7 @@ std::optional<Study> studyFromText(const std::string& text) {
         else if (f[0] == "drive" && f.size() >= 2) s.drive = f[1];
         else if (f[0] == "fps") s.fps = d(1);
         else if (f[0] == "program" && f.size() >= 2) s.program = f[1];
+        else if (f[0] == "gcode" && f.size() >= 2) s.gcode = f[1];
         else if (f[0] == "profile" && f.size() >= 11) {
             motion::MoveProfile& p = s.profile;
             p.element = f[1];
