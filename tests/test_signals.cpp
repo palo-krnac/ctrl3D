@@ -1,0 +1,87 @@
+// The signal bus.
+
+#include <catch2/catch_test_macros.hpp>
+
+#include "ctrl3d/core/Signals.h"
+
+using namespace ctrl3d::core::bus;
+
+namespace {
+Signal sig(const std::string& name, const std::string& type, const std::string& dir) {
+    Signal s;
+    s.name = name, s.type = type, s.direction = dir;
+    return s;
+}
+}  // namespace
+
+TEST_CASE("signal bus: addresses given in each target, bits packed, words aligned, outputs apart") {
+    Bus bus;
+    for (int k = 0; k < 10; ++k) bus.list.push_back(sig("B" + std::to_string(k), "BOOL", "input"));
+    bus.list.push_back(sig("M1_StatusWord", "WORD", "input"));
+    bus.list.push_back(sig("M1_ActualPosition", "DINT", "input"));
+    bus.list.push_back(sig("M1_ControlWord", "WORD", "output"));
+    bus.list.push_back(sig("Lamp", "BOOL", "output"));
+    for (const auto& t : targets()) assignAddresses(bus, t);
+    CHECK(bus.list[0].address["s7"] == "%I0.0");
+    CHECK(bus.list[7].address["s7"] == "%I0.7");
+    CHECK(bus.list[8].address["s7"] == "%I1.0");
+    CHECK(bus.list[8].address["codesys"] == "%IX1.0");
+    CHECK(bus.list[10].address["s7"] == "%IW2");  // after the bits' bytes, on an even byte
+    CHECK(bus.list[11].address["s7"] == "%ID4");
+    CHECK(bus.list[11].address["codesys"] == "%ID4");
+    CHECK(bus.list[12].address["s7"] == "%QW2");  // the bits first, from byte 0
+    CHECK(bus.list[13].address["s7"] == "%Q0.0");
+    CHECK(bus.list[0].address["modbus"] == "10001");
+    CHECK(bus.list[11].address["modbus"] == "30002");  // the status word took 30001
+    CHECK(bus.list[12].address["modbus"] == "40001");
+    CHECK(bus.list[13].address["modbus"] == "00001");
+    CHECK(bus.list[0].address["opcua"] == "ns=2;s=ctrl3D.B0");
+    CHECK(check(bus).empty());
+    // A hand-made clash is found.
+    bus.list[1].address["s7"] = "%I0.0";
+    bus.list[11].address["codesys"] = "%ID2";  // over the status word
+    const auto problems = check(bus);
+    REQUIRE(problems.size() == 2);
+    CHECK(problems[0].find("B1 and B0") != std::string::npos);
+}
+
+TEST_CASE("signal bus: merged with a fresh model, kept as text, through PLCopen XML, TIA rows and CSV") {
+    Bus kept;
+    kept.list = {sig("B1_home", "BOOL", "input"), sig("Old", "BOOL", "input"), sig("Gone", "BOOL", "input")};
+    kept.list[0].address["s7"] = "%I4.2";
+    kept.list[0].comment = "home, by hand";
+    kept.list[1].address["s7"] = "%I9.0";
+    const Bus merged = merge(kept, {sig("B1_home", "BOOL", "input"), sig("B2_limit_plus", "BOOL", "input")});
+    REQUIRE(merged.list.size() == 3);  // Gone had nothing of its own
+    CHECK(merged.list[0].address.at("s7") == "%I4.2");
+    CHECK(merged.list[0].comment == "home, by hand");
+    CHECK(merged.list[2].name == "Old");
+    CHECK(merged.list[2].kept);
+    Bus bus = merged;
+    assignAddresses(bus, "codesys");
+    assignAddresses(bus, "s7");
+    const auto back = busFromText(busText(bus));
+    REQUIRE(back);
+    CHECK(back->list.size() == 3);
+    CHECK(back->list[2].kept);
+    CHECK(back->list[1].address.at("codesys") == bus.list[1].address.at("codesys"));
+    const std::string xml = plcopenXml(bus);
+    CHECK(xml.find("<variable name=\"B1_home\" address=\"%IX0.0\">") != std::string::npos);
+    const auto fromXml = fromPlcopenXml(xml);
+    REQUIRE(fromXml);
+    REQUIRE(fromXml->list.size() == 3);
+    CHECK(fromXml->list[0].type == "BOOL");
+    CHECK(fromXml->list[0].comment == "home, by hand");
+    const auto rows = tiaRows(bus);
+    CHECK(rows[0][3] == "Logical Address");
+    CHECK(rows[1][2] == "Bool");
+    const auto fromTia = fromTiaRows(rows);
+    REQUIRE(fromTia);
+    CHECK(fromTia->list[0].address.at("s7") == "%I4.2");
+    const auto fromCsvText = fromCsv(busCsv(bus));
+    REQUIRE(fromCsvText);
+    CHECK(fromCsvText->list[1].address.at("s7") == bus.list[1].address.at("s7"));
+    CHECK(ctrl32Json(bus).find("\"format\": \"ctrl32-io\"") != std::string::npos);
+    CHECK(plan32Json(bus).find("\"s7\": \"%I4.2\"") != std::string::npos);
+    CHECK_FALSE(fromTiaRows({{"Foo", "Bar"}}));
+}
