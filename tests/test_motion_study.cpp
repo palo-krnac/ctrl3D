@@ -128,3 +128,104 @@ TEST_CASE("pictures of a moved assembly and a sequence of them") {
     std::error_code cleanup;
     std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
+
+TEST_CASE("a belt's loop: its length, points round it, where a point is on it; marks carried round, a roll growing") {
+    study::Belt belt;
+    belt.a = {0, 0, 0};
+    belt.b = {1000, 0, 0};
+    belt.normal = {0, 0, 1};
+    belt.radius = 50;
+    const double pi = 3.14159265358979323846;
+    CHECK(study::beltLength(belt) == Approx(2000 + 100 * pi));
+    double turn = 0;
+    auto p = study::beltPoint(belt, 0, &turn);
+    CHECK(p[0] == Approx(0).margin(1e-9));
+    CHECK(p[1] == Approx(50));  // the top: the side the normal x direction turns to
+    CHECK(turn == 0.0);
+    p = study::beltPoint(belt, 1000 + 50 * pi / 2, &turn);  // the outer end of pulley b
+    CHECK(p[0] == Approx(1050));
+    CHECK(p[1] == Approx(0).margin(1e-9));
+    CHECK(turn == Approx(pi / 2));
+    p = study::beltPoint(belt, 1500 + 50 * pi, &turn);  // halfway back along the bottom
+    CHECK(p[0] == Approx(500));
+    CHECK(p[1] == Approx(-50));
+    CHECK(turn == Approx(pi));
+    CHECK(study::beltPlace(belt, {300, 60, 0}) == Approx(300).margin(0.5));
+    CHECK(study::beltPlace(belt, {700, -55, 5}) == Approx(1000 + 50 * pi + 300).margin(0.5));
+    // A screw axis moving a carriage 100 mm: a mark at 300 on the top goes to 400; one near b goes round it.
+    study::Study s;
+    s.profile.element = "-R1";
+    s.profile.distance = 100;
+    s.profile.speed = 0.1;
+    s.profile.accel = 1;
+    s.profile.back = false;
+    belt.element = "-R1";
+    belt.marks = {{10, 300.0}, {11, 980.0}};
+    s.belts.push_back(belt);
+    study::Roll roll;
+    roll.component = 12;
+    roll.point = {0, 500, 0};
+    roll.direction = {0, 0, 1};
+    roll.diameter = 100;
+    s.rolls.push_back(roll);
+    const auto line = study::timeline(s, screwAxis());
+    REQUIRE(line.problems.empty());
+    const auto& last = line.frames.back();
+    std::vector<Component> parts(3);
+    parts[0].id = 10, parts[0].placement = Transform::translation(300, 50, 0);
+    parts[1].id = 11, parts[1].placement = Transform::translation(980, 50, 0);
+    parts[2].id = 12;
+    const auto now = study::componentsAt(parts, {}, last);
+    CHECK(now[0].placement.m[3] == Approx(400).margin(0.5));
+    CHECK(now[0].placement.m[7] == Approx(50).margin(1e-6));
+    // 980 + 100: 80 mm round pulley b - turned 80/50 radians, out past x 1000.
+    const double phi = 80.0 / 50.0;
+    CHECK(now[1].placement.m[3] == Approx(1000 + 50 * std::sin(phi)).margin(0.5));
+    CHECK(now[1].placement.m[7] == Approx(50 * std::cos(phi)).margin(0.5));
+    CHECK(std::atan2(now[1].placement.m[4], now[1].placement.m[0]) == Approx(-phi).margin(0.02));
+    // No winder in this drive: the roll stays.
+    CHECK(now[2].placement == Transform{});
+    // Kept and read back.
+    const auto back = study::studyFromText(study::studyText(s));
+    REQUIRE(back);
+    REQUIRE(back->belts.size() == 1);
+    CHECK(back->belts[0].marks.size() == 2);
+    CHECK(back->belts[0].marks[1].second == Approx(980));
+    REQUIRE(back->rolls.size() == 1);
+    CHECK(back->rolls[0].diameter == 100);
+}
+
+TEST_CASE("a winder's roll grows in the picture with its diameter") {
+    motion::Model m;
+    m.name = "W";
+    motion::Element motor, gear, winder;
+    motor.tag = "-M1", motor.type = motion::ElementType::Motor, motor.params = {{"n", 1450}, {"P", 4}, {"nN", 1450}, {"J", 0.012}};
+    gear.tag = "-G1", gear.type = motion::ElementType::Gearbox, gear.from = "-M1", gear.params = {{"i", 10}, {"eta", 0.95}, {"T2N", 300}};
+    winder.tag = "-W1", winder.type = motion::ElementType::Winder, winder.from = "-G1", winder.kind = "winding";
+    winder.params = {{"D", 400}, {"T", 300}, {"D0", 150}, {"Dmax", 800}, {"taper", 0.3}, {"h", 0.1}};
+    m.elements = {motor, gear, winder};
+    study::Study s;
+    s.profile.speed = 2.0, s.profile.ramp = 5.0, s.profile.accel = 0.0, s.profile.run = 60.0, s.profile.back = false;
+    study::Roll roll;
+    roll.component = 5;
+    roll.point = {100, 200, 0};
+    roll.direction = {0, 0, 1};
+    roll.diameter = 400;
+    s.rolls.push_back(roll);
+    s.fps = 10;
+    const auto line = study::timeline(s, m);
+    REQUIRE(line.problems.empty());
+    std::vector<Component> parts(1);
+    parts[0].id = 5;
+    // A point on the roll as drawn, 200 mm off its axis: it goes out to the roll's radius now.
+    const auto at = [&](const study::Frame& f) {
+        const auto now = study::componentsAt(parts, {}, f);
+        return now[0].placement.apply({300, 200, 7});
+    };
+    const auto first = at(line.frames.front()), last = at(line.frames.back());
+    CHECK(first[0] - 100 == Approx(line.frames.front().diameter / 2).epsilon(1e-6));
+    CHECK(last[0] - 100 == Approx(line.frames.back().diameter / 2).epsilon(1e-6));
+    INFO(line.frames.front().diameter << " " << line.frames[1].diameter << " " << line.frames.back().diameter);
+    CHECK(last[0] > first[0] + 5);
+    CHECK(last[2] == Approx(7));  // along the axis it stays
+}

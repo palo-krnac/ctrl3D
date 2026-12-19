@@ -3099,5 +3099,19 @@
  "Universal Robots (URScript, TCP)": "Universal Robots (URScript, TCP)",
  "Waiting for the robot...": "In attesa del robot...",
  "Sensors: %1": "Sensori: %1",
- "The sensors at this moment, from the geometry: green on, grey off": "I sensori in questo momento, dalla geometria: verde attivo, grigio spento"
+ "The sensors at this moment, from the geometry: green on, grey off": "I sensori in questo momento, dalla geometria: verde attivo, grigio spento",
+ "A winder's roll growing with its diameter, a belt's marks (cleats, a seam) carried round its pulleys": "Il rotolo di un avvolgitore che cresce col suo diametro, i segni di un nastro (tacchetti, giunzione) portati attorno ai tamburi",
+ "Add Belt": "Aggiungi nastro",
+ "Add Roll": "Aggiungi rotolo",
+ "Axis direction": "Direzione dell'asse",
+ "Axis point": "Punto dell'asse",
+ "Axis": "Asse",
+ "Belts: the element whose travel runs it, its pulleys' centres, the loop's axis, the pulleys' radius and the marks on it (components, by name, comma between).": "Nastri: l'elemento la cui corsa li muove, i centri dei tamburi, l'asse dell'anello, il raggio dei tamburi e i segni (componenti per nome, separati da virgole).",
+ "Diameter drawn": "Diametro disegnato",
+ "Marks": "Segni",
+ "Pulley A": "Tamburo A",
+ "Pulley B": "Tamburo B",
+ "Rolls && Belts...": "Rotoli && nastri...",
+ "Rolls and Belts": "Rotoli e nastri",
+ "Rolls: the component as drawn, its axis (a point and a direction, in the assembly) and the diameter it is drawn with; it grows with the drive's winder.": "Rotoli: il componente come disegnato, il suo asse (un punto e una direzione nell'assieme) e il diametro disegnato; cresce con l'avvolgitore dell'azionamento."
 }

@@ -30,6 +30,104 @@ std::vector<std::string> split(const std::string& text, char by) {
 
 }  // namespace
 
+namespace {
+using V3 = std::array<double, 3>;
+V3 sub3(const V3& a, const V3& b) { return {a[0] - b[0], a[1] - b[1], a[2] - b[2]}; }
+V3 add3(const V3& a, const V3& b) { return {a[0] + b[0], a[1] + b[1], a[2] + b[2]}; }
+V3 mul3(const V3& a, double k) { return {a[0] * k, a[1] * k, a[2] * k}; }
+double dot3(const V3& a, const V3& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+V3 cross3(const V3& a, const V3& b) { return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]}; }
+V3 unit3(const V3& a) {
+    const double l = std::sqrt(dot3(a, a));
+    return l > 1e-12 ? mul3(a, 1.0 / l) : V3{0, 0, 1};
+}
+// The loop's own directions: u from a to b, v out of the top side, n its axis.
+void beltFrame(const Belt& b, V3& u, V3& v, V3& n, double& straight) {
+    n = unit3(b.normal);
+    V3 ab = sub3(b.b, b.a);
+    ab = sub3(ab, mul3(n, dot3(ab, n)));  // in the loop's plane
+    straight = std::sqrt(dot3(ab, ab));
+    u = unit3(ab);
+    v = cross3(n, u);
+}
+// Turning about an axis through a point by an angle (radians).
+Transform turnAbout(const V3& point, const V3& axis, double angle) {
+    const V3 k = unit3(axis);
+    const double c = std::cos(angle), s = std::sin(angle), t = 1 - c;
+    Transform r;
+    r.m[0] = t * k[0] * k[0] + c, r.m[1] = t * k[0] * k[1] - s * k[2], r.m[2] = t * k[0] * k[2] + s * k[1];
+    r.m[4] = t * k[0] * k[1] + s * k[2], r.m[5] = t * k[1] * k[1] + c, r.m[6] = t * k[1] * k[2] - s * k[0];
+    r.m[8] = t * k[0] * k[2] - s * k[1], r.m[9] = t * k[1] * k[2] + s * k[0], r.m[10] = t * k[2] * k[2] + c;
+    return Transform::translation(point[0], point[1], point[2]) * r * Transform::translation(-point[0], -point[1], -point[2]);
+}
+// Scaling across an axis by k (along it, none).
+Transform scaleAcross(const V3& point, const V3& axis, double k) {
+    const V3 d = unit3(axis);
+    Transform m;
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) m.m[static_cast<std::size_t>(i * 4 + j)] = (i == j ? k : 0.0) + (1.0 - k) * d[static_cast<std::size_t>(i)] * d[static_cast<std::size_t>(j)];
+    }
+    return Transform::translation(point[0], point[1], point[2]) * m * Transform::translation(-point[0], -point[1], -point[2]);
+}
+}  // namespace
+
+double beltLength(const Belt& b) {
+    V3 u, v, n;
+    double straight = 0.0;
+    beltFrame(b, u, v, n, straight);
+    return 2.0 * straight + 2.0 * 3.14159265358979323846 * b.radius;
+}
+
+std::array<double, 3> beltPoint(const Belt& b, double s, double* turn) {
+    V3 u, v, n;
+    double L0 = 0.0;
+    beltFrame(b, u, v, n, L0);
+    const double pi = 3.14159265358979323846, r = b.radius, arc = pi * r;
+    const double total = 2.0 * L0 + 2.0 * arc;
+    s = std::fmod(s, total);
+    if (s < 0) s += total;
+    V3 p;
+    double angle = 0.0;
+    if (s < L0) {  // the top, a to b
+        p = add3(add3(b.a, mul3(u, s)), mul3(v, r));
+        angle = 0.0;
+    } else if (s < L0 + arc) {  // round b
+        const double phi = (s - L0) / std::max(r, 1e-9);
+        p = add3(b.a, add3(mul3(u, L0), add3(mul3(v, r * std::cos(phi)), mul3(u, r * std::sin(phi)))));
+        angle = phi;
+    } else if (s < 2 * L0 + arc) {  // the bottom, b to a
+        p = add3(add3(b.a, mul3(u, L0 - (s - L0 - arc))), mul3(v, -r));
+        angle = pi;
+    } else {  // round a
+        const double psi = (s - 2 * L0 - arc) / std::max(r, 1e-9);
+        p = add3(b.a, add3(mul3(v, -r * std::cos(psi)), mul3(u, -r * std::sin(psi))));
+        angle = pi + psi;
+    }
+    if (turn) *turn = angle;
+    return p;
+}
+
+double beltPlace(const Belt& b, const std::array<double, 3>& point) {
+    const double total = beltLength(b);
+    double best = 0.0, bestD = 1e300;
+    const int n = 2000;
+    for (int i = 0; i < n; ++i) {
+        const double s = total * i / n;
+        const V3 d = sub3(beltPoint(b, s), point);
+        const double dd = dot3(d, d);
+        if (dd < bestD) bestD = dd, best = s;
+    }
+    // Refined round the best.
+    const double step = total / n;
+    for (int i = -50; i <= 50; ++i) {
+        const double s = best + step * i / 50.0;
+        const V3 d = sub3(beltPoint(b, s), point);
+        const double dd = dot3(d, d);
+        if (dd < bestD) bestD = dd, best = s;
+    }
+    return std::fmod(best + total, total);
+}
+
 Timeline timeline(const Study& study, const motion::Model& model) {
     Timeline out;
     const double fps = std::clamp(study.fps, 1.0, 240.0);
@@ -95,6 +193,24 @@ Timeline timeline(const Study& study, const motion::Model& model) {
         frame.diameter = mix(s[j].diameter, s[k].diameter);
         frame.tension = mix(s[j].tension, s[k].tension);
         for (const Binding& b : study.bindings) frame.values.push_back({b.joint, b.offset + b.scale * mix(quantity(b, j), quantity(b, k))});
+        // A growing roll, scaled across its axis to the winder's diameter.
+        for (const Roll& r : study.rolls) {
+            if (frame.diameter > 0.0 && r.diameter > 0.0) frame.moved.push_back({r.component, scaleAcross(r.point, r.direction, frame.diameter / r.diameter)});
+        }
+        // A running belt's marks, carried round its loop.
+        for (const Belt& belt : study.belts) {
+            Binding along;
+            along.element = belt.element;
+            const double ds = belt.scale * mix(quantity(along, j), quantity(along, k));
+            const V3 axis = mul3(unit3(belt.normal), -1.0);
+            for (const auto& [mark, s0] : belt.marks) {
+                double t0 = 0.0, t1 = 0.0;
+                const V3 p0 = beltPoint(belt, s0, &t0), p1 = beltPoint(belt, s0 + ds, &t1);
+                // Turned at its place as drawn, then moved to where it is now.
+                const Transform turned = turnAbout(p0, axis, t1 - t0);
+                frame.moved.push_back({mark, Transform::translation(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]) * turned});
+            }
+        }
         out.frames.push_back(std::move(frame));
     }
     return out;
@@ -148,6 +264,11 @@ std::vector<Component> componentsAt(const std::vector<Component>& components, co
             if (x.id == c.part) x.placement = placed;
         }
     }
+    for (const auto& [id, move] : frame.moved) {
+        for (auto& x : out) {
+            if (x.id == id) x.placement = move * x.placement;
+        }
+    }
     for (ComponentId id : frame.hidden) {
         for (auto& x : out) {
             if (x.id == id) x.hidden = true;
@@ -179,6 +300,16 @@ std::string studyText(const Study& s) {
     for (const Binding& b : s.bindings) {
         out << "bind|" << b.joint << "|" << b.element << "|" << b.quantity << "|" << num(b.scale) << "|" << num(b.offset) << "\n";
     }
+    for (const Roll& r : s.rolls) {
+        out << "roll|" << r.component << "|" << num(r.point[0]) << " " << num(r.point[1]) << " " << num(r.point[2]) << "|" << num(r.direction[0]) << " "
+            << num(r.direction[1]) << " " << num(r.direction[2]) << "|" << num(r.diameter) << "\n";
+    }
+    for (const Belt& b : s.belts) {
+        out << "belt|" << b.element << "|" << num(b.a[0]) << " " << num(b.a[1]) << " " << num(b.a[2]) << "|" << num(b.b[0]) << " " << num(b.b[1]) << " "
+            << num(b.b[2]) << "|" << num(b.normal[0]) << " " << num(b.normal[1]) << " " << num(b.normal[2]) << "|" << num(b.radius) << "|" << num(b.scale) << "|";
+        for (std::size_t i = 0; i < b.marks.size(); ++i) out << (i ? " " : "") << b.marks[i].first << ":" << num(b.marks[i].second);
+        out << "\n";
+    }
     return out.str();
 }
 
@@ -209,6 +340,30 @@ std::optional<Study> studyFromText(const std::string& text) {
             b.scale = d(4);
             b.offset = d(5);
             s.bindings.push_back(b);
+        } else if (f[0] == "roll" && f.size() >= 5) {
+            Roll r;
+            r.component = static_cast<ComponentId>(std::strtoull(f[1].c_str(), nullptr, 10));
+            std::istringstream p(f[2]), dd(f[3]);
+            p >> r.point[0] >> r.point[1] >> r.point[2];
+            dd >> r.direction[0] >> r.direction[1] >> r.direction[2];
+            r.diameter = d(4);
+            s.rolls.push_back(r);
+        } else if (f[0] == "belt" && f.size() >= 8) {
+            Belt b;
+            b.element = f[1];
+            std::istringstream pa(f[2]), pb(f[3]), pn(f[4]);
+            pa >> b.a[0] >> b.a[1] >> b.a[2];
+            pb >> b.b[0] >> b.b[1] >> b.b[2];
+            pn >> b.normal[0] >> b.normal[1] >> b.normal[2];
+            b.radius = d(5);
+            b.scale = d(6);
+            std::istringstream marks(f[7]);
+            for (std::string m; marks >> m;) {
+                const auto colon = m.find(':');
+                if (colon == std::string::npos) continue;
+                b.marks.push_back({static_cast<ComponentId>(std::strtoull(m.substr(0, colon).c_str(), nullptr, 10)), std::atof(m.c_str() + colon + 1)});
+            }
+            s.belts.push_back(b);
         }
     }
     if (!named) return std::nullopt;
