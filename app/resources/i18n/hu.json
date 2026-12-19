@@ -3097,5 +3097,7 @@
  "The program does not run through: %1": "A program nem fut végig: %1",
  "The program run at this share of its speed": "A program ekkora arányú sebességgel fut",
  "Universal Robots (URScript, TCP)": "Universal Robots (URScript, TCP)",
- "Waiting for the robot...": "Várakozás a robotra..."
+ "Waiting for the robot...": "Várakozás a robotra...",
+ "Sensors: %1": "Érzékelők: %1",
+ "The sensors at this moment, from the geometry: green on, grey off": "Az érzékelők ebben a pillanatban a geometria szerint: zöld be, szürke ki"
 }

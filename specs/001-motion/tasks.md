@@ -22,7 +22,7 @@ Značky: `[ ]` čaká, `[x]` hotové. Každá skupina je jeden PR s testami, pre
 ## 3. Snímače (R5)
 - [x] Diely a detekčné zóny, dorazy a referenčný bod na osi
 - [x] Spínanie z geometrie zostavy (lúč z čela snímača, materiál cieľa), signály PLC
-- [ ] Stavy snímačov počas animácie - s krokom 5
+- [x] Stavy snímačov počas animácie
 
 ## 4. Dimenzovanie a simulácia v čase (R4.2-R4.4)
 - [x] Pohybové profily, J/i², špičkový a RMS moment, kontroly
@@ -33,7 +33,7 @@ Značky: `[ ]` čaká, `[x]` hotové. Každá skupina je jeden PR s testami, pre
 ## 5. Animácia a video (R7)
 - [x] Časová os, väzba osí na komponenty, kolízie v pohybe
 - [x] Export MP4 / AVI / PNG
-- [ ] Rastúci kotúč navíjačky a bežiaci pás v obraze; stavy snímačov počas pohybu
+- [ ] Rastúci kotúč navíjačky a bežiaci pás v obraze (stavy snímačov počas pohybu hotové)
 
 ## 6. PLC (R6)
 - [ ] Zbernica signálov, tabuľka, import a export
