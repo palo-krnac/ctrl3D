@@ -24,10 +24,12 @@
 #include <QStackedWidget>
 #include <QStandardPaths>
 #include <QStatusBar>
+#include <QTabWidget>
 #include <QTextBrowser>
 #include <QVBoxLayout>
 
 #include <cmath>
+#include <initializer_list>
 
 #include "ctrl3d/core/Gear.h"
 #include "ctrl3d/io/DocumentFile.h"
@@ -37,12 +39,16 @@ namespace gr = ctrl3d::core::gear;
 
 namespace {
 
-// The gears as they mesh, seen along their axes: each outline filled, the first one darker.
+// The gears as they mesh, seen along their axes: each outline filled, the first one darker; with
+// one gear, beside it its section through the axis as a drawing shows it (hatched, the axis and the
+// reference circle dash-dotted).
 class GearPreview : public QWidget {
 public:
     explicit GearPreview(QWidget* parent) : QWidget(parent) { setMinimumSize(420, 420); }
-    void show(std::vector<gr::Placed> gears) {
+    void show(std::vector<gr::Placed> gears, const gr::Spec* single = nullptr) {
         m_paths.clear();
+        m_section = QPainterPath();
+        m_axis = {};
         for (const gr::Placed& g : gears) {
             QPainterPath path;
             path.setFillRule(Qt::OddEvenFill);
@@ -60,7 +66,17 @@ public:
             };
             add(p.outer);
             for (const auto& hole : p.holes) add(hole);
+            // The web's lightening holes.
+            const gr::Body b = gr::body(g.gear);
+            for (int i = 0; i < b.webHoles; ++i) {
+                const double a = M_PI / 2.0 + 2.0 * M_PI * (i + 0.5) / b.webHoles;
+                const auto m = g.placement.apply({b.webHoleCircle / 2.0 * std::cos(a), b.webHoleCircle / 2.0 * std::sin(a), 0.0});
+                path.addEllipse(QPointF(m[0], -m[1]), b.webHoleDiameter / 2.0, b.webHoleDiameter / 2.0);
+            }
             m_paths.push_back(path);
+        }
+        if (single != nullptr && single->kind == gr::Kind::External && gr::problem(*single).empty()) {
+            sectionOf(*single);
         }
         update();
     }
@@ -73,10 +89,18 @@ protected:
         if (m_paths.empty()) return;
         QRectF box;
         for (const auto& p : m_paths) box = box.united(p.boundingRect());
-        const double scale = 0.92 * std::min(width() / box.width(), height() / box.height());
+        const bool section = !m_section.isEmpty();
+        QRectF all = box;
+        const double gap = 0.25 * box.height();
+        QRectF sectionBox;
+        if (section) {
+            sectionBox = m_section.boundingRect();
+            all = box.united(sectionBox.translated(box.right() + gap - sectionBox.left(), 0.0));
+        }
+        const double scale = 0.92 * std::min(width() / all.width(), height() / all.height());
         painter.translate(width() / 2.0, height() / 2.0);
         painter.scale(scale, scale);
-        painter.translate(-box.center());
+        painter.translate(-all.center());
         QPen pen(QColor(20, 20, 20));
         pen.setCosmetic(true);
         pen.setWidthF(1.2);
@@ -85,10 +109,84 @@ protected:
             painter.setBrush(i == 0 ? QColor(160, 165, 172) : QColor(214, 217, 221));
             painter.drawPath(m_paths[i]);
         }
+        if (!section) return;
+        painter.translate(box.right() + gap - sectionBox.left(), 0.0);
+        QBrush hatch(QColor(60, 60, 60), Qt::BDiagPattern);
+        hatch.setTransform(QTransform::fromScale(1.0 / scale, 1.0 / scale));
+        painter.setBrush(Qt::white);
+        painter.drawPath(m_section);
+        painter.setBrush(hatch);
+        painter.drawPath(m_section);
+        QPen thin(QColor(40, 40, 40));
+        thin.setCosmetic(true);
+        thin.setWidthF(0.8);
+        thin.setStyle(Qt::DashDotLine);
+        painter.setPen(thin);
+        painter.setBrush(Qt::NoBrush);
+        for (const QLineF& line : m_axis) painter.drawLine(line);
     }
 
 private:
+    // The section through the axis, the gear's axis horizontal: both halves of the half section.
+    void sectionOf(const gr::Spec& g) {
+        const gr::Body b = gr::body(g);
+        const gr::Geometry geo = gr::geometry(g);
+        const double ra = geo.tip / 2.0, rh = b.hubDiameter / 2.0;
+        const double low = b.from - b.backHub, high = b.to + b.frontHub;
+        double inner = 0.0;
+        const ctrl3d::core::Loop hole = gr::shaftLoop(g);
+        if (hole.isCircle) inner = hole.radius;
+        for (const auto& q : hole.points) inner = inner > 0.0 ? std::min(inner, std::hypot(q.x, q.y)) : std::hypot(q.x, q.y);
+        const double ct = g.toothChamfer, cb = inner > 0.0 ? g.boreChamfer : 0.0, ch = g.hubChamfer;
+        const double recess = g.web ? (g.width - b.webThickness) / 2.0 : 0.0;
+        QPolygonF half;  // (height, radius): the axis horizontal
+        const auto put = [&](double r, double z) { half << QPointF(z, -r); };
+        put(inner + cb, low);
+        if (b.backHub > 0.0) {
+            put(rh - ch, low);
+            put(rh, low + ch);
+            put(rh, b.from);
+        }
+        if (g.web) {
+            put(b.webInner / 2.0, b.from);
+            put(b.webInner / 2.0, b.from + recess);
+            put(b.webOuter / 2.0, b.from + recess);
+            put(b.webOuter / 2.0, b.from);
+        }
+        put(ra - ct, b.from);
+        put(ra, b.from + ct);
+        put(ra, b.to - ct);
+        put(ra - ct, b.to);
+        if (g.web) {
+            put(b.webOuter / 2.0, b.to);
+            put(b.webOuter / 2.0, b.to - recess);
+            put(b.webInner / 2.0, b.to - recess);
+            put(b.webInner / 2.0, b.to);
+        }
+        if (b.frontHub > 0.0) {
+            put(rh, b.to);
+            put(rh, high - ch);
+            put(rh - ch, high);
+        }
+        put(inner + cb, high);
+        put(inner, high - cb);
+        put(inner, low + cb);
+        m_section.addPolygon(half);
+        m_section.closeSubpath();
+        QPolygonF other;
+        for (const QPointF& p : half) other << QPointF(p.x(), -p.y());
+        m_section.addPolygon(other);
+        m_section.closeSubpath();
+        // The axis, and the reference circle's line on both sides.
+        const double rp = geo.reference / 2.0;
+        m_axis.push_back(QLineF(low - 3.0, 0.0, high + 3.0, 0.0));
+        m_axis.push_back(QLineF(b.from - 2.0, -rp, b.to + 2.0, -rp));
+        m_axis.push_back(QLineF(b.from - 2.0, rp, b.to + 2.0, rp));
+    }
+
     std::vector<QPainterPath> m_paths;
+    QPainterPath m_section;
+    std::vector<QLineF> m_axis;
 };
 
 // The fields of one gear.
@@ -106,6 +204,27 @@ struct GearFields {
     QDoubleSpinBox* addendum = nullptr;
     QDoubleSpinBox* dedendum = nullptr;
     QDoubleSpinBox* rootRadius = nullptr;
+    // The body.
+    QComboBox* direction = nullptr;
+    QComboBox* shaft = nullptr;
+    QDoubleSpinBox* flat = nullptr;
+    QComboBox* series = nullptr;
+    QDoubleSpinBox* splineModule = nullptr;
+    QComboBox* hub = nullptr;
+    QDoubleSpinBox* hubDiameter = nullptr;
+    QDoubleSpinBox* hubLength = nullptr;
+    QComboBox* setScrew = nullptr;
+    QDoubleSpinBox* setScrewAngle = nullptr;
+    QDoubleSpinBox* toothChamfer = nullptr;
+    QDoubleSpinBox* boreChamfer = nullptr;
+    QDoubleSpinBox* hubChamfer = nullptr;
+    QCheckBox* web = nullptr;
+    QDoubleSpinBox* webThickness = nullptr;
+    QDoubleSpinBox* rimThickness = nullptr;
+    QSpinBox* webHoles = nullptr;
+    QDoubleSpinBox* webHoleDiameter = nullptr;
+    QSpinBox* rackHoles = nullptr;
+    QComboBox* rackScrew = nullptr;
 
     gr::Spec spec() const {
         gr::Spec g;
@@ -122,7 +241,55 @@ struct GearFields {
         g.addendum = addendum->value();
         g.dedendum = dedendum->value();
         g.rootRadius = rootRadius->value();
+        static const double screws[] = {0, 3, 4, 5, 6, 8, 10, 12, 16};
+        g.direction = static_cast<gr::Direction>(direction->currentIndex());
+        g.shaft = static_cast<gr::Shaft>(shaft->currentIndex());
+        g.flat = flat->value();
+        g.splineSeries = series->currentIndex();
+        g.splineModule = splineModule->value();
+        g.hub = static_cast<gr::Hub>(hub->currentIndex());
+        g.hubDiameter = hubDiameter->value();
+        g.hubLength = hubLength->value();
+        g.setScrew = screws[std::max(0, setScrew->currentIndex())];
+        g.setScrewAngle = setScrewAngle->value();
+        g.toothChamfer = toothChamfer->value();
+        g.boreChamfer = boreChamfer->value();
+        g.hubChamfer = hubChamfer->value();
+        g.web = web->isChecked();
+        g.webThickness = webThickness->value();
+        g.rimThickness = rimThickness->value();
+        g.webHoles = webHoles->value();
+        g.webHoleDiameter = webHoleDiameter->value();
+        g.rackHoles = rackHoles->value();
+        g.rackScrew = screws[std::max(0, rackScrew->currentIndex())];
         return g;
+    }
+    // Which of the body's fields mean something for this kind and shaft.
+    void enable() const {
+        const int k = kind->currentIndex();
+        const bool external = k == 0, rack = k == 2;
+        for (QWidget* w : std::initializer_list<QWidget*>{shaft, hub, hubDiameter, hubLength, setScrew, setScrewAngle,
+                                                          toothChamfer, boreChamfer, hubChamfer, web, webThickness,
+                                                          rimThickness, webHoles, webHoleDiameter, bore}) {
+            w->setEnabled(external);
+        }
+        direction->setEnabled(external || rack);
+        rackHoles->setEnabled(rack);
+        rackScrew->setEnabled(rack);
+        const auto s = static_cast<gr::Shaft>(shaft->currentIndex());
+        flat->setEnabled(external && (s == gr::Shaft::DFlat || s == gr::Shaft::DoubleD));
+        series->setEnabled(external && s == gr::Shaft::SplineIso14);
+        splineModule->setEnabled(external && s == gr::Shaft::SplineDin5480);
+        const bool hubbed = external && hub->currentIndex() != 0;
+        hubDiameter->setEnabled(hubbed);
+        hubLength->setEnabled(hubbed);
+        hubChamfer->setEnabled(hubbed);
+        const bool webbed = external && web->isChecked();
+        webThickness->setEnabled(webbed);
+        rimThickness->setEnabled(webbed);
+        webHoles->setEnabled(webbed);
+        webHoleDiameter->setEnabled(webbed && webHoles->value() > 0);
+        setScrewAngle->setEnabled(external && setScrew->currentIndex() > 0);
     }
 };
 
@@ -139,6 +306,22 @@ QString fixed(double v, int digits = 3) { return QString::number(v, 'f', digits)
 
 }  // namespace
 
+QStringList MainWindow::gearDirections() {
+    return {tr("From the plane"), tr("Back from the plane"), tr("Both sides of the plane")};
+}
+
+QStringList MainWindow::gearShafts() {
+    return {tr("Round bore"), tr("Keyway (DIN 6885)"), tr("Two keyways"), tr("D flat"), tr("Double D"), tr("Square"),
+            tr("Hexagon"), tr("Straight spline (ISO 14)"), tr("Involute spline (DIN 5480)")};
+}
+
+QStringList MainWindow::gearHubs() { return {tr("None"), tr("On the front"), tr("On the back"), tr("On both sides")}; }
+
+QStringList MainWindow::gearScrews(bool setScrew) {
+    return {setScrew ? tr("None") : tr("By the module"), QStringLiteral("M3"), QStringLiteral("M4"), QStringLiteral("M5"),
+            QStringLiteral("M6"), QStringLiteral("M8"), QStringLiteral("M10"), QStringLiteral("M12"), QStringLiteral("M16")};
+}
+
 void MainWindow::gearDesigner(const QString& mode) {
     QDialog dialog(this);
     dialog.setWindowTitle(tr("Gear Designer"));
@@ -152,7 +335,7 @@ void MainWindow::gearDesigner(const QString& mode) {
 
     const auto gearBox = [&](const QString& title, int teeth, int kind, bool kinds) {
         auto* box = new QGroupBox(title, &dialog);
-        auto* form = new QFormLayout(box);
+        auto* form = new QFormLayout;
         GearFields f;
         f.kind = new QComboBox(box);
         f.kind->addItems({tr("External"), tr("Internal (ring)"), tr("Rack")});
@@ -177,8 +360,6 @@ void MainWindow::gearDesigner(const QString& mode) {
         f.thinning = spin(box, -1.0, 5.0, 0.0, 3, tr(" mm"));
         f.thinning->setToolTip(tr("How much thinner each tooth is cut than the nominal one, for backlash"));
         form->addRow(tr("Tooth thinning:"), f.thinning);
-        f.bore = spin(box, 0.0, 5000.0, 0.0, 2, tr(" mm"));
-        form->addRow(tr("Bore:"), f.bore);
         f.rim = spin(box, 0.0, 10000.0, 0.0, 2, tr(" mm"));
         f.rim->setToolTip(tr("A ring: its outer diameter (0: six modules below the root); a rack: its height under the root"));
         form->addRow(tr("Ring outside / rack height:"), f.rim);
@@ -188,6 +369,76 @@ void MainWindow::gearDesigner(const QString& mode) {
         form->addRow(tr("Dedendum hfP*:"), f.dedendum);
         f.rootRadius = spin(box, 0.0, 0.6, 0.38, 3, QStringLiteral(" mn"));
         form->addRow(tr("Root radius ρfP*:"), f.rootRadius);
+        // The body, on a tab of its own.
+        auto* bodyPage = new QWidget(box);
+        auto* bodyForm = new QFormLayout(bodyPage);
+        f.direction = new QComboBox(bodyPage);
+        f.direction->addItems(MainWindow::gearDirections());
+        bodyForm->addRow(tr("Direction:"), f.direction);
+        f.shaft = new QComboBox(bodyPage);
+        f.shaft->addItems(MainWindow::gearShafts());
+        bodyForm->addRow(tr("Shaft:"), f.shaft);
+        f.bore = spin(bodyPage, 0.0, 5000.0, 0.0, 2, tr(" mm"));
+        f.bore->setToolTip(tr("The shaft's diameter; a square or a hexagon: across flats; ISO 14: the minor diameter d; "
+                              "DIN 5480: the reference diameter dB. 0: no hole."));
+        bodyForm->addRow(tr("Shaft size:"), f.bore);
+        f.flat = spin(bodyPage, 0.0, 5000.0, 0.0, 2, tr(" mm"));
+        f.flat->setSpecialValueText(tr("Usual"));
+        bodyForm->addRow(tr("Across the flat(s):"), f.flat);
+        f.series = new QComboBox(bodyPage);
+        f.series->addItems({tr("Light"), tr("Medium")});
+        bodyForm->addRow(tr("ISO 14 series:"), f.series);
+        f.splineModule = spin(bodyPage, 0.0, 20.0, 0.0, 2, tr(" mm"));
+        f.splineModule->setSpecialValueText(tr("Usual"));
+        bodyForm->addRow(tr("DIN 5480 module:"), f.splineModule);
+        f.hub = new QComboBox(bodyPage);
+        f.hub->addItems(MainWindow::gearHubs());
+        bodyForm->addRow(tr("Hub:"), f.hub);
+        f.hubDiameter = spin(bodyPage, 0.0, 5000.0, 0.0, 2, tr(" mm"));
+        f.hubDiameter->setSpecialValueText(tr("Usual"));
+        bodyForm->addRow(tr("Hub diameter:"), f.hubDiameter);
+        f.hubLength = spin(bodyPage, 0.0, 5000.0, 0.0, 2, tr(" mm"));
+        f.hubLength->setSpecialValueText(tr("Usual"));
+        bodyForm->addRow(tr("Hub length:"), f.hubLength);
+        f.setScrew = new QComboBox(bodyPage);
+        f.setScrew->addItems(MainWindow::gearScrews(true));
+        bodyForm->addRow(tr("Set screw:"), f.setScrew);
+        f.setScrewAngle = spin(bodyPage, -360.0, 360.0, 0.0, 1, QStringLiteral("°"));
+        f.setScrewAngle->setToolTip(tr("Where it points, from the keyway"));
+        bodyForm->addRow(tr("Set screw angle:"), f.setScrewAngle);
+        f.toothChamfer = spin(bodyPage, 0.0, 50.0, 0.0, 2, tr(" mm"));
+        bodyForm->addRow(tr("Tooth chamfer:"), f.toothChamfer);
+        f.boreChamfer = spin(bodyPage, 0.0, 50.0, 0.0, 2, tr(" mm"));
+        bodyForm->addRow(tr("Bore chamfer:"), f.boreChamfer);
+        f.hubChamfer = spin(bodyPage, 0.0, 50.0, 0.0, 2, tr(" mm"));
+        bodyForm->addRow(tr("Hub chamfer:"), f.hubChamfer);
+        f.web = new QCheckBox(tr("Recessed web"), bodyPage);
+        bodyForm->addRow(tr("Web:"), f.web);
+        f.webThickness = spin(bodyPage, 0.0, 5000.0, 0.0, 2, tr(" mm"));
+        f.webThickness->setSpecialValueText(tr("Usual"));
+        bodyForm->addRow(tr("Web thickness:"), f.webThickness);
+        f.rimThickness = spin(bodyPage, 0.0, 5000.0, 0.0, 2, tr(" mm"));
+        f.rimThickness->setSpecialValueText(tr("Usual"));
+        bodyForm->addRow(tr("Rim under the root:"), f.rimThickness);
+        f.webHoles = new QSpinBox(bodyPage);
+        f.webHoles->setRange(0, 36);
+        bodyForm->addRow(tr("Lightening holes:"), f.webHoles);
+        f.webHoleDiameter = spin(bodyPage, 0.0, 5000.0, 0.0, 2, tr(" mm"));
+        f.webHoleDiameter->setSpecialValueText(tr("As large as fits"));
+        bodyForm->addRow(tr("Lightening hole diameter:"), f.webHoleDiameter);
+        f.rackHoles = new QSpinBox(bodyPage);
+        f.rackHoles->setRange(0, 100);
+        bodyForm->addRow(tr("Rack: mounting holes:"), f.rackHoles);
+        f.rackScrew = new QComboBox(bodyPage);
+        f.rackScrew->addItems(MainWindow::gearScrews(false));
+        bodyForm->addRow(tr("Their screws:"), f.rackScrew);
+        auto* tabs = new QTabWidget(box);
+        auto* teethPage = new QWidget(box);
+        teethPage->setLayout(form);
+        tabs->addTab(teethPage, tr("Teeth"));
+        tabs->addTab(bodyPage, tr("Body"));
+        auto* outerLayout = new QVBoxLayout(box);
+        outerLayout->addWidget(tabs);
         return std::make_pair(box, f);
     };
 
@@ -342,18 +593,35 @@ void MainWindow::gearDesigner(const QString& mode) {
         if (g.kind == gr::Kind::External) {
             html += QStringLiteral("<tr><td>%1</td><td align=\"right\">%2</td></tr>").arg(tr("Least shift without undercut"), fixed(x.minShift, 4));
         }
+        const gr::Body b = gr::body(g);
+        const auto line = [&](const QString& label, const QString& value) {
+            html += QStringLiteral("<tr><td>%1</td><td align=\"right\">%2</td></tr>").arg(label, value);
+        };
+        if (b.hubDiameter > 0.0) {
+            line(tr("Hub"), QStringLiteral("Ø%1 x %2").arg(fixed(b.hubDiameter, 2), fixed(std::max(b.frontHub, b.backHub), 2)));
+        }
+        if (b.webOuter > 0.0) {
+            line(tr("Web"), tr("%1 thick, Ø%2 to Ø%3").arg(fixed(b.webThickness, 2), fixed(b.webInner, 2), fixed(b.webOuter, 2)));
+            if (b.webHoles > 0) {
+                line(tr("Lightening holes"), QStringLiteral("%1 x Ø%2 on Ø%3").arg(b.webHoles).arg(fixed(b.webHoleDiameter, 1), fixed(b.webHoleCircle, 1)));
+            }
+        }
+        if (b.tapDrill > 0.0) line(tr("Set screw"), QStringLiteral("M%1 (Ø%2)").arg(g.setScrew).arg(fixed(b.tapDrill, 1)));
         return html + QStringLiteral("</table>");
     };
 
     const auto refresh = [&] {
         const int m = modes->currentIndex();
         stack->setCurrentIndex(m);
+        one.enable();
+        pinion.enable();
+        wheel.enable();
         makeParts->setText(m == 0 ? tr("Create Part") : tr("Create Assembly"));
         QString html;
         if (m == 0) {
             const gr::Spec g = one.spec();
             const std::string why = gr::problem(g);
-            preview->show(why.empty() ? std::vector<gr::Placed>{{g, {}, ""}} : std::vector<gr::Placed>{});
+            preview->show(why.empty() ? std::vector<gr::Placed>{{g, {}, ""}} : std::vector<gr::Placed>{}, &g);
             html = QStringLiteral("<h3>%1</h3>").arg(QString::fromStdString(gr::designation(g)).toHtmlEscaped());
             html += list(why.empty() ? std::vector<std::string>{} : std::vector<std::string>{why}, "#b00020");
             if (why.empty()) {
@@ -419,6 +687,7 @@ void MainWindow::gearDesigner(const QString& mode) {
         if (auto* s = qobject_cast<QDoubleSpinBox*>(w)) connect(s, &QDoubleSpinBox::valueChanged, &dialog, refresh);
         if (auto* s = qobject_cast<QSpinBox*>(w)) connect(s, &QSpinBox::valueChanged, &dialog, refresh);
         if (auto* c = qobject_cast<QComboBox*>(w)) connect(c, &QComboBox::currentIndexChanged, &dialog, refresh);
+        if (auto* c = qobject_cast<QCheckBox*>(w)) connect(c, &QCheckBox::toggled, &dialog, refresh);
     }
     connect(fit, &QPushButton::clicked, &dialog, [&] {
         const gr::Pair pair = pairOf();

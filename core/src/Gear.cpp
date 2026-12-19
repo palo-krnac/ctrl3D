@@ -222,6 +222,64 @@ Loop externalLoop(const Spec& g, int points) {
     return loop;
 }
 
+// One tooth of an external gear on +y, from the middle of the space on its right to the middle of
+// the space on its left, closed by radial lines down to 'inner' and an arc there: a piece of the rim
+// that z copies turned by the pitch make whole.
+Loop toothSectorLoop(const Spec& g, double inner, int points) {
+    const Geometry geo = geometry(g);
+    Side side = sideOf(g, geo, points);
+    Loop loop;
+    if (side.flank.size() < 2) return loop;
+    const double pitch = 2.0 * kPi / g.teeth;
+    const double rf = geo.root / 2.0;
+    const std::vector<Point2>& f = side.fillet;
+    const std::vector<Point2>& F = side.flank;
+    const bool rootArc = std::fabs(f.front().x) > 1e-7;
+    // Built about the space on +y (whose right side is R = f, F): the tooth to its right sits at
+    // 90° - pitch / 2; its other flank is R reflected about that line.
+    const double phi = kPi / 2.0 - pitch / 2.0;
+    const double c2 = std::cos(2.0 * phi), s2 = std::sin(2.0 * phi);
+    const auto reflect = [&](const Point2& p) { return Point2{c2 * p.x + s2 * p.y, s2 * p.x - c2 * p.y}; };
+    LoopEdge arc;
+    arc.isArc = true;
+    arc.center = {0, 0};
+    LoopEdge back = arc;
+    back.counterClockwise = false;
+    const auto put = [&](const Point2& p, LoopEdge e) {
+        loop.points.push_back(rotate(p, pitch / 2.0));  // the tooth onto +y
+        loop.edges.push_back(e);
+    };
+    const double start = kPi / 2.0 - pitch;  // the middle of the space on the tooth's right
+    LoopEdge smooth;
+    if (rootArc) {
+        put({rf * std::cos(start), rf * std::sin(start)}, arc);
+    }
+    // Up the right flank: the reflected fillet, then the reflected flank.
+    smooth.smooth = 1;
+    for (std::size_t i = 0; i + 1 < f.size(); ++i) put(reflect(f[i]), smooth);
+    smooth.smooth = 2;
+    for (std::size_t i = 0; i + 1 < F.size(); ++i) put(reflect(F[i]), smooth);
+    put(reflect(F.back()), arc);  // the tip
+    // Down the left flank, then its fillet.
+    smooth.smooth = 3;
+    for (std::size_t i = F.size(); i-- > 1;) put(F[i], smooth);
+    smooth.smooth = 4;
+    for (std::size_t i = f.size(); i-- > 1;) put(f[i], smooth);
+    if (rootArc) {
+        put(f.front(), arc);
+        put({0.0, rf}, LoopEdge{});
+    } else {
+        put(f.front(), LoopEdge{});
+    }
+    if (inner > 1e-9) {
+        put({0.0, inner}, back);
+        put({inner * std::cos(start), inner * std::sin(start)}, LoopEdge{});
+    } else {
+        put({0.0, 0.0}, LoopEdge{});  // a slice of the whole gear, down to the axis
+    }
+    return loop;
+}
+
 // The same loop the other way round (a hole).
 Loop reversed(const Loop& loop) {
     Loop out;
@@ -246,6 +304,17 @@ Loop circle(double radius) {
     return c;
 }
 
+// How deep a rack is under its teeth' root: as given, else 2 modules, or more for its screws' heads.
+double rackHeight(const Spec& g) {
+    if (g.rim > 0.0) return g.rim;
+    double h = 2.0 * g.module;
+    if (g.rackHoles > 0) {
+        const double m = g.rackScrew > 0.0 ? g.rackScrew : g.module <= 1.0 ? 4 : g.module <= 1.5 ? 5 : g.module <= 2.0 ? 6 : g.module <= 3.0 ? 8 : g.module <= 4.0 ? 10 : 12;
+        if (const auto screw = screwFor(m)) h = std::max(h, screw->counterbore + 4.0);
+    }
+    return h;
+}
+
 // A rack's outline: teeth upwards along x from 0, the reference line at y = 0.
 Loop rackLoop(const Spec& g) {
     Loop loop;
@@ -255,7 +324,7 @@ Loop rackLoop(const Spec& g) {
     const double s = pt / 2.0 - g.thinning / cb;
     const double ha = g.addendum * g.module, hf = g.dedendum * g.module;
     const double rho = std::min(g.rootRadius * g.module, (pt - s) / 2.0);
-    const double bottom = -hf - (g.rim > 0 ? g.rim : 2.0 * g.module);
+    const double bottom = -hf - rackHeight(g);
     const double length = g.teeth * pt;
     const double ta = std::tan(at), ca = std::cos(at), sa = std::sin(at);
     const auto add = [&](Point2 p, LoopEdge e = {}) {
@@ -407,7 +476,10 @@ std::string problem(const Spec& g) {
     if (!(g.addendum > 0.0 && g.dedendum > g.addendum * 0.5)) return "the basic rack's addendum and dedendum make no tooth";
     if (g.rootRadius < 0.0) return "the root radius cannot be negative";
     if (std::fabs(g.shift) > 3.0) return "the profile shift is out of reach";
-    if (g.kind == Kind::Rack) return {};
+    if (g.kind == Kind::Rack) {
+        const Body b = body(g);
+        return b.problems.empty() ? std::string() : b.problems.front();
+    }
     const Geometry geo = geometry(g);
     if (g.kind == Kind::Internal) {
         if (geo.tip <= geo.base) return "the tip circle lies inside the base circle: fewer teeth or a smaller shift";
@@ -416,7 +488,8 @@ std::string problem(const Spec& g) {
     }
     if (geo.tipThickness <= 0.0) return "the teeth come to a point: a smaller shift or a shorter addendum";
     if (geo.root <= 0.0) return "the root circle has no room";
-    if (g.bore > 0.0 && g.bore >= geo.root - 2.0 * g.module) return "the bore leaves no rim under the teeth";
+    const Body b = body(g);
+    if (!b.problems.empty()) return b.problems.front();
     return {};
 }
 
@@ -505,7 +578,9 @@ Profile profile(const Spec& g, int perFlank) {
     }
     p.outer = externalLoop(g, perFlank);
     if (p.outer.points.empty()) return {};
-    if (g.bore > 0.0) p.holes.push_back(circle(g.bore / 2.0));
+    const Loop shaft = shaftLoop(g);
+    if (shaft.isCircle) p.holes.push_back(shaft);
+    else if (!shaft.points.empty()) p.holes.push_back(reversed(shaft));
     return p;
 }
 
@@ -832,6 +907,7 @@ std::vector<std::pair<std::string, std::string>> dataRows(const Spec& g, const S
         rows.push_back({"Tooth thickness sn", number(geo.toothThickness)});
     }
     rows.push_back({"Accuracy grade ISO 1328-1", std::to_string(quality)});
+    if (g.kind == Kind::External && g.bore > 0.0) rows.push_back({"Shaft", body(g).shaft});
     if (mate != nullptr) {
         rows.push_back({"Mating gear: number of teeth", std::to_string(mate->teeth)});
         if (a > 0.0) rows.push_back({"Centre distance a", number(a)});
@@ -854,6 +930,9 @@ std::map<std::string, std::string> properties(const Spec& g, const Spec* mate, d
     out["Gear thinning"] = number(g.thinning, 6);
     out["Gear bore"] = number(g.bore, 6);
     out["Gear rim"] = number(g.rim, 6);
+    // The body, for a part made earlier to be read back.
+    for (const auto& [key, value] : paramsOf(g)) out["Gear body " + key] = number(value, 6);
+    if (g.kind == Kind::External && g.bore > 0.0) out["Gear shaft"] = body(g).shaft;
     int i = 1;
     for (const auto& [label, value] : dataRows(g, mate, a, quality)) {
         char key[32];
@@ -909,6 +988,38 @@ std::optional<Spec> fromProperties(const std::map<std::string, std::string>& p) 
     get("Gear thinning", g.thinning);
     get("Gear bore", g.bore);
     get("Gear rim", g.rim);
+    std::map<std::string, double> params;
+    for (const auto& [key, value] : p) {
+        if (key.rfind("Gear body ", 0) != 0) continue;
+        std::istringstream in(value);
+        in.imbue(std::locale::classic());
+        double v = 0.0;
+        if (in >> v) params[key.substr(10)] = v;
+    }
+    if (!params.empty()) {
+        const Spec full = specOf(params);
+        // The body's fields only; the teeth come from the keys above.
+        g.direction = full.direction;
+        g.hub = full.hub;
+        g.hubDiameter = full.hubDiameter;
+        g.hubLength = full.hubLength;
+        g.shaft = full.shaft;
+        g.flat = full.flat;
+        g.splineSeries = full.splineSeries;
+        g.splineModule = full.splineModule;
+        g.setScrew = full.setScrew;
+        g.setScrewAngle = full.setScrewAngle;
+        g.toothChamfer = full.toothChamfer;
+        g.boreChamfer = full.boreChamfer;
+        g.hubChamfer = full.hubChamfer;
+        g.web = full.web;
+        g.webThickness = full.webThickness;
+        g.rimThickness = full.rimThickness;
+        g.webHoles = full.webHoles;
+        g.webHoleDiameter = full.webHoleDiameter;
+        g.rackHoles = full.rackHoles;
+        g.rackScrew = full.rackScrew;
+    }
     return g;
 }
 
@@ -987,6 +1098,395 @@ std::vector<Placed> layout(const Planetary& set) {
     return out;
 }
 
+// ---- The body round the teeth -----------------------------------------------------------------
+
+namespace {
+
+const char* const kShaftNames[] = {"bore", "keyway", "two-keyways", "d-flat", "double-d", "square", "hexagon",
+                                   "spline-iso14", "spline-din5480"};
+const char* const kHubNames[] = {"none", "front", "back", "both"};
+const char* const kDirectionNames[] = {"forward", "reverse", "symmetric"};
+
+// The usual DIN 5480 module for a reference diameter.
+double splineModuleFor(double reference) {
+    if (reference < 10.0) return 0.5;
+    if (reference < 17.0) return 0.8;
+    if (reference < 30.0) return 1.25;
+    if (reference < 55.0) return 2.0;
+    if (reference < 100.0) return 3.0;
+    if (reference < 200.0) return 5.0;
+    return 8.0;
+}
+
+// A spline's slot of width w from a circle of radius r out to radius R, centred on the angle 'at',
+// its bottom an arc of R: the points from the side towards smaller angles, CCW.
+void notch(Loop& loop, double r, double R, double w, double at) {
+    const double u0 = std::sqrt(std::max(0.0, r * r - w * w / 4.0));
+    const double u1 = std::sqrt(std::max(0.0, R * R - w * w / 4.0));
+    const double c = std::cos(at), s = std::sin(at);
+    const auto put = [&](double u, double v, LoopEdge e) {
+        loop.points.push_back({u * c - v * s, u * s + v * c});
+        loop.edges.push_back(e);
+    };
+    LoopEdge outer;
+    outer.isArc = true;
+    outer.center = {0, 0};
+    put(u0, -w / 2.0, {});
+    put(u1, -w / 2.0, outer);
+    put(u1, w / 2.0, {});
+    LoopEdge inner;
+    inner.isArc = true;
+    inner.center = {0, 0};
+    put(u0, w / 2.0, inner);
+}
+
+// A keyway: a slot to the depth 'top' from the axis, its bottom flat.
+void keyNotch(Loop& loop, double r, double top, double w, double at) {
+    const double u0 = std::sqrt(std::max(0.0, r * r - w * w / 4.0));
+    const double c = std::cos(at), s = std::sin(at);
+    const auto put = [&](double u, double v, LoopEdge e) {
+        loop.points.push_back({u * c - v * s, u * s + v * c});
+        loop.edges.push_back(e);
+    };
+    LoopEdge inner;
+    inner.isArc = true;
+    inner.center = {0, 0};
+    put(u0, -w / 2.0, {});
+    put(top, -w / 2.0, {});
+    put(top, w / 2.0, {});
+    put(u0, w / 2.0, inner);
+}
+
+double hubDepthOf(const Spec& g) {
+    if (g.shaft != Shaft::Keyway && g.shaft != Shaft::TwoKeyways) return 0.0;
+    const auto key = keywayFor(g.bore);
+    return key ? key->hubDepth : 0.0;
+}
+
+}  // namespace
+
+const char* shaftName(Shaft shaft) { return kShaftNames[static_cast<int>(shaft)]; }
+std::optional<Shaft> shaftFrom(const std::string& name) {
+    for (int i = 0; i < 9; ++i) {
+        if (name == kShaftNames[i]) return static_cast<Shaft>(i);
+    }
+    return std::nullopt;
+}
+const char* hubName(Hub hub) { return kHubNames[static_cast<int>(hub)]; }
+std::optional<Hub> hubFrom(const std::string& name) {
+    for (int i = 0; i < 4; ++i) {
+        if (name == kHubNames[i]) return static_cast<Hub>(i);
+    }
+    return std::nullopt;
+}
+const char* directionName(Direction d) { return kDirectionNames[static_cast<int>(d)]; }
+std::optional<Direction> directionFrom(const std::string& name) {
+    for (int i = 0; i < 3; ++i) {
+        if (name == kDirectionNames[i]) return static_cast<Direction>(i);
+    }
+    return std::nullopt;
+}
+
+std::optional<Keyway> keywayFor(double shaft) {
+    // DIN 6885-1: shaft over .. up to, key b x h, depth t1 in the shaft, t2 in the hub.
+    static const Keyway table[] = {
+        {6, 8, 2, 2, 1.2, 1.0},       {8, 10, 3, 3, 1.8, 1.4},      {10, 12, 4, 4, 2.5, 1.8},
+        {12, 17, 5, 5, 3.0, 2.3},     {17, 22, 6, 6, 3.5, 2.8},     {22, 30, 8, 7, 4.0, 3.3},
+        {30, 38, 10, 8, 5.0, 3.3},    {38, 44, 12, 8, 5.0, 3.3},    {44, 50, 14, 9, 5.5, 3.8},
+        {50, 58, 16, 10, 6.0, 4.3},   {58, 65, 18, 11, 7.0, 4.4},   {65, 75, 20, 12, 7.5, 4.9},
+        {75, 85, 22, 14, 9.0, 5.4},   {85, 95, 25, 14, 9.0, 5.4},   {95, 110, 28, 16, 10.0, 6.4},
+        {110, 130, 32, 18, 11.0, 7.4}, {130, 150, 36, 20, 12.0, 8.4}, {150, 170, 40, 22, 13.0, 9.4},
+        {170, 200, 45, 25, 15.0, 10.4}, {200, 230, 50, 28, 17.0, 11.4},
+    };
+    for (const Keyway& k : table) {
+        if (shaft > k.over && shaft <= k.upTo) return k;
+    }
+    return std::nullopt;
+}
+
+const std::vector<StraightSpline>& straightSplines(int series) {
+    // ISO 14: N x d x D x B, light and medium series.
+    static const std::vector<StraightSpline> light = {
+        {6, 23, 26, 6},   {6, 26, 30, 6},   {6, 28, 32, 7},   {8, 32, 36, 6},    {8, 36, 40, 7},
+        {8, 42, 46, 8},   {8, 46, 50, 9},   {8, 52, 58, 10},  {8, 56, 62, 10},   {8, 62, 68, 12},
+        {10, 72, 78, 12}, {10, 82, 88, 12}, {10, 92, 98, 14}, {10, 102, 108, 16}, {10, 112, 120, 18},
+    };
+    static const std::vector<StraightSpline> medium = {
+        {6, 11, 14, 3},    {6, 13, 16, 3.5},  {6, 16, 20, 4},    {6, 18, 22, 5},     {6, 21, 25, 5},
+        {6, 23, 28, 6},    {6, 26, 32, 6},    {6, 28, 34, 7},    {8, 32, 38, 6},     {8, 36, 42, 7},
+        {8, 42, 48, 8},    {8, 46, 54, 9},    {8, 52, 60, 10},   {8, 56, 65, 10},    {8, 62, 72, 12},
+        {10, 72, 82, 12},  {10, 82, 92, 12},  {10, 92, 102, 14}, {10, 102, 112, 16}, {10, 112, 125, 18},
+    };
+    return series == 1 ? medium : light;
+}
+
+std::optional<StraightSpline> straightSplineFor(double minor, int series) {
+    for (const StraightSpline& s : straightSplines(series)) {
+        if (std::fabs(s.minor - minor) < 1e-6) return s;
+    }
+    return std::nullopt;
+}
+
+InvoluteSpline involuteSplineFor(double reference, double module) {
+    InvoluteSpline s;
+    s.reference = reference;
+    s.module = module > 0.0 ? module : splineModuleFor(reference);
+    // dB = m z + 2 x m + 1.1 m, with x kept within -0.05 .. 0.45 as the standard's sizes are.
+    const double raw = (reference - 1.1 * s.module) / s.module;
+    s.teeth = static_cast<int>(std::floor(raw + 1e-9));
+    s.shift = (raw - s.teeth) / 2.0;
+    if (s.shift > 0.45 + 1e-9) {
+        ++s.teeth;
+        s.shift -= 0.5;
+    }
+    return s;
+}
+
+Spec splineHub(const InvoluteSpline& s) {
+    Spec hub;
+    hub.kind = Kind::Internal;
+    hub.module = s.module;
+    hub.teeth = s.teeth;
+    hub.pressureAngle = 30.0;
+    hub.shift = -s.shift;  // the hub's shift has the shaft's sign in DIN 5480, the other here
+    hub.addendum = 0.45;   // the hub's tip on dB - 2 m
+    hub.dedendum = 0.77;   // its root on dB + 0.44 m
+    hub.rootRadius = 0.16;
+    hub.width = 1.0;
+    return hub;
+}
+
+std::optional<Screw> screwFor(double size) {
+    static const Screw table[] = {
+        {3, 2.5, 3.4, 6.5, 3.4},   {4, 3.3, 4.5, 8.0, 4.4},    {5, 4.2, 5.5, 10.0, 5.4},
+        {6, 5.0, 6.6, 11.0, 6.4},  {8, 6.8, 9.0, 15.0, 8.6},   {10, 8.5, 11.0, 18.0, 10.6},
+        {12, 10.2, 13.5, 20.0, 12.6}, {16, 14.0, 17.5, 26.0, 16.6},
+    };
+    for (const Screw& s : table) {
+        if (std::fabs(s.size - size) < 1e-6) return s;
+    }
+    return std::nullopt;
+}
+
+Loop shaftLoop(const Spec& g) {
+    Loop loop;
+    if (g.kind != Kind::External || g.bore <= 0.0) return loop;
+    const double r = g.bore / 2.0;
+    const double up = kPi / 2.0;
+    LoopEdge arc;
+    arc.isArc = true;
+    arc.center = {0, 0};
+    switch (g.shaft) {
+        case Shaft::Bore:
+            return circle(r);
+        case Shaft::Keyway:
+        case Shaft::TwoKeyways: {
+            const auto key = keywayFor(g.bore);
+            if (!key) return circle(r);
+            keyNotch(loop, r, r + key->hubDepth, key->width, up);
+            if (g.shaft == Shaft::TwoKeyways) keyNotch(loop, r, r + key->hubDepth, key->width, up + kPi);
+            return loop;
+        }
+        case Shaft::DFlat:
+        case Shaft::DoubleD: {
+            const bool two = g.shaft == Shaft::DoubleD;
+            const double f = g.flat > 0.0 ? g.flat : (two ? 0.8 : 0.9) * g.bore;
+            const double y = two ? f / 2.0 : f - r;  // the flat's height above the axis
+            if (!(y > -r && y < r)) return circle(r);
+            const double x = std::sqrt(r * r - y * y);
+            loop.points = {{x, y}, {-x, y}};
+            loop.edges = {LoopEdge{}, arc};
+            if (two) {
+                loop.points = {{x, y}, {-x, y}, {-x, -y}, {x, -y}};
+                loop.edges = {LoopEdge{}, arc, LoopEdge{}, arc};
+            }
+            return loop;
+        }
+        case Shaft::Square:
+            loop.points = {{r, -r}, {r, r}, {-r, r}, {-r, -r}};
+            loop.edges.assign(4, LoopEdge{});
+            return loop;
+        case Shaft::Hexagon: {
+            const double v = g.bore / std::sqrt(3.0);  // corner radius from across flats
+            for (int i = 0; i < 6; ++i) {
+                loop.points.push_back({v * std::cos(kPi / 3.0 * i), v * std::sin(kPi / 3.0 * i)});
+                loop.edges.push_back({});
+            }
+            return loop;
+        }
+        case Shaft::SplineIso14: {
+            const auto spline = straightSplineFor(g.bore, g.splineSeries);
+            if (!spline) return {};
+            for (int j = 0; j < spline->splines; ++j) {
+                notch(loop, spline->minor / 2.0, spline->major / 2.0, spline->width, up + 2.0 * kPi * j / spline->splines);
+            }
+            return loop;
+        }
+        case Shaft::SplineDin5480: {
+            const InvoluteSpline spline = involuteSplineFor(g.bore, g.splineModule);
+            if (spline.teeth < 6) return {};
+            return externalLoop(virtualOf(splineHub(spline)), 12);
+        }
+    }
+    return loop;
+}
+
+Body body(const Spec& g) {
+    Body b;
+    const double w = g.width;
+    b.from = g.direction == Direction::Reverse ? -w : g.direction == Direction::Symmetric ? -w / 2.0 : 0.0;
+    b.to = b.from + w;
+    const auto fail = [&](const std::string& why) { b.problems.push_back(why); };
+    char text[160];
+    if (g.kind == Kind::Rack) {
+        if (g.rackHoles > 0) {
+            const double m = g.rackScrew > 0.0 ? g.rackScrew : g.module <= 1.0 ? 4 : g.module <= 1.5 ? 5 : g.module <= 2.0 ? 6 : g.module <= 3.0 ? 8 : g.module <= 4.0 ? 10 : 12;
+            const auto screw = screwFor(m);
+            if (!screw) fail("no such screw for the rack's holes (M3 to M16)");
+            else if (rackHeight(g) < screw->counterbore + 2.0) fail("the rack is too low under its teeth for its screws' heads");
+            else if (g.teeth * kPi * g.module / std::cos(rad(g.helixAngle)) < g.rackHoles * (screw->counterbore + 4.0)) fail("too many holes for the rack's length");
+            else if (g.width < screw->counterboreDepth + 3.0) fail("the rack is too narrow for its screws' counterbores");
+        }
+        return b;
+    }
+    if (g.kind != Kind::External) return b;
+    const Geometry geo = geometry(g);
+    const double rf = geo.root / 2.0, mn = g.module;
+    // The hole.
+    double holeOuter = 0.0;  // how far it reaches from the axis
+    if (g.bore > 0.0) {
+        switch (g.shaft) {
+            case Shaft::Bore:
+                std::snprintf(text, sizeof text, "Ø%s H7", number(g.bore).c_str());
+                b.shaft = text;
+                holeOuter = g.bore / 2.0;
+                break;
+            case Shaft::Keyway:
+            case Shaft::TwoKeyways: {
+                const auto key = keywayFor(g.bore);
+                if (!key) {
+                    fail("DIN 6885 keyways are for shafts of 6 to 230 mm");
+                    break;
+                }
+                b.keyWidth = key->width;
+                b.keyHeight = key->height;
+                b.hubDepth = key->hubDepth;
+                std::snprintf(text, sizeof text, "Ø%s H7, %skeyway DIN 6885 %s x %s (hub %s JS9, d + t2 = %s)", number(g.bore).c_str(),
+                              g.shaft == Shaft::TwoKeyways ? "2 x " : "", number(key->width).c_str(), number(key->height).c_str(),
+                              number(key->width).c_str(), number(g.bore + key->hubDepth).c_str());
+                b.shaft = text;
+                holeOuter = std::hypot(g.bore / 2.0 + key->hubDepth, key->width / 2.0);
+                break;
+            }
+            case Shaft::DFlat:
+            case Shaft::DoubleD: {
+                b.flat = g.flat > 0.0 ? g.flat : (g.shaft == Shaft::DoubleD ? 0.8 : 0.9) * g.bore;
+                if (b.flat >= g.bore || b.flat <= (g.shaft == Shaft::DoubleD ? 0.0 : 0.5 * g.bore)) fail("the flat must lie inside the bore");
+                std::snprintf(text, sizeof text, "Ø%s, %s %s", number(g.bore).c_str(), g.shaft == Shaft::DoubleD ? "two flats" : "flat",
+                              number(b.flat).c_str());
+                b.shaft = text;
+                holeOuter = g.bore / 2.0;
+                break;
+            }
+            case Shaft::Square:
+                std::snprintf(text, sizeof text, "square %s", number(g.bore).c_str());
+                b.shaft = text;
+                holeOuter = g.bore / std::sqrt(2.0);
+                break;
+            case Shaft::Hexagon:
+                std::snprintf(text, sizeof text, "hexagon %s", number(g.bore).c_str());
+                b.shaft = text;
+                holeOuter = g.bore / std::sqrt(3.0);
+                break;
+            case Shaft::SplineIso14: {
+                const auto s = straightSplineFor(g.bore, g.splineSeries);
+                if (!s) {
+                    fail("no ISO 14 spline of that minor diameter in this series");
+                    break;
+                }
+                std::snprintf(text, sizeof text, "ISO 14 - %d x %s x %s (%s series)", s->splines, number(s->minor).c_str(),
+                              number(s->major).c_str(), g.splineSeries == 1 ? "medium" : "light");
+                b.shaft = text;
+                holeOuter = s->major / 2.0;
+                break;
+            }
+            case Shaft::SplineDin5480: {
+                const InvoluteSpline s = involuteSplineFor(g.bore, g.splineModule);
+                if (s.teeth < 6) {
+                    fail("the DIN 5480 spline has too few teeth: a smaller module");
+                    break;
+                }
+                std::snprintf(text, sizeof text, "DIN 5480 - N%s x %s x %d x 9H", number(s.reference).c_str(), number(s.module).c_str(), s.teeth);
+                b.shaft = text;
+                holeOuter = (s.reference + 0.44 * s.module) / 2.0;
+                break;
+            }
+        }
+        if (holeOuter > 0.0 && holeOuter >= rf - 1.5 * mn) fail("the hole leaves no rim under the teeth");
+    }
+    // The hubs.
+    if (g.hub != Hub::None) {
+        double d = g.hubDiameter;
+        if (d <= 0.0) {
+            d = g.bore > 0.0 ? std::max(1.8 * g.bore, 2.0 * holeOuter + 6.0) : 0.5 * geo.root;
+            d = std::min(d, geo.root - 2.0 * mn);
+        }
+        b.hubDiameter = d;
+        const double l = g.hubLength > 0.0 ? g.hubLength : std::max(g.bore, w / 2.0);
+        if (g.hub == Hub::Front || g.hub == Hub::Both) b.frontHub = l;
+        if (g.hub == Hub::Back || g.hub == Hub::Both) b.backHub = l;
+        if (d <= 2.0 * holeOuter + 1.0) fail("the hub is no wider than the hole");
+        if (d > geo.tip) fail("the hub is wider than the teeth");
+    }
+    // The web.
+    if (g.web) {
+        const double rim = g.rimThickness > 0.0 ? g.rimThickness : 3.0 * mn;
+        b.webOuter = geo.root - 2.0 * rim;
+        b.webInner = b.hubDiameter > 0.0 ? b.hubDiameter : std::max(2.0 * holeOuter + 2.0 * std::max(3.0, 2.0 * mn), 0.3 * geo.root);
+        b.webThickness = g.webThickness > 0.0 ? g.webThickness : std::max(w / 3.0, 2.0 * mn);
+        if (b.webOuter - b.webInner < 4.0 * mn) fail("no room for a web between the hub and the rim");
+        else if (b.webThickness >= w) fail("the web is as thick as the gear");
+        if (g.webHoles > 0 && b.problems.empty()) {
+            b.webHoles = g.webHoles;
+            b.webHoleCircle = (b.webOuter + b.webInner) / 2.0;
+            const double radial = (b.webOuter - b.webInner) / 2.0;
+            const double between = g.webHoles > 1 ? b.webHoleCircle * std::sin(kPi / g.webHoles) : radial;
+            const double fits = std::min(0.75 * radial, 1.5 * between);
+            b.webHoleDiameter = g.webHoleDiameter > 0.0 ? g.webHoleDiameter : std::floor(fits);
+            if (b.webHoleDiameter > std::min(radial - 1.0, 2.0 * between - 2.0) || b.webHoleDiameter <= 0.0) {
+                fail("the web's holes do not fit between the hub and the rim");
+            }
+        }
+    }
+    // The set screw.
+    if (g.setScrew > 0.0) {
+        const auto screw = screwFor(g.setScrew);
+        if (!screw) fail("no such set screw (M3 to M16)");
+        else {
+            b.tapDrill = screw->tapDrill;
+            if (b.frontHub > 0.0) b.setScrewAt = b.to + b.frontHub / 2.0;
+            else if (b.backHub > 0.0) b.setScrewAt = b.from - b.backHub / 2.0;
+            else b.setScrewAt = (b.from + b.to) / 2.0;
+            const double length = b.frontHub > 0.0 ? b.frontHub : b.backHub;
+            if (g.bore <= 0.0) fail("a set screw needs a bore");
+            else if (length > 0.0 && length < screw->tapDrill + 2.0) fail("the hub is too short for the set screw");
+        }
+    }
+    if (g.toothChamfer < 0.0 || g.toothChamfer >= (geo.tip - geo.root) / 2.0) fail("the tooth chamfer is larger than the tooth");
+    if (g.boreChamfer < 0.0 || (g.bore > 0.0 && g.boreChamfer >= rf - holeOuter - mn)) fail("the bore chamfer is too large");
+    if (g.hubChamfer < 0.0 || (b.hubDiameter > 0.0 && g.hubChamfer >= (b.hubDiameter / 2.0 - holeOuter) / 2.0)) {
+        fail("the hub chamfer is too large");
+    }
+    return b;
+}
+
+Profile toothSector(const Spec& g, double inner, int perFlank) {
+    Profile p;
+    if (g.kind != Kind::External || !problem(g).empty()) return p;
+    p.outer = toothSectorLoop(g, inner, std::clamp(perFlank, 4, 400));
+    return p;
+}
+
 std::map<std::string, double> paramsOf(const Spec& g) {
     return {{"kind", static_cast<double>(static_cast<int>(g.kind))},
             {"module", g.module},
@@ -1000,7 +1500,27 @@ std::map<std::string, double> paramsOf(const Spec& g) {
             {"rootRadius", g.rootRadius},
             {"thinning", g.thinning},
             {"bore", g.bore},
-            {"rim", g.rim}};
+            {"rim", g.rim},
+            {"direction", static_cast<double>(static_cast<int>(g.direction))},
+            {"hub", static_cast<double>(static_cast<int>(g.hub))},
+            {"hubDiameter", g.hubDiameter},
+            {"hubLength", g.hubLength},
+            {"shaft", static_cast<double>(static_cast<int>(g.shaft))},
+            {"flat", g.flat},
+            {"splineSeries", static_cast<double>(g.splineSeries)},
+            {"splineModule", g.splineModule},
+            {"setScrew", g.setScrew},
+            {"setScrewAngle", g.setScrewAngle},
+            {"toothChamfer", g.toothChamfer},
+            {"boreChamfer", g.boreChamfer},
+            {"hubChamfer", g.hubChamfer},
+            {"web", g.web ? 1.0 : 0.0},
+            {"webThickness", g.webThickness},
+            {"rimThickness", g.rimThickness},
+            {"webHoles", static_cast<double>(g.webHoles)},
+            {"webHoleDiameter", g.webHoleDiameter},
+            {"rackHoles", static_cast<double>(g.rackHoles)},
+            {"rackScrew", g.rackScrew}};
 }
 
 Spec specOf(const std::map<std::string, double>& p) {
@@ -1023,6 +1543,27 @@ Spec specOf(const std::map<std::string, double>& p) {
     g.thinning = get("thinning", g.thinning);
     g.bore = get("bore", g.bore);
     g.rim = get("rim", g.rim);
+    const auto pick = [&](const char* key, int count) { return std::clamp(static_cast<int>(std::lround(get(key, 0.0))), 0, count - 1); };
+    g.direction = static_cast<Direction>(pick("direction", 3));
+    g.hub = static_cast<Hub>(pick("hub", 4));
+    g.hubDiameter = get("hubDiameter", 0.0);
+    g.hubLength = get("hubLength", 0.0);
+    g.shaft = static_cast<Shaft>(pick("shaft", 9));
+    g.flat = get("flat", 0.0);
+    g.splineSeries = pick("splineSeries", 2);
+    g.splineModule = get("splineModule", 0.0);
+    g.setScrew = get("setScrew", 0.0);
+    g.setScrewAngle = get("setScrewAngle", 0.0);
+    g.toothChamfer = get("toothChamfer", 0.0);
+    g.boreChamfer = get("boreChamfer", 0.0);
+    g.hubChamfer = get("hubChamfer", 0.0);
+    g.web = get("web", 0.0) > 0.5;
+    g.webThickness = get("webThickness", 0.0);
+    g.rimThickness = get("rimThickness", 0.0);
+    g.webHoles = std::max(0, static_cast<int>(std::lround(get("webHoles", 0.0))));
+    g.webHoleDiameter = get("webHoleDiameter", 0.0);
+    g.rackHoles = std::max(0, static_cast<int>(std::lround(get("rackHoles", 0.0))));
+    g.rackScrew = get("rackScrew", 0.0);
     return g;
 }
 

@@ -5813,6 +5813,16 @@ TEST_CASE("gear: a pair designed and rated, its shifts fitted to a centre distan
     call(server, "new_document", json::object());
     const json added = call(server, "gear", {{"gear", {{"teeth", 31}, {"helix_angle", 15}}}, {"add", true}});
     CHECK(added["feature"]["type"] == "Gear");
+    // The body: a keyway by DIN 6885, hubs on both sides, a recessed web with holes, a set screw.
+    const json body = call(server, "gear", {{"gear", {{"module", 2}, {"teeth", 48}, {"width", 24}, {"bore", 25},
+                                                      {"shaft", "keyway"}, {"hub", "both"}, {"web", true},
+                                                      {"web_holes", 6}, {"set_screw", 6}, {"bore_chamfer", 1}}}});
+    CHECK(body["gear"]["body"]["shaft"].get<std::string>().find("DIN 6885 8 x 7") != std::string::npos);
+    CHECK(body["gear"]["problem"].get<std::string>().empty());
+    const json spline = call(server, "gear", {{"gear", {{"module", 2}, {"teeth", 56}, {"bore", 32}, {"shaft", "spline-iso14"}}}});
+    CHECK(spline["gear"]["body"]["shaft"].get<std::string>().find("ISO 14 - 8 x 32 x 36") != std::string::npos);
+    const json badShaft = rpc(server, "tools/call", {{"name", "gear"}, {"arguments", {{"gear", {{"shaft", "oval"}}}}}});
+    CHECK(badShaft["result"]["isError"].get<bool>());
     const json bad = rpc(server, "tools/call", {{"name", "gear"}, {"arguments", {{"gear", {{"kind", "bevel"}}}}}});
     CHECK(bad["result"]["isError"].get<bool>());
     std::error_code cleanup;

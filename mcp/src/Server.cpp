@@ -5136,7 +5136,12 @@ struct Server::Impl {
             "Designs cylindrical gears cut by a hob (ISO 53 basic rack, ISO 21771): the exact involute flank and the root's "
             "trochoid. 'gear' {kind external|internal|rack, module (mn), teeth, pressure_angle (20), helix_angle (deg, + right "
             "hand), shift (x), width, addendum, dedendum, root_radius (1, 1.25, 0.38 x mn), thinning (mm off the tooth for "
-            "backlash), bore, rim (a ring's outer diameter, a rack's height under the root)}. With 'mate' (the same keys) the "
+            "backlash), bore, rim (a ring's outer diameter, a rack's height under the root); the body: direction "
+            "forward|reverse|symmetric, hub none|front|back|both, hub_diameter, hub_length (0: the usual), shaft "
+            "bore|keyway|two-keyways (DIN 6885-1)|d-flat|double-d (flat)|square|hexagon|spline-iso14 (bore = minor d, "
+            "spline_series light|medium)|spline-din5480 (bore = dB, spline_module), set_screw (M), set_screw_angle, "
+            "tooth_chamfer, bore_chamfer, hub_chamfer, web (true), web_thickness, rim_thickness, web_holes, "
+            "web_hole_diameter, rack_holes, rack_screw (M)}. With 'mate' (the same keys) the "
             "pair: 'centre_distance' (0: the shifts' own; 'fit' true splits the shift sum it needs between the two), the "
             "working pressure angle, contact and overlap ratio, clearance, backlash, undercut, interference; with 'torque' (N m "
             "on the pinion) and 'speed' (rpm) rated to ISO 6336 (contact and bending, method B; 'pinion_material', "
@@ -5174,6 +5179,33 @@ struct Server::Impl {
                     g.thinning = j.value("thinning", g.thinning);
                     g.bore = j.value("bore", g.bore);
                     g.rim = j.value("rim", g.rim);
+                    const auto named = [&](const char* key, auto from, auto& to, const char* choices) {
+                        if (!j.contains(key)) return;
+                        const auto v = from(j[key].get<std::string>());
+                        if (!v) throw ToolError(std::string("No ") + key + " " + j[key].get<std::string>() + " (" + choices + ")");
+                        to = *v;
+                    };
+                    named("direction", gr::directionFrom, g.direction, "forward, reverse, symmetric");
+                    named("hub", gr::hubFrom, g.hub, "none, front, back, both");
+                    named("shaft", gr::shaftFrom, g.shaft,
+                          "bore, keyway, two-keyways, d-flat, double-d, square, hexagon, spline-iso14, spline-din5480");
+                    g.hubDiameter = j.value("hub_diameter", g.hubDiameter);
+                    g.hubLength = j.value("hub_length", g.hubLength);
+                    g.flat = j.value("flat", g.flat);
+                    g.splineSeries = j.value("spline_series", std::string("light")) == "medium" ? 1 : 0;
+                    g.splineModule = j.value("spline_module", g.splineModule);
+                    g.setScrew = j.value("set_screw", g.setScrew);
+                    g.setScrewAngle = j.value("set_screw_angle", g.setScrewAngle);
+                    g.toothChamfer = j.value("tooth_chamfer", g.toothChamfer);
+                    g.boreChamfer = j.value("bore_chamfer", g.boreChamfer);
+                    g.hubChamfer = j.value("hub_chamfer", g.hubChamfer);
+                    g.web = j.value("web", g.web);
+                    g.webThickness = j.value("web_thickness", g.webThickness);
+                    g.rimThickness = j.value("rim_thickness", g.rimThickness);
+                    g.webHoles = j.value("web_holes", g.webHoles);
+                    g.webHoleDiameter = j.value("web_hole_diameter", g.webHoleDiameter);
+                    g.rackHoles = j.value("rack_holes", g.rackHoles);
+                    g.rackScrew = j.value("rack_screw", g.rackScrew);
                     return g;
                 };
                 const auto geometryJson = [](const gr::Spec& g) {
@@ -5194,6 +5226,17 @@ struct Server::Impl {
                         o["virtual_teeth"] = x.virtualTeeth;
                     }
                     if (g.kind == gr::Kind::External) o["span"] = {{"teeth", x.spanTeeth}, {"over", x.span}};
+                    const gr::Body b = gr::body(g);
+                    json body = {{"from", b.from}, {"to", b.to}};
+                    if (!b.shaft.empty()) body["shaft"] = b.shaft;
+                    if (b.hubDiameter > 0.0) body["hub"] = {{"diameter", b.hubDiameter}, {"front", b.frontHub}, {"back", b.backHub}};
+                    if (b.webOuter > 0.0) {
+                        body["web"] = {{"outer", b.webOuter}, {"inner", b.webInner}, {"thickness", b.webThickness},
+                                       {"holes", b.webHoles}, {"hole_diameter", b.webHoleDiameter}, {"hole_circle", b.webHoleCircle}};
+                    }
+                    if (b.keyWidth > 0.0) body["keyway"] = {{"width", b.keyWidth}, {"height", b.keyHeight}, {"hub_depth", b.hubDepth}};
+                    if (b.tapDrill > 0.0) body["set_screw"] = {{"tap_drill", b.tapDrill}, {"at", b.setScrewAt}};
+                    o["body"] = body;
                     return o;
                 };
                 json out;

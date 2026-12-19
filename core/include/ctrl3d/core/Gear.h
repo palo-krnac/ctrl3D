@@ -27,6 +27,32 @@ enum class Kind { External, Internal, Rack };
 const char* kindName(Kind kind);  // "external", "internal", "rack"
 std::optional<Kind> kindFrom(const std::string& name);
 
+// Which way the teeth run from the plane they stand on: from it (0 to b), back (-b to 0), or across
+// it (-b/2 to b/2). The hubs go with them.
+enum class Direction { Forward, Reverse, Symmetric };
+// Where a hub stands out of the teeth: none, on the front (+Z) face, the back face, or both.
+enum class Hub { None, Front, Back, Both };
+// What the hole in the middle takes. 'bore' gives its size: the shaft's diameter (a square, a
+// hexagon: across flats; a straight-sided spline: its minor diameter d; an involute spline: its
+// reference diameter dB). Without a bore there is no hole.
+enum class Shaft {
+    Bore,           // a plain round hole
+    Keyway,         // with a keyway for a parallel key, DIN 6885-1 / ISO 773
+    TwoKeyways,     // two, opposite
+    DFlat,          // a round hole with one flat
+    DoubleD,        // two flats, opposite
+    Square,
+    Hexagon,
+    SplineIso14,    // straight-sided spline hub, ISO 14 (light or medium series)
+    SplineDin5480,  // involute spline hub, DIN 5480 (30°)
+};
+const char* shaftName(Shaft shaft);  // "bore", "keyway", "two-keyways", "d-flat", "double-d", ...
+std::optional<Shaft> shaftFrom(const std::string& name);
+const char* hubName(Hub hub);        // "none", "front", "back", "both"
+std::optional<Hub> hubFrom(const std::string& name);
+const char* directionName(Direction direction);  // "forward", "reverse", "symmetric"
+std::optional<Direction> directionFrom(const std::string& name);
+
 // One gear. A helix angle above zero is a right-hand helix, below zero a left-hand one.
 struct Spec {
     Kind kind = Kind::External;
@@ -46,6 +72,28 @@ struct Spec {
     double bore = 0.0;           // a hole through the middle (not an internal gear)
     double rim = 0.0;            // an internal gear: its outer diameter (0: 6 modules below the root);
                                  // a rack: its height under the teeth' root (0: 2 modules)
+
+    // The body round the teeth (0 where a size is given means the usual one).
+    Direction direction = Direction::Forward;
+    Hub hub = Hub::None;
+    double hubDiameter = 0.0;    // 0: 1.8 x the bore, kept under the root circle
+    double hubLength = 0.0;      // how far each hub stands out of the teeth; 0: as the bore, at least b/2
+    Shaft shaft = Shaft::Bore;
+    double flat = 0.0;           // D or double D: across the flat(s); 0: 0.9 or 0.8 x the bore
+    int splineSeries = 0;        // ISO 14: 0 light, 1 medium
+    double splineModule = 0.0;   // DIN 5480: its module; 0: the usual one for the size
+    double setScrew = 0.0;       // a tapped hole for a set screw in the hub (or the rim): its thread M; 0: none
+    double setScrewAngle = 0.0;  // where it points, degrees from +Y (over the keyway)
+    double toothChamfer = 0.0;   // 45° chamfers on the teeth's tips at both faces, mm
+    double boreChamfer = 0.0;    // on the hole's edges
+    double hubChamfer = 0.0;     // on the hubs' outer edges
+    bool web = false;            // a thin web between the rim and the hub, recessed from both faces
+    double webThickness = 0.0;   // 0: b / 3, at least 2 mn
+    double rimThickness = 0.0;   // under the root; 0: 3 mn
+    int webHoles = 0;            // lightening holes through the web
+    double webHoleDiameter = 0.0;  // 0: as large as fits
+    int rackHoles = 0;           // a rack: counterbored holes for cap screws (ISO 4762) along it
+    double rackScrew = 0.0;      // their thread M; 0: by the module
 
     bool operator==(const Spec&) const = default;
 };
@@ -74,12 +122,69 @@ struct Geometry {
 };
 Geometry geometry(const Spec& gear);
 
+// The sizes the body comes to, with the usual ones filled in, and what the shaft hole is called
+// ("Ø20 H7, keyway DIN 6885 6 x 6", "ISO 14 - 6 x 23 x 26", "DIN 5480 - N25 x 1.25 x 18 x 9H").
+struct Body {
+    double from = 0.0, to = 0.0;           // the teeth along Z
+    double hubDiameter = 0.0;              // 0: no hub
+    double frontHub = 0.0, backHub = 0.0;  // how far each stands out
+    double webOuter = 0.0, webInner = 0.0, webThickness = 0.0;  // the recess (none when 0)
+    int webHoles = 0;
+    double webHoleDiameter = 0.0, webHoleCircle = 0.0;
+    double keyWidth = 0.0, keyHeight = 0.0, hubDepth = 0.0;      // a keyway: b x h, t2 in the hub
+    double flat = 0.0;
+    double tapDrill = 0.0;                 // for the set screw
+    double setScrewAt = 0.0;               // where along Z it goes
+    std::string shaft;                     // what the hole is called
+    std::vector<std::string> problems;
+};
+Body body(const Spec& gear);
+
+// The hole for the shaft across the axis, counter-clockwise (made a hole of the gear by the caller).
+// Empty without a bore.
+Loop shaftLoop(const Spec& gear);
+
+// A parallel key and its keyway by the shaft diameter (DIN 6885-1): b x h, t1 in the shaft, t2 in
+// the hub. Nothing outside 6 to 230 mm.
+struct Keyway {
+    double over = 0.0, upTo = 0.0;  // shafts over 'over' up to 'upTo'
+    double width = 0.0, height = 0.0, shaftDepth = 0.0, hubDepth = 0.0;
+};
+std::optional<Keyway> keywayFor(double shaft);
+// A straight-sided spline (ISO 14): N x d x D x B.
+struct StraightSpline {
+    int splines = 0;
+    double minor = 0.0, major = 0.0, width = 0.0;
+};
+std::optional<StraightSpline> straightSplineFor(double minor, int series);
+const std::vector<StraightSpline>& straightSplines(int series);
+// An involute spline (DIN 5480) of reference diameter dB and module m: its teeth and shift, and the
+// hub's internal gear.
+struct InvoluteSpline {
+    double reference = 0.0, module = 0.0;
+    int teeth = 0;
+    double shift = 0.0;
+};
+InvoluteSpline involuteSplineFor(double reference, double module = 0.0);
+Spec splineHub(const InvoluteSpline& spline);
+// Tap drill, counterbore and head of a metric screw M (ISO 4762, DIN 974-1).
+struct Screw {
+    double size = 0.0, tapDrill = 0.0, clearance = 0.0, counterbore = 0.0, counterboreDepth = 0.0;
+};
+std::optional<Screw> screwFor(double size);
+
 // The outline of the gear across its axis, centred on the origin, a tooth on +y. The flank and the
 // root fillet of each side of a tooth space are one smooth run of edges (LoopEdge::smooth), the tip
 // and the root are arcs. 'perFlank' says how many points describe each run. An internal gear: its
 // tooth spaces as the hole of a ring, the ring's outline a circle; a rack: its teeth along x from 0,
 // the reference line at y = 0, teeth upwards. Empty when the numbers make no gear.
 Profile profile(const Spec& gear, int perFlank = 24);
+
+// One tooth of an external gear on +y as a piece of its rim: from the middle of the space on its
+// right to the middle of the space on its left, down to a circle of radius 'inner'. z of them turned
+// by the pitch are the rim; with 'inner' 0 a slice of the whole gear down to the axis. Empty for
+// other kinds.
+Profile toothSector(const Spec& gear, double inner, int perFlank = 24);
 
 // The same outline as short straight lines within 'tolerance' mm of the true curve, for a cutting
 // machine (wire, laser, water jet) and the DXF file.
