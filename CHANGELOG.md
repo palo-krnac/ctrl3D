@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Spojenie so skutočným riadením robota (Pohyb > Spojenie s riadením): KUKA RSI, ABB EGM, FANUC Stream Motion, Universal Robots (URScript + real-time port). Zostava sleduje robota; program robota beží na ňom pri zníženej rýchlosti, krok každej osi obmedzený. Vyskúšané proti simulovaným riadeniam.
 - Mechanizmy nástroja: prsty chápadla, posuv alebo valec na nástroji - kĺby zostavy, ktoré sa zatvoria pri zapnutí výstupu (GRIP, OUT) a otvoria pri vypnutí (RELEASE) za nastavený čas; v simulácii, videu aj kolíziách (prsty a uchopený diel sa nehlásia ako kolízia). Okno Mechanizmy, MCP `tool_mechanism`.
 - Simulácia lakovania: kužeľ pištole na nástroji robota nanáša vrstvu na vybrané diely (Gauss v kuželi, štvorec vzdialenosti, sklon plochy), pištoľ zapnutá výstupom; najmenšia, priemerná a najväčšia hrúbka, podiel plochy s želanou hrúbkou a obrázok vrstvy vo farbách. Okno Lakovanie, MCP `robot_paint`.
 - Zváranie s rozkyvom: dráha horáka kývaná naprieč zvarom - cikcak, sínus, krúžky, trojuholník; šírka a krok voliteľné, nástroj ostáva natočený pozdĺž zvaru (okno Dráha, MCP `robot_curve` s `weave`).
