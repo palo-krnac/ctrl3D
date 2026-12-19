@@ -3212,5 +3212,11 @@
  "Export Server Certificate": "Serverzertifikat exportieren",
  "Certificates (*.der)": "Zertifikate (*.der)",
  "%1 - %2 session(s), %3 writes; None%4, Basic256Sha256, Aes128_Sha256_RsaOaep, Aes256_Sha256_RsaPss": "%1 - %2 Sitzung(en), %3 Schreibvorgänge; None%4, Basic256Sha256, Aes128_Sha256_RsaOaep, Aes256_Sha256_RsaPss",
- " (discovery only)": " (nur Discovery)"
+ " (discovery only)": " (nur Discovery)",
+ "ctrl32 PLC Project...": "ctrl32-SPS-Projekt...",
+ "A ctrl32 project that is this machine's PLC: every signal over Modbus TCP at this port, a starter program powering the drives up and moving them, a web screen": "Ein ctrl32-Projekt als SPS dieser Maschine: jedes Signal über Modbus TCP an diesem Port, ein Startprogramm, das die Antriebe einschaltet und bewegt, ein Web-Bild",
+ "ctrl32 PLC Project": "ctrl32-SPS-Projekt",
+ "ctrl32 project (*.yaml)": "ctrl32-Projekt (*.yaml)",
+ "ctrl32 project written: %1": "ctrl32-Projekt geschrieben: %1",
+ "TIA Portal tag table (*.xlsx);;PLCopen XML (*.xml);;ctrl32 project for virtual commissioning (*.yaml);;ctrl32 I/O list (*.json);;plan32 signals (*.json);;CSV (*.csv)": "TIA-Portal-Variablentabelle (*.xlsx);;PLCopen XML (*.xml);;ctrl32-Projekt für die virtuelle Inbetriebnahme (*.yaml);;ctrl32-E/A-Liste (*.json);;plan32-Signale (*.json);;CSV (*.csv)"
 }

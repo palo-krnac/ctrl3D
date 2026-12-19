@@ -6577,7 +6577,10 @@ struct Server::Impl {
             "the model (sensors, drives as CiA 402 / PROFIdrive axes, robots' I/O) keeping what was changed by hand; 'assign' "
             "[targets] gives addresses to those without; 'set' [{name, type, direction, comment, address {target: address}}] "
             "changes or adds signals; 'remove' [names]; 'import' a file (TIA Portal tag table .xlsx, PLCopen .xml, .csv) "
-            "merged in; 'export' {path, format: tia, plcopen, ctrl32, plan32, csv}. Returns the signals and what is wrong "
+            "merged in; 'export' {path, format: tia, plcopen, ctrl32, ctrl32-project, plan32, csv}; ctrl32-project (.yaml) is a "
+            "ctrl32 project that is the machine's PLC in virtual commissioning (Modbus TCP to 'host':'port', default "
+            "127.0.0.1:1502, board 'target', default raspberry_pi; a starter program powering the drives). Returns the signals "
+            "and what is wrong "
             "(a name twice, two signals at one address).",
             objectSchema({{"generate", {{"type", "boolean"}}}, {"assign", {{"type", "array"}}}, {"set", {{"type", "array"}}}, {"remove", {{"type", "array"}}},
                           {"import", {{"type", "string"}}}, {"export", {{"type", "object"}}}}),
@@ -6648,7 +6651,13 @@ struct Server::Impl {
                 if (args.contains("export")) {
                     std::string error;
                     const std::string path = args["export"].at("path").get<std::string>();
-                    if (!io::writeBus(bus, path, args["export"].value("format", std::string()), &error)) throw ToolError(error);
+                    core::bus::Ctrl32Link link;
+                    const json& e = args["export"];
+                    link.host = e.value("host", link.host);
+                    link.port = e.value("port", link.port);
+                    link.target = e.value("target", link.target);
+                    link.name = e.value("name", document.name().empty() ? link.name : document.name());
+                    if (!io::writeBus(bus, path, e.value("format", std::string()), &error, link)) throw ToolError(error);
                     out["written"] = path;
                 }
                 json list = json::array();

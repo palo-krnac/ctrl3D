@@ -3212,5 +3212,11 @@
  "Export Server Certificate": "Exportovat certifikát serveru",
  "Certificates (*.der)": "Certifikáty (*.der)",
  "%1 - %2 session(s), %3 writes; None%4, Basic256Sha256, Aes128_Sha256_RsaOaep, Aes256_Sha256_RsaPss": "%1 - %2 relací, %3 zápisů; None%4, Basic256Sha256, Aes128_Sha256_RsaOaep, Aes256_Sha256_RsaPss",
- " (discovery only)": " (jen vyhledání)"
+ " (discovery only)": " (jen vyhledání)",
+ "ctrl32 PLC Project...": "Projekt PLC ctrl32...",
+ "A ctrl32 project that is this machine's PLC: every signal over Modbus TCP at this port, a starter program powering the drives up and moving them, a web screen": "Projekt ctrl32, který je PLC tohoto stroje: každý signál přes Modbus TCP na tomto portu, úvodní program, který zapne pohony a pohybuje jimi, webová obrazovka",
+ "ctrl32 PLC Project": "Projekt PLC ctrl32",
+ "ctrl32 project (*.yaml)": "Projekt ctrl32 (*.yaml)",
+ "ctrl32 project written: %1": "Projekt ctrl32 zapsán: %1",
+ "TIA Portal tag table (*.xlsx);;PLCopen XML (*.xml);;ctrl32 project for virtual commissioning (*.yaml);;ctrl32 I/O list (*.json);;plan32 signals (*.json);;CSV (*.csv)": "Tabulka proměnných TIA Portal (*.xlsx);;PLCopen XML (*.xml);;Projekt ctrl32 pro virtuální uvedení do provozu (*.yaml);;Seznam I/O ctrl32 (*.json);;Signály plan32 (*.json);;CSV (*.csv)"
 }
