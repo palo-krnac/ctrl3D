@@ -185,11 +185,12 @@ void MainWindow::signalBus() {
         read();
         QString filter;
         const QString path = QFileDialog::getSaveFileName(&dialog, tr("Export Signals"), QStringLiteral("signals.xlsx"),
-                                                          tr("TIA Portal tag table (*.xlsx);;PLCopen XML (*.xml);;ctrl32 I/O list (*.json);;plan32 signals (*.json);;CSV (*.csv)"),
+                                                          tr("TIA Portal tag table (*.xlsx);;PLCopen XML (*.xml);;ctrl32 project for virtual commissioning (*.yaml);;ctrl32 I/O list (*.json);;plan32 signals (*.json);;CSV (*.csv)"),
                                                           &filter);
         if (path.isEmpty()) return;
         const std::string format = filter.startsWith(QStringLiteral("TIA")) ? "tia"
                                    : filter.startsWith(QStringLiteral("PLCopen")) ? "plcopen"
+                                   : filter.startsWith(QStringLiteral("ctrl32 project")) ? "ctrl32-project"
                                    : filter.startsWith(QStringLiteral("ctrl32")) ? "ctrl32"
                                    : filter.startsWith(QStringLiteral("plan32")) ? "plan32"
                                                                                   : std::string();

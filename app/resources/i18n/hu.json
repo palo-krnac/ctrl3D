@@ -3212,5 +3212,11 @@
  "Export Server Certificate": "Szervertanúsítvány exportálása",
  "Certificates (*.der)": "Tanúsítványok (*.der)",
  "%1 - %2 session(s), %3 writes; None%4, Basic256Sha256, Aes128_Sha256_RsaOaep, Aes256_Sha256_RsaPss": "%1 - %2 munkamenet, %3 írás; None%4, Basic256Sha256, Aes128_Sha256_RsaOaep, Aes256_Sha256_RsaPss",
- " (discovery only)": " (csak felderítés)"
+ " (discovery only)": " (csak felderítés)",
+ "ctrl32 PLC Project...": "ctrl32 PLC-projekt...",
+ "A ctrl32 project that is this machine's PLC: every signal over Modbus TCP at this port, a starter program powering the drives up and moving them, a web screen": "ctrl32 projekt, amely ennek a gépnek a PLC-je: minden jel Modbus TCP-n ezen a porton, egy kezdő program, amely bekapcsolja és mozgatja a hajtásokat, egy webes képernyő",
+ "ctrl32 PLC Project": "ctrl32 PLC-projekt",
+ "ctrl32 project (*.yaml)": "ctrl32 projekt (*.yaml)",
+ "ctrl32 project written: %1": "ctrl32 projekt kiírva: %1",
+ "TIA Portal tag table (*.xlsx);;PLCopen XML (*.xml);;ctrl32 project for virtual commissioning (*.yaml);;ctrl32 I/O list (*.json);;plan32 signals (*.json);;CSV (*.csv)": "TIA Portal változótábla (*.xlsx);;PLCopen XML (*.xml);;ctrl32 projekt virtuális üzembe helyezéshez (*.yaml);;ctrl32 I/O lista (*.json);;plan32 jelek (*.json);;CSV (*.csv)"
 }

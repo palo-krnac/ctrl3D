@@ -5636,6 +5636,13 @@ TEST_CASE("signal_bus: generated from an axis with sensors and its drive, addres
         CHECK(std::filesystem::file_size(folder / f) > 100);
     }
     call(server, "signal_bus", {{"export", {{"path", (folder / "io.json").string()}, {"format", "ctrl32"}}}});
+    call(server, "signal_bus", {{"export", {{"path", (folder / "plc.yaml").string()}, {"host", "10.0.0.5"}, {"port", 1503}}}});
+    {
+        std::ifstream f(folder / "plc.yaml");
+        const std::string y((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        CHECK(y.find("ip: 10.0.0.5, port: 1503") != std::string::npos);
+        CHECK(y.find("M1_ControlWord := 31;") != std::string::npos);
+    }
     // Read back into a new assembly: the TIA table's addresses come in.
     call(server, "new_assembly", {{"name", "Other"}});
     const json in = call(server, "signal_bus", {{"import", (folder / "tia.xlsx").string()}});
