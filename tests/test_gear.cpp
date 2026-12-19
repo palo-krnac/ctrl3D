@@ -469,11 +469,20 @@ TEST_CASE("gear: a helical pair meshes along its whole face width", "[gear]") {
     const double whole = kernel->volume(solids[0]);
     const double shared = whole - kernel->volume(kernel->cut(solids[0], solids[1]));
     CHECK(shared < 1e-3);
-    // The same hand on both: they cut into each other.
+    // Section by section, as the teeth turn with the height: the opposite hands stay in mesh, the
+    // same hand on both cuts into the mate.
+    const auto overlapAt = [](Pair p, double height) {
+        auto placed = layout(p);
+        for (Placed& g : placed) {
+            const double turn = height * std::tan(g.gear.helixAngle * kPi / 180.0) / (geometry(g.gear).reference / 2.0);
+            g.placement = g.placement * Transform::rotation(0, 0, 1, turn);
+        }
+        return overlap(placed[0], placed[1]) + overlap(placed[1], placed[0]);
+    };
     Pair wrong = pair;
     wrong.wheel.helixAngle = 20.0;
-    const auto bad = layout(wrong);
-    const auto a = kernel->transformed(ctrl3d::geom::gearSolid(*kernel, bad[0].gear), bad[0].placement);
-    const auto b = kernel->transformed(ctrl3d::geom::gearSolid(*kernel, bad[1].gear), bad[1].placement);
-    CHECK(kernel->volume(a) - kernel->volume(kernel->cut(a, b)) > 10.0);
+    for (const double h : {0.0, 10.0, 20.0, 30.0}) {
+        CHECK(overlapAt(pair, h) == 0);
+        if (h > 0.0) CHECK(overlapAt(wrong, h) > 0);
+    }
 }
