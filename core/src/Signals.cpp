@@ -434,6 +434,123 @@ std::string ctrl32Json(const Bus& bus) {
     return out.str();
 }
 
+namespace {
+// The ctrl32 variable type of an IEC type (a Modbus register or two).
+std::string ctrl32Type(const std::string& iec) {
+    const std::string t = upper(iec);
+    if (t == "BOOL") return "bool";
+    if (t == "INT" || t == "SINT") return "i16";
+    if (t == "WORD" || t == "UINT" || t == "BYTE" || t == "USINT") return "u16";
+    if (t == "DINT") return "i32";
+    if (t == "DWORD" || t == "UDINT") return "u32";
+    if (t == "LREAL") return "f64";
+    return "f32";
+}
+std::string yamlText(const std::string& s) {
+    std::string out = "\"";
+    for (const char c : s) {
+        if (c == '"' || c == '\\') out += '\\';
+        out += c;
+    }
+    return out + "\"";
+}
+}  // namespace
+
+std::string ctrl32Project(const Bus& busIn, const Ctrl32Link& link) {
+    Bus bus = busIn;
+    assignAddresses(bus, "modbus");
+    std::ostringstream y;
+    y << "# ctrl32 project made by ctrl3D: the PLC of the machine's virtual commissioning.\n"
+         "# Every variable below is a signal of the machine, read or written over Modbus TCP at\n"
+         "# "
+      << link.host << ":" << link.port << " (ctrl3D, Motion > Virtual Commissioning). Run it in a ctrl32 runtime\n"
+         "# that reaches that address; write your machine program in place of the starter.\n"
+         "project:\n  name: "
+      << yamlText(link.name) << "\n  target: " << link.target << "\n\nmodbus:\n  poll_ms: " << link.pollMs << "\n\ntags:\n";
+    std::vector<std::string> drives;
+    for (const auto& s : bus.list) {
+        const std::string tail = "_ControlWord";
+        if (s.name.size() > tail.size() && s.name.compare(s.name.size() - tail.size(), tail.size(), tail) == 0)
+            drives.push_back(s.name.substr(0, s.name.size() - tail.size()));
+        const auto a = s.address.find("modbus");
+        if (a == s.address.end() || a->second.size() < 2) continue;
+        const int table = a->second[0] - '0';
+        const int at = std::atoi(a->second.c_str() + 1) - 1;
+        const char* fc = table == 0 ? "coil" : table == 1 ? "discrete" : table == 3 ? "input" : "holding";
+        const std::string type = ctrl32Type(s.type);
+        y << "  - name: " << s.name << "\n    datatype: " << type << "\n    access: " << (s.direction == "input" ? "ro" : "rw") << "\n";
+        if (type == "f32" || type == "f64") y << "    deadband: 0\n";
+        if (!s.comment.empty()) y << "    comment: " << yamlText(s.comment) << "\n";
+        y << "    source: { modbus: { transport: tcp, ip: " << link.host << ", port: " << link.port << ", unit: " << link.unit << ", fc: " << fc
+          << ", address: " << at << (table >= 3 ? ", word_order: big" : "") << " } }\n";
+    }
+    // The operator's variables of the starter program.
+    for (const auto& d : drives) {
+        y << "  - { name: " << d << "_Enable, datatype: bool, access: rw, comment: \"power the drive up (CiA 402)\" }\n"
+          << "  - { name: " << d << "_Target, datatype: i32, access: rw, comment: \"target position, increments\" }\n"
+          << "  - { name: " << d << "_Go, datatype: bool, access: rw, comment: \"move to the target (cleared when the drive took it)\" }\n";
+    }
+    // The starter program: each drive's CiA 402 state machine walked up, a new set-point on Go.
+    y << "\npous:\n  - name: Commissioning\n    st: true\n    src: |\n      PROGRAM Commissioning\n";
+    if (drives.empty()) y << "\n      (* the machine program: the signals are the variables of this project *)\n";
+    for (const auto& d : drives) {
+        const std::string sw = d + "_StatusWord", cw = d + "_ControlWord";
+        y << "\n      (* " << d << ": CiA 402 power-up while " << d << "_Enable, profile position *)\n"
+          << "      IF " << d << "_Enable THEN\n"
+          << "          IF (" << sw << " AND 16#004F) = 16#0008 THEN\n"
+          << "              " << cw << " := 128;\n"
+          << "          ELSIF (" << sw << " AND 16#004F) = 16#0040 THEN\n"
+          << "              " << cw << " := 6;\n"
+          << "          ELSIF (" << sw << " AND 16#006F) = 16#0021 THEN\n"
+          << "              " << cw << " := 7;\n"
+          << "          ELSIF (" << sw << " AND 16#006F) = 16#0023 THEN\n"
+          << "              " << cw << " := 15;\n"
+          << "          ELSIF (" << sw << " AND 16#006F) = 16#0027 THEN\n"
+          << "\n"
+          << "              (* a new set-point: bit 4 until the drive acknowledges it (bit 12) *)\n"
+          << "              IF " << d << "_Go AND (" << sw << " AND 16#1000) = 0 THEN\n"
+          << "                  " << cw << " := 31;\n"
+          << "              ELSE\n"
+          << "                  " << cw << " := 15;\n"
+          << "              END_IF;\n"
+          << "              IF (" << sw << " AND 16#1000) <> 0 THEN\n"
+          << "                  " << d << "_Go := FALSE;\n"
+          << "              END_IF;\n"
+          << "          END_IF;\n"
+          << "      ELSE\n"
+          << "          " << cw << " := 0;\n"
+          << "      END_IF;\n";
+        bool hasMode = false, hasTarget = false;
+        for (const auto& s : bus.list) {
+            hasMode = hasMode || s.name == d + "_ModesOfOperation";
+            hasTarget = hasTarget || s.name == d + "_TargetPosition";
+        }
+        if (hasMode) y << "      " << d << "_ModesOfOperation := 1;\n";
+        if (hasTarget) y << "      " << d << "_TargetPosition := " << d << "_Target;\n";
+    }
+    y << "      END_PROGRAM\n";
+    // A web screen: the drives' controls, then every signal and its value.
+    y << "\nweb_screens:\n  - name: machine\n    bg: 0x10A2\n    widgets:\n"
+      << "      - { type: label, rect: [16, 10, 600, 26], text: " << yamlText(link.name + " - ctrl3D virtual commissioning") << ", fg: 0xFFFF, font: 1 }\n";
+    int row = 0;
+    for (const auto& d : drives) {
+        const int yy = 46 + row * 44;
+        y << "      - { type: label, rect: [16, " << yy + 4 << ", 80, 26], text: " << yamlText(d) << ", fg: 0xFFFF, font: 1 }\n"
+          << "      - { type: switch, rect: [100, " << yy << ", 120, 32], tag: " << d << "_Enable, text: \"Power\" }\n"
+          << "      - { type: input, rect: [236, " << yy + 2 << ", 140, 28], tag: " << d << "_Target }\n"
+          << "      - { type: button, rect: [390, " << yy << ", 100, 32], tag: " << d << "_Go, text: \"Move\" }\n";
+        ++row;
+    }
+    const int top = 56 + row * 44;
+    for (std::size_t i = 0; i < bus.list.size(); ++i) {
+        const int col = static_cast<int>(i % 2), line = static_cast<int>(i / 2);
+        const int x = 16 + col * 390, yy = top + line * 30;
+        y << "      - { type: label, rect: [" << x << ", " << yy << ", 220, 24], text: " << yamlText(bus.list[i].name) << ", fg: 0xC618, font: 1 }\n"
+          << "      - { type: value, rect: [" << x + 226 << ", " << yy << ", 150, 24], tag: " << bus.list[i].name << ", fg: 0x07E0, font: 1 }\n";
+    }
+    return y.str();
+}
+
 std::string plan32Json(const Bus& bus) {
     std::ostringstream out;
     out << "{\n  \"format\": \"plan32-signals\",\n  \"version\": 1,\n  \"signals\": [\n";

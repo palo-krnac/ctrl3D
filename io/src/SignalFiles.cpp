@@ -101,10 +101,11 @@ sg::Bus busOf(const core::Document& assembly) {
     return {};
 }
 
-bool writeBus(const sg::Bus& bus, const std::string& path, const std::string& formatIn, std::string* error) {
+bool writeBus(const sg::Bus& bus, const std::string& path, const std::string& formatIn, std::string* error, const sg::Ctrl32Link& link) {
     std::string format = formatIn;
     const std::string ext = std::filesystem::path(path).extension().string();
-    if (format.empty()) format = ext == ".xlsx" ? "tia" : ext == ".xml" ? "plcopen" : ext == ".json" ? "ctrl32" : "csv";
+    if (format.empty())
+        format = ext == ".xlsx" ? "tia" : ext == ".xml" ? "plcopen" : ext == ".json" ? "ctrl32" : ext == ".yaml" ? "ctrl32-project" : "csv";
     if (format == "tia") {
         XlsxSheet sheet;
         sheet.name = "PLC Tags";
@@ -122,10 +123,11 @@ bool writeBus(const sg::Bus& bus, const std::string& path, const std::string& fo
     std::string text;
     if (format == "plcopen") text = sg::plcopenXml(bus);
     else if (format == "ctrl32") text = sg::ctrl32Json(bus);
+    else if (format == "ctrl32-project") text = sg::ctrl32Project(bus, link);
     else if (format == "plan32") text = sg::plan32Json(bus);
     else if (format == "csv") text = sg::busCsv(bus);
     else {
-        if (error) *error = "No format " + format + " (tia, plcopen, ctrl32, plan32, csv)";
+        if (error) *error = "No format " + format + " (tia, plcopen, ctrl32, ctrl32-project, plan32, csv)";
         return false;
     }
     std::ofstream out(path, std::ios::binary);

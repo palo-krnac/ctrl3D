@@ -25,6 +25,7 @@
 #include <QLabel>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QStatusBar>
 #include <QSpinBox>
 #include <QTableWidget>
 #include <QTcpServer>
@@ -82,6 +83,10 @@ void MainWindow::virtualCommissioning() {
     serverRow->addWidget(port);
     serverRow->addWidget(startStop);
     serverRow->addWidget(serverState, 1);
+    auto* ctrl32Button = new QPushButton(tr("ctrl32 PLC Project..."), serverBox);
+    ctrl32Button->setToolTip(tr("A ctrl32 project that is this machine's PLC: every signal over Modbus TCP at this port, a starter "
+                                "program powering the drives up and moving them, a web screen"));
+    serverRow->addWidget(ctrl32Button);
     layout->addWidget(serverBox);
 #ifdef CTRL3D_HAS_OPCUA
     QSettings settings;
@@ -189,6 +194,20 @@ void MainWindow::virtualCommissioning() {
     bottom->addStretch();
     bottom->addWidget(close);
     layout->addLayout(bottom);
+
+    connect(ctrl32Button, &QPushButton::clicked, dialog, [=, this] {
+        const QString path = QFileDialog::getSaveFileName(dialog, tr("ctrl32 PLC Project"), QStringLiteral("machine_plc.yaml"),
+                                                          tr("ctrl32 project (*.yaml)"));
+        if (path.isEmpty()) return;
+        ctrl3d::core::bus::Ctrl32Link link;
+        link.name = QFileInfo(path).completeBaseName().toStdString();
+        link.port = port->value();
+        std::string error;
+        if (!ctrl3d::io::writeBus(signalBus, path.toStdString(), "ctrl32-project", &error, link))
+            QMessageBox::warning(dialog, tr("ctrl32 PLC Project"), QString::fromStdString(error));
+        else
+            statusBar()->showMessage(tr("ctrl32 project written: %1").arg(QFileInfo(path).fileName()), 6000);
+    });
 
     struct Live {
         ctrl3d::geom::AssemblyResult built;
