@@ -3099,5 +3099,19 @@
  "Universal Robots (URScript, TCP)": "Universal Robots (URScript, TCP)",
  "Waiting for the robot...": "Čakám na robota...",
  "Sensors: %1": "Snímače: %1",
- "The sensors at this moment, from the geometry: green on, grey off": "Snímače v tejto chvíli podľa geometrie: zelená zopnutý, sivá vypnutý"
+ "The sensors at this moment, from the geometry: green on, grey off": "Snímače v tejto chvíli podľa geometrie: zelená zopnutý, sivá vypnutý",
+ "A winder's roll growing with its diameter, a belt's marks (cleats, a seam) carried round its pulleys": "Kotúč navíjačky rastúci s jej priemerom, značky na páse (unášače, spoj) obiehajúce okolo bubnov",
+ "Add Belt": "Pridať pás",
+ "Add Roll": "Pridať kotúč",
+ "Axis direction": "Smer osi",
+ "Axis point": "Bod osi",
+ "Axis": "Os",
+ "Belts: the element whose travel runs it, its pulleys' centres, the loop's axis, the pulleys' radius and the marks on it (components, by name, comma between).": "Pásy: prvok, ktorého posuv ich poháňa, stredy bubnov, os slučky, polomer bubnov a značky na páse (komponenty podľa mena, oddelené čiarkou).",
+ "Diameter drawn": "Priemer vo výkrese",
+ "Marks": "Značky",
+ "Pulley A": "Bubon A",
+ "Pulley B": "Bubon B",
+ "Rolls && Belts...": "Kotúče && pásy...",
+ "Rolls and Belts": "Kotúče a pásy",
+ "Rolls: the component as drawn, its axis (a point and a direction, in the assembly) and the diameter it is drawn with; it grows with the drive's winder.": "Kotúče: komponent, ako je nakreslený, jeho os (bod a smer v zostave) a priemer, s akým je nakreslený; rastie s navíjačkou pohonu."
 }

@@ -33,7 +33,7 @@ Značky: `[ ]` čaká, `[x]` hotové. Každá skupina je jeden PR s testami, pre
 ## 5. Animácia a video (R7)
 - [x] Časová os, väzba osí na komponenty, kolízie v pohybe
 - [x] Export MP4 / AVI / PNG
-- [ ] Rastúci kotúč navíjačky a bežiaci pás v obraze (stavy snímačov počas pohybu hotové)
+- [x] Rastúci kotúč navíjačky a bežiaci pás v obraze; stavy snímačov počas pohybu
 
 ## 6. PLC (R6)
 - [ ] Zbernica signálov, tabuľka, import a export

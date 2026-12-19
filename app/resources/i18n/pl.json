@@ -3099,5 +3099,19 @@
  "Universal Robots (URScript, TCP)": "Universal Robots (URScript, TCP)",
  "Waiting for the robot...": "Czekam na robota...",
  "Sensors: %1": "Czujniki: %1",
- "The sensors at this moment, from the geometry: green on, grey off": "Czujniki w tej chwili według geometrii: zielony włączony, szary wyłączony"
+ "The sensors at this moment, from the geometry: green on, grey off": "Czujniki w tej chwili według geometrii: zielony włączony, szary wyłączony",
+ "A winder's roll growing with its diameter, a belt's marks (cleats, a seam) carried round its pulleys": "Rolka nawijarki rosnąca z jej średnicą, znaczniki taśmy (zabieraki, łączenie) obiegające bębny",
+ "Add Belt": "Dodaj taśmę",
+ "Add Roll": "Dodaj rolkę",
+ "Axis direction": "Kierunek osi",
+ "Axis point": "Punkt osi",
+ "Axis": "Oś",
+ "Belts: the element whose travel runs it, its pulleys' centres, the loop's axis, the pulleys' radius and the marks on it (components, by name, comma between).": "Taśmy: element, którego przesuw je napędza, środki bębnów, oś pętli, promień bębnów i znaczniki (komponenty po nazwie, oddzielone przecinkami).",
+ "Diameter drawn": "Średnica narysowana",
+ "Marks": "Znaczniki",
+ "Pulley A": "Bęben A",
+ "Pulley B": "Bęben B",
+ "Rolls && Belts...": "Rolki && taśmy...",
+ "Rolls and Belts": "Rolki i taśmy",
+ "Rolls: the component as drawn, its axis (a point and a direction, in the assembly) and the diameter it is drawn with; it grows with the drive's winder.": "Rolki: komponent jak narysowany, jego oś (punkt i kierunek w złożeniu) i narysowana średnica; rośnie z nawijarką napędu."
 }

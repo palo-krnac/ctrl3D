@@ -3099,5 +3099,19 @@
  "Universal Robots (URScript, TCP)": "Universal Robots (URScript, TCP)",
  "Waiting for the robot...": "Warte auf den Roboter...",
  "Sensors: %1": "Sensoren: %1",
- "The sensors at this moment, from the geometry: green on, grey off": "Die Sensoren in diesem Moment, aus der Geometrie: grün an, grau aus"
+ "The sensors at this moment, from the geometry: green on, grey off": "Die Sensoren in diesem Moment, aus der Geometrie: grün an, grau aus",
+ "A winder's roll growing with its diameter, a belt's marks (cleats, a seam) carried round its pulleys": "Die Rolle eines Wicklers, die mit seinem Durchmesser wächst, Marken auf einem Band (Mitnehmer, Naht) um seine Trommeln geführt",
+ "Add Belt": "Band hinzufügen",
+ "Add Roll": "Rolle hinzufügen",
+ "Axis direction": "Achsrichtung",
+ "Axis point": "Achspunkt",
+ "Axis": "Achse",
+ "Belts: the element whose travel runs it, its pulleys' centres, the loop's axis, the pulleys' radius and the marks on it (components, by name, comma between).": "Bänder: das Element, dessen Weg sie antreibt, die Mitten der Trommeln, die Achse der Schleife, der Trommelradius und die Marken darauf (Komponenten nach Namen, mit Komma getrennt).",
+ "Diameter drawn": "Gezeichneter Durchmesser",
+ "Marks": "Marken",
+ "Pulley A": "Trommel A",
+ "Pulley B": "Trommel B",
+ "Rolls && Belts...": "Rollen && Bänder...",
+ "Rolls and Belts": "Rollen und Bänder",
+ "Rolls: the component as drawn, its axis (a point and a direction, in the assembly) and the diameter it is drawn with; it grows with the drive's winder.": "Rollen: die Komponente wie gezeichnet, ihre Achse (Punkt und Richtung in der Baugruppe) und der gezeichnete Durchmesser; sie wächst mit dem Wickler des Antriebs."
 }
