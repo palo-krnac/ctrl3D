@@ -3176,5 +3176,19 @@
  "Voltage enabled": "Tension activée",
  "Warning": "Avertissement",
  "position %1, speed %2": "position %1, vitesse %2",
- "status word": "mot d'état"
+ "status word": "mot d'état",
+ "Virtual Commissioning": "Mise en service virtuelle",
+ "The machine for its real PLC program over Modbus TCP: the PLC reads the sensors from the geometry and the drives' status, writes their control words and set-points at the signal bus's addresses, and the axes move": "La machine pour le vrai programme de l'automate via Modbus TCP : l'automate lit les capteurs depuis la géométrie et l'état des variateurs, écrit leurs mots de commande et consignes aux adresses du bus de signaux, et les axes bougent",
+ "Virtual commissioning runs an assembly: open one first.": "La mise en service virtuelle fonctionne sur un assemblage : ouvrez-en un d'abord.",
+ "The PLC finds the machine's signals at their Modbus addresses: make the signal bus and give it Modbus TCP addresses first (Motion > Signal Bus).": "L'automate trouve les signaux de la machine à leurs adresses Modbus : créez d'abord le bus de signaux et donnez-lui des adresses Modbus TCP (Mouvement > Bus de signaux).",
+ "Modbus TCP server (the PLC connects as client)": "Serveur Modbus TCP (l'automate se connecte en client)",
+ "Start": "Démarrer",
+ "Stopped": "Arrêté",
+ "(none)": "(aucun)",
+ "%1 moves:": "%1 déplace :",
+ "No drives on the bus: only the sensors are served.": "Aucun variateur sur le bus : seuls les capteurs sont servis.",
+ "Modbus": "Modbus",
+ "to PLC": "vers l'automate",
+ "from PLC": "de l'automate",
+ "Listening on port %1 - %2 PLC connection(s), %3 requests": "À l'écoute sur le port %1 - %2 connexion(s) d'automate, %3 requêtes"
 }
