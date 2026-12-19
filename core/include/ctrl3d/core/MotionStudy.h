@@ -5,6 +5,7 @@
 // poses; the frames of that motion at a frame rate, with the drive's values at each frame for the
 // picture, kept in the assembly by name.
 
+#include <array>
 #include <optional>
 #include <string>
 #include <utility>
@@ -26,12 +27,38 @@ struct Binding {
     double offset = 0.0;
 };
 
+// A winder's roll growing in the picture: the component (its core or the roll as drawn, of
+// 'diameter' mm) scaled across its axis (through 'point' along 'direction') to the winder's
+// diameter at each moment.
+struct Roll {
+    ComponentId component = 0;
+    std::array<double, 3> point{0, 0, 0}, direction{0, 0, 1};
+    double diameter = 100.0;
+};
+// A belt running in the picture: marks on it (cleats, a seam - components) carried round its loop
+// over pulleys at 'a' and 'b' (their centres, radius 'radius', the loop's plane square to 'normal')
+// by an element's travel (mm; x 'scale'). Each mark with where it is on the loop as drawn (mm).
+struct Belt {
+    std::string element;
+    std::array<double, 3> a{0, 0, 0}, b{1000, 0, 0}, normal{0, 0, 1};
+    double radius = 50.0, scale = 1.0;
+    std::vector<std::pair<ComponentId, double>> marks;
+};
+double beltLength(const Belt& belt);
+// The point on the loop 's' mm on from the top of pulley a (towards b), and the turn of its
+// direction there about the loop's axis (-normal), radians.
+std::array<double, 3> beltPoint(const Belt& belt, double s, double* turn = nullptr);
+// Where a point is on the loop (the nearest), mm.
+double beltPlace(const Belt& belt, const std::array<double, 3>& point);
+
 struct Study {
     std::string name = "Study";
     std::string drive;    // a drive train kept in the assembly; empty: through the poses
     std::string program;  // a robot program kept in the assembly (it moves the robot); empty: none
     motion::MoveProfile profile;
     std::vector<Binding> bindings;
+    std::vector<Roll> rolls;
+    std::vector<Belt> belts;
     double fps = 30.0;
 };
 
@@ -46,6 +73,7 @@ struct Frame {
     std::vector<Carry> carried;  // the parts a robot holds then
     std::vector<ComponentId> hidden;  // parts not there then (a simulation's show and hide)
     std::vector<std::pair<JointId, double>> values;  // the bound joints (or every joint of the poses)
+    std::vector<std::pair<ComponentId, Transform>> moved;  // components moved (or a roll scaled) in the world, after the joints
     // The drive's values then (none through poses): its moving element's position and speed, the
     // motor's speed, torque and power, a winder's diameter and tension.
     double position = 0.0, speed = 0.0, motorSpeed = 0.0, motorTorque = 0.0, motorPower = 0.0, diameter = 0.0, tension = 0.0;

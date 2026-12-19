@@ -453,6 +453,47 @@ struct Server::Impl {
                 s.bindings.push_back(bind);
             }
         }
+        const auto componentNamed = [&](const json& n) -> core::ComponentId {
+            if (n.is_number_integer()) return n.get<core::ComponentId>();
+            for (const auto& c : document.components()) {
+                if (c.name == n.get<std::string>()) return c.id;
+            }
+            throw ToolError("No component " + n.dump() + " in the assembly");
+        };
+        const auto vec = [](const json& a, const char* what) {
+            if (!a.is_array() || a.size() != 3) throw ToolError(std::string("'") + what + "' is [x, y, z]");
+            return std::array<double, 3>{a[0].get<double>(), a[1].get<double>(), a[2].get<double>()};
+        };
+        if (args.contains("rolls")) {
+            s.rolls.clear();
+            for (const json& r : args["rolls"]) {
+                st::Roll roll;
+                roll.component = componentNamed(r.at("component"));
+                roll.point = vec(r.at("point"), "point");
+                roll.direction = vec(r.value("direction", json::array({0, 0, 1})), "direction");
+                roll.diameter = r.value("diameter", 100.0);
+                if (roll.diameter <= 0) throw ToolError("A roll's 'diameter' (as drawn) must be more than 0");
+                s.rolls.push_back(roll);
+            }
+        }
+        if (args.contains("belts")) {
+            s.belts.clear();
+            for (const json& b : args["belts"]) {
+                st::Belt belt;
+                belt.element = b.value("element", std::string());
+                belt.a = vec(b.at("a"), "a");
+                belt.b = vec(b.at("b"), "b");
+                belt.normal = vec(b.value("normal", json::array({0, 0, 1})), "normal");
+                belt.radius = b.value("radius", 50.0);
+                belt.scale = b.value("scale", 1.0);
+                for (const json& m : b.value("marks", json::array())) {
+                    const core::ComponentId id = componentNamed(m);
+                    const core::Component* c = document.findComponent(id);
+                    belt.marks.push_back({id, st::beltPlace(belt, {c->placement.m[3], c->placement.m[7], c->placement.m[11]})});
+                }
+                s.belts.push_back(belt);
+            }
+        }
         return s;
     }
     // Gravity for a robot program's run: a part let go falls onto what is under it (the assembly
@@ -5060,14 +5101,16 @@ struct Server::Impl {
             "through its poses ('poses': true), or by a robot program ('program', as robot_program keeps it), at 'fps' (30). 'name' (Study) keeps it with 'keep'; with only 'name' the kept one "
             "is taken. Returns its duration and frames; 'at' (s) the joints and the drive's values then; 'collisions' every "
             "pair of components that run into each other during it (not those that already touch as assembled), with when "
-            "(from, to); 'sensors' each sensor's switching through it (when it comes on and goes off, from the geometry, a "
+            "(from, to); 'rolls' [{component, point, direction (its axis), diameter (as drawn)}] grow with the winder's diameter; "
+            "'belts' [{element, a, b (pulley centres), normal, radius, scale, marks [components on the belt]}] carry their marks "
+            "round with the element's travel; 'sensors' each sensor's switching through it (when it comes on and goes off, from the geometry, a "
             "sensor on a moving part going with it) and its state at the end; or with "
             "(from, to) - the whole motion checked frame by "
             "frame.",
             objectSchema({{"name", {{"type", "string"}}}, {"drive", {{"type", "string"}}}, {"profile", {{"type", "object"}}},
                           {"bindings", {{"type", "array"}}}, {"poses", {{"type", "boolean"}}}, {"fps", {{"type", "number"}}},
                           {"program", {{"type", "string"}}}, {"keep", {{"type", "boolean"}}}, {"at", {{"type", "number"}}}, {"collisions", {{"type", "boolean"}}},
-                          {"sensors", {{"type", "boolean"}}}}),
+                          {"sensors", {{"type", "boolean"}}}, {"rolls", {{"type", "array"}}}, {"belts", {{"type", "array"}}}}),
             [this](const json& args) {
                 if (document.type() != DocumentType::Assembly) throw ToolError("The open document is not an assembly");
                 const core::study::Study study = studyFrom(args);
