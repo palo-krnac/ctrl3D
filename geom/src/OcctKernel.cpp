@@ -18,7 +18,12 @@
 #include <gp_Cone.hxx>
 #include <gp_Cylinder.hxx>
 #include <gp_Lin.hxx>
+#include <BOPAlgo_GlueEnum.hxx>
 #include <BRepAlgoAPI_Common.hxx>
+#include <BRepCheck_Analyzer.hxx>
+#include <BRepPrimAPI_MakeCylinder.hxx>
+#include <gp.hxx>
+#include <GeomAbs_CurveType.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepBndLib.hxx>
@@ -645,11 +650,90 @@ public:
                 return {};
             };
             const auto solidOf = [&](const core::Loop& loop, const TopoDS_Wire&) { return lofted(loop); };
+            // A profile whose holes are all circles about the axis: the turned outline's sides, flat
+            // ends with the holes in them and true cylinders inside, sewn into one solid - no boolean,
+            // and a cylinder another piece can lie against.
+            const auto onAxis = [](const core::Loop& loop) {
+                return loop.isCircle && std::hypot(loop.center.x, loop.center.y) < 1e-9;
+            };
+            const auto withRoundHoles = [&](const core::Profile& profile) -> TopoDS_Shape {
+                BRepOffsetAPI_ThruSections sides(Standard_False, Standard_False);
+                std::vector<TopoDS_Wire> wires;
+                for (int i = 0; i <= steps; ++i) {
+                    const double t = static_cast<double>(i) / steps;
+                    const double a = twist * t, c = std::cos(a), sn = std::sin(a);
+                    Frame turned = frame;
+                    turned.x = gp_Dir(frame.x.XYZ() * c + frame.y.XYZ() * sn);
+                    turned.y = gp_Dir(frame.y.XYZ() * c - frame.x.XYZ() * sn);
+                    turned.offset = height * t;
+                    const TopoDS_Wire wire = wireOf(profile.outer, turned);
+                    if (wire.IsNull()) {
+                        return {};
+                    }
+                    wires.push_back(wire);
+                    sides.AddWire(wire);
+                }
+                sides.CheckCompatibility(Standard_False);
+                sides.Build();
+                if (!sides.IsDone()) {
+                    return {};
+                }
+                BRepBuilderAPI_Sewing sewing(1e-6);
+                for (TopExp_Explorer it(sides.Shape(), TopAbs_FACE); it.More(); it.Next()) {
+                    sewing.Add(it.Current());
+                }
+                for (const bool top : {false, true}) {
+                    Frame end = frame;
+                    end.offset = top ? height : 0.0;
+                    BRepBuilderAPI_MakeFace cap(top ? wires.back() : wires.front());
+                    for (const core::Loop& hole : profile.holes) {
+                        TopoDS_Wire ring = wireOf(hole, end);
+                        ring.Reverse();
+                        cap.Add(ring);
+                    }
+                    if (!cap.IsDone()) {
+                        return {};
+                    }
+                    sewing.Add(cap.Face());
+                }
+                for (const core::Loop& hole : profile.holes) {
+                    const gp_Ax2 axis(frame.point({0.0, 0.0}), frame.normal, frame.x);
+                    BRepPrimAPI_MakeCylinder cylinder(axis, hole.radius, height);
+                    for (TopExp_Explorer it(cylinder.Shape(), TopAbs_FACE); it.More(); it.Next()) {
+                        if (BRepAdaptor_Surface(TopoDS::Face(it.Current())).GetType() == GeomAbs_Cylinder) {
+                            sewing.Add(it.Current());
+                        }
+                    }
+                }
+                sewing.Perform();
+                const TopoDS_Shape sewn = sewing.SewedShape();
+                for (TopExp_Explorer it(sewn, TopAbs_SHELL); it.More(); it.Next()) {
+                    BRepBuilderAPI_MakeSolid maker(TopoDS::Shell(it.Current()));
+                    if (!maker.IsDone()) {
+                        return {};
+                    }
+                    TopoDS_Solid solid = maker.Solid();
+                    BRepLib::OrientClosedSolid(solid);
+                    BRepCheck_Analyzer check(solid);
+                    return check.IsValid() ? TopoDS_Shape(solid) : TopoDS_Shape();
+                }
+                return {};
+            };
             TopoDS_Shape result;
             for (const core::Profile& profile : profiles) {
                 const TopoDS_Wire outer = wireOf(profile.outer, frame);
                 if (outer.IsNull()) {
                     return {};
+                }
+                if (!profile.holes.empty() &&
+                    std::all_of(profile.holes.begin(), profile.holes.end(), onAxis)) {
+                    const TopoDS_Shape sewn = withRoundHoles(profile);
+                    if (!sewn.IsNull()) {
+                        if (!unite(result, sewn)) {
+                            return {};
+                        }
+                        continue;
+                    }
                 }
                 TopoDS_Shape body = solidOf(profile.outer, outer);
                 if (body.IsNull()) {
@@ -954,15 +1038,125 @@ public:
         }
     }
 
+    Shape common(const Shape& a, const Shape& b) override {
+        if (a.isNull() || b.isNull()) {
+            return {};
+        }
+        try {
+            BRepAlgoAPI_Common maker(unwrap(a), unwrap(b));
+            if (!maker.IsDone()) {
+                return {};
+            }
+            return wrap(maker.Shape(), colorsOf(a));
+        } catch (const Standard_Failure&) {
+            return {};
+        }
+    }
+
     Shape cutAll(const Shape& body, const std::vector<Shape>& tools) override {
         return together(body, tools, true);
+    }
+
+    Shape ringOfCopies(const Shape& slice, int count, double side, double twist, double z0) override {
+        if (slice.isNull() || count < 2) {
+            return {};
+        }
+        try {
+            const TopoDS_Shape& one = unwrap(slice);
+            const double step = 2.0 * M_PI / count;
+            // Does a point lie on a side: its angle about Z, less the twist at its height, one of the two?
+            const auto onSide = [&](const gp_Pnt& p) {
+                const double r = std::hypot(p.X(), p.Y());
+                if (r < 1e-7) {
+                    return true;  // the axis lies on both sides
+                }
+                const double a = std::atan2(p.Y(), p.X()) - twist * (p.Z() - z0);
+                for (const double s : {side, side + step}) {
+                    if (std::fabs(std::remainder(a - s, 2.0 * M_PI)) * r < 1e-6) {
+                        return true;
+                    }
+                }
+                return false;
+            };
+            std::vector<TopoDS_Face> kept;
+            int dropped = 0;
+            for (TopExp_Explorer it(one, TopAbs_FACE); it.More(); it.Next()) {
+                const TopoDS_Face& face = TopoDS::Face(it.Current());
+                bool all = true;
+                for (TopExp_Explorer v(face, TopAbs_VERTEX); v.More() && all; v.Next()) {
+                    all = onSide(BRep_Tool::Pnt(TopoDS::Vertex(v.Current())));
+                }
+                if (all) {
+                    BRepAdaptor_Surface surface(face);
+                    const double u = (surface.FirstUParameter() + surface.LastUParameter()) / 2.0;
+                    const double w = (surface.FirstVParameter() + surface.LastVParameter()) / 2.0;
+                    all = onSide(surface.Value(u, w));
+                }
+                if (all) {
+                    ++dropped;
+                } else {
+                    kept.push_back(face);
+                }
+            }
+            if (dropped < 2) {
+                return {};
+            }
+            BRepBuilderAPI_Sewing sewing(1e-4);
+            for (int k = 0; k < count; ++k) {
+                gp_Trsf turn;
+                turn.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp::DZ()), step * k);
+                for (const TopoDS_Face& face : kept) {
+                    sewing.Add(k == 0 ? TopoDS_Shape(face) : BRepBuilderAPI_Transform(face, turn, Standard_True).Shape());
+                }
+            }
+            sewing.Perform();
+            const TopoDS_Shape sewn = sewing.SewedShape();
+            TopoDS_Shape solid;
+            for (TopExp_Explorer it(sewn, TopAbs_SHELL); it.More(); it.Next()) {
+                if (!solid.IsNull()) {
+                    return {};  // more than one shell: the copies did not close up
+                }
+                BRepBuilderAPI_MakeSolid maker(TopoDS::Shell(it.Current()));
+                if (!maker.IsDone()) {
+                    return {};
+                }
+                TopoDS_Solid made = maker.Solid();
+                BRepLib::OrientClosedSolid(made);
+                solid = made;
+            }
+            if (solid.IsNull()) {
+                return {};
+            }
+            // The copies' faces that lie in one surface (the ends, the root) merged; where the
+            // kernel cannot, the solid as sewn.
+            TopoDS_Shape merged = solid;
+            try {
+                ShapeUpgrade_UnifySameDomain unify(solid, Standard_True, Standard_True, Standard_False);
+                unify.Build();
+                if (!unify.Shape().IsNull() && BRepCheck_Analyzer(unify.Shape()).IsValid()) {
+                    merged = unify.Shape();
+                }
+            } catch (const Standard_Failure&) {
+            }
+            BRepCheck_Analyzer check(merged);
+            if (!check.IsValid()) {
+                return {};
+            }
+            return wrap(merged, colorsOf(slice));
+        } catch (const Standard_Failure&) {
+            return {};
+        }
+    }
+
+    Shape fuseTouching(const Shape& body, const std::vector<Shape>& tools) override {
+        return together(body, tools, false, true);
     }
 
     Shape fuseAll(const Shape& body, const std::vector<Shape>& tools) override {
         return together(body, tools, false);
     }
 
-    Shape together(const Shape& body, const std::vector<Shape>& tools, bool removes) {
+    Shape together(const Shape& body, const std::vector<Shape>& tools, bool removes, bool glue = false) {
         if (body.isNull()) {
             return {};
         }
@@ -994,11 +1188,22 @@ public:
                 fuser.SetArguments(arguments);
                 fuser.SetTools(others);
                 fuser.SetRunParallel(true);
+                if (glue) {
+                    fuser.SetGlue(BOPAlgo_GlueShift);
+                }
                 fuser.Build();
                 if (!fuser.IsDone() || fuser.HasErrors()) {
                     return {};
                 }
                 made = fuser.Shape();
+                if (glue && !made.IsNull()) {
+                    // Pieces laid side by side leave their seams on the faces they share: merge them.
+                    ShapeUpgrade_UnifySameDomain unify(made, Standard_True, Standard_True, Standard_False);
+                    unify.Build();
+                    if (!unify.Shape().IsNull()) {
+                        made = unify.Shape();
+                    }
+                }
             }
             if (made.IsNull()) {
                 return {};

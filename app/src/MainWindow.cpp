@@ -515,7 +515,7 @@ QWidget* MainWindow::buildRibbon() {
     QAction* gearAction = makeAction("gear", "gear", tr("Gear"),
                                      tr("Design a spur, helical or internal gear, a rack, a gear pair or a planetary set: "
                                         "the involute cut by a hob, rated to ISO 6336, made as parts and an assembly"));
-    connect(gearAction, &QAction::triggered, this, [this] { gearDesigner(QStringLiteral("pair")); });
+    connect(gearAction, &QAction::triggered, this, [this] { gearDesigner(QStringLiteral("external")); });
     features->addAction(gearAction);
     QAction* draftAction = makeAction("draft", "draft", tr("Draft"),
                                       tr("Tilt the side faces for moulding: select the flat face they "
@@ -4582,9 +4582,52 @@ void MainWindow::updateProperties() {
             gearRow(tr("Profile shift x:"), "shift", 0.0, -3.0, 3.0, 4);
             gearRow(tr("Face width b:"), "width", 20.0, 0.1, 5000.0, 2);
             gearRow(tr("Tooth thinning:"), "thinning", 0.0, -1.0, 5.0, 3);
-            gearRow(tr("Bore:"), "bore", 0.0, 0.0, 5000.0, 2);
             gearRow(tr("Ring outside / rack height:"), "rim", 0.0, 0.0, 10000.0, 2);
+            // The body: each list keeps its choice's number in the parameter.
+            const auto gearChoice = [&](const QString& label, const char* key, const QStringList& items,
+                                        const std::vector<double>& values) {
+                auto* box = new QComboBox(parent);
+                box->addItems(items);
+                const double now = paramOr(*feature, key, values.front());
+                for (std::size_t i = 0; i < values.size(); ++i) {
+                    if (std::fabs(values[i] - now) < 1e-9) box->setCurrentIndex(static_cast<int>(i));
+                }
+                m_properties->addRow(label, box);
+                const std::string name = key;
+                connect(box, &QComboBox::currentIndexChanged, this, [this, later, id, name, values](int index) {
+                    if (index < 0 || index >= static_cast<int>(values.size())) return;
+                    const double value = values[static_cast<std::size_t>(index)];
+                    later([this, id, name, value] {
+                        execute(std::make_unique<ctrl3d::core::SetParamCommand>(id, name, value));
+                    });
+                });
+            };
             const ctrl3d::core::gear::Spec spec = ctrl3d::core::gear::specOf(feature->params);
+            if (spec.kind == ctrl3d::core::gear::Kind::External) {
+                gearChoice(tr("Direction:"), "direction", gearDirections(), {0, 1, 2});
+                gearChoice(tr("Shaft:"), "shaft", gearShafts(), {0, 1, 2, 3, 4, 5, 6, 7, 8});
+                gearRow(tr("Shaft size:"), "bore", 0.0, 0.0, 5000.0, 2);
+                gearRow(tr("Across the flat(s):"), "flat", 0.0, 0.0, 5000.0, 2);
+                gearChoice(tr("ISO 14 series:"), "splineSeries", {tr("Light"), tr("Medium")}, {0, 1});
+                gearRow(tr("DIN 5480 module:"), "splineModule", 0.0, 0.0, 20.0, 2);
+                gearChoice(tr("Hub:"), "hub", gearHubs(), {0, 1, 2, 3});
+                gearRow(tr("Hub diameter:"), "hubDiameter", 0.0, 0.0, 5000.0, 2);
+                gearRow(tr("Hub length:"), "hubLength", 0.0, 0.0, 5000.0, 2);
+                gearChoice(tr("Set screw:"), "setScrew", gearScrews(true), {0, 3, 4, 5, 6, 8, 10, 12, 16});
+                gearRow(tr("Set screw angle:"), "setScrewAngle", 0.0, -360.0, 360.0, 1);
+                gearRow(tr("Tooth chamfer:"), "toothChamfer", 0.0, 0.0, 50.0, 2);
+                gearRow(tr("Bore chamfer:"), "boreChamfer", 0.0, 0.0, 50.0, 2);
+                gearRow(tr("Hub chamfer:"), "hubChamfer", 0.0, 0.0, 50.0, 2);
+                gearChoice(tr("Web:"), "web", {tr("None"), tr("Recessed web")}, {0, 1});
+                gearRow(tr("Web thickness:"), "webThickness", 0.0, 0.0, 5000.0, 2);
+                gearRow(tr("Rim under the root:"), "rimThickness", 0.0, 0.0, 5000.0, 2);
+                gearRow(tr("Lightening holes:"), "webHoles", 0.0, 0.0, 36.0, 0);
+                gearRow(tr("Lightening hole diameter:"), "webHoleDiameter", 0.0, 0.0, 5000.0, 2);
+            } else if (spec.kind == ctrl3d::core::gear::Kind::Rack) {
+                gearChoice(tr("Direction:"), "direction", gearDirections(), {0, 1, 2});
+                gearRow(tr("Mounting holes:"), "rackHoles", 0.0, 0.0, 100.0, 0);
+                gearChoice(tr("Their screws:"), "rackScrew", gearScrews(false), {0, 3, 4, 5, 6, 8, 10, 12, 16});
+            }
             const std::string why = ctrl3d::core::gear::problem(spec);
             if (!why.empty()) {
                 note(QString::fromStdString(why));
@@ -4594,6 +4637,11 @@ void MainWindow::updateProperties() {
                     note(tr("d %1, da %2, df %3 mm").arg(geo.reference, 0, 'f', 3).arg(geo.tip, 0, 'f', 3).arg(geo.root, 0, 'f', 3));
                 }
                 if (geo.undercut) note(tr("Undercut: a larger shift avoids it."));
+                const auto made = ctrl3d::core::gear::body(spec);
+                if (!made.shaft.empty()) note(QString::fromStdString(made.shaft));
+                if (made.hubDiameter > 0.0) {
+                    note(tr("Hub Ø%1 x %2 mm").arg(made.hubDiameter, 0, 'f', 2).arg(std::max(made.frontHub, made.backHub), 0, 'f', 2));
+                }
             }
             break;
         }
