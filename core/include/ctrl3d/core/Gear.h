@@ -1,0 +1,227 @@
+#pragma once
+
+// Gears (R10): cylindrical gears cut by a rack the way a hob cuts them, so the flank is the exact
+// involute and the root the trochoid the rack's rounded tip leaves (ISO 53 basic rack, ISO 21771
+// geometry), with profile shift, helix and the tooth thinned for backlash; internal gears, racks
+// and planetary sets; the pair worked out (centre distance, working pressure angle, contact and
+// overlap ratio, clearance, backlash, undercut, interference) and rated to ISO 6336 (contact and
+// bending, method B, KV by method C); the data of a drawing's gear table (ISO 1340) with the span
+// measurement over k teeth.
+//
+// Lengths are millimetres, angles degrees where a person gives them, forces newtons, torques
+// newton metres, stresses N/mm2.
+
+#include <map>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "ctrl3d/core/Assembly.h"
+#include "ctrl3d/core/Document.h"
+#include "ctrl3d/core/Drawing.h"
+#include "ctrl3d/core/Sketch.h"
+
+namespace ctrl3d::core::gear {
+
+enum class Kind { External, Internal, Rack };
+const char* kindName(Kind kind);  // "external", "internal", "rack"
+std::optional<Kind> kindFrom(const std::string& name);
+
+// One gear. A helix angle above zero is a right-hand helix, below zero a left-hand one.
+struct Spec {
+    Kind kind = Kind::External;
+    double module = 2.0;         // normal module mn
+    int teeth = 20;              // z; a rack: how many teeth along it
+    double pressureAngle = 20.0; // normal pressure angle αn, degrees
+    double helixAngle = 0.0;     // β, degrees
+    double shift = 0.0;          // profile shift coefficient x (an internal gear: + gives thicker teeth)
+    double width = 20.0;         // face width b
+    // The basic rack (ISO 53 profile A: 1, 1.25, 0.38), as multiples of the module.
+    double addendum = 1.0;       // haP*
+    double dedendum = 1.25;      // hfP*
+    double rootRadius = 0.38;    // ρfP*
+    // How much thinner each tooth is cut than the nominal tooth, across the tooth on the reference
+    // circle (normal section), for backlash: the tooth thickness allowance.
+    double thinning = 0.0;
+    double bore = 0.0;           // a hole through the middle (not an internal gear)
+    double rim = 0.0;            // an internal gear: its outer diameter (0: 6 modules below the root);
+                                 // a rack: its height under the teeth' root (0: 2 modules)
+
+    bool operator==(const Spec&) const = default;
+};
+
+// What follows from a gear's numbers. Diameters of an internal gear are given as positive numbers:
+// its tip is the smaller circle.
+struct Geometry {
+    double transverseModule = 0.0;
+    double transversePressureAngle = 0.0;  // αt, degrees
+    double baseHelixAngle = 0.0;           // βb, degrees
+    double reference = 0.0;                // d
+    double base = 0.0;                     // db
+    double tip = 0.0;                      // da
+    double root = 0.0;                     // df
+    double form = 0.0;                     // dFf: where the involute starts, above the root fillet
+    double toothThickness = 0.0;           // sn on the reference circle, normal section, thinning taken off
+    double tipThickness = 0.0;             // san on the tip circle (transverse x cos βb ~ normal)
+    double lead = 0.0;                     // pz: how far the helix rises in one turn (0: spur)
+    double virtualTeeth = 0.0;             // zn
+    bool undercut = false;                 // the rack's tip cuts into the involute
+    double minShift = 0.0;                 // the least shift without undercut
+    bool pointed = false;                  // the tip is narrower than 0.2 mn
+    // The span over k teeth (ISO 1340, measured square to the flanks) for checking the thickness.
+    int spanTeeth = 0;
+    double span = 0.0;
+};
+Geometry geometry(const Spec& gear);
+
+// The outline of the gear across its axis, centred on the origin, a tooth on +y. The flank and the
+// root fillet of each side of a tooth space are one smooth run of edges (LoopEdge::smooth), the tip
+// and the root are arcs. 'perFlank' says how many points describe each run. An internal gear: its
+// tooth spaces as the hole of a ring, the ring's outline a circle; a rack: its teeth along x from 0,
+// the reference line at y = 0, teeth upwards. Empty when the numbers make no gear.
+Profile profile(const Spec& gear, int perFlank = 24);
+
+// The same outline as short straight lines within 'tolerance' mm of the true curve, for a cutting
+// machine (wire, laser, water jet) and the DXF file.
+Profile outline(const Spec& gear, double tolerance = 0.002);
+
+// Why the numbers make no gear, or nothing.
+std::string problem(const Spec& gear);
+
+// The material of a gear for ISO 6336: its stiffness and the stresses it endures for long life.
+struct Material {
+    std::string name;
+    double youngs = 206000.0;  // E, N/mm2
+    double poisson = 0.3;
+    double contactLimit = 1500.0;  // σHlim
+    double bendingLimit = 430.0;   // σFlim
+};
+// Steels and an iron with typical ISO 6336-5 values (quality MQ).
+const std::vector<Material>& materials();
+const Material* findMaterial(const std::string& name);
+
+// Two gears in mesh (gear 2 an internal gear meshes inside it, or a rack), with what they carry.
+struct Pair {
+    Spec pinion;
+    Spec wheel;
+    // The centre distance they are mounted at; 0: the one their shifts give.
+    double centreDistance = 0.0;
+    double torque = 0.0;   // on the pinion, N m
+    double speed = 0.0;    // of the pinion, rpm
+    std::string pinionMaterial = "16MnCr5 case hardened";
+    std::string wheelMaterial = "16MnCr5 case hardened";
+    double application = 1.0;  // KA
+    int quality = 7;           // ISO 1328-1 accuracy grade
+    double faceLoad = 1.15;    // KHβ = KFβ
+    bool operator==(const Pair&) const = default;
+};
+
+struct Rating {
+    // The mesh.
+    double ratio = 0.0;                // z2 / z1
+    double referenceDistance = 0.0;    // a, from the reference circles
+    double centreDistance = 0.0;       // aw
+    double shiftSum = 0.0;             // x1 + x2 that this centre distance asks for
+    double workingPressureAngle = 0.0; // αwt, degrees
+    double workingPitch1 = 0.0, workingPitch2 = 0.0;  // dw
+    double contactRatio = 0.0;         // εα
+    double overlapRatio = 0.0;         // εβ
+    double totalRatio = 0.0;           // εγ
+    double clearance1 = 0.0, clearance2 = 0.0;  // between a tip and the mate's root
+    double backlash = 0.0;             // jt, circumferential on the working pitch circle
+    double normalBacklash = 0.0;       // jbn, along the line of action
+    bool interference = false;         // a tip meets its mate below where the mate's involute starts
+    // The load.
+    double pitchSpeed = 0.0;           // m/s
+    double tangentialForce = 0.0, radialForce = 0.0, axialForce = 0.0;  // N
+    double dynamic = 1.0;              // KV
+    double contactStress = 0.0;        // σH, N/mm2
+    double contactSafety1 = 0.0, contactSafety2 = 0.0;   // SH
+    double bendingStress1 = 0.0, bendingStress2 = 0.0;   // σF
+    double bendingSafety1 = 0.0, bendingSafety2 = 0.0;   // SF
+    double formFactor1 = 0.0, formFactor2 = 0.0;         // YF
+    double stressFactor1 = 0.0, stressFactor2 = 0.0;     // YS
+    // What a person must know: a gear that is not a gear, interference, undercut, a pointed tip,
+    // a contact ratio under 1.1, a safety under 1 (contact) or 1.4 (bending).
+    std::vector<std::string> problems;
+    std::vector<std::string> warnings;
+};
+Rating rate(const Pair& pair);
+
+// The shift sum two gears need for a centre distance (external: x1 + x2, internal: x2 - x1).
+double shiftSumFor(const Spec& pinion, const Spec& wheel, double centreDistance);
+
+// A planetary set: a sun inside a ring, planets between them on a carrier; the ring held, the sun
+// driving, the carrier driven.
+struct Planetary {
+    int sun = 20, planet = 16, ring = 52;
+    int planets = 3;
+    double module = 1.0;
+    double pressureAngle = 20.0;
+    double width = 10.0;
+    double sunShift = 0.0, planetShift = 0.0, ringShift = 0.0;
+    // The ring's tooth is cut shorter than the basic rack's, as rings usually are: with a full
+    // addendum its tips would meet the planets below their base circle (involute interference).
+    double ringAddendum = 0.8;
+    double thinning = 0.0;  // every gear's tooth thinned this much for backlash
+};
+struct PlanetaryCheck {
+    double ratio = 0.0;          // sun turns per carrier turn: 1 + ring / sun
+    double sunPlanet = 0.0;      // centre distance sun - planet
+    double planetRing = 0.0;     // centre distance planet - ring
+    bool coaxial = false;        // the two are the same (within 0.001 mm)
+    bool assembles = false;      // (sun + ring) / planets is whole: equal spacing works
+    bool clear = false;          // neighbouring planets' tips do not touch
+    double planetGap = 0.0;      // between neighbouring planets' tip circles
+    std::vector<double> angles;  // where each planet sits round the sun, degrees
+    std::vector<std::string> problems;
+};
+PlanetaryCheck checkPlanetary(const Planetary& set);
+Spec sunOf(const Planetary& set);
+Spec planetOf(const Planetary& set);
+Spec ringOf(const Planetary& set);
+
+// The rows of a drawing's gear table (ISO 1340): what each says and its value as it is printed.
+std::vector<std::pair<std::string, std::string>> dataRows(const Spec& gear, const Spec* mate = nullptr,
+                                                         double centreDistance = 0.0, int quality = 7);
+// The part's custom properties the table links to ("Gear module" ...), and the table's keys.
+std::map<std::string, std::string> properties(const Spec& gear, const Spec* mate = nullptr,
+                                              double centreDistance = 0.0, int quality = 7);
+// The table itself for a drawing sheet, its values linked to those properties ($PRP).
+DrawingTable table(const Spec& gear, const Spec* mate = nullptr, double centreDistance = 0.0, int quality = 7);
+// A Spec back from those properties (a part made earlier); nothing when they are not a gear's.
+std::optional<Spec> fromProperties(const std::map<std::string, std::string>& properties);
+
+// A Gear feature's numeric parameters and back (keys "kind" 0 external, 1 internal, 2 rack,
+// "module", "teeth", "pressureAngle", "helixAngle", "shift", "width", "addendum", "dedendum",
+// "rootRadius", "thinning", "bore", "rim"); missing keys keep the defaults.
+std::map<std::string, double> paramsOf(const Spec& gear);
+Spec specOf(const std::map<std::string, double>& params);
+
+// What a gear is called: "Gear m2 z20", "Helical gear m2 z23 β20° R", "Internal gear m1.5 z48",
+// "Rack m2 x10".
+std::string designation(const Spec& gear);
+// A part that is the gear: one Gear feature, steel (bronze for a wheel cut from it), the gear's
+// properties for a drawing's table, named by its designation.
+Document part(const Spec& gear, const Spec* mate = nullptr, double centreDistance = 0.0, int quality = 7,
+              const std::string& material = "steel");
+
+// Gears placed in mesh: each with where it lies (its axis along Z) and its name.
+struct Placed {
+    Spec gear;
+    Transform placement;
+    std::string name;
+};
+// A pair: the pinion on the origin turned so a tooth space faces +X, the wheel beside it on +X
+// (an internal wheel round the origin with the pinion inside it on +X, a rack under the pinion),
+// teeth in each other's spaces.
+std::vector<Placed> layout(const Pair& pair);
+// A planetary set: sun and ring on the origin, the planets round them at their angles, each turned
+// to mesh with both.
+std::vector<Placed> layout(const Planetary& set);
+
+// inv α = tan α - α (radians), and its inverse.
+double involute(double angle);
+double inverseInvolute(double value);
+
+}  // namespace ctrl3d::core::gear

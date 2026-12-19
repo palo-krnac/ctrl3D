@@ -24,6 +24,7 @@ qt_add_executable(ctrl3d
   src/MainWindowVirtualDrive.cpp
   src/MainWindowCommissioning.cpp
   src/MainWindowGCode.cpp
+  src/MainWindowGear.cpp
   src/RosBridge.cpp
   src/VideoWriter.cpp
   src/MainWindowRack.cpp

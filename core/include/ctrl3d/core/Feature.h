@@ -39,6 +39,8 @@ enum class FeatureType {
     Fillet,
     Chamfer,
     Import,
+    // A cylindrical gear or a rack cut by a hob (core::gear), its numbers in the parameters.
+    Gear,
 };
 
 // Marks a feature made on the sheet while it was shown rolled out flat (a cut drawn on the

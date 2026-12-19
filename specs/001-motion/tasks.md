@@ -110,6 +110,7 @@ Postprocesory (okrem KRL, RAPID, TP):
 - [x] Delta roboty (paralelná kinematika: ABB IRB 360 FlexPicker, FANUC M-1iA / M-3iA, KUKA KR DELTA, Yaskawa MPP3): analytická priama a inverzná kinematika, ramená a tyče kreslené podľa polohy platformy, pick-and-place z dopravníka
 
 ## 9. Popri tom
-- [ ] Ozubenia (R10)
+- [x] Ozubenia (R10): čelné, šikmé, vnútorné, hrebeň, planétová sada; evolventa a päta od nástroja, posunutie, vôľa; výpočet dvojice a ISO 6336; DXF; tabuľka ISO 1340
+- [ ] Ozubenia (R10): kužeľové, šnek a šnekové koleso; výkres s tabuľkou ozubenia jedným príkazom
 - [ ] `.ctrl3dlib` a webový katalóg (R11)
 - [ ] Guľaté a kladkové vedenia, trapézové skrutky, hrebeň (R1.5)
