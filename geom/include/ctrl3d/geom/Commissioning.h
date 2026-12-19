@@ -1,9 +1,10 @@
 #pragma once
 
 // Virtual commissioning (R6.3): the machine simulated for its real PLC program. The PLC talks to it
-// over Modbus TCP as to the real machine's I/O: it reads the sensors (from the geometry, as the
-// axes stand) and the drives' status, and writes the drives' control words and set-points; the
-// virtual drives move the joints. The signal bus says which signal is at which Modbus address.
+// as to the real machine's I/O: it reads the sensors (from the geometry, as the axes stand) and the
+// drives' status, and writes the drives' control words and set-points; the virtual drives move the
+// joints. Each signal of the bus has its value here, by name; Modbus TCP (its tables, at the bus's
+// Modbus addresses) and OPC UA (a node per signal) are two ways of the PLC to the same values.
 
 #include <map>
 #include <string>
@@ -37,10 +38,16 @@ public:
     void cycle(double dt);
     core::modbus::Tables& tables() { return m_tables; }
     const std::vector<core::Joint>& joints() const { return m_joints; }
-    // What each signal is now (inputs and outputs, by name), for a display.
-    std::map<std::string, double> values() const;
+    // What each signal is now (inputs and outputs, by name).
+    const std::map<std::string, double>& values() const { return m_values; }
+    double value(const std::string& name) const;
+    // An output of the PLC written (by OPC UA, by hand); false for an input or no such signal.
+    bool setValue(const std::string& name, double v);
+    // After a Modbus client wrote: the outputs from the coils and holding registers.
+    void fromModbus();
+    const core::bus::Bus& bus() const { return m_bus; }
     const std::vector<core::drive::DriveStatus>& driveStatus() const { return m_status; }
-    // Problems found when starting: signals without Modbus addresses, drives without joints.
+    // Problems found when starting: drives without joints.
     const std::vector<std::string>& problems() const { return m_problems; }
 
 private:
@@ -52,6 +59,7 @@ private:
     Slot slotOf(const std::string& name) const;
     double read(const Slot& s) const;
     void write(const Slot& s, double v);
+    void put(const std::string& name, double v);  // its value and its Modbus mirror
 
     const AssemblyResult& m_built;
     std::vector<core::Component> m_components;
@@ -65,6 +73,8 @@ private:
     std::vector<bool> m_sensorOn;
     core::modbus::Tables m_tables;
     std::vector<std::string> m_problems;
+    std::map<std::string, double> m_values;
+    std::map<std::string, Slot> m_slots;
 };
 
 }  // namespace ctrl3d::geom
