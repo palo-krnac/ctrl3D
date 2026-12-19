@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Virtuálny pohon CiA 402 / PROFIdrive (Pohyb > Virtuálny pohon): stavový automat, riadiace a stavové slovo, profilová poloha, rýchlosť, referovanie, CSP, CSV, softvérové limity, chyba vlečenia, poruchy a ich reset; PROFIdrive STW1 / ZSW1 s NSOLL. Hýbe kĺbom zostavy, stavové slovo bit po bite. MCP `virtual_drive`.
 - Zbernica signálov (Pohyb > Zbernica signálov): všetky signály medzi strojom a PLC zo snímačov, pohonov (CiA 402 / PROFIdrive) a programov robotov, s adresami pre SIMATIC, CODESYS, Modbus TCP, OPC UA a ctrl32 (pridelené automaticky, kontrola kolízií); export do tabuľky premenných TIA Portal (.xlsx), PLCopen XML, ctrl32, plan32 a CSV, import z TIA, PLCopen a CSV. MCP `signal_bus`.
 - Kotúč navíjačky rastie v štúdii pohybu a vo videu s priemerom navíjačky; značky na páse (unášače, spoj) obiehajú okolo bubnov s posuvom prvku. Štúdia pohybu > Kotúče a pásy..., MCP `motion_study` s `rolls` a `belts`.
 - Stavy snímačov počas pohybu: v štúdii pohybu a vo videu každý snímač podľa geometrie v každom snímku (aj snímač na pohyblivom diele), zopnutý zelený, stavy v obraze; MCP `motion_study` so `sensors` vráti kedy sa ktorý zopol a rozopol.
