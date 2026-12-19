@@ -125228,7 +125228,7 @@ typedef enum {
 } MultiCastType;
 
 typedef union {
-#ifdef UA_ARCHITECTURE_WIN32
+#if defined(UA_ARCHITECTURE_WIN32) || defined(__APPLE__) /* ctrl3D: macOS has no ip_mreqn */
     struct ip_mreq ipv4;
 #else
     struct ip_mreqn ipv4;
@@ -125385,7 +125385,11 @@ setMulticastInterface(const char *netif, struct addrinfo *info,
 
     /* Write the interface index */
     if(info->ai_family == AF_INET)
+#if defined(__APPLE__) /* ctrl3D: ip_mreq names the interface by its address; any */
+        (void)idx;
+#else
         req->ipv4.imr_ifindex = idx;
+#endif
 #if UA_IPV6
     else /* if(info->ai_family == AF_INET6) */
         req->ipv6.ipv6mr_interface = idx;
@@ -125402,7 +125406,7 @@ setupMulticastRequest(UA_FD socket, MulticastRequest *req, const UA_KeyValueMap 
     if(info->ai_family == AF_INET) {
         struct sockaddr_in *sin = (struct sockaddr_in *)info->ai_addr;
         req->ipv4.imr_multiaddr = sin->sin_addr;
-#ifdef UA_ARCHITECTURE_WIN32
+#if defined(UA_ARCHITECTURE_WIN32) || defined(__APPLE__)
         req->ipv4.imr_interface.s_addr = htonl(INADDR_ANY); /* default ANY */
 #else
         req->ipv4.imr_address.s_addr = htonl(INADDR_ANY); /* default ANY */
@@ -125692,7 +125696,7 @@ setupSendMultiCast(UA_FD fd, struct addrinfo *info, const UA_KeyValueMap *params
     int result = -1;
     if(info->ai_family == AF_INET && multiCastType == MULTICASTTYPE_IPV4) {
         result = setsockopt(fd, IPPROTO_IP, IP_MULTICAST_IF,
-#ifdef UA_ARCHITECTURE_WIN32
+#if defined(UA_ARCHITECTURE_WIN32) || defined(__APPLE__)
                             (const char *)&req.ipv4.imr_interface,
                             sizeof(struct in_addr));
 #else
