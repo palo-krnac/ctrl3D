@@ -421,7 +421,12 @@ typedef struct {
     int mutexCounter;
 } UA_Lock;
 
+/* ctrl3D: macOS names the recursive initialiser without the _NP suffix. */
+#if defined(__APPLE__)
+#define UA_LOCK_STATIC_INIT {PTHREAD_RECURSIVE_MUTEX_INITIALIZER, 0}
+#else
 #define UA_LOCK_STATIC_INIT {PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP, 0}
+#endif
 
 static UA_INLINE void
 UA_LOCK_INIT(UA_Lock *lock) {
