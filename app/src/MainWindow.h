@@ -190,7 +190,8 @@ private:
     void robotLink();  // the live link with a real robot controller (RSI, EGM, Stream Motion, URScript)
     void signalBus();  // the signal bus: the machine's signals to and from its PLC
     void virtualDrive();  // a virtual CiA 402 / PROFIdrive drive moving a joint
-    void virtualCommissioning();  // the machine served over Modbus TCP to the real PLC
+    void virtualCommissioning();
+    void gcodeRun();  // a G-code program run on the machine's axes  // the machine served over Modbus TCP to the real PLC
     void layoutDrawing();
     void hydraulicSchematic();
     void pipeRack();

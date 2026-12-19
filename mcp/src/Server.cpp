@@ -23,6 +23,7 @@
 #include "ctrl3d/core/History.h"
 #include "ctrl3d/core/Motion.h"
 #include "ctrl3d/core/MotionStudy.h"
+#include "ctrl3d/core/GCodeJob.h"
 #include "ctrl3d/core/Robot.h"
 #include "ctrl3d/io/RobotFiles.h"
 #include "ctrl3d/io/SignalFiles.h"
@@ -418,10 +419,12 @@ struct Server::Impl {
         if (kept != document.properties().end()) {
             if (auto found = st::studyFromText(kept->second)) s = *found;
         }
-        if (args.value("poses", false)) s.drive.clear(), s.program.clear();
+        if (args.value("poses", false)) s.drive.clear(), s.program.clear(), s.gcode.clear();
         s.drive = args.value("drive", s.drive);
         s.program = args.value("program", s.program);
-        if (args.contains("drive")) s.program = args.value("program", std::string());
+        s.gcode = args.value("gcode", s.gcode);
+        if (args.contains("drive")) s.program = args.value("program", std::string()), s.gcode = args.value("gcode", std::string());
+        if (args.contains("program")) s.gcode = args.value("gcode", std::string());
         s.fps = args.value("fps", s.fps);
         if (args.contains("profile")) {
             const json& p = args["profile"];
@@ -509,7 +512,38 @@ struct Server::Impl {
         };
     }
 
+    // The G-code jobs kept in the assembly.
+    std::vector<core::gcode::Job> gcodeJobs() const {
+        std::vector<core::gcode::Job> out;
+        const std::string prefix = core::gcode::kJobProperty;
+        for (const auto& [key, value] : document.properties()) {
+            if (key.compare(0, prefix.size(), prefix) != 0) continue;
+            if (auto j = core::gcode::jobFromText(value)) out.push_back(*j);
+        }
+        return out;
+    }
+    std::optional<core::gcode::Job> gcodeJob(const std::string& name) const {
+        for (auto& j : gcodeJobs()) {
+            if (j.name == name) return j;
+        }
+        return std::nullopt;
+    }
+    // The tool's tip in the world at a frame (none: no tool).
+    std::optional<std::array<double, 3>> toolTip(const core::gcode::Job& job, const core::study::Frame& f) const {
+        if (job.tool == 0) return std::nullopt;
+        const auto now = core::study::componentsAt(document.components(), document.joints(), f);
+        for (const auto& c : now) {
+            if (c.id == job.tool) return c.placement.apply(job.tip);
+        }
+        return std::nullopt;
+    }
+
     core::study::Timeline timelineOf(const core::study::Study& s) {
+        if (!s.gcode.empty()) {
+            const auto job = gcodeJob(s.gcode);
+            if (!job) throw ToolError("No G-code job " + s.gcode + " in the assembly");
+            return core::gcode::jobRun(*job, document.joints(), s.fps).timeline;
+        }
         if (!s.program.empty()) {
             for (const auto& p : io::programsOf(document)) {
                 if (p.name != s.program) continue;
@@ -5096,12 +5130,149 @@ struct Server::Impl {
                 }
                 return out;
             });
+        add("gcode",
+            "Runs a G-code program on the open assembly's machine: its axes (X Y Z A B C, a printer's E) each moving a joint. "
+            "'text' or 'path' the program, 'dialect' linuxcnc (ISO / RS-274, default), fanuc or marlin; 'axes' [{axis, joint (id "
+            "or name), scale (joint units per mm or degree, 1), offset, speed (mm/s, 200), accel (mm/s2, 2000), jerk (mm/s3, 0 = "
+            "none), low, high (the travel; none: the joint's limits), mass (kg), friction (N)}]; 'rapid' (mm/s, 0: each axis at "
+            "its top), 'arc_tolerance' and 'corner_tolerance' (mm, 0.01 and 0.02); 'tool' {component, tip [x y z] in its own "
+            "coordinates} for the toolpath. Read as a controller reads it (G0-G3 with I J K or R, G4, G10 L2, G17-G19, G20/G21, "
+            "G28, G53, G54-G59, G90/G91, G90.1/G91.1, G92, F S T, M3-M9, M30; Marlin's E, M82/M83, its settings read past) and "
+            "planned as one moves (each axis's speed, acceleration and jerk, corners within their tolerance, look-ahead). Kept "
+            "under 'name' (G-code) unless 'keep' is false; motion_study and motion_video take it as 'gcode'. Returns what cannot "
+            "run (with lines), the warnings, its time (feed, rapid, dwell), distance, each axis's peak speed, acceleration and "
+            "force and where it went, travel beyond the axes with lines, when each line starts, the toolpath's span; 'line' n "
+            "the joints when line n is done ('apply' true moves the assembly there, undoable).",
+            objectSchema({{"name", {{"type", "string"}}}, {"text", {{"type", "string"}}}, {"path", {{"type", "string"}}}, {"dialect", {{"type", "string"}}},
+                          {"axes", {{"type", "array"}}}, {"rapid", {{"type", "number"}}}, {"arc_tolerance", {{"type", "number"}}},
+                          {"corner_tolerance", {{"type", "number"}}}, {"tool", {{"type", "object"}}}, {"keep", {{"type", "boolean"}}},
+                          {"line", {{"type", "integer"}}}, {"apply", {{"type", "boolean"}}}}),
+            [this](const json& args) {
+                namespace gc = core::gcode;
+                if (document.type() != DocumentType::Assembly) throw ToolError("The open document is not an assembly");
+                const std::string name = args.value("name", std::string("G-code"));
+                gc::Job job = gcodeJob(name).value_or(gc::Job{});
+                job.name = name;
+                if (args.contains("text")) job.text = args["text"].get<std::string>();
+                if (args.contains("path")) {
+                    std::ifstream f(args["path"].get<std::string>(), std::ios::binary);
+                    if (!f) throw ToolError("Cannot read " + args["path"].get<std::string>());
+                    job.text.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+                }
+                if (job.text.empty()) throw ToolError("No program: give 'text' or 'path'");
+                if (args.contains("dialect")) {
+                    const auto d = gc::dialectFrom(args["dialect"].get<std::string>());
+                    if (!d) throw ToolError("No dialect " + args["dialect"].get<std::string>() + " (linuxcnc, fanuc, marlin)");
+                    job.dialect = *d;
+                }
+                if (args.contains("axes")) {
+                    job.axes.clear();
+                    for (const json& a : args["axes"]) {
+                        const std::string letter = a.at("axis").get<std::string>();
+                        const int axis = letter.empty() ? -1 : gc::axisIndex(letter[0]);
+                        if (axis < 0) throw ToolError("No axis " + letter + " (X Y Z A B C E)");
+                        gc::Axis& x = job.machine.axes[axis];
+                        x.speed = a.value("speed", x.speed);
+                        x.accel = a.value("accel", x.accel);
+                        x.jerk = a.value("jerk", x.jerk);
+                        x.low = a.value("low", x.low);
+                        x.high = a.value("high", x.high);
+                        x.mass = a.value("mass", x.mass);
+                        x.friction = a.value("friction", x.friction);
+                        if (a.contains("joint")) {
+                            gc::AxisJoint b;
+                            b.axis = axis;
+                            const json& j = a["joint"];
+                            for (const core::Joint& each : document.joints()) {
+                                if ((j.is_number_integer() && each.id == j.get<core::JointId>()) || (j.is_string() && each.name == j.get<std::string>())) b.joint = each.id;
+                            }
+                            if (b.joint == 0) throw ToolError("No joint " + j.dump() + " in the assembly");
+                            b.scale = a.value("scale", 1.0);
+                            b.offset = a.value("offset", 0.0);
+                            job.axes.push_back(b);
+                        }
+                    }
+                }
+                job.machine.rapid = args.value("rapid", job.machine.rapid);
+                job.machine.arcTolerance = std::max(1e-4, args.value("arc_tolerance", job.machine.arcTolerance));
+                job.machine.cornerTolerance = std::max(0.0, args.value("corner_tolerance", job.machine.cornerTolerance));
+                if (args.contains("tool")) {
+                    const json& t = args["tool"];
+                    job.tool = 0;
+                    const json& c = t.at("component");
+                    for (const auto& each : document.components()) {
+                        if ((c.is_number_integer() && each.id == c.get<core::ComponentId>()) || (c.is_string() && each.name == c.get<std::string>())) job.tool = each.id;
+                    }
+                    if (job.tool == 0) throw ToolError("No component " + c.dump() + " in the assembly");
+                    const json tip = t.value("tip", json::array({0, 0, 0}));
+                    job.tip = {tip[0].get<double>(), tip[1].get<double>(), tip[2].get<double>()};
+                }
+                const gc::JobRun r = gc::jobRun(job, document.joints(), 30.0);
+                json axes = json::array();
+                const gc::Machine machine = gc::machineOf(job, document.joints());
+                for (int a = 0; a < gc::kAxes; ++a) {
+                    if (!r.run.used[a]) continue;
+                    const auto& l = r.run.loads[a];
+                    json ax{{"axis", gc::axisName(a)}, {"speed", l.speed}, {"accel", l.accel}, {"force", l.force}, {"low", l.low}, {"high", l.high}};
+                    if (machine.axes[a].high > machine.axes[a].low) ax["travel"] = {machine.axes[a].low, machine.axes[a].high};
+                    for (const auto& b : job.axes) {
+                        if (b.axis == a) ax["joint"] = b.joint;
+                    }
+                    axes.push_back(ax);
+                }
+                json starts = json::array();
+                for (std::size_t i = 0; i < r.run.lineStart.size() && i < 200; ++i) starts.push_back({{"line", r.run.lineStart[i].first}, {"t", r.run.lineStart[i].second}});
+                json out{{"name", job.name},           {"dialect", gc::dialectName(job.dialect)}, {"problems", r.program.problems},
+                         {"warnings", r.program.warnings}, {"moves", r.program.moves.size()},       {"lines", r.program.lines.size()},
+                         {"duration", r.run.duration},   {"feed_time", r.run.feedTime},           {"rapid_time", r.run.rapidTime},
+                         {"dwell_time", r.run.dwellTime}, {"distance", r.run.distance},           {"axes", axes},
+                         {"overtravel", r.run.overtravel}, {"line_starts", starts}};
+                if (!r.timeline.frames.empty() && job.tool != 0) {
+                    std::array<double, 3> lo{1e300, 1e300, 1e300}, hi{-1e300, -1e300, -1e300};
+                    int points = 0;
+                    for (std::size_t k = 0; k < r.timeline.frames.size(); k += 3) {
+                        if (auto p = toolTip(job, r.timeline.frames[k])) {
+                            for (int i = 0; i < 3; ++i) lo[i] = std::min(lo[i], (*p)[i]), hi[i] = std::max(hi[i], (*p)[i]);
+                            ++points;
+                        }
+                    }
+                    if (points) out["toolpath"] = {{"low", lo}, {"high", hi}};
+                }
+                if (args.contains("line")) {
+                    const int n = args["line"].get<int>();
+                    const double t = gc::lineEnd(r.run, n);
+                    if (t < 0) throw ToolError("Line " + std::to_string(n) + " does not move the machine");
+                    const auto& f = r.timeline.frames[core::study::frameAt(r.timeline, t)];
+                    const auto joints = core::study::jointsAt(document.joints(), f);
+                    json js = json::array();
+                    for (const auto& j : joints) {
+                        for (const auto& b : job.axes) {
+                            if (b.joint == j.id) js.push_back({{"id", j.id}, {"name", j.name}, {"value", j.value}});
+                        }
+                    }
+                    const auto at = gc::at(r.run, t);
+                    json pos = json::object();
+                    for (int a = 0; a < gc::kAxes; ++a) {
+                        if (r.run.used[a]) pos[gc::axisName(a)] = at.at[a];
+                    }
+                    out["at_line"] = {{"line", n}, {"t", t}, {"axes", pos}, {"joints", js}};
+                    if (args.value("apply", false)) history.execute(document, std::make_unique<core::SetJointsCommand>(joints, "G-code line " + std::to_string(n)));
+                }
+                if (args.value("keep", true)) {
+                    auto properties = document.properties();
+                    properties[std::string(gc::kJobProperty) + job.name] = gc::jobText(job);
+                    if (!history.execute(document, std::make_unique<core::SetRouteCommand>(document.components(), document.mates(), properties, "G-code " + job.name)))
+                        throw ToolError("The G-code job could not be kept");
+                    out["kept"] = true;
+                }
+                return out;
+            });
         add("motion_study",
             "A motion study of the open assembly: its joints driven over time by a drive train's move ('drive', a kept one; "
             "'profile' as for motion_sizing: element, distance, speed, accel, ramp, jerk, dwell, back, cycles, run) through "
             "'bindings' [{joint (id or name), element (a tag of the drive), quantity ('position': its output's travel in mm or "
             "degrees, 'angle': its input shaft's turning in degrees), scale (joint units per mm or degree, 1), offset}], or "
-            "through its poses ('poses': true), or by a robot program ('program', as robot_program keeps it), at 'fps' (30). 'name' (Study) keeps it with 'keep'; with only 'name' the kept one "
+            "through its poses ('poses': true), or by a robot program ('program', as robot_program keeps it), or by a G-code job ('gcode', as the gcode tool keeps it), at 'fps' (30). 'name' (Study) keeps it with 'keep'; with only 'name' the kept one "
             "is taken. Returns its duration and frames; 'at' (s) the joints and the drive's values then; 'collisions' every "
             "pair of components that run into each other during it (not those that already touch as assembled), with when "
             "(from, to); 'rolls' [{component, point, direction (its axis), diameter (as drawn)}] grow with the winder's diameter; "
@@ -5112,7 +5283,7 @@ struct Server::Impl {
             "frame.",
             objectSchema({{"name", {{"type", "string"}}}, {"drive", {{"type", "string"}}}, {"profile", {{"type", "object"}}},
                           {"bindings", {{"type", "array"}}}, {"poses", {{"type", "boolean"}}}, {"fps", {{"type", "number"}}},
-                          {"program", {{"type", "string"}}}, {"keep", {{"type", "boolean"}}}, {"at", {{"type", "number"}}}, {"collisions", {{"type", "boolean"}}},
+                          {"program", {{"type", "string"}}}, {"gcode", {{"type", "string"}}}, {"keep", {{"type", "boolean"}}}, {"at", {{"type", "number"}}}, {"collisions", {{"type", "boolean"}}},
                           {"sensors", {{"type", "boolean"}}}, {"rolls", {{"type", "array"}}}, {"belts", {{"type", "array"}}}}),
             [this](const json& args) {
                 if (document.type() != DocumentType::Assembly) throw ToolError("The open document is not an assembly");
@@ -5126,7 +5297,7 @@ struct Server::Impl {
                     json joints = json::array();
                     for (const core::Joint& j : core::study::jointsAt(document.joints(), f)) joints.push_back({{"id", j.id}, {"name", j.name}, {"value", j.value}});
                     out["at"] = {{"t", f.t}, {"joints", joints}, {"position", f.position}, {"speed", f.speed}, {"motorSpeed", f.motorSpeed},
-                                 {"motorTorque", f.motorTorque}, {"diameter", f.diameter}};
+                                 {"motorTorque", f.motorTorque}, {"diameter", f.diameter}, {"line", f.line}};
                 }
                 if (args.value("collisions", false)) out["collisions"] = studyCollisions(line);
                 if (args.value("sensors", false)) out["sensors"] = studySensors(line);
@@ -5144,14 +5315,14 @@ struct Server::Impl {
         add("motion_video",
             "Films a motion study of the open assembly (one kept under 'name', or given as for motion_study): every frame drawn "
             "(shaded, with edges) at 'width' x 'height' (1280 x 720), the camera 'fixed' (isometric, the whole motion in view) or "
-            "'orbit' (going round the model by 'orbit' degrees, 90, over the film), written to 'path': .mp4 (H.264), .webm or .gif "
+            "'orbit' (going round the model by 'orbit' degrees, 90, over the film), turned first by 'turn' degrees about the vertical (0), written to 'path': .mp4 (H.264), .webm or .gif "
             "through ffmpeg, or a folder of PNG pictures (frame_00001.png...). 'every' takes every n-th frame (1); 'overlay' (true) "
             "writes the time and the drive's values (position, speed, motor speed, torque, power) in the picture. 'view' films "
             "through a camera of the cell (see camera) instead: its lens, where it stands (or rides). Returns the frames written.",
             objectSchema({{"name", {{"type", "string"}}}, {"drive", {{"type", "string"}}}, {"profile", {{"type", "object"}}},
                           {"bindings", {{"type", "array"}}}, {"poses", {{"type", "boolean"}}}, {"fps", {{"type", "number"}}},
-                          {"program", {{"type", "string"}}}, {"path", {{"type", "string"}}}, {"width", {{"type", "integer"}}}, {"height", {{"type", "integer"}}},
-                          {"camera", {{"type", "string"}, {"enum", {"fixed", "orbit"}}}}, {"orbit", {{"type", "number"}}},
+                          {"program", {{"type", "string"}}}, {"gcode", {{"type", "string"}}}, {"path", {{"type", "string"}}}, {"width", {{"type", "integer"}}}, {"height", {{"type", "integer"}}},
+                          {"camera", {{"type", "string"}, {"enum", {"fixed", "orbit"}}}}, {"orbit", {{"type", "number"}}}, {"turn", {{"type", "number"}}},
                           {"every", {{"type", "integer"}}}, {"overlay", {{"type", "boolean"}}}, {"view", {{"type", "string"}}}}, {"path"}),
             [this](const json& args) {
                 if (document.type() != DocumentType::Assembly) throw ToolError("The open document is not an assembly");
@@ -5172,6 +5343,7 @@ struct Server::Impl {
                 const auto built = assemblyBuilder.build(document);
                 const bool orbit = args.value("camera", std::string("fixed")) == "orbit";
                 const double sweep = args.value("orbit", 90.0);
+                const double baseTurn = args.value("turn", 0.0);
                 std::optional<core::robot::CellCamera> cellCamera;
                 if (args.contains("view")) {
                     for (const auto& c : io::camerasOf(document)) {
@@ -5187,6 +5359,15 @@ struct Server::Impl {
                     std::vector<core::Component> now = core::study::componentsAt(document.components(), document.joints(), line.frames[k]);
                     const auto m = view::posedMesh(built, document.components(), now);
                     span.positions.insert(span.positions.end(), m.positions.begin(), m.positions.end());
+                }
+                // A G-code job: its program for the line in the picture, the tool's tip in every frame.
+                const auto gjob = study.gcode.empty() ? std::nullopt : gcodeJob(study.gcode);
+                const core::gcode::Program gprogram = gjob ? core::gcode::parse(gjob->text, gjob->dialect) : core::gcode::Program{};
+                std::vector<std::array<double, 3>> trail;
+                if (gjob && gjob->tool != 0) {
+                    for (const auto& fr : line.frames) {
+                        if (auto p = toolTip(*gjob, fr)) trail.push_back(*p);
+                    }
                 }
                 // The sensors through it: green while on, their states in the picture.
                 const auto sensorsHere = io::sensorsOf(document);
@@ -5218,9 +5399,40 @@ struct Server::Impl {
                         view::CameraView v{c.position, c.target, c.up, c.fieldOfView, width, height, c.nearest, c.farthest};
                         picture = view::renderCamera(mesh, built.parts, v, partColors(built)).color;
                     } else {
-                        const double turn = orbit && line.duration > 0.0 ? sweep * line.frames[k].t / line.duration : 0.0;
+                        const double turn = baseTurn + (orbit && line.duration > 0.0 ? sweep * line.frames[k].t / line.duration : 0.0);
                         const auto cam = view::fitCamera(span, width, height, view::isometricRotation(), turn, 0.1);
                         picture = view::renderPicture(mesh, cam, width, height, style);
+                    }
+                    if (gjob && !trail.empty()) {
+                        // The toolpath: all of it faint, what is done strong, the tool's tip a dot.
+                        const auto cam = cellCamera ? std::optional<view::Camera>() : std::optional<view::Camera>(view::fitCamera(span, width, height,
+                                                                                         view::isometricRotation(), baseTurn + (orbit && line.duration > 0.0 ? sweep * line.frames[k].t / line.duration : 0.0), 0.1));
+                        if (cam) {
+                            const auto plot = [&](int x, int y, std::uint32_t color, int r) {
+                                for (int dy = -r; dy <= r; ++dy)
+                                    for (int dx = -r; dx <= r; ++dx) {
+                                        const int px = x + dx, py = y + dy;
+                                        if (px >= 0 && py >= 0 && px < width && py < height) picture[static_cast<std::size_t>(py) * width + px] = color;
+                                    }
+                            };
+                            const auto seg = [&](const std::array<double, 3>& a, const std::array<double, 3>& b, std::uint32_t color, int r) {
+                                const auto va = cam->toView({static_cast<float>(a[0]), static_cast<float>(a[1]), static_cast<float>(a[2])});
+                                const auto vb = cam->toView({static_cast<float>(b[0]), static_cast<float>(b[1]), static_cast<float>(b[2])});
+                                const float ax = cam->cx + va.x * cam->scale, ay = cam->cy - va.y * cam->scale;
+                                const float bx = cam->cx + vb.x * cam->scale, by = cam->cy - vb.y * cam->scale;
+                                const int steps = std::max(1, static_cast<int>(std::max(std::fabs(bx - ax), std::fabs(by - ay))));
+                                for (int q = 0; q <= steps; ++q) {
+                                    const float u = static_cast<float>(q) / steps;
+                                    plot(static_cast<int>(ax + (bx - ax) * u), static_cast<int>(ay + (by - ay) * u), color, r);
+                                }
+                            };
+                            const int thick = std::max(0, height / 500);
+                            for (std::size_t q = 1; q < trail.size(); ++q) seg(trail[q - 1], trail[q], q <= k ? 0xFFE06A10 : 0xFFB0B8C8, q <= k ? thick + 1 : thick);
+                            if (k < trail.size()) {
+                                const auto v = cam->toView({static_cast<float>(trail[k][0]), static_cast<float>(trail[k][1]), static_cast<float>(trail[k][2])});
+                                plot(static_cast<int>(cam->cx + v.x * cam->scale), static_cast<int>(cam->cy - v.y * cam->scale), 0xFFD02020, thick + 4);
+                            }
+                        }
                     }
                     if (args.value("overlay", true)) {
                         const auto& f = line.frames[k];
@@ -5238,6 +5450,16 @@ struct Server::Impl {
                                 std::snprintf(d, sizeof d, "D %.1f MM  T %.0f N", f.diameter, f.tension);
                                 lines.push_back(d);
                             }
+                        }
+                        if (gjob && f.line > 0) {
+                            char g[160];
+                            std::string code = f.line - 1 < static_cast<int>(gprogram.lines.size()) ? gprogram.lines[f.line - 1] : std::string();
+                            for (auto& ch : code) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+                            if (code.size() > 48) code = code.substr(0, 48);
+                            std::snprintf(g, sizeof g, "N%d  %s", f.line, code.c_str());
+                            lines.push_back(g);
+                            std::snprintf(g, sizeof g, "F %.0f MM/MIN", f.speed * 60.0);
+                            lines.push_back(g);
                         }
                         if (!tracks.empty()) {
                             std::string sensorLine = "SENSORS";
