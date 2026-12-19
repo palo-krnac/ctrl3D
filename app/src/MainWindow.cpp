@@ -69,6 +69,7 @@
 #include "ctrl3d/core/DriveSizing.h"
 #include "ctrl3d/core/Piping.h"
 #include "ctrl3d/core/Toolbox.h"
+#include "ctrl3d/core/Gear.h"
 #include "ctrl3d/geom/Measure.h"
 #include "ctrl3d/geom/Model.h"
 #include "ctrl3d/geom/Stl.h"
@@ -511,6 +512,11 @@ QWidget* MainWindow::buildRibbon() {
                                           "sketch marks its axis and where it starts"));
     connect(threadAction, &QAction::triggered, this, &MainWindow::addThread);
     features->addAction(threadAction);
+    QAction* gearAction = makeAction("gear", "gear", tr("Gear"),
+                                     tr("Design a spur, helical or internal gear, a rack, a gear pair or a planetary set: "
+                                        "the involute cut by a hob, rated to ISO 6336, made as parts and an assembly"));
+    connect(gearAction, &QAction::triggered, this, [this] { gearDesigner(QStringLiteral("pair")); });
+    features->addAction(gearAction);
     QAction* draftAction = makeAction("draft", "draft", tr("Draft"),
                                       tr("Tilt the side faces for moulding: select the flat face they "
                                          "stand on and enter the angle"));
@@ -2121,6 +2127,26 @@ QWidget* MainWindow::buildTaskPane() {
                                     : hint);
         }
     }
+    // Gears: worked out and cut in the gear designer.
+    {
+        QTreeWidgetItem* gears = heading(tr("Gears"), QStringLiteral("gears"));
+        const std::pair<QString, QString> kinds[] = {
+            {tr("Spur or helical gear"), QStringLiteral("external")},
+            {tr("Internal gear (ring)"), QStringLiteral("internal")},
+            {tr("Rack"), QStringLiteral("rack")},
+            {tr("Gear pair"), QStringLiteral("pair")},
+            {tr("Planetary set"), QStringLiteral("planetary")},
+        };
+        for (const auto& [text, mode] : kinds) {
+            auto* item = new QTreeWidgetItem(gears);
+            item->setText(0, text);
+            item->setIcon(0, Icons::get("gear"));
+            item->setData(0, Qt::UserRole, -1);
+            item->setData(0, Qt::UserRole + 5, mode);
+            item->setToolTip(0, tr("The involute cut by a hob (ISO 21771), profile shift, helix, backlash; the pair rated to "
+                                   "ISO 6336. Double click to open the gear designer."));
+        }
+    }
     // Robots: the ROS-Industrial models compiled in, by maker.
     {
         QFile index(QStringLiteral(":/robots/index.json"));
@@ -2183,7 +2209,10 @@ QWidget* MainWindow::buildTaskPane() {
         const QString own = item->data(0, Qt::UserRole + 1).toString();
         const QString piping = item->data(0, Qt::UserRole + 3).toString();
         const QString robot = item->data(0, Qt::UserRole + 4).toString();
-        if (!robot.isEmpty()) {
+        const QString gear = item->data(0, Qt::UserRole + 5).toString();
+        if (!gear.isEmpty()) {
+            gearDesigner(gear);
+        } else if (!robot.isEmpty()) {
             placeRobot(robot);
         } else if (!piping.isEmpty()) {
             insertPipingPart(piping);
@@ -3890,6 +3919,7 @@ void MainWindow::refreshTree() {
             case FeatureType::FlatPattern: item->setIcon(0, Icons::forTree("flat-pattern")); break;
             case FeatureType::StructuralMember: item->setIcon(0, Icons::forTree("structural-member")); break;
             case FeatureType::Thread:  item->setIcon(0, Icons::forTree("thread")); break;
+            case FeatureType::Gear:    item->setIcon(0, Icons::forTree("gear")); break;
             case FeatureType::Sweep:   item->setIcon(0, Icons::forTree("sweep")); break;
             case FeatureType::Loft:    item->setIcon(0, Icons::forTree("loft")); break;
             case FeatureType::Fillet:  item->setIcon(0, Icons::forTree("circle-dashed")); break;
@@ -4525,6 +4555,45 @@ void MainWindow::updateProperties() {
                 if (drawing->overlapping) {
                     note(tr("The flat sheet overlaps itself: it cannot be cut from one piece."));
                 }
+            }
+            break;
+        }
+        case FeatureType::Gear: {
+            // The gear's numbers, each with its own range (a shift and a helix may be negative).
+            const auto gearRow = [&](const QString& label, const char* key, double fallback, double low, double high,
+                                     int decimals) {
+                auto* spin = new QDoubleSpinBox(parent);
+                spin->setRange(low, high);
+                spin->setDecimals(decimals);
+                spin->setKeyboardTracking(false);
+                spin->setValue(paramOr(*feature, key, fallback));
+                m_properties->addRow(label, spin);
+                const std::string name = key;
+                connect(spin, &QDoubleSpinBox::valueChanged, this, [this, later, id, name](double value) {
+                    later([this, id, name, value] {
+                        execute(std::make_unique<ctrl3d::core::SetParamCommand>(id, name, value));
+                    });
+                });
+            };
+            gearRow(tr("Module mn:"), "module", 2.0, 0.05, 100.0, 3);
+            gearRow(tr("Teeth z:"), "teeth", 20.0, 1.0, 2000.0, 0);
+            gearRow(tr("Pressure angle αn:"), "pressureAngle", 20.0, 10.0, 35.0, 2);
+            gearRow(tr("Helix angle β:"), "helixAngle", 0.0, -45.0, 45.0, 3);
+            gearRow(tr("Profile shift x:"), "shift", 0.0, -3.0, 3.0, 4);
+            gearRow(tr("Face width b:"), "width", 20.0, 0.1, 5000.0, 2);
+            gearRow(tr("Tooth thinning:"), "thinning", 0.0, -1.0, 5.0, 3);
+            gearRow(tr("Bore:"), "bore", 0.0, 0.0, 5000.0, 2);
+            gearRow(tr("Ring outside / rack height:"), "rim", 0.0, 0.0, 10000.0, 2);
+            const ctrl3d::core::gear::Spec spec = ctrl3d::core::gear::specOf(feature->params);
+            const std::string why = ctrl3d::core::gear::problem(spec);
+            if (!why.empty()) {
+                note(QString::fromStdString(why));
+            } else {
+                const auto geo = ctrl3d::core::gear::geometry(spec);
+                if (spec.kind != ctrl3d::core::gear::Kind::Rack) {
+                    note(tr("d %1, da %2, df %3 mm").arg(geo.reference, 0, 'f', 3).arg(geo.tip, 0, 'f', 3).arg(geo.root, 0, 'f', 3));
+                }
+                if (geo.undercut) note(tr("Undercut: a larger shift avoids it."));
             }
             break;
         }
@@ -6895,7 +6964,7 @@ void MainWindow::showTreeMenu(const QPoint& position) {
             feature->type == FeatureType::Extrude || feature->type == FeatureType::Cut ||
             feature->type == FeatureType::Revolve || feature->type == FeatureType::Hole ||
             feature->type == FeatureType::Rib || feature->type == FeatureType::BaseFlange ||
-            feature->type == FeatureType::StructuralMember ||
+            feature->type == FeatureType::StructuralMember || feature->type == FeatureType::Gear ||
             feature->type == FeatureType::LinearPattern ||
             feature->type == FeatureType::CircularPattern || feature->type == FeatureType::Mirror;
         add("settings", tr("Edit Feature…"), [this, id = feature->id] {

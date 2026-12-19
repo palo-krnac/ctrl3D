@@ -1,0 +1,479 @@
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <cmath>
+
+#include "ctrl3d/core/Gear.h"
+
+using namespace ctrl3d::core;
+using namespace ctrl3d::core::gear;
+using Catch::Approx;
+
+namespace {
+
+constexpr double kPi = 3.14159265358979323846;
+
+Spec spur(int z, double m = 2.0, double x = 0.0) {
+    Spec g;
+    g.module = m;
+    g.teeth = z;
+    g.shift = x;
+    return g;
+}
+
+// The angle of a point from the middle of the nearest tooth (teeth at 90° + k 360°/z).
+double fromTooth(const Point2& p, int z) {
+    const double pitch = 2.0 * kPi / z;
+    double a = std::atan2(p.y, p.x) - kPi / 2.0;
+    a = std::remainder(a, pitch);
+    return std::fabs(a);
+}
+
+}  // namespace
+
+TEST_CASE("gear: geometry of a spur gear, span over k teeth, undercut and its limit", "[gear]") {
+    const Geometry g = geometry(spur(20));
+    CHECK(g.reference == Approx(40.0));
+    CHECK(g.tip == Approx(44.0));
+    CHECK(g.root == Approx(35.0));
+    CHECK(g.base == Approx(40.0 * std::cos(20.0 * kPi / 180.0)));
+    CHECK(g.spanTeeth == 3);
+    CHECK(g.span == Approx(15.3209).margin(1e-3));  // 2 x 7.6604 (m = 1 table)
+    CHECK_FALSE(g.undercut);
+    CHECK(g.minShift == Approx(1.25 - 0.38 * (1.0 - std::sin(20.0 * kPi / 180.0)) - 20.0 * std::pow(std::sin(20.0 * kPi / 180.0), 2) / 2.0).margin(1e-9));
+    // Seventeen teeth is the classic limit of a 20° gear without shift (17.1 in theory).
+    CHECK_FALSE(geometry(spur(18)).undercut);
+    CHECK(geometry(spur(17)).minShift == Approx(0.0057).margin(1e-3));
+    CHECK(geometry(spur(12)).undercut);
+    CHECK_FALSE(geometry(spur(12, 2.0, 0.35)).undercut);
+    // A helical gear: the transverse module and the lead.
+    Spec h = spur(20);
+    h.helixAngle = 15.0;
+    const Geometry gh = geometry(h);
+    CHECK(gh.reference == Approx(40.0 / std::cos(15.0 * kPi / 180.0)));
+    CHECK(gh.lead == Approx(kPi * gh.reference / std::tan(15.0 * kPi / 180.0)));
+    CHECK(gh.transversePressureAngle == Approx(std::atan(std::tan(20.0 * kPi / 180.0) / std::cos(15.0 * kPi / 180.0)) * 180.0 / kPi));
+    // Thinning for backlash comes off the span too.
+    Spec t = spur(20);
+    t.thinning = 0.1;
+    CHECK(geometry(t).span == Approx(g.span - 0.1 * std::cos(20.0 * kPi / 180.0)));
+    // Too much shift points the tooth.
+    CHECK_FALSE(problem(spur(10, 2.0, 1.2)).empty());
+    CHECK(problem(spur(20)).empty());
+}
+
+TEST_CASE("gear: the cut outline is the exact involute above the form circle, the root circle below", "[gear]") {
+    for (const auto& [z, x, beta] : {std::tuple{20, 0.0, 0.0}, std::tuple{12, 0.4, 0.0}, std::tuple{31, -0.2, 20.0}}) {
+        Spec s = spur(z, 3.0, x);
+        s.helixAngle = beta;
+        s.thinning = 0.05;
+        const Geometry g = geometry(s);
+        const Profile p = profile(s, 30);
+        REQUIRE(!p.outer.points.empty());
+        REQUIRE(p.outer.edges.size() == p.outer.points.size());
+        const double rb = g.base / 2.0, rf = g.form / 2.0, ra = g.tip / 2.0, rr = g.root / 2.0;
+        const double at = g.transversePressureAngle * kPi / 180.0;
+        const double st = g.toothThickness / std::cos(beta * kPi / 180.0);
+        int flank = 0;
+        double low = 1e9, high = 0.0;
+        for (const Point2& q : p.outer.points) {
+            const double r = std::hypot(q.x, q.y);
+            low = std::min(low, r);
+            high = std::max(high, r);
+            if (r > rf + 0.02 && r < ra - 0.02) {
+                ++flank;
+                const double psi = st / g.reference + involute(at) - involute(std::acos(rb / r));
+                INFO("z " << z << " r " << r);
+                CHECK(fromTooth(q, z) == Approx(psi).margin(1e-7));
+            }
+        }
+        CHECK(flank > 20 * z);
+        CHECK(low == Approx(rr).margin(1e-6));
+        CHECK(high == Approx(ra).margin(1e-6));
+        // The outline for a cutting machine stays on the same curves.
+        const Profile cut = outline(s, 0.002);
+        CHECK(cut.outer.points.size() > p.outer.points.size());
+        CHECK(cut.outer.edges.empty());
+    }
+}
+
+TEST_CASE("gear: a pair, its centre distance from the shifts and back, contact ratio, backlash", "[gear]") {
+    Pair pair;
+    pair.pinion = spur(20);
+    pair.wheel = spur(40);
+    Rating r = rate(pair);
+    REQUIRE(r.problems.empty());
+    CHECK(r.centreDistance == Approx(60.0));
+    CHECK(r.workingPressureAngle == Approx(20.0));
+    CHECK(r.contactRatio == Approx(1.635).margin(2e-3));
+    CHECK(r.backlash == Approx(0.0).margin(1e-9));
+    CHECK(r.clearance1 == Approx(0.5));
+    CHECK(r.ratio == Approx(2.0));
+    // A centre distance of 61: the shift sum it asks for gives it back.
+    const double sum = shiftSumFor(pair.pinion, pair.wheel, 61.0);
+    CHECK(sum > 0.4);
+    pair.pinion.shift = sum / 2.0;
+    pair.wheel.shift = sum / 2.0;
+    r = rate(pair);
+    CHECK(r.centreDistance == Approx(61.0).margin(1e-9));
+    CHECK(r.backlash == Approx(0.0).margin(1e-8));
+    // Thinning both by 0.05: backlash on the pitch circle.
+    pair.pinion.thinning = pair.wheel.thinning = 0.05;
+    r = rate(pair);
+    CHECK(r.backlash > 0.09);
+    CHECK(r.normalBacklash < r.backlash);
+    // Mounted further apart than the shifts say: warned, with backlash.
+    pair.centreDistance = 61.3;
+    r = rate(pair);
+    CHECK_FALSE(r.warnings.empty());
+    CHECK(r.backlash > 0.2);
+    // Twelve teeth without shift against forty: undercut and interference are reported.
+    Pair low;
+    low.pinion = spur(12);
+    low.wheel = spur(40);
+    const Rating bad = rate(low);
+    CHECK_FALSE(bad.warnings.empty());
+    // Helical gears must be of opposite hand.
+    Pair helix;
+    helix.pinion = spur(20);
+    helix.wheel = spur(40);
+    helix.pinion.helixAngle = 15.0;
+    helix.wheel.helixAngle = 15.0;
+    CHECK_FALSE(rate(helix).problems.empty());
+    helix.wheel.helixAngle = -15.0;
+    const Rating hr = rate(helix);
+    REQUIRE(hr.problems.empty());
+    CHECK(hr.overlapRatio == Approx(20.0 * std::sin(15.0 * kPi / 180.0) / (kPi * 2.0)));
+    CHECK(hr.centreDistance == Approx(60.0 / std::cos(15.0 * kPi / 180.0)));
+}
+
+TEST_CASE("gear: internal gear and rack meshes", "[gear]") {
+    Pair in;
+    in.pinion = spur(20);
+    in.wheel = spur(60);
+    in.wheel.kind = Kind::Internal;
+    // With a full addendum the ring's tips would reach below the pinion's base circle.
+    CHECK_FALSE(rate(in).problems.empty());
+    in.wheel.addendum = 0.8;
+    Rating r = rate(in);
+    INFO((r.problems.empty() ? "" : r.problems.front()));
+    REQUIRE(r.problems.empty());
+    CHECK(r.centreDistance == Approx(40.0));
+    CHECK(r.contactRatio > 1.6);
+    CHECK(r.backlash == Approx(0.0).margin(1e-9));
+    const Geometry ring = geometry(in.wheel);
+    CHECK(ring.tip == Approx(116.8));
+    CHECK(ring.root == Approx(125.0));
+    // The ring's outline: a circle with the tooth spaces as its hole, the teeth reaching the tip circle.
+    const Profile p = profile(in.wheel);
+    REQUIRE(p.holes.size() == 1);
+    double low = 1e9, high = 0.0;
+    for (const Point2& q : p.holes[0].points) {
+        low = std::min(low, std::hypot(q.x, q.y));
+        high = std::max(high, std::hypot(q.x, q.y));
+    }
+    CHECK(low == Approx(58.4).margin(1e-6));
+    CHECK(high == Approx(62.5).margin(1e-6));
+    CHECK(p.outer.isCircle);
+    // A rack: its pitch, and the pinion's contact ratio on it.
+    Pair rack;
+    rack.pinion = spur(20);
+    rack.wheel = spur(12);
+    rack.wheel.kind = Kind::Rack;
+    r = rate(rack);
+    REQUIRE(r.problems.empty());
+    CHECK(r.centreDistance == Approx(20.0));
+    CHECK(r.contactRatio > 1.6);
+    CHECK(r.backlash == Approx(0.0).margin(1e-9));
+    const Profile rp = profile(rack.wheel);
+    double right = 0.0;
+    for (const Point2& q : rp.outer.points) right = std::max(right, q.x);
+    CHECK(right == Approx(12 * kPi * 2.0));
+}
+
+TEST_CASE("gear: ISO 6336 contact and bending on a loaded pair", "[gear]") {
+    Pair pair;
+    pair.pinion = spur(20, 3.0);
+    pair.wheel = spur(60, 3.0);
+    pair.pinion.width = pair.wheel.width = 30.0;
+    pair.torque = 200.0;
+    pair.speed = 1450.0;
+    const Rating r = rate(pair);
+    INFO((r.problems.empty() ? "" : r.problems.front()));
+    CHECK(r.tangentialForce == Approx(2000.0 * 200.0 / 60.0));
+    CHECK(r.radialForce == Approx(r.tangentialForce * std::tan(20.0 * kPi / 180.0)));
+    CHECK(r.pitchSpeed == Approx(kPi * 60.0 * 1450.0 / 60000.0));
+    CHECK(r.dynamic > 1.0);
+    CHECK(r.dynamic < 1.3);
+    // A 20-tooth gear loaded at the outer point of single tooth contact (method B).
+    CHECK(r.formFactor1 == Approx(1.54).margin(0.04));
+    CHECK(r.stressFactor1 == Approx(1.84).margin(0.05));
+    // Method B's critical section (where the root's tangent leans 30° to the tooth's middle) on
+    // the outline the rack cut: 1.945 mn wide by the method.
+    const Profile cut = profile(spur(20, 1.0), 400);
+    double width = 0.0, off = 1e9;
+    const auto& q = cut.outer.points;
+    for (std::size_t i = 0; i + 1 < q.size(); ++i) {
+        if (q[i].x < 0.0 || std::atan2(q[i].x, q[i].y) > kPi / 20.0 || q[i].y < 8.0) continue;
+        const double lean = std::atan2(std::fabs(q[i + 1].x - q[i].x), std::fabs(q[i + 1].y - q[i].y)) * 180.0 / kPi;
+        if (std::fabs(lean - 30.0) < off) {
+            off = std::fabs(lean - 30.0);
+            width = 2.0 * q[i].x;
+        }
+    }
+    CHECK(width == Approx(1.945).margin(0.01));
+    // More teeth, a stronger root.
+    CHECK(r.formFactor2 * r.stressFactor2 < r.formFactor1 * r.stressFactor1);
+    // σH by hand: ZH 2.495, ZE 189.8, Zε from εα.
+    const double ze = std::sqrt(1.0 / (kPi * 2.0 * (1.0 - 0.09) / 206000.0));
+    const double zeps = std::sqrt((4.0 - r.contactRatio) / 3.0);
+    const double zh = std::sqrt(2.0 / (std::cos(20.0 * kPi / 180.0) * std::sin(20.0 * kPi / 180.0)));
+    const double expect = zh * ze * zeps * std::sqrt(r.tangentialForce / (60.0 * 30.0) * 4.0 / 3.0) *
+                          std::sqrt(r.dynamic * 1.15);
+    CHECK(r.contactStress == Approx(expect).epsilon(1e-9));
+    CHECK(r.contactSafety1 == Approx(1500.0 / r.contactStress));
+    CHECK(r.bendingSafety1 == Approx(1000.0 / r.bendingStress1));
+    // Ten times the torque: the safety falls and it is said.
+    pair.torque = 2000.0;
+    CHECK_FALSE(rate(pair).problems.empty());
+}
+
+TEST_CASE("gear: planetary set, drawing table and properties back", "[gear]") {
+    Planetary set;
+    const PlanetaryCheck c = checkPlanetary(set);
+    INFO((c.problems.empty() ? "" : c.problems.front()));
+    REQUIRE(c.problems.empty());
+    CHECK(c.ratio == Approx(1.0 + 52.0 / 20.0));
+    CHECK(c.coaxial);
+    CHECK(c.assembles);
+    CHECK(c.clear);
+    CHECK(c.sunPlanet == Approx(18.0));
+    set.planets = 5;  // 72 / 5 is not whole
+    CHECK_FALSE(checkPlanetary(set).assembles);
+    set.planets = 3;
+    set.ring = 53;  // the ring's mesh no longer sits where the sun's does
+    CHECK_FALSE(checkPlanetary(set).coaxial);
+
+    Spec g = spur(25, 1.5, 0.2);
+    g.helixAngle = -12.0;
+    g.thinning = 0.04;
+    g.bore = 12.0;
+    const Spec mate = spur(50, 1.5);
+    const auto rows = dataRows(g, &mate, 56.5, 8);
+    CHECK(rows.front().second == "1.5");
+    bool hand = false;
+    for (const auto& [label, value] : rows) hand = hand || (label == "Helix hand" && value == "left");
+    CHECK(hand);
+    const auto props = properties(g, &mate, 56.5, 8);
+    const auto back = fromProperties(props);
+    REQUIRE(back);
+    CHECK(*back == g);
+    const DrawingTable t = table(g, &mate, 56.5, 8);
+    CHECK(t.cells.size() == rows.size() + 1);
+    CHECK(t.cells[1][1] == "$PRP:\"Gear value 01\"");
+    CHECK_FALSE(fromProperties({}));
+}
+
+#include <chrono>
+
+#include "ctrl3d/core/Document.h"
+#include "ctrl3d/geom/GearShape.h"
+#include "ctrl3d/geom/Model.h"
+
+namespace {
+
+double areaOf(const Profile& p) {
+    double a = std::fabs(area(p.outer));
+    for (const Loop& hole : p.holes) a -= std::fabs(area(hole));
+    return a;
+}
+
+}  // namespace
+
+TEST_CASE("gear: solids of spur, helical, internal gears and racks, and the Gear feature", "[gear]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    if (!kernel->isExact()) {
+        Spec s = spur(20);
+        std::string why;
+        CHECK(ctrl3d::geom::gearSolid(*kernel, s, &why).isNull());
+        CHECK_FALSE(why.empty());
+        return;
+    }
+    Spec helical = spur(23, 2.0, 0.3);
+    helical.helixAngle = 20.0;
+    helical.bore = 12.0;
+    Spec ring = spur(48, 1.5);
+    ring.kind = Kind::Internal;
+    ring.addendum = 0.8;
+    ring.rim = 90.0;
+    Spec rack = spur(10, 2.0);
+    rack.kind = Kind::Rack;
+    Spec leaning = rack;
+    leaning.helixAngle = 15.0;
+    for (const Spec& s : {spur(20), helical, ring, rack, leaning}) {
+        const auto start = std::chrono::steady_clock::now();
+        std::string why;
+        const ctrl3d::geom::Shape solid = ctrl3d::geom::gearSolid(*kernel, s, &why);
+        const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        INFO(kindName(s.kind) << " z " << s.teeth << " beta " << s.helixAngle << ": " << why);
+        REQUIRE_FALSE(solid.isNull());
+        // The volume is the cut outline's area times the face width (a twist keeps the area).
+        const double expect = areaOf(outline(s, 0.0005)) * s.width;
+        CHECK(kernel->volume(solid) == Approx(expect).epsilon(2e-4));
+        CHECK(seconds < 3.0);
+    }
+    // As a feature of a part.
+    Document part(DocumentType::Part);
+    Feature gear;
+    gear.type = FeatureType::Gear;
+    gear.params = paramsOf(helical);
+    part.addFeature(gear);
+    const auto built = ctrl3d::geom::buildModel(*kernel, part);
+    INFO((built.errors.empty() ? "" : built.errors.front()));
+    REQUIRE(built.errors.empty());
+    CHECK(kernel->volume(built.shape) == Approx(areaOf(outline(helical, 0.0005)) * helical.width).epsilon(2e-4));
+    CHECK(specOf(paramsOf(helical)) == helical);
+    CHECK(featureTypeFromString("Gear") == FeatureType::Gear);
+}
+
+namespace {
+
+bool inside(const std::vector<Point2>& poly, const Point2& p) {
+    bool in = false;
+    for (std::size_t i = 0, j = poly.size() - 1; i < poly.size(); j = i++) {
+        if ((poly[i].y > p.y) != (poly[j].y > p.y) &&
+            p.x < (poly[j].x - poly[i].x) * (p.y - poly[i].y) / (poly[j].y - poly[i].y) + poly[i].x) {
+            in = !in;
+        }
+    }
+    return in;
+}
+
+// The cut outline of a placed gear in the plane, as polygons (outer, holes).
+std::vector<std::vector<Point2>> placedOutline(const Placed& g) {
+    const Profile p = outline(g.gear, 0.001);
+    std::vector<std::vector<Point2>> out;
+    const auto take = [&](const Loop& loop) {
+        std::vector<Point2> poly;
+        const std::vector<Point2> pts = loop.isCircle ? ctrl3d::core::outline(loop, 0.01) : loop.points;
+        for (const Point2& q : pts) {
+            const auto m = g.placement.apply({q.x, q.y, 0.0});
+            poly.push_back({m[0], m[1]});
+        }
+        out.push_back(poly);
+    };
+    take(p.outer);
+    for (const Loop& h : p.holes) take(h);
+    return out;
+}
+
+bool inMaterial(const std::vector<std::vector<Point2>>& g, const Point2& p) {
+    if (!inside(g[0], p)) return false;
+    for (std::size_t i = 1; i < g.size(); ++i) {
+        if (inside(g[i], p)) return false;
+    }
+    return true;
+}
+
+// How many points of one gear's outline lie in another's material.
+int overlap(const Placed& a, const Placed& b) {
+    const auto pa = placedOutline(a);
+    const auto pb = placedOutline(b);
+    int count = 0;
+    for (const auto& loop : pb) {
+        for (const Point2& q : loop) count += inMaterial(pa, q) ? 1 : 0;
+    }
+    return count;
+}
+
+}  // namespace
+
+TEST_CASE("gear: pairs and planetary sets are laid out in mesh, teeth in spaces", "[gear]") {
+    Pair pair;
+    pair.pinion = spur(19);
+    pair.wheel = spur(42);
+    pair.pinion.thinning = pair.wheel.thinning = 0.05;
+    auto placed = layout(pair);
+    REQUIRE(placed.size() == 2);
+    CHECK(overlap(placed[0], placed[1]) == 0);
+    CHECK(overlap(placed[1], placed[0]) == 0);
+    // Turned half a tooth out of phase, they would cut into each other.
+    Placed wrong = placed[1];
+    wrong.placement = wrong.placement * Transform::rotation(0, 0, 1, kPi / 42.0);
+    CHECK(overlap(placed[0], wrong) > 0);
+
+    Pair in;
+    in.pinion = spur(17);
+    in.wheel = spur(55);
+    in.wheel.kind = Kind::Internal;
+    in.wheel.addendum = 0.8;
+    in.pinion.thinning = in.wheel.thinning = 0.05;
+    placed = layout(in);
+    CHECK(overlap(placed[0], placed[1]) == 0);
+    CHECK(overlap(placed[1], placed[0]) == 0);
+
+    Pair rack;
+    rack.pinion = spur(20);
+    rack.wheel = spur(14);
+    rack.wheel.kind = Kind::Rack;
+    rack.pinion.thinning = rack.wheel.thinning = 0.05;
+    placed = layout(rack);
+    CHECK(overlap(placed[0], placed[1]) == 0);
+    CHECK(overlap(placed[1], placed[0]) == 0);
+
+    for (const auto& [sun, planet, ring, n] : {std::tuple{20, 16, 52, 3}, std::tuple{20, 20, 60, 4}, std::tuple{18, 21, 60, 3}}) {
+        Planetary set;
+        set.sun = sun;
+        set.planet = planet;
+        set.ring = ring;
+        set.planets = n;
+        set.module = 1.0;
+        set.thinning = 0.03;
+        const PlanetaryCheck c = checkPlanetary(set);
+        INFO(sun << "/" << planet << "/" << ring << " x" << n << " " << (c.problems.empty() ? "" : c.problems.front()));
+        REQUIRE(c.problems.empty());
+        placed = layout(set);
+        REQUIRE(placed.size() == static_cast<std::size_t>(2 + n));
+        for (int i = 0; i < n; ++i) {
+            Placed p = placed[2 + i];
+            CHECK(overlap(placed[0], p) == 0);
+            CHECK(overlap(p, placed[0]) == 0);
+            CHECK(overlap(placed[1], p) == 0);
+            CHECK(overlap(p, placed[1]) == 0);
+        }
+    }
+    // A part that is the gear.
+    const Document doc = part(spur(30, 1.5));
+    CHECK(doc.name() == "Gear m1.5 z30");
+    REQUIRE(fromProperties(doc.properties()));
+    CHECK(fromProperties(doc.properties())->teeth == 30);
+    Spec h = spur(23);
+    h.helixAngle = -20.0;
+    CHECK(designation(h) == "Helical gear m2 z23 β20° L");
+}
+
+TEST_CASE("gear: a helical pair meshes along its whole face width", "[gear]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    if (!kernel->isExact()) return;
+    Pair pair;
+    pair.pinion = spur(17, 2.0, 0.2);
+    pair.wheel = spur(31, 2.0);
+    pair.pinion.helixAngle = 20.0;
+    pair.wheel.helixAngle = -20.0;
+    pair.pinion.width = pair.wheel.width = 30.0;
+    pair.pinion.thinning = pair.wheel.thinning = 0.04;
+    REQUIRE(rate(pair).problems.empty());
+    const auto placed = layout(pair);
+    std::vector<ctrl3d::geom::Shape> solids;
+    for (const Placed& p : placed) solids.push_back(kernel->transformed(ctrl3d::geom::gearSolid(*kernel, p.gear), p.placement));
+    const double whole = kernel->volume(solids[0]);
+    const double shared = whole - kernel->volume(kernel->cut(solids[0], solids[1]));
+    CHECK(shared < 1e-3);
+    // The same hand on both: they cut into each other.
+    Pair wrong = pair;
+    wrong.wheel.helixAngle = 20.0;
+    const auto bad = layout(wrong);
+    const auto a = kernel->transformed(ctrl3d::geom::gearSolid(*kernel, bad[0].gear), bad[0].placement);
+    const auto b = kernel->transformed(ctrl3d::geom::gearSolid(*kernel, bad[1].gear), bad[1].placement);
+    CHECK(kernel->volume(a) - kernel->volume(kernel->cut(a, b)) > 10.0);
+}

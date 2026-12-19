@@ -204,6 +204,10 @@ struct LoopEdge {
     bool isArc = false;
     Point2 center;                 // arcs only
     bool counterClockwise = true;  // arcs only: direction of travel about the centre
+    // Not 0 (and not an arc): this edge is a piece of one smooth curve with the neighbouring
+    // edges of the same number, drawn through their points by an exact kernel (the flank of a
+    // gear tooth); others take it as a straight line.
+    int smooth = 0;
 };
 
 // A closed boundary: either a chain of points (without repeating the first
