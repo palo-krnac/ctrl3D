@@ -771,6 +771,10 @@ QWidget* MainWindow::buildRibbon() {
                    tr("A servo drive as the PLC sees it - CiA 402 or PROFIdrive: its state machine, control and status words, "
                       "profile position, velocity, homing, cyclic modes - moving a joint of the assembly"),
                    [this] { virtualDrive(); });
+    assemblyAction("commissioning", "commissioning", tr("Virtual Commissioning"),
+                   tr("The machine for its real PLC program over Modbus TCP: the PLC reads the sensors from the geometry and the "
+                      "drives' status, writes their control words and set-points at the signal bus's addresses, and the axes move"),
+                   [this] { virtualCommissioning(); });
     assemblyAction("motion-study", "motion-study", tr("Motion Study"),
                    tr("The assembly moving over time: its joints driven by a drive train's move (a load's travel, a shaft's "
                       "turning) or through its poses; play, step and scrub it, check collisions frame by frame, film it as a video "

@@ -3176,5 +3176,19 @@
  "Voltage enabled": "Tensión habilitada",
  "Warning": "Advertencia",
  "position %1, speed %2": "posición %1, velocidad %2",
- "status word": "palabra de estado"
+ "status word": "palabra de estado",
+ "Virtual Commissioning": "Puesta en marcha virtual",
+ "The machine for its real PLC program over Modbus TCP: the PLC reads the sensors from the geometry and the drives' status, writes their control words and set-points at the signal bus's addresses, and the axes move": "La máquina para el programa real del PLC por Modbus TCP: el PLC lee los sensores desde la geometría y el estado de los accionamientos, escribe sus palabras de control y consignas en las direcciones del bus de señales y los ejes se mueven",
+ "Virtual commissioning runs an assembly: open one first.": "La puesta en marcha virtual funciona con un ensamblaje: abra uno primero.",
+ "The PLC finds the machine's signals at their Modbus addresses: make the signal bus and give it Modbus TCP addresses first (Motion > Signal Bus).": "El PLC encuentra las señales de la máquina en sus direcciones Modbus: cree primero el bus de señales y asígnele direcciones Modbus TCP (Movimiento > Bus de señales).",
+ "Modbus TCP server (the PLC connects as client)": "Servidor Modbus TCP (el PLC se conecta como cliente)",
+ "Start": "Iniciar",
+ "Stopped": "Detenido",
+ "(none)": "(ninguno)",
+ "%1 moves:": "%1 mueve:",
+ "No drives on the bus: only the sensors are served.": "No hay accionamientos en el bus: solo se sirven los sensores.",
+ "Modbus": "Modbus",
+ "to PLC": "al PLC",
+ "from PLC": "del PLC",
+ "Listening on port %1 - %2 PLC connection(s), %3 requests": "Escuchando en el puerto %1 - %2 conexión(es) de PLC, %3 peticiones"
 }

@@ -60,7 +60,8 @@ std::vector<sg::Signal> modelSignals(const core::Document& assembly) {
                          {"_TargetPosition", "DINT", "output", "target position, increments (607Ah)"},
                          {"_ActualPosition", "DINT", "input", "actual position, increments (6064h)"},
                          {"_TargetVelocity", "DINT", "output", "target speed (60FFh / NSOLL)"},
-                         {"_ActualVelocity", "DINT", "input", "actual speed (606Ch / NIST)"}};
+                         {"_ActualVelocity", "DINT", "input", "actual speed (606Ch / NIST)"},
+                         {"_ModesOfOperation", "SINT", "output", "mode of operation (6060h): 1 profile position, 3 velocity, 6 homing, 8 CSP"}};
             for (const auto& w : words) {
                 sg::Signal g;
                 g.name = base + w.suffix, g.type = w.type, g.direction = w.dir, g.source = src, g.comment = e.tag + ": " + w.comment;

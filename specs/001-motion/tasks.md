@@ -38,7 +38,8 @@ Značky: `[ ]` čaká, `[x]` hotové. Každá skupina je jeden PR s testami, pre
 ## 6. PLC (R6)
 - [x] Zbernica signálov, tabuľka, import a export
 - [x] Virtuálny pohon CiA 402 / PROFIdrive
-- [ ] Runtime ctrl32, OPC UA, Modbus TCP, PLCSIM Advanced
+- [x] Runtime Modbus TCP: virtuálne uvedenie do prevádzky so skutočným PLC (snímače z geometrie, virtuálne pohony hýbu osami)
+- [ ] Runtime ctrl32, OPC UA, PLCSIM Advanced
 
 ## 7. G-kód (R8)
 - [ ] Interpreter, plánovač, dráha, krokovanie

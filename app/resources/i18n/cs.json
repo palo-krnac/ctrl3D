@@ -3176,5 +3176,19 @@
  "Voltage enabled": "Napětí zapnuto",
  "Warning": "Varování",
  "position %1, speed %2": "poloha %1, rychlost %2",
- "status word": "stavové slovo"
+ "status word": "stavové slovo",
+ "Virtual Commissioning": "Virtuální uvedení do provozu",
+ "The machine for its real PLC program over Modbus TCP: the PLC reads the sensors from the geometry and the drives' status, writes their control words and set-points at the signal bus's addresses, and the axes move": "Stroj pro skutečný program PLC přes Modbus TCP: PLC čte snímače z geometrie a stav pohonů, zapisuje jejich řídicí slova a žádané hodnoty na adresy sběrnice signálů a osy se pohybují",
+ "Virtual commissioning runs an assembly: open one first.": "Virtuální uvedení do provozu běží na sestavě: nejprve nějakou otevřete.",
+ "The PLC finds the machine's signals at their Modbus addresses: make the signal bus and give it Modbus TCP addresses first (Motion > Signal Bus).": "PLC najde signály stroje na jejich adresách Modbus: nejprve vytvořte sběrnici signálů a přiřaďte jí adresy Modbus TCP (Pohyb > Sběrnice signálů).",
+ "Modbus TCP server (the PLC connects as client)": "Server Modbus TCP (PLC se připojuje jako klient)",
+ "Start": "Spustit",
+ "Stopped": "Zastaven",
+ "(none)": "(žádný)",
+ "%1 moves:": "%1 pohybuje:",
+ "No drives on the bus: only the sensors are served.": "Na sběrnici nejsou pohony: obsluhují se jen snímače.",
+ "Modbus": "Modbus",
+ "to PLC": "do PLC",
+ "from PLC": "z PLC",
+ "Listening on port %1 - %2 PLC connection(s), %3 requests": "Naslouchá na portu %1 - %2 připojení PLC, %3 požadavků"
 }

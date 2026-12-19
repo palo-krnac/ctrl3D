@@ -27,6 +27,7 @@
 #include "ctrl3d/io/RobotFiles.h"
 #include "ctrl3d/io/SignalFiles.h"
 #include "ctrl3d/core/VirtualDrive.h"
+#include "ctrl3d/geom/Commissioning.h"
 #include "ctrl3d/core/Piping.h"
 #include "ctrl3d/core/Toolbox.h"
 #include "ctrl3d/geom/AssemblyModel.h"
@@ -6375,6 +6376,119 @@ struct Server::Impl {
                 }
                 return json{{"total", report.total}, {"moving", report.moving}, {"waiting", report.waiting}, {"switching", report.switching},
                             {"calling", report.calling}, {"slowest", report.slowest}, {"steps", rows}, {"ok", run.ok}};
+            });
+        add("commissioning",
+            "Virtual commissioning of the open assembly as its PLC would see it over Modbus TCP: the signal bus's Modbus "
+            "addresses (signal_bus assign modbus first), the sensors from the geometry, 'drives' [{prefix (M1: its signals "
+            "M1_ControlWord...), joint, unit (per increment, 0.001), max_speed, accel, profidrive, mode}] moving their joints. "
+            "'script' [{write: {signal: value}} | {run: seconds} | {read: [signals]}] runs it as a PLC would (writes go into the "
+            "Modbus tables, run steps the machine at 'dt' s, 0.001, read answers what the PLC would read). 'keep' true leaves "
+            "the joints where they ended. Returns what each read saw and the drives' end states. The app serves the same "
+            "over a real Modbus TCP port for the real PLC (Motion > Virtual Commissioning).",
+            objectSchema({{"drives", {{"type", "array"}}}, {"script", {{"type", "array"}}}, {"dt", {{"type", "number"}}}, {"keep", {{"type", "boolean"}}}},
+                         {"script"}),
+            [this](const json& args) {
+                if (document.type() != DocumentType::Assembly) throw ToolError("The open document is not an assembly");
+                std::vector<geom::DriveLink> links;
+                for (const json& d : args.value("drives", json::array())) {
+                    geom::DriveLink l;
+                    l.prefix = d.at("prefix").get<std::string>();
+                    const std::string jointName = d.at("joint").get<std::string>();
+                    for (const auto& j : document.joints()) {
+                        if (j.name == jointName) {
+                            l.joint = j.id;
+                            l.setup.low = j.low;
+                            l.setup.high = j.high;
+                        }
+                    }
+                    if (l.joint == 0) throw ToolError("No joint " + jointName);
+                    l.setup.unitsPerIncrement = d.value("unit", 0.001);
+                    l.setup.maxSpeed = d.value("max_speed", 500.0);
+                    l.setup.accel = d.value("accel", 2000.0);
+                    l.setup.referenceSpeed = d.value("max_speed", 500.0);
+                    l.profidrive = d.value("profidrive", false);
+                    l.mode = d.value("mode", 1);
+                    links.push_back(l);
+                }
+                const auto built = assemblyBuilder.build(document);
+                std::map<core::ComponentId, std::string> materials;
+                for (const auto& c : document.components()) materials[c.id] = io::materialOf(document, c.id);
+                geom::Commissioning machine(built, document.components(), document.joints(), io::busOf(document), io::sensorsOf(document), materials, links);
+                const double dt = std::clamp(args.value("dt", 0.001), 1e-4, 0.1);
+                const auto bus = io::busOf(document);
+                const auto addressOf = [&](const std::string& name) {
+                    for (const auto& s : bus.list) {
+                        if (s.name == name) {
+                            const auto a = s.address.find("modbus");
+                            if (a == s.address.end()) throw ToolError(name + ": no Modbus address");
+                            return std::make_pair(a->second, s.type);
+                        }
+                    }
+                    throw ToolError("No signal " + name + " on the bus");
+                };
+                std::uint16_t transaction = 1;
+                json reads = json::array();
+                double t = 0.0;
+                machine.cycle(dt);  // the inputs as the machine stands
+                for (const json& st : args["script"]) {
+                    if (st.contains("write")) {
+                        // As a PLC writes: coils and holding registers over Modbus.
+                        for (const auto& [name, value] : st["write"].items()) {
+                            const auto [address, type] = addressOf(name);
+                            const int table = address[0] - '0';
+                            const auto at = static_cast<std::uint16_t>(std::atol(address.c_str() + 1) - 1);
+                            std::string request;
+                            if (table == 0) request = core::modbus::writeCoils(transaction++, at, {value.get<double>() != 0.0});
+                            else if (table == 4) {
+                                std::vector<std::uint16_t> regs(core::bus::typeBytes(type) == 4 ? 2 : 1);
+                                std::vector<std::uint16_t> tmp(2);
+                                if (type == "REAL") core::modbus::putReal(tmp, 0, value.get<float>());
+                                else core::modbus::putDint(tmp, 0, static_cast<std::int32_t>(value.get<double>()));
+                                if (regs.size() == 2) regs = tmp;
+                                else regs[0] = tmp[1];
+                                request = core::modbus::writeRegisters(transaction++, at, regs);
+                            } else {
+                                throw ToolError(name + " is an input of the PLC: the machine writes it");
+                            }
+                            core::modbus::answer(request, machine.tables());
+                        }
+                    }
+                    if (st.contains("run")) {
+                        const double seconds = st["run"].get<double>();
+                        for (double held = 0.0; held < seconds - 1e-12; held += dt) {
+                            machine.cycle(dt);
+                            t += dt;
+                        }
+                    }
+                    if (st.contains("read")) {
+                        json seen = json::object();
+                        for (const json& n : st["read"]) {
+                            const auto [address, type] = addressOf(n.get<std::string>());
+                            const int table = address[0] - '0';
+                            const auto at = static_cast<std::uint16_t>(std::atol(address.c_str() + 1) - 1);
+                            const bool wide = core::bus::typeBytes(type) == 4;
+                            const std::uint8_t function = table == 0 ? 1 : table == 1 ? 2 : table == 3 ? 4 : 3;
+                            const std::string reply = core::modbus::answer(core::modbus::readRequest(transaction++, function, at, wide ? 2 : 1), machine.tables());
+                            if (table <= 1) {
+                                const auto bits = core::modbus::replyBits(reply, 1);
+                                seen[n.get<std::string>()] = !bits.empty() && bits[0];
+                            } else {
+                                const auto regs = core::modbus::replyRegisters(reply);
+                                if (type == "REAL") seen[n.get<std::string>()] = core::modbus::getReal(regs, 0);
+                                else if (wide) seen[n.get<std::string>()] = core::modbus::getDint(regs, 0);
+                                else seen[n.get<std::string>()] = regs.empty() ? 0 : regs[0];
+                            }
+                        }
+                        reads.push_back({{"t", t}, {"values", seen}});
+                    }
+                }
+                json drives = json::array();
+                for (std::size_t i = 0; i < links.size(); ++i) {
+                    const auto& s = machine.driveStatus()[i];
+                    drives.push_back({{"prefix", links[i].prefix}, {"state", core::drive::stateName(s.state)}, {"status", s.statusWord}, {"fault", s.fault}});
+                }
+                if (args.value("keep", false)) history.execute(document, std::make_unique<core::SetJointsCommand>(machine.joints(), "Virtual commissioning"));
+                return json{{"reads", reads}, {"drives", drives}, {"duration", t}, {"problems", machine.problems()}};
             });
         add("virtual_drive",
             "Runs a virtual servo drive the way a PLC talks to it - CiA 402 (CANopen, EtherCAT) or PROFIdrive ('profidrive' "
