@@ -1,11 +1,20 @@
-// The virtual commissioning window: the machine served over Modbus TCP to the real PLC. The PLC
-// reads its sensors (from the geometry, as the axes stand) and its drives' status and writes the
-// drives' control words and set-points, at the signal bus's Modbus addresses; the virtual drives
-// move the joints in the view as the PLC program runs.
+// The virtual commissioning window: the machine served to the real PLC over Modbus TCP and OPC UA.
+// The PLC reads its sensors (from the geometry, as the axes stand) and its drives' status and writes
+// the drives' control words and set-points - at the signal bus's Modbus addresses, or as OPC UA
+// nodes ns=2;s=ctrl3D.<name> (encrypted if it likes, with a login); the virtual drives move the
+// joints in the view as the PLC program runs.
 
 #include "MainWindow.h"
 
+#include <QCheckBox>
 #include <QComboBox>
+#include <QDir>
+#include <QFile>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QLineEdit>
+#include <QSettings>
+#include <QStandardPaths>
 #include <QDialog>
 #include <QElapsedTimer>
 #include <QDoubleSpinBox>
@@ -31,6 +40,9 @@
 #include "ctrl3d/geom/Commissioning.h"
 #include "ctrl3d/io/PipeRouteFiles.h"
 #include "ctrl3d/io/SignalFiles.h"
+#ifdef CTRL3D_HAS_OPCUA
+#include "ctrl3d/net/OpcUa.h"
+#endif
 
 namespace bus = ctrl3d::core::bus;
 namespace mb = ctrl3d::core::modbus;
@@ -41,18 +53,16 @@ void MainWindow::virtualCommissioning() {
         return;
     }
     const bus::Bus signalBus = ctrl3d::io::busOf(m_document);
-    bool addressed = false;
     std::vector<std::string> drives;
     for (const auto& s : signalBus.list) {
-        addressed = addressed || s.address.count("modbus");
         const std::string tail = "_ControlWord";
         if (s.name.size() > tail.size() && s.name.compare(s.name.size() - tail.size(), tail.size(), tail) == 0)
             drives.push_back(s.name.substr(0, s.name.size() - tail.size()));
     }
-    if (!addressed) {
+    if (signalBus.list.empty()) {
         QMessageBox::information(this, tr("Virtual Commissioning"),
-                                 tr("The PLC finds the machine's signals at their Modbus addresses: make the signal bus and give it "
-                                    "Modbus TCP addresses first (Motion > Signal Bus)."));
+                                 tr("The PLC finds the machine's signals on its signal bus: make it first (Motion > Signal Bus), with Modbus "
+                                    "TCP addresses for a Modbus PLC."));
         return;
     }
     auto* dialog = new QDialog(this);
@@ -73,6 +83,56 @@ void MainWindow::virtualCommissioning() {
     serverRow->addWidget(startStop);
     serverRow->addWidget(serverState, 1);
     layout->addWidget(serverBox);
+#ifdef CTRL3D_HAS_OPCUA
+    QSettings settings;
+    auto* uaBox = new QGroupBox(tr("OPC UA server"), dialog);
+    uaBox->setCheckable(true);
+    uaBox->setChecked(settings.value(QStringLiteral("commissioning/opcua"), true).toBool());
+    auto* uaLayout = new QVBoxLayout(uaBox);
+    auto* uaRow = new QHBoxLayout;
+    auto* uaPort = new QSpinBox(uaBox);
+    uaPort->setRange(1, 65535);
+    uaPort->setValue(settings.value(QStringLiteral("commissioning/opcuaPort"), 4840).toInt());
+    auto* uaApply = new QPushButton(tr("Restart"), uaBox);
+    auto* uaState = new QLabel(uaBox);
+    uaState->setWordWrap(true);
+    uaRow->addWidget(new QLabel(tr("Port:"), uaBox));
+    uaRow->addWidget(uaPort);
+    uaRow->addWidget(uaApply);
+    uaRow->addWidget(uaState, 1);
+    uaLayout->addLayout(uaRow);
+    auto* uaSecurity = new QHBoxLayout;
+    auto* allowNone = new QCheckBox(tr("Endpoint without security (None)"), uaBox);
+    allowNone->setChecked(settings.value(QStringLiteral("commissioning/opcuaNone"), true).toBool());
+    allowNone->setToolTip(tr("Off: only Basic256Sha256, Aes128_Sha256_RsaOaep and Aes256_Sha256_RsaPss, signed or signed and encrypted"));
+    auto* trustAll = new QCheckBox(tr("Trust every client certificate"), uaBox);
+    trustAll->setChecked(settings.value(QStringLiteral("commissioning/opcuaTrustAll"), true).toBool());
+    auto* trustButton = new QPushButton(tr("Trusted Clients..."), uaBox);
+    auto* exportButton = new QPushButton(tr("Export Server Certificate..."), uaBox);
+    uaSecurity->addWidget(allowNone);
+    uaSecurity->addWidget(trustAll);
+    uaSecurity->addStretch();
+    uaLayout->addLayout(uaSecurity);
+    auto* uaCertificates = new QHBoxLayout;
+    uaCertificates->addWidget(trustButton);
+    uaCertificates->addWidget(exportButton);
+    uaCertificates->addStretch();
+    uaLayout->addLayout(uaCertificates);
+    auto* uaLogin = new QHBoxLayout;
+    auto* anonymous = new QCheckBox(tr("Anonymous login"), uaBox);
+    anonymous->setChecked(settings.value(QStringLiteral("commissioning/opcuaAnonymous"), true).toBool());
+    auto* user = new QLineEdit(settings.value(QStringLiteral("commissioning/opcuaUser")).toString(), uaBox);
+    user->setPlaceholderText(tr("user name"));
+    auto* password = new QLineEdit(uaBox);
+    password->setEchoMode(QLineEdit::Password);
+    password->setPlaceholderText(tr("password (not saved)"));
+    uaLogin->addWidget(anonymous);
+    uaLogin->addWidget(new QLabel(tr("User:"), uaBox));
+    uaLogin->addWidget(user);
+    uaLogin->addWidget(password);
+    uaLayout->addLayout(uaLogin);
+    layout->addWidget(uaBox);
+#endif
 
     auto* driveBox = new QGroupBox(tr("Drives"), dialog);
     auto* driveForm = new QFormLayout(driveBox);
@@ -103,8 +163,8 @@ void MainWindow::virtualCommissioning() {
     layout->addWidget(driveBox);
 
     auto* table = new QTableWidget(dialog);
-    table->setColumnCount(4);
-    table->setHorizontalHeaderLabels({tr("Signal"), tr("Direction"), tr("Modbus"), tr("Value")});
+    table->setColumnCount(5);
+    table->setHorizontalHeaderLabels({tr("Signal"), tr("Direction"), tr("Modbus"), tr("OPC UA node"), tr("Value")});
     table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
     table->verticalHeader()->setVisible(false);
     table->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -115,7 +175,8 @@ void MainWindow::virtualCommissioning() {
         table->setItem(r, 1, new QTableWidgetItem(s.direction == "input" ? tr("to PLC") : tr("from PLC")));
         const auto a = s.address.find("modbus");
         table->setItem(r, 2, new QTableWidgetItem(a == s.address.end() ? QString() : QString::fromStdString(a->second)));
-        table->setItem(r, 3, new QTableWidgetItem);
+        table->setItem(r, 3, new QTableWidgetItem(QStringLiteral("ns=2;s=ctrl3D.") + QString::fromStdString(s.name)));
+        table->setItem(r, 4, new QTableWidgetItem);
     }
     layout->addWidget(table, 1);
     auto* problems = new QLabel(dialog);
@@ -134,6 +195,9 @@ void MainWindow::virtualCommissioning() {
         std::unique_ptr<ctrl3d::geom::Commissioning> machine;
         QTcpServer server;
         std::map<QTcpSocket*, std::string> buffers;
+#ifdef CTRL3D_HAS_OPCUA
+        std::unique_ptr<ctrl3d::net::OpcUaServer> opcua;
+#endif
         QTimer timer;
         QElapsedTimer clock;
         long requests = 0;
@@ -163,10 +227,14 @@ void MainWindow::virtualCommissioning() {
         std::unique_ptr<ctrl3d::geom::Commissioning> next = std::make_unique<ctrl3d::geom::Commissioning>(
             live->built, m_document.components(), m_document.joints(), signalBus, ctrl3d::io::sensorsOf(m_document), materials, links);
         if (live->machine) {
-            next->tables().coils = live->machine->tables().coils;
-            next->tables().holding = live->machine->tables().holding;
+            for (const auto& s : signalBus.list) {
+                if (s.direction != "input") next->setValue(s.name, live->machine->value(s.name));
+            }
         }
         live->machine = std::move(next);
+#ifdef CTRL3D_HAS_OPCUA
+        if (live->opcua) live->opcua->setMachine(*live->machine);
+#endif
         QStringList p;
         for (const auto& s : live->machine->problems()) p << QString::fromStdString(s);
         problems->setText(p.join(QStringLiteral("\n")));
@@ -187,7 +255,9 @@ void MainWindow::virtualCommissioning() {
                 auto& buffer = live->buffers[socket];
                 buffer += socket->readAll().toStdString();
                 for (const auto& f : mb::frames(buffer)) {
-                    const std::string reply = mb::answer(f, live->machine->tables());
+                    bool wrote = false;
+                    const std::string reply = mb::answer(f, live->machine->tables(), &wrote);
+                    if (wrote) live->machine->fromModbus();
                     socket->write(reply.data(), static_cast<qint64>(reply.size()));
                     ++live->requests;
                 }
@@ -213,9 +283,94 @@ void MainWindow::virtualCommissioning() {
         }
         showServer();
     });
+#ifdef CTRL3D_HAS_OPCUA
+    // The server's own certificate, made once and kept; the clients it trusts in a folder.
+    const QString pki = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/opcua");
+    QDir().mkpath(pki + QStringLiteral("/trusted"));
+    const auto readFile = [](const QString& path) {
+        QFile f(path);
+        return f.open(QIODevice::ReadOnly) ? f.readAll().toStdString() : std::string();
+    };
+    const auto ownCertificate = [=] {
+        ctrl3d::net::Certificate c{readFile(pki + QStringLiteral("/server.der")), readFile(pki + QStringLiteral("/server-key.der"))};
+        if (c.certificate.empty() || c.privateKey.empty()) {
+            c = ctrl3d::net::makeCertificate("urn:ctrl3D:commissioning", QSysInfo::machineHostName().toStdString());
+            for (const auto& [name, data] : {std::pair{QStringLiteral("/server.der"), c.certificate}, std::pair{QStringLiteral("/server-key.der"), c.privateKey}}) {
+                QFile f(pki + name);
+                if (f.open(QIODevice::WriteOnly)) f.write(data.data(), static_cast<qint64>(data.size()));
+                f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+            }
+        }
+        return c;
+    };
+    const auto startOpcua = [=] {
+        live->opcua.reset();
+        QSettings s;
+        s.setValue(QStringLiteral("commissioning/opcua"), uaBox->isChecked());
+        s.setValue(QStringLiteral("commissioning/opcuaPort"), uaPort->value());
+        s.setValue(QStringLiteral("commissioning/opcuaNone"), allowNone->isChecked());
+        s.setValue(QStringLiteral("commissioning/opcuaTrustAll"), trustAll->isChecked());
+        s.setValue(QStringLiteral("commissioning/opcuaAnonymous"), anonymous->isChecked());
+        s.setValue(QStringLiteral("commissioning/opcuaUser"), user->text());
+        if (!uaBox->isChecked()) {
+            uaState->setText(tr("Off"));
+            return;
+        }
+        ctrl3d::net::OpcUaSetup setup;
+        setup.port = uaPort->value();
+        setup.allowNone = allowNone->isChecked();
+        setup.anonymous = anonymous->isChecked();
+        if (!user->text().isEmpty() && !password->text().isEmpty()) setup.users.push_back({user->text().toStdString(), password->text().toStdString()});
+        setup.trustAll = trustAll->isChecked();
+        for (const QFileInfo& f : QDir(pki + QStringLiteral("/trusted")).entryInfoList(QDir::Files)) setup.trusted.push_back(readFile(f.absoluteFilePath()));
+        setup.own = ownCertificate();
+        if (!setup.anonymous && setup.users.empty()) {
+            uaState->setText(tr("No login possible: allow anonymous login or give a user name and password"));
+            return;
+        }
+        live->opcua = std::make_unique<ctrl3d::net::OpcUaServer>(*live->machine, setup);
+        std::string error;
+        if (!live->opcua->start(&error)) {
+            live->opcua.reset();
+            uaState->setText(tr("Not running: %1").arg(QString::fromStdString(error)));
+        }
+    };
+    connect(uaApply, &QPushButton::clicked, dialog, startOpcua);
+    connect(uaBox, &QGroupBox::toggled, dialog, startOpcua);
+    connect(trustButton, &QPushButton::clicked, dialog, [=] {
+        const QStringList files = QFileDialog::getOpenFileNames(dialog, tr("Trusted Clients"), QString(), tr("Certificates (*.der *.pem *.crt *.cer)"));
+        for (const QString& f : files) QFile::copy(f, pki + QStringLiteral("/trusted/") + QFileInfo(f).fileName());
+        if (!files.isEmpty()) {
+            trustAll->setChecked(false);
+            startOpcua();
+        }
+    });
+    connect(exportButton, &QPushButton::clicked, dialog, [=] {
+        const QString path = QFileDialog::getSaveFileName(dialog, tr("Export Server Certificate"), QStringLiteral("ctrl3D-commissioning.der"),
+                                                          tr("Certificates (*.der)"));
+        if (path.isEmpty()) return;
+        const auto c = ownCertificate();
+        QFile f(path);
+        if (f.open(QIODevice::WriteOnly)) f.write(c.certificate.data(), static_cast<qint64>(c.certificate.size()));
+    });
+    const auto showOpcua = [=] {
+        if (!live->opcua) return;
+        QStringList sessions;
+        for (const auto& s : live->opcua->sessionInfo()) sessions << QString::fromStdString(s);
+        uaState->setText(tr("%1 - %2 session(s), %3 writes; None%4, Basic256Sha256, Aes128_Sha256_RsaOaep, Aes256_Sha256_RsaPss")
+                             .arg(QString::fromStdString(live->opcua->endpointUrl()))
+                             .arg(live->opcua->sessions())
+                             .arg(live->opcua->writes())
+                             .arg(allowNone->isChecked() ? QString() : tr(" (discovery only)")) +
+                         (sessions.isEmpty() ? QString() : QStringLiteral("\n") + sessions.join(QStringLiteral("; "))));
+    };
+#endif
     const auto tick = [=, this] {
         if (!live->machine) return;
         // The machine in real time: as many 1 ms cycles as went by (a slow picture does not slow the axes down).
+#ifdef CTRL3D_HAS_OPCUA
+        if (live->opcua) live->opcua->iterate();
+#endif
         const qint64 ms = std::min<qint64>(live->clock.restart(), 100);
         for (qint64 k = 0; k < ms; ++k) live->machine->cycle(0.001);
         previewJoints(live->machine->joints());
@@ -229,11 +384,14 @@ void MainWindow::virtualCommissioning() {
                 else if (s.type == "WORD") text = QStringLiteral("16#%1").arg(static_cast<unsigned>(v->second), 4, 16, QLatin1Char('0')).toUpper();
                 else text = QString::number(v->second, 'g', 10);
             }
-            auto* item = table->item(r, 3);
+            auto* item = table->item(r, 4);
             item->setText(text);
             item->setForeground(s.type == "BOOL" && v != values.end() && v->second != 0.0 ? QColor(0x2c, 0xa0, 0x2c) : palette().color(QPalette::Text));
         }
         showServer();
+#ifdef CTRL3D_HAS_OPCUA
+        showOpcua();
+#endif
     };
     connect(&live->timer, &QTimer::timeout, dialog, tick);
     live->clock.start();
@@ -246,9 +404,15 @@ void MainWindow::virtualCommissioning() {
         live->timer.stop();
         for (auto& [socket, buffer] : live->buffers) socket->abort();
         live->server.close();
+#ifdef CTRL3D_HAS_OPCUA
+        live->opcua.reset();
+#endif
         previewJoints(m_document.joints());
     });
     // Started at once: the PLC can connect while the window is open.
     startStop->click();
+#ifdef CTRL3D_HAS_OPCUA
+    startOpcua();
+#endif
     dialog->show();
 }

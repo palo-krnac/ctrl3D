@@ -6451,6 +6451,7 @@ struct Server::Impl {
                                 throw ToolError(name + " is an input of the PLC: the machine writes it");
                             }
                             core::modbus::answer(request, machine.tables());
+                            machine.fromModbus();
                         }
                     }
                     if (st.contains("run")) {
