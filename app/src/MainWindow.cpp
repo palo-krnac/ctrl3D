@@ -775,6 +775,11 @@ QWidget* MainWindow::buildRibbon() {
                    tr("The machine for its real PLC program over Modbus TCP: the PLC reads the sensors from the geometry and the "
                       "drives' status, writes their control words and set-points at the signal bus's addresses, and the axes move"),
                    [this] { virtualCommissioning(); });
+    assemblyAction("gcode", "gcode", tr("G-code"),
+                   tr("A CNC program (LinuxCNC / ISO, Fanuc, Marlin) run on the machine's axes: read and planned as a controller "
+                      "would (speed, acceleration and jerk per axis, corners, look-ahead), played and stepped line by line with the "
+                      "toolpath, the axes' loads and travel beyond the axes"),
+                   [this] { gcodeRun(); });
     assemblyAction("motion-study", "motion-study", tr("Motion Study"),
                    tr("The assembly moving over time: its joints driven by a drive train's move (a load's travel, a shaft's "
                       "turning) or through its poses; play, step and scrub it, check collisions frame by frame, film it as a video "
