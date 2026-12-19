@@ -38,6 +38,7 @@ add_library(ctrl3d_core STATIC
   src/RobotDrivers.cpp
   src/Signals.cpp
   src/VirtualDrive.cpp
+  src/Modbus.cpp
   src/Sensor.cpp
   src/Cables.cpp
   src/PipeWall.cpp

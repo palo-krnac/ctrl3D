@@ -3176,5 +3176,19 @@
  "Voltage enabled": "Feszültség engedélyezve",
  "Warning": "Figyelmeztetés",
  "position %1, speed %2": "pozíció %1, sebesség %2",
- "status word": "állapotszó"
+ "status word": "állapotszó",
+ "Virtual Commissioning": "Virtuális üzembe helyezés",
+ "The machine for its real PLC program over Modbus TCP: the PLC reads the sensors from the geometry and the drives' status, writes their control words and set-points at the signal bus's addresses, and the axes move": "A gép a valódi PLC-programhoz Modbus TCP-n: a PLC a geometriából olvassa az érzékelőket és a hajtások állapotát, a jelbusz címeire írja vezérlőszavaikat és alapjeleiket, és a tengelyek mozognak",
+ "Virtual commissioning runs an assembly: open one first.": "A virtuális üzembe helyezés összeállításon fut: előbb nyisson meg egyet.",
+ "The PLC finds the machine's signals at their Modbus addresses: make the signal bus and give it Modbus TCP addresses first (Motion > Signal Bus).": "A PLC a gép jeleit a Modbus-címeiken találja: előbb hozza létre a jelbuszt, és adjon neki Modbus TCP-címeket (Mozgás > Jelbusz).",
+ "Modbus TCP server (the PLC connects as client)": "Modbus TCP szerver (a PLC kliensként csatlakozik)",
+ "Start": "Indítás",
+ "Stopped": "Leállítva",
+ "(none)": "(nincs)",
+ "%1 moves:": "%1 mozgatja:",
+ "No drives on the bus: only the sensors are served.": "Nincs hajtás a buszon: csak az érzékelők kerülnek kiszolgálásra.",
+ "Modbus": "Modbus",
+ "to PLC": "a PLC-nek",
+ "from PLC": "a PLC-től",
+ "Listening on port %1 - %2 PLC connection(s), %3 requests": "Figyel a(z) %1 porton - %2 PLC-kapcsolat, %3 kérés"
 }
