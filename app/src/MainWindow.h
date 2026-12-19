@@ -187,6 +187,7 @@ private:
     void importUrdf();
     void exportRos();
     void rosLink();
+    void robotLink();  // the live link with a real robot controller (RSI, EGM, Stream Motion, URScript)
     void layoutDrawing();
     void hydraulicSchematic();
     void pipeRack();
@@ -431,6 +432,7 @@ private:
     std::vector<ctrl3d::core::Joint> m_reachJoints;
     double m_playStep = 0.0;
     QPointer<QDialog> m_rosWindow;  // the live link with ROS, while it is open
+    QPointer<QDialog> m_robotLinkWindow;  // the live link with a robot controller, while it is open
     QPointer<QSlider> m_jointSlider;
     QPointer<QDoubleSpinBox> m_jointSpin;
     QPointer<QPushButton> m_jointPlay;

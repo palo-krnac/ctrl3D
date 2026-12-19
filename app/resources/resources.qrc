@@ -123,6 +123,7 @@
     <file alias="urdf-import.svg">icons/urdf-import.svg</file>
     <file alias="ros-export.svg">icons/ros-export.svg</file>
     <file alias="ros-link.svg">icons/ros-link.svg</file>
+    <file alias="robot-link.svg">icons/robot-link.svg</file>
     <file alias="repeat.svg">icons/repeat.svg</file>
     <file alias="player-pause.svg">icons/player-pause.svg</file>
     <file alias="player-track-next.svg">icons/player-track-next.svg</file>
