@@ -5650,3 +5650,42 @@ TEST_CASE("signal_bus: generated from an axis with sensors and its drive, addres
     std::error_code cleanup;
     std::filesystem::remove_all(folder, cleanup);
 }
+
+TEST_CASE("virtual_drive: a CiA 402 drive brought up and moved by control words, the axis's joint going with it") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_mcp_vdrive";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+    call(server, "new_assembly", {{"name", "Axis"}});
+    call(server, "linear_axis", {{"name", "X"}, {"size", 20}, {"stroke", 300}, {"folder", folder.string()}});
+    const json steps = json::array({{{"cw", 6}, {"seconds", 0.01}},
+                                    {{"cw", 7}, {"seconds", 0.01}},
+                                    {{"cw", 15}, {"mode", 6}, {"seconds", 0.01}},
+                                    {{"cw", 31}, {"mode", 6}, {"seconds", 0.01}},  // homing where it stands
+                                    {{"cw", 15}, {"mode", 1}, {"seconds", 0.01}},
+                                    {{"cw", 31}, {"mode", 1}, {"target", 150000}, {"seconds", 0.01}},
+                                    {{"cw", 15}, {"mode", 1}, {"target", 150000}, {"seconds", 1.5}}});
+    const json run = call(server, "virtual_drive", {{"setup", {{"max_speed", 200}, {"accel", 1000}, {"low", 0}, {"high", 300}}}, {"steps", steps},
+                                                    {"joint", "X"}, {"poses", true}});
+    INFO(run.dump());
+    REQUIRE(run["steps"].size() == 7);
+    CHECK(run["steps"][0]["state"] == "Ready to switch on");
+    CHECK(run["steps"][2]["state"] == "Operation enabled");
+    CHECK(run["steps"][3]["homed"].get<bool>());
+    CHECK(run["steps"][5]["status"].get<int>() & 0x1000);  // set-point acknowledged
+    CHECK(run["steps"][6]["actual_position"].get<int>() == 150000);
+    CHECK(run["steps"][6]["status"].get<int>() & 0x0400);  // target reached
+    CHECK(run["poses"].get<int>() > 20);
+    const json at = call(server, "motion_study", {{"poses", true}, {"at", 1.6}});
+    double x = -1;
+    for (const auto& j : at["at"]["joints"]) {
+        if (j["name"] == "X") x = j["value"].get<double>();
+    }
+    CHECK(x == Catch::Approx(150).margin(0.5));
+    // PROFIdrive: STW1 and NSOLL.
+    const json pd = call(server, "virtual_drive", {{"profidrive", true}, {"setup", {{"reference_speed", 1000}, {"max_speed", 1000}, {"accel", 5000}}},
+                                                   {"steps", json::array({{{"cw", 0x47E}, {"seconds", 0.01}}, {{"cw", 0x47F}, {"velocity", 0x2000}, {"seconds", 0.5}}})}});
+    CHECK(pd["steps"][1]["actual_velocity"].get<int>() == 0x2000);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);
+}

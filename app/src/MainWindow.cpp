@@ -767,6 +767,10 @@ QWidget* MainWindow::buildRibbon() {
                    tr("Every signal between the machine and its PLC: from the sensors, drives and robots, with addresses for "
                       "SIMATIC, CODESYS, Modbus TCP, OPC UA and ctrl32; to and from TIA Portal, PLCopen XML, ctrl32 and plan32"),
                    [this] { signalBus(); });
+    assemblyAction("virtual-drive", "virtual-drive", tr("Virtual Drive"),
+                   tr("A servo drive as the PLC sees it - CiA 402 or PROFIdrive: its state machine, control and status words, "
+                      "profile position, velocity, homing, cyclic modes - moving a joint of the assembly"),
+                   [this] { virtualDrive(); });
     assemblyAction("motion-study", "motion-study", tr("Motion Study"),
                    tr("The assembly moving over time: its joints driven by a drive train's move (a load's travel, a shaft's "
                       "turning) or through its poses; play, step and scrub it, check collisions frame by frame, film it as a video "

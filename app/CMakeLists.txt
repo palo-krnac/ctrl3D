@@ -21,6 +21,7 @@ qt_add_executable(ctrl3d
   src/MainWindowRos.cpp
   src/MainWindowRobotLink.cpp
   src/MainWindowSignals.cpp
+  src/MainWindowVirtualDrive.cpp
   src/RosBridge.cpp
   src/VideoWriter.cpp
   src/MainWindowRack.cpp

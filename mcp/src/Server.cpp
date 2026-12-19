@@ -26,6 +26,7 @@
 #include "ctrl3d/core/Robot.h"
 #include "ctrl3d/io/RobotFiles.h"
 #include "ctrl3d/io/SignalFiles.h"
+#include "ctrl3d/core/VirtualDrive.h"
 #include "ctrl3d/core/Piping.h"
 #include "ctrl3d/core/Toolbox.h"
 #include "ctrl3d/geom/AssemblyModel.h"
@@ -6374,6 +6375,85 @@ struct Server::Impl {
                 }
                 return json{{"total", report.total}, {"moving", report.moving}, {"waiting", report.waiting}, {"switching", report.switching},
                             {"calling", report.calling}, {"slowest", report.slowest}, {"steps", rows}, {"ok", run.ok}};
+            });
+        add("virtual_drive",
+            "Runs a virtual servo drive the way a PLC talks to it - CiA 402 (CANopen, EtherCAT) or PROFIdrive ('profidrive' "
+            "true): 'setup' {unit (mm or degrees per increment, 0.001), max_speed, accel, low, high (software limits), "
+            "following_error, reference_speed (PROFIdrive, at NSOLL 0x4000), home_offset}; 'steps' [{cw (control word, e.g. 6, "
+            "7, 15, 31 for a new set-point, 128 fault reset; PROFIdrive STW1 0x47E / 0x47F), mode (1 profile position, 3 profile "
+            "velocity, 6 homing, 8 CSP, 9 CSV), target (increments), velocity (increments/s; PROFIdrive NSOLL_A), "
+            "profile_velocity, seconds (how long the PLC holds this command), fault (raise a fault with this text)}] at 'dt' s "
+            "(0.001). 'joint' moves that joint of the open assembly with the drive's position (units); 'poses' true keeps the "
+            "motion as the assembly's poses (for motion_study and motion_video). Returns each step's end: state, status word, "
+            "actual position and speed, fault.",
+            objectSchema({{"setup", {{"type", "object"}}}, {"profidrive", {{"type", "boolean"}}}, {"steps", {{"type", "array"}}}, {"dt", {{"type", "number"}}},
+                          {"joint", {{"type", "string"}}}, {"poses", {{"type", "boolean"}}}},
+                         {"steps"}),
+            [this](const json& args) {
+                namespace dr = core::drive;
+                dr::DriveSetup setup;
+                if (args.contains("setup")) {
+                    const json& j = args["setup"];
+                    setup.unitsPerIncrement = j.value("unit", setup.unitsPerIncrement);
+                    setup.maxSpeed = j.value("max_speed", setup.maxSpeed);
+                    setup.accel = j.value("accel", setup.accel);
+                    setup.low = j.value("low", setup.low);
+                    setup.high = j.value("high", setup.high);
+                    setup.followingError = j.value("following_error", setup.followingError);
+                    setup.referenceSpeed = j.value("reference_speed", setup.referenceSpeed);
+                    setup.homeOffset = j.value("home_offset", setup.homeOffset);
+                }
+                if (setup.unitsPerIncrement <= 0) throw ToolError("'unit' must be more than 0");
+                const core::Joint* joint = nullptr;
+                if (args.contains("joint")) {
+                    for (const auto& j : document.joints()) {
+                        if (j.name == args["joint"].get<std::string>()) joint = &j;
+                    }
+                    if (!joint) throw ToolError("No joint " + args["joint"].get<std::string>());
+                }
+                dr::VirtualDrive drive(setup, args.value("profidrive", false));
+                if (joint) drive.setPosition(joint->value);
+                const double dt = std::clamp(args.value("dt", 0.001), 1e-4, 0.1);
+                json out = json::array();
+                std::vector<std::pair<double, double>> trace;  // time, position
+                double t = 0.0;
+                for (const json& st : args["steps"]) {
+                    dr::DriveCommand c;
+                    c.controlWord = static_cast<std::uint16_t>(st.value("cw", 0));
+                    c.mode = static_cast<std::int8_t>(st.value("mode", 1));
+                    c.targetPosition = st.value("target", 0);
+                    c.targetVelocity = st.value("velocity", 0);
+                    c.profileVelocity = st.value("profile_velocity", 0u);
+                    if (st.contains("fault")) drive.raiseFault(st["fault"].get<std::string>());
+                    const double seconds = std::max(dt, st.value("seconds", dt));
+                    dr::DriveStatus s;
+                    for (double held = 0.0; held < seconds - 1e-12; held += dt) {
+                        s = drive.step(c, dt);
+                        t += dt;
+                        if (trace.empty() || t - trace.back().first >= 0.05 - 1e-9) trace.push_back({t, drive.position()});
+                    }
+                    char sw[8];
+                    std::snprintf(sw, sizeof sw, "0x%04X", s.statusWord);
+                    out.push_back({{"t", t}, {"state", dr::stateName(s.state)}, {"status_word", sw}, {"status", s.statusWord}, {"position", drive.position()},
+                                   {"actual_position", s.actualPosition}, {"actual_velocity", s.actualVelocity}, {"homed", drive.homed()}, {"fault", s.fault}});
+                }
+                json result{{"steps", out}, {"duration", t}, {"position", drive.position()}};
+                if (joint && args.value("poses", false)) {
+                    // The motion as poses of the assembly: the joint at each trace point.
+                    std::vector<core::Pose> poses;
+                    double last = 0.0;
+                    for (const auto& [at, pos] : trace) {
+                        core::Pose p;
+                        p.name = "Drive " + std::to_string(poses.size() + 1);
+                        p.seconds = poses.empty() ? 1.0 : at - last;
+                        for (const auto& j : document.joints()) p.values.push_back({j.id, j.id == joint->id ? pos : j.value});
+                        poses.push_back(p);
+                        last = at;
+                    }
+                    history.execute(document, std::make_unique<core::SetPosesCommand>(std::move(poses), "Virtual drive"));
+                    result["poses"] = trace.size();
+                }
+                return result;
             });
         add("signal_bus",
             "The signal bus of the open assembly: every signal between the machine and its PLC - name, type (BOOL, BYTE, WORD, "
