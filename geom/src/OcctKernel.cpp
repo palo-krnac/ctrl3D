@@ -50,6 +50,10 @@
 #include <ElCLib.hxx>
 #include <Geom2d_BSplineCurve.hxx>
 #include <Geom2dAPI_Interpolate.hxx>
+#include <GeomAPI_Interpolate.hxx>
+#include <TColgp_HArray1OfPnt.hxx>
+#include <Geom_BSplineCurve.hxx>
+#include <TopoDS.hxx>
 #include <TColgp_HArray1OfPnt2d.hxx>
 #include <TColStd_HArray1OfReal.hxx>
 #include <Geom2d_BSplineCurve.hxx>
@@ -238,11 +242,63 @@ TopoDS_Wire wireOf(const core::Loop& loop, const Frame& frame) {
         vertices.push_back(BRepBuilderAPI_MakeVertex(frame.point(p)).Vertex());
     }
     BRepBuilderAPI_MakeWire wire;
-    for (std::size_t i = 0; i < count; ++i) {
+    // Edges marked smooth with the same number make one curve through their points. A run may not
+    // wrap round the end of the loop: start where one begins.
+    std::size_t first = 0;
+    const auto runOf = [&](std::size_t i) { return loop.edges[i].isArc ? 0 : loop.edges[i].smooth; };
+    if (runOf(0) != 0 && runOf(count - 1) == runOf(0)) {
+        first = count;
+        for (std::size_t i = 1; i < count; ++i) {
+            if (runOf(i) != runOf(i - 1)) {
+                first = i;
+                break;
+            }
+        }
+        if (first == count) {
+            first = 0;  // the whole loop one run: drawn as straight pieces below
+        }
+    }
+    for (std::size_t step = 0; step < count; ++step) {
+        const std::size_t i = (first + step) % count;
         const std::size_t next = (i + 1) % count;
         const core::Point2& p = loop.points[i];
         const core::Point2& q = loop.points[next];
         const core::LoopEdge& edge = loop.edges[i];
+        const int run = runOf(i);
+        if (run != 0) {
+            // The run's points: this edge's start and the end of every edge of the run.
+            std::vector<std::size_t> through{i};
+            std::size_t last = step;
+            while (true) {
+                through.push_back((first + last + 1) % count);
+                if (last + 1 >= count || runOf((first + last + 1) % count) != run) break;
+                ++last;
+            }
+            step = last;
+            if (through.size() == 2) {
+                BRepBuilderAPI_MakeEdge line(vertices[through[0]], vertices[through[1]]);
+                if (!line.IsDone()) {
+                    return TopoDS_Wire();
+                }
+                wire.Add(line.Edge());
+                continue;
+            }
+            Handle(TColgp_HArray1OfPnt) points = new TColgp_HArray1OfPnt(1, static_cast<int>(through.size()));
+            for (std::size_t k = 0; k < through.size(); ++k) {
+                points->SetValue(static_cast<int>(k) + 1, frame.point(loop.points[through[k]]));
+            }
+            GeomAPI_Interpolate fit(points, Standard_False, 1e-9);
+            fit.Perform();
+            if (!fit.IsDone()) {
+                return TopoDS_Wire();
+            }
+            BRepBuilderAPI_MakeEdge piece(fit.Curve(), vertices[through.front()], vertices[through.back()]);
+            if (!piece.IsDone()) {
+                return TopoDS_Wire();
+            }
+            wire.Add(piece.Edge());
+            continue;
+        }
         if (!edge.isArc) {
             BRepBuilderAPI_MakeEdge line(vertices[i], vertices[next]);
             if (!line.IsDone()) {
@@ -538,6 +594,77 @@ public:
             TopoDS_Shape result;
             for (const TopoDS_Face& face : faces) {
                 if (!unite(result, BRepPrimAPI_MakePrism(face, direction).Shape())) {
+                    return {};
+                }
+            }
+            return wrap(result);
+        } catch (const Standard_Failure&) {
+            return {};
+        }
+    }
+
+    Shape twistedExtrude(const std::vector<core::Profile>& profiles, const core::SketchFrame& plane,
+                         double height, double twist) override {
+        if (std::fabs(twist) < 1e-12) {
+            return extrude(profiles, plane, 0.0, height);
+        }
+        if (profiles.empty() || height <= 0.0) {
+            return {};
+        }
+        try {
+            const Frame frame = frameOf(plane);
+            const gp_Pnt origin = frame.point({0.0, 0.0});
+            const gp_Pnt end = origin.Translated(gp_Vec(frame.normal) * height);
+            const TopoDS_Wire spine = BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(origin, end));
+            // The helix that turns the section: on a cylinder about the axis, 'twist' radians round
+            // as it rises 'height'.
+            Handle(Geom_CylindricalSurface) cylinder =
+                new Geom_CylindricalSurface(gp_Ax3(origin, frame.normal, frame.x), 10.0);
+            const double length = std::hypot(twist, height);
+            Handle(Geom2d_TrimmedCurve) path = new Geom2d_TrimmedCurve(
+                new Geom2d_Line(gp_Pnt2d(0.0, 0.0), gp_Dir2d(twist / length, height / length)), 0.0, length);
+            TopoDS_Edge helix = BRepBuilderAPI_MakeEdge(path, cylinder);
+            BRepLib::BuildCurves3d(helix);
+            const TopoDS_Wire auxiliary = BRepBuilderAPI_MakeWire(helix);
+            const auto swept = [&](const TopoDS_Wire& section) -> TopoDS_Shape {
+                BRepOffsetAPI_MakePipeShell pipe(spine);
+                pipe.SetMode(auxiliary, Standard_True, BRepFill_NoContact);
+                pipe.Add(section);
+                pipe.Build();
+                if (!pipe.IsDone() || !pipe.MakeSolid()) {
+                    return {};
+                }
+                TopoDS_Shape shape = pipe.Shape();
+                for (TopExp_Explorer it(shape, TopAbs_SOLID); it.More(); it.Next()) {
+                    TopoDS_Solid solid = TopoDS::Solid(it.Current());
+                    BRepLib::OrientClosedSolid(solid);
+                    return solid;
+                }
+                return {};
+            };
+            TopoDS_Shape result;
+            for (const core::Profile& profile : profiles) {
+                const TopoDS_Wire outer = wireOf(profile.outer, frame);
+                if (outer.IsNull()) {
+                    return {};
+                }
+                TopoDS_Shape body = swept(outer);
+                if (body.IsNull()) {
+                    return {};
+                }
+                for (const core::Loop& hole : profile.holes) {
+                    const TopoDS_Wire wire = wireOf(hole, frame);
+                    const TopoDS_Shape tool = wire.IsNull() ? TopoDS_Shape() : swept(wire);
+                    if (tool.IsNull()) {
+                        return {};
+                    }
+                    BRepAlgoAPI_Cut cutter(body, tool);
+                    if (!cutter.IsDone()) {
+                        return {};
+                    }
+                    body = cutter.Shape();
+                }
+                if (!unite(result, body)) {
                     return {};
                 }
             }

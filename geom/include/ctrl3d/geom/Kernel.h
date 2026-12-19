@@ -3,6 +3,7 @@
 #include <optional>
 #include "ctrl3d/core/SheetMetal.h"
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -118,6 +119,13 @@ public:
     // shape on failure.
     virtual Shape extrude(const std::vector<core::Profile>& profiles, const core::SketchFrame& frame,
                           double from, double to) = 0;
+    // The same from 0 to 'height', the profiles turning about the plane's normal through its origin
+    // as they rise, 'twist' radians in all (counter-clockwise seen from above): a helical gear.
+    // Without an exact kernel only the straight case is made.
+    virtual Shape twistedExtrude(const std::vector<core::Profile>& profiles, const core::SketchFrame& frame,
+                                 double height, double twist) {
+        return std::fabs(twist) < 1e-12 ? extrude(profiles, frame, 0.0, height) : Shape();
+    }
     // Turns sketch profiles about an axis that lies in the sketch plane, from
     // angle 'from' to angle 'to' (radians, from < to, at most a full turn
     // apart). The axis passes through axisPoint along axisDirection, both in
