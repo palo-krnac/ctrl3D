@@ -5603,3 +5603,50 @@ TEST_CASE("tool_mechanism: a gripper's fingers close on GRIP and open on RELEASE
     std::error_code cleanup;
     std::filesystem::remove_all(folder, cleanup);  // a file still held open on Windows: left for the temp folder
 }
+
+TEST_CASE("signal_bus: generated from an axis with sensors and its drive, addressed, written and read back") {
+    Server server;
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "ctrl3d_mcp_bus";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+    call(server, "new_assembly", {{"name", "Axis"}});
+    call(server, "linear_axis", {{"name", "X"}, {"size", 20}, {"stroke", 300}, {"sensors", true}, {"folder", folder.string()}});
+    call(server, "motion", {{"name", "X drive"},
+                            {"elements", json::array({{{"tag", "-M1"}, {"type", "motor"}, {"kind", "servo"}, {"params", {{"n", 3000}, {"P", 0.4}, {"nN", 3000}, {"J", 0.00004}}}},
+                                                      {{"tag", "-W1"}, {"type", "screw"}, {"from", "-M1"}, {"params", {{"lead", 5}, {"eta", 0.9}}}},
+                                                      {{"tag", "-R1"}, {"type", "linear load"}, {"from", "-W1"}, {"params", {{"m", 20}, {"mu", 0.05}}}}})}});
+    const json gen = call(server, "signal_bus", {{"generate", true}, {"assign", {"s7", "codesys", "modbus"}}});
+    INFO(gen.dump().substr(0, 600));
+    CHECK(gen["count"].get<int>() == 3 + 6);
+    CHECK(gen["problems"].empty());
+    std::map<std::string, json> by;
+    for (const auto& s : gen["signals"]) by[s["name"].get<std::string>()] = s;
+    REQUIRE(by.count("B2_home"));
+    CHECK(by["B2_home"]["address"]["s7"] == "%I0.1");
+    CHECK(by["M1_ControlWord"]["direction"] == "output");
+    CHECK(by["M1_ControlWord"]["address"]["s7"] == "%QW0");
+    // A comment by hand survives the next generation.
+    call(server, "signal_bus", {{"set", json::array({{{"name", "B2_home"}, {"comment", "Reference X"}}})}});
+    const json again = call(server, "signal_bus", {{"generate", true}});
+    for (const auto& s : again["signals"]) {
+        if (s["name"] == "B2_home") CHECK(s["comment"] == "Reference X");
+    }
+    for (const char* f : {"tia.xlsx", "io.xml", "io.csv"}) {
+        call(server, "signal_bus", {{"export", {{"path", (folder / f).string()}}}});
+        CHECK(std::filesystem::file_size(folder / f) > 100);
+    }
+    call(server, "signal_bus", {{"export", {{"path", (folder / "io.json").string()}, {"format", "ctrl32"}}}});
+    // Read back into a new assembly: the TIA table's addresses come in.
+    call(server, "new_assembly", {{"name", "Other"}});
+    const json in = call(server, "signal_bus", {{"import", (folder / "tia.xlsx").string()}});
+    CHECK(in["count"].get<int>() == 9);
+    bool found = false;
+    for (const auto& s : in["signals"]) {
+        if (s["name"] == "M1_ControlWord") found = s["address"]["s7"] == "%QW0" && s["type"] == "WORD";
+    }
+    CHECK(found);
+    const json xml = call(server, "signal_bus", {{"import", (folder / "io.xml").string()}});
+    CHECK(xml["count"].get<int>() == 9);
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);
+}

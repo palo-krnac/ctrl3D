@@ -188,6 +188,7 @@ private:
     void exportRos();
     void rosLink();
     void robotLink();  // the live link with a real robot controller (RSI, EGM, Stream Motion, URScript)
+    void signalBus();  // the signal bus: the machine's signals to and from its PLC
     void layoutDrawing();
     void hydraulicSchematic();
     void pipeRack();

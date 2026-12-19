@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <string>
 #include <variant>
 #include <vector>
@@ -17,6 +18,8 @@ struct XlsxSheet {
 bool writeXlsx(const std::string& path, const std::vector<XlsxSheet>& sheets, std::string& error);
 // The same as bytes (for a test, or to send on).
 std::string xlsxBytes(const std::vector<XlsxSheet>& sheets);
+// The first sheet of a workbook as rows of text (numbers as written), for importing a table.
+std::optional<std::vector<std::vector<std::string>>> readXlsxRows(const std::string& path, std::string* error = nullptr);
 
 }  // namespace ctrl3d::io
 
