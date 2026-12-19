@@ -3176,5 +3176,19 @@
  "Voltage enabled": "Spannung freigegeben",
  "Warning": "Warnung",
  "position %1, speed %2": "Position %1, Geschwindigkeit %2",
- "status word": "Statuswort"
+ "status word": "Statuswort",
+ "Virtual Commissioning": "Virtuelle Inbetriebnahme",
+ "The machine for its real PLC program over Modbus TCP: the PLC reads the sensors from the geometry and the drives' status, writes their control words and set-points at the signal bus's addresses, and the axes move": "Die Maschine für das echte SPS-Programm über Modbus TCP: die SPS liest die Sensoren aus der Geometrie und den Status der Antriebe, schreibt deren Steuerworte und Sollwerte an die Adressen des Signalbusses, und die Achsen fahren",
+ "Virtual commissioning runs an assembly: open one first.": "Die virtuelle Inbetriebnahme läuft mit einer Baugruppe: zuerst eine öffnen.",
+ "The PLC finds the machine's signals at their Modbus addresses: make the signal bus and give it Modbus TCP addresses first (Motion > Signal Bus).": "Die SPS findet die Signale der Maschine an ihren Modbus-Adressen: zuerst den Signalbus erstellen und ihm Modbus-TCP-Adressen geben (Bewegung > Signalbus).",
+ "Modbus TCP server (the PLC connects as client)": "Modbus-TCP-Server (die SPS verbindet sich als Client)",
+ "Start": "Starten",
+ "Stopped": "Gestoppt",
+ "(none)": "(keiner)",
+ "%1 moves:": "%1 bewegt:",
+ "No drives on the bus: only the sensors are served.": "Keine Antriebe auf dem Bus: nur die Sensoren werden bedient.",
+ "Modbus": "Modbus",
+ "to PLC": "zur SPS",
+ "from PLC": "von der SPS",
+ "Listening on port %1 - %2 PLC connection(s), %3 requests": "Lauscht auf Port %1 - %2 SPS-Verbindung(en), %3 Anfragen"
 }
