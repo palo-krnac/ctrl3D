@@ -35,7 +35,6 @@
 #include <BRepOffsetAPI_MakePipe.hxx>
 #include <BRepOffsetAPI_MakePipeShell.hxx>
 #include <BRepLib.hxx>
-#include <BRepCheck_Analyzer.hxx>
 #include <BRepFill.hxx>
 #include <Geom_Circle.hxx>
 #include <Geom_Line.hxx>
@@ -490,20 +489,6 @@ bool facesOf(const std::vector<core::Profile>& profiles, const Frame& frame,
     return true;
 }
 
-// A solid the kernel's checker finds sound, with a volume.
-bool validSolid(const TopoDS_Shape& shape) {
-    if (shape.IsNull()) {
-        return false;
-    }
-    BRepCheck_Analyzer check(shape);
-    if (!check.IsValid()) {
-        return false;
-    }
-    GProp_GProps props;
-    BRepGProp::VolumeProperties(shape, props);
-    return props.Mass() > 0.0;
-}
-
 // Adds 'piece' to 'whole' by a boolean union; the first piece is taken as is.
 bool unite(TopoDS_Shape& whole, const TopoDS_Shape& piece) {
     if (whole.IsNull()) {
@@ -628,37 +613,9 @@ public:
         }
         try {
             const Frame frame = frameOf(plane);
-            const gp_Pnt origin = frame.point({0.0, 0.0});
-            const gp_Pnt end = origin.Translated(gp_Vec(frame.normal) * height);
-            const TopoDS_Wire spine = BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(origin, end));
-            // The helix that turns the section: on a cylinder about the axis, 'twist' radians round
-            // as it rises 'height'.
-            Handle(Geom_CylindricalSurface) cylinder =
-                new Geom_CylindricalSurface(gp_Ax3(origin, frame.normal, frame.x), 10.0);
-            const double length = std::hypot(twist, height);
-            Handle(Geom2d_TrimmedCurve) path = new Geom2d_TrimmedCurve(
-                new Geom2d_Line(gp_Pnt2d(0.0, 0.0), gp_Dir2d(twist / length, height / length)), 0.0, length);
-            TopoDS_Edge helix = BRepBuilderAPI_MakeEdge(path, cylinder);
-            BRepLib::BuildCurves3d(helix);
-            const TopoDS_Wire auxiliary = BRepBuilderAPI_MakeWire(helix);
-            const auto swept = [&](const TopoDS_Wire& section) -> TopoDS_Shape {
-                BRepOffsetAPI_MakePipeShell pipe(spine);
-                pipe.SetMode(auxiliary, Standard_True, BRepFill_NoContact);
-                pipe.Add(section);
-                pipe.Build();
-                if (!pipe.IsDone() || !pipe.MakeSolid()) {
-                    return {};
-                }
-                TopoDS_Shape shape = pipe.Shape();
-                for (TopExp_Explorer it(shape, TopAbs_SOLID); it.More(); it.Next()) {
-                    TopoDS_Solid solid = TopoDS::Solid(it.Current());
-                    BRepLib::OrientClosedSolid(solid);
-                    return solid;
-                }
-                return {};
-            };
-            // Where the sweep fails (some versions of the kernel), a smooth loft through the section
-            // turned step by step, no more than 4 degrees apart.
+            // A smooth loft through the section turned step by step, no more than 4 degrees apart: within
+            // a few micrometres of the true helicoid, and the same on every version of the kernel (a
+            // sweep along a helix was slow and off on some).
             const int steps = std::max(3, static_cast<int>(std::ceil(std::fabs(twist) / (4.0 * 3.14159265358979323846 / 180.0))));
             const auto lofted = [&](const core::Loop& loop) -> TopoDS_Shape {
                 BRepOffsetAPI_ThruSections maker(Standard_True, Standard_False);
@@ -687,14 +644,7 @@ public:
                 }
                 return {};
             };
-            const bool forceLoft = std::getenv("CTRL3D_TWIST_LOFT") != nullptr;  // tests: the fallback alone
-            const auto solidOf = [&](const core::Loop& loop, const TopoDS_Wire& wire) {
-                TopoDS_Shape shape = forceLoft ? TopoDS_Shape() : swept(wire);
-                if (shape.IsNull() || !validSolid(shape)) {
-                    shape = lofted(loop);
-                }
-                return shape;
-            };
+            const auto solidOf = [&](const core::Loop& loop, const TopoDS_Wire&) { return lofted(loop); };
             TopoDS_Shape result;
             for (const core::Profile& profile : profiles) {
                 const TopoDS_Wire outer = wireOf(profile.outer, frame);
