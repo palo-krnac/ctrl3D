@@ -18,6 +18,8 @@
 namespace ctrl3d::view {
 
 // The assembly's mesh (built with its components at 'shown') with them moved to 'now'.
+// The faces of some components given one colour (a sensor that is on).
+void tintParts(geom::Mesh& mesh, const geom::AssemblyResult& built, const std::vector<core::ComponentId>& components, std::uint32_t color);
 geom::Mesh posedMesh(const geom::AssemblyResult& built, const std::vector<core::Component>& shown,
                      const std::vector<core::Component>& now);
 

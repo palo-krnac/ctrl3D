@@ -3097,5 +3097,7 @@
  "The program does not run through: %1": "Das Programm läuft nicht durch: %1",
  "The program run at this share of its speed": "Das Programm läuft mit diesem Anteil seiner Geschwindigkeit",
  "Universal Robots (URScript, TCP)": "Universal Robots (URScript, TCP)",
- "Waiting for the robot...": "Warte auf den Roboter..."
+ "Waiting for the robot...": "Warte auf den Roboter...",
+ "Sensors: %1": "Sensoren: %1",
+ "The sensors at this moment, from the geometry: green on, grey off": "Die Sensoren in diesem Moment, aus der Geometrie: grün an, grau aus"
 }
