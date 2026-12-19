@@ -28,6 +28,7 @@
 #include <QTableWidget>
 #include <QTimer>
 #include <QToolButton>
+#include <QRegularExpression>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -171,6 +172,9 @@ void MainWindow::motionStudy() {
     auto* removeBind = new QPushButton(Icons::get("trash"), tr("Remove"), bindBox);
     bindButtons->addWidget(addBind);
     bindButtons->addWidget(removeBind);
+    auto* rollsBelts = new QPushButton(tr("Rolls && Belts..."), bindBox);
+    rollsBelts->setToolTip(tr("A winder's roll growing with its diameter, a belt's marks (cleats, a seam) carried round its pulleys"));
+    bindButtons->addWidget(rollsBelts);
     bindButtons->addStretch(1);
     bindLayout->addLayout(bindButtons);
     layout->addWidget(bindBox);
@@ -371,6 +375,118 @@ void MainWindow::motionStudy() {
         collisions->hide();
         show();
     };
+    // Rolls and belts in the picture: one row each, vectors as "x y z".
+    connect(rollsBelts, &QPushButton::clicked, dialog, [=, this] {
+        QDialog d(dialog);
+        d.setWindowTitle(tr("Rolls and Belts"));
+        d.resize(820, 460);
+        auto* l = new QVBoxLayout(&d);
+        const auto vec = [](const std::array<double, 3>& v) { return QStringLiteral("%1 %2 %3").arg(v[0]).arg(v[1]).arg(v[2]); };
+        const auto readVec = [](const QString& text, std::array<double, 3> fallback) {
+            const auto parts = text.split(QRegularExpression(QStringLiteral("[\\s,;]+")), Qt::SkipEmptyParts);
+            if (parts.size() != 3) return fallback;
+            return std::array<double, 3>{parts[0].toDouble(), parts[1].toDouble(), parts[2].toDouble()};
+        };
+        const auto nameOf = [this](ctrl3d::core::ComponentId id) {
+            const auto* c = m_document.findComponent(id);
+            return c ? QString::fromStdString(c->name) : QString();
+        };
+        const auto idOf = [this](const QString& name) -> ctrl3d::core::ComponentId {
+            for (const auto& c : m_document.components()) {
+                if (QString::fromStdString(c.name) == name.trimmed()) return c.id;
+            }
+            return 0;
+        };
+        l->addWidget(new QLabel(tr("Rolls: the component as drawn, its axis (a point and a direction, in the assembly) and the diameter it is drawn with; "
+                                   "it grows with the drive's winder."),
+                                &d));
+        auto* rolls = new QTableWidget(0, 4, &d);
+        rolls->setHorizontalHeaderLabels({tr("Component"), tr("Axis point"), tr("Axis direction"), tr("Diameter drawn")});
+        rolls->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+        for (const auto& r : state->study.rolls) {
+            const int row = rolls->rowCount();
+            rolls->insertRow(row);
+            rolls->setItem(row, 0, new QTableWidgetItem(nameOf(r.component)));
+            rolls->setItem(row, 1, new QTableWidgetItem(vec(r.point)));
+            rolls->setItem(row, 2, new QTableWidgetItem(vec(r.direction)));
+            rolls->setItem(row, 3, new QTableWidgetItem(QString::number(r.diameter)));
+        }
+        l->addWidget(rolls);
+        l->addWidget(new QLabel(tr("Belts: the element whose travel runs it, its pulleys' centres, the loop's axis, the pulleys' radius and the "
+                                   "marks on it (components, by name, comma between)."),
+                                &d));
+        auto* belts = new QTableWidget(0, 6, &d);
+        belts->setHorizontalHeaderLabels({tr("Element"), tr("Pulley A"), tr("Pulley B"), tr("Axis"), tr("Radius"), tr("Marks")});
+        belts->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+        for (const auto& b : state->study.belts) {
+            const int row = belts->rowCount();
+            belts->insertRow(row);
+            QStringList marks;
+            for (const auto& [id, s0] : b.marks) marks << nameOf(id);
+            belts->setItem(row, 0, new QTableWidgetItem(QString::fromStdString(b.element)));
+            belts->setItem(row, 1, new QTableWidgetItem(vec(b.a)));
+            belts->setItem(row, 2, new QTableWidgetItem(vec(b.b)));
+            belts->setItem(row, 3, new QTableWidgetItem(vec(b.normal)));
+            belts->setItem(row, 4, new QTableWidgetItem(QString::number(b.radius)));
+            belts->setItem(row, 5, new QTableWidgetItem(marks.join(QStringLiteral(", "))));
+        }
+        l->addWidget(belts);
+        auto* rowButtons = new QHBoxLayout;
+        auto* addRoll = new QPushButton(tr("Add Roll"), &d);
+        auto* addBelt = new QPushButton(tr("Add Belt"), &d);
+        auto* removeRow = new QPushButton(tr("Remove"), &d);
+        rowButtons->addWidget(addRoll);
+        rowButtons->addWidget(addBelt);
+        rowButtons->addWidget(removeRow);
+        rowButtons->addStretch();
+        l->addLayout(rowButtons);
+        connect(addRoll, &QPushButton::clicked, &d, [=] {
+            const int row = rolls->rowCount();
+            rolls->insertRow(row);
+            for (const auto& [c, t] : {std::pair{1, QStringLiteral("0 0 0")}, {2, QStringLiteral("0 0 1")}, {3, QStringLiteral("100")}}) rolls->setItem(row, c, new QTableWidgetItem(t));
+        });
+        connect(addBelt, &QPushButton::clicked, &d, [=] {
+            const int row = belts->rowCount();
+            belts->insertRow(row);
+            for (const auto& [c, t] : {std::pair{1, QStringLiteral("0 0 0")}, {2, QStringLiteral("1000 0 0")}, {3, QStringLiteral("0 0 1")}, {4, QStringLiteral("50")}})
+                belts->setItem(row, c, new QTableWidgetItem(t));
+        });
+        connect(removeRow, &QPushButton::clicked, &d, [=] {
+            if (rolls->hasFocus() && rolls->currentRow() >= 0) rolls->removeRow(rolls->currentRow());
+            else if (belts->currentRow() >= 0) belts->removeRow(belts->currentRow());
+        });
+        auto* ok = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &d);
+        connect(ok, &QDialogButtonBox::accepted, &d, &QDialog::accept);
+        connect(ok, &QDialogButtonBox::rejected, &d, &QDialog::reject);
+        l->addWidget(ok);
+        if (d.exec() != QDialog::Accepted) return;
+        const auto text = [](QTableWidget* t, int r, int c) { return t->item(r, c) ? t->item(r, c)->text() : QString(); };
+        state->study.rolls.clear();
+        for (int r = 0; r < rolls->rowCount(); ++r) {
+            st::Roll roll;
+            roll.component = idOf(text(rolls, r, 0));
+            if (roll.component == 0) continue;
+            roll.point = readVec(text(rolls, r, 1), {0, 0, 0});
+            roll.direction = readVec(text(rolls, r, 2), {0, 0, 1});
+            roll.diameter = std::max(1.0, text(rolls, r, 3).toDouble());
+            state->study.rolls.push_back(roll);
+        }
+        state->study.belts.clear();
+        for (int r = 0; r < belts->rowCount(); ++r) {
+            st::Belt belt;
+            belt.element = text(belts, r, 0).trimmed().toStdString();
+            belt.a = readVec(text(belts, r, 1), {0, 0, 0});
+            belt.b = readVec(text(belts, r, 2), {1000, 0, 0});
+            belt.normal = readVec(text(belts, r, 3), {0, 0, 1});
+            belt.radius = std::max(1.0, text(belts, r, 4).toDouble());
+            for (const QString& name : text(belts, r, 5).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                const auto id = idOf(name);
+                if (const auto* c = m_document.findComponent(id)) belt.marks.push_back({id, st::beltPlace(belt, {c->placement.m[3], c->placement.m[7], c->placement.m[11]})});
+            }
+            state->study.belts.push_back(belt);
+        }
+        rebuild();
+    });
     const auto fillElements = [=, this]() {
         const QSignalBlocker quiet(element);
         element->clear();

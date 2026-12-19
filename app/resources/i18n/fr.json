@@ -3099,5 +3099,19 @@
  "Universal Robots (URScript, TCP)": "Universal Robots (URScript, TCP)",
  "Waiting for the robot...": "En attente du robot...",
  "Sensors: %1": "Capteurs : %1",
- "The sensors at this moment, from the geometry: green on, grey off": "Les capteurs à cet instant, d'après la géométrie : vert actif, gris inactif"
+ "The sensors at this moment, from the geometry: green on, grey off": "Les capteurs à cet instant, d'après la géométrie : vert actif, gris inactif",
+ "A winder's roll growing with its diameter, a belt's marks (cleats, a seam) carried round its pulleys": "Le rouleau d'un enrouleur grossissant avec son diamètre, les repères d'une bande (taquets, jonction) entraînés autour de ses tambours",
+ "Add Belt": "Ajouter une bande",
+ "Add Roll": "Ajouter un rouleau",
+ "Axis direction": "Direction de l'axe",
+ "Axis point": "Point de l'axe",
+ "Axis": "Axe",
+ "Belts: the element whose travel runs it, its pulleys' centres, the loop's axis, the pulleys' radius and the marks on it (components, by name, comma between).": "Bandes : l'élément dont la course les entraîne, les centres des tambours, l'axe de la boucle, le rayon des tambours et les repères (composants par nom, séparés par des virgules).",
+ "Diameter drawn": "Diamètre dessiné",
+ "Marks": "Repères",
+ "Pulley A": "Tambour A",
+ "Pulley B": "Tambour B",
+ "Rolls && Belts...": "Rouleaux && bandes...",
+ "Rolls and Belts": "Rouleaux et bandes",
+ "Rolls: the component as drawn, its axis (a point and a direction, in the assembly) and the diameter it is drawn with; it grows with the drive's winder.": "Rouleaux : le composant tel que dessiné, son axe (un point et une direction dans l'assemblage) et le diamètre dessiné ; il grossit avec l'enrouleur de l'entraînement."
 }

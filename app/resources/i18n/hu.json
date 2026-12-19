@@ -3099,5 +3099,19 @@
  "Universal Robots (URScript, TCP)": "Universal Robots (URScript, TCP)",
  "Waiting for the robot...": "Várakozás a robotra...",
  "Sensors: %1": "Érzékelők: %1",
- "The sensors at this moment, from the geometry: green on, grey off": "Az érzékelők ebben a pillanatban a geometria szerint: zöld be, szürke ki"
+ "The sensors at this moment, from the geometry: green on, grey off": "Az érzékelők ebben a pillanatban a geometria szerint: zöld be, szürke ki",
+ "A winder's roll growing with its diameter, a belt's marks (cleats, a seam) carried round its pulleys": "A csévélő tekercse az átmérőjével nő, a szalag jelei (bordák, illesztés) körbejárnak a dobokon",
+ "Add Belt": "Szalag hozzáadása",
+ "Add Roll": "Tekercs hozzáadása",
+ "Axis direction": "Tengelyirány",
+ "Axis point": "Tengelypont",
+ "Axis": "Tengely",
+ "Belts: the element whose travel runs it, its pulleys' centres, the loop's axis, the pulleys' radius and the marks on it (components, by name, comma between).": "Szalagok: az elem, amelynek útja hajtja, a dobok középpontjai, a hurok tengelye, a dobok sugara és a jelek (alkatrészek név szerint, vesszővel elválasztva).",
+ "Diameter drawn": "Rajzolt átmérő",
+ "Marks": "Jelek",
+ "Pulley A": "A dob",
+ "Pulley B": "B dob",
+ "Rolls && Belts...": "Tekercsek && szalagok...",
+ "Rolls and Belts": "Tekercsek és szalagok",
+ "Rolls: the component as drawn, its axis (a point and a direction, in the assembly) and the diameter it is drawn with; it grows with the drive's winder.": "Tekercsek: az alkatrész, ahogy rajzolva van, a tengelye (pont és irány az összeállításban) és a rajzolt átmérő; a hajtás csévélőjével nő."
 }
