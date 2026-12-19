@@ -39,7 +39,9 @@ Značky: `[ ]` čaká, `[x]` hotové. Každá skupina je jeden PR s testami, pre
 - [x] Zbernica signálov, tabuľka, import a export
 - [x] Virtuálny pohon CiA 402 / PROFIdrive
 - [x] Runtime Modbus TCP: virtuálne uvedenie do prevádzky so skutočným PLC (snímače z geometrie, virtuálne pohony hýbu osami)
-- [ ] Runtime ctrl32, OPC UA, PLCSIM Advanced
+- [x] Runtime OPC UA: server so šifrovaním (Basic256Sha256, Aes128/Aes256, Sign / SignAndEncrypt), certifikáty, prihlásenie
+- [x] Runtime ctrl32: projekt ctrl32 ako PLC stroja (Modbus TCP, úvodný program CiA 402, webová obrazovka), overené s runtime ctrl32 pre Linux
+- [ ] PLCSIM Advanced
 
 ## 7. G-kód (R8)
 - [ ] Interpreter, plánovač, dráha, krokovanie

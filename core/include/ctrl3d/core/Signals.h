@@ -59,6 +59,20 @@ std::optional<Bus> fromTiaRows(const std::vector<std::vector<std::string>>& rows
 std::string ctrl32Json(const Bus& bus);
 std::string plan32Json(const Bus& bus);
 std::string busCsv(const Bus& bus);
+
+// A ctrl32 project (its YAML, as ctrl32 opens and builds it) that is the machine's PLC in virtual
+// commissioning: every signal a ctrl32 variable read or written over Modbus TCP at its address on the
+// machine's server (addresses given where missing), a starter program (each CiA 402 drive brought up
+// by <drive>_Enable, moved to <drive>_Target on <drive>_Go) and a web screen of the signals.
+struct Ctrl32Link {
+    std::string name = "commissioning";
+    std::string target = "raspberry_pi";  // a ctrl32 board id (a Linux one runs ctrl32's Linux runtime)
+    std::string host = "127.0.0.1";       // where ctrl3D serves the machine
+    int port = 1502;
+    int unit = 1;
+    int pollMs = 20;
+};
+std::string ctrl32Project(const Bus& bus, const Ctrl32Link& link = {});
 std::optional<Bus> fromCsv(const std::string& text, std::string* error = nullptr);
 
 }  // namespace ctrl3d::core::bus

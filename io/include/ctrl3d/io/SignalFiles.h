@@ -19,7 +19,8 @@ std::vector<core::bus::Signal> modelSignals(const core::Document& assembly);
 core::bus::Bus busOf(const core::Document& assembly);
 // Writes the bus in a format by the file's extension or 'format': tia (.xlsx), plcopen (.xml),
 // ctrl32 (.json), plan32 (.json), csv.
-bool writeBus(const core::bus::Bus& bus, const std::string& path, const std::string& format, std::string* error);
+bool writeBus(const core::bus::Bus& bus, const std::string& path, const std::string& format, std::string* error,
+              const core::bus::Ctrl32Link& link = {});
 // Reads one (tia .xlsx, plcopen .xml, csv).
 std::optional<core::bus::Bus> readBus(const std::string& path, std::string* error);
 
