@@ -4603,7 +4603,19 @@ void MainWindow::updateProperties() {
                 });
             };
             const ctrl3d::core::gear::Spec spec = ctrl3d::core::gear::specOf(feature->params);
-            if (spec.kind == ctrl3d::core::gear::Kind::External) {
+            if (spec.kind == ctrl3d::core::gear::Kind::WormWheel) {
+                gearRow(tr("Worm: starts:"), "mateTeeth", 1.0, 1.0, 8.0, 0);
+                gearRow(tr("Worm: diameter quotient q:"), "diameterQuotient", 10.0, 5.0, 25.0, 2);
+            }
+            if (spec.kind == ctrl3d::core::gear::Kind::Worm) {
+                gearRow(tr("Worm wheel's teeth:"), "mateTeeth", 40.0, 0.0, 2000.0, 0);
+                gearRow(tr("Worm: diameter quotient q:"), "diameterQuotient", 10.0, 5.0, 25.0, 2);
+                gearChoice(tr("Shaft:"), "shaft", gearShafts(), {0, 1, 2, 3, 4, 5, 6, 7, 8});
+                gearRow(tr("Shaft size:"), "bore", 0.0, 0.0, 5000.0, 2);
+                gearChoice(tr("Shaft stubs:"), "hub", {tr("None"), tr("On the front"), tr("On the back"), tr("On both sides")}, {0, 1, 2, 3});
+                gearRow(tr("Stub diameter:"), "hubDiameter", 0.0, 0.0, 5000.0, 2);
+                gearRow(tr("Stub length:"), "hubLength", 0.0, 0.0, 5000.0, 2);
+            } else if (spec.kind == ctrl3d::core::gear::Kind::External || spec.kind == ctrl3d::core::gear::Kind::WormWheel) {
                 gearChoice(tr("Direction:"), "direction", gearDirections(), {0, 1, 2});
                 gearChoice(tr("Shaft:"), "shaft", gearShafts(), {0, 1, 2, 3, 4, 5, 6, 7, 8});
                 gearRow(tr("Shaft size:"), "bore", 0.0, 0.0, 5000.0, 2);
@@ -4644,6 +4656,10 @@ void MainWindow::updateProperties() {
                 const auto geo = ctrl3d::core::gear::geometry(spec);
                 if (spec.kind != ctrl3d::core::gear::Kind::Rack) {
                     note(tr("d %1, da %2, df %3 mm").arg(geo.reference, 0, 'f', 3).arg(geo.tip, 0, 'f', 3).arg(geo.root, 0, 'f', 3));
+                }
+                if (spec.kind == ctrl3d::core::gear::Kind::Worm || spec.kind == ctrl3d::core::gear::Kind::WormWheel) {
+                    const auto w = ctrl3d::core::gear::worm(spec);
+                    note(tr("γ %1°, a %2 mm, pz %3 mm").arg(w.leadAngle, 0, 'f', 4).arg(w.centreDistance, 0, 'f', 3).arg(w.lead, 0, 'f', 3));
                 }
                 if (spec.kind == ctrl3d::core::gear::Kind::Bevel) {
                     const auto bv = ctrl3d::core::gear::bevel(spec);

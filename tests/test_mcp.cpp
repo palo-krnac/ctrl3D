@@ -5845,6 +5845,13 @@ TEST_CASE("gear: a pair designed and rated, its shifts fitted to a centre distan
     CHECK(bevelPair["rating"]["ratio"].get<double>() == Catch::Approx(2.0));
     CHECK(bevelPair["gear"]["tip"].get<double>() == Catch::Approx(65.3666).margin(1e-3));
     CHECK(bevelPair["table"][5][1] == "26.5651°");
+    // A worm and its wheel: the mate takes the kind, the starts, q; the pair rates efficiency.
+    const json wormPair = call(server, "gear", {{"gear", {{"kind", "worm"}, {"module", 2}, {"teeth", 2}, {"width", 60}}},
+                                                {"mate", {{"teeth", 40}, {"width", 14}}}, {"torque", 10}, {"speed", 1450}});
+    CHECK(wormPair["rating"]["problems"].empty());
+    CHECK(wormPair["rating"]["centre_distance"].get<double>() == Catch::Approx(50.0));
+    CHECK(wormPair["rating"]["worm"]["efficiency"].get<double>() > 0.7);
+    CHECK_FALSE(wormPair["rating"]["worm"]["self_locking"].get<bool>());
     const json badShaft = rpc(server, "tools/call", {{"name", "gear"}, {"arguments", {{"gear", {{"shaft", "oval"}}}}}});
     CHECK(badShaft["result"]["isError"].get<bool>());
     // The gear table on a drawing of the pinion of the pair, its values linked to the part's properties.
@@ -5874,7 +5881,7 @@ TEST_CASE("gear: a pair designed and rated, its shifts fitted to a centre distan
     }
     }
     call(server, "new_document", json::object());
-    const json bad = rpc(server, "tools/call", {{"name", "gear"}, {"arguments", {{"gear", {{"kind", "worm"}}}}}});
+    const json bad = rpc(server, "tools/call", {{"name", "gear"}, {"arguments", {{"gear", {{"kind", "hypoid"}}}}}});
     CHECK(bad["result"]["isError"].get<bool>());
     std::error_code cleanup;
     std::filesystem::remove_all(folder, cleanup);
