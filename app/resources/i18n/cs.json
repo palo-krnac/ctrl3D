@@ -3382,5 +3382,11 @@
  "Gear data": "Údaje ozubení",
  "The gear data table (ISO 1340) of the gear on the sheet, in its upper right corner: module, teeth, profile, shift, diameters, span, accuracy, mate; it follows the part": "Tabulka ozubení (ISO 1340) kola na výkresu v jeho pravém horním rohu: modul, počet zubů, profil, posunutí, průměry, rozměr přes zuby, přesnost, protikolo; mění se s dílem",
  "Place a view of the gear on the sheet first.": "Nejprve dejte na výkres pohled ozubeného kola.",
- "The part on this sheet is not a gear made by the Gear Designer.": "Díl na tomto výkresu není ozubené kolo z okna návrhu ozubení."
+ "The part on this sheet is not a gear made by the Gear Designer.": "Díl na tomto výkresu není ozubené kolo z okna návrhu ozubení.",
+ "Ring gear (sun in, carrier out)": "Věnec (vstup slunce, výstup unašeč)",
+ "Carrier (sun in, ring out)": "Unašeč (vstup slunce, výstup věnec)",
+ "Sun (ring in, carrier out)": "Slunce (vstup věnec, výstup unašeč)",
+ "The member that stands still in the assembly; the others turn on their joints": "Člen, který v sestavě stojí; ostatní se otáčejí na svých kloubech",
+ "Held:": "Pevný člen:",
+ "Ratio as held": "Převod při tomto pevném členu"
 }

@@ -1154,6 +1154,273 @@ std::vector<Placed> layout(const Planetary& set) {
     return out;
 }
 
+// ---- Gears that turn ---------------------------------------------------------------------------
+
+namespace {
+
+const char* const kHeldNames[] = {"ring", "carrier", "sun"};
+
+std::array<double, 3> axisOf(const Placed& p) { return p.placement.apply({0.0, 0.0, 0.0}); }
+
+TrainJoint turning(const std::string& name, int moving, const std::array<double, 3>& point, int driver, double ratio) {
+    TrainJoint j;
+    j.name = name;
+    j.moving = moving;
+    j.point = point;
+    j.driver = driver;
+    j.ratio = ratio;
+    return j;
+}
+
+// A rectangle from (x0, y0) to (x1, y1) as four sketch lines.
+void rectangle(Sketch& s, double x0, double y0, double x1, double y1) {
+    s.lines.push_back({{x0, y0}, {x1, y0}});
+    s.lines.push_back({{x1, y0}, {x1, y1}});
+    s.lines.push_back({{x1, y1}, {x0, y1}});
+    s.lines.push_back({{x0, y1}, {x0, y0}});
+}
+
+void extrudeAt(Document& part, double z, Sketch sketch, double depth, const std::string& name) {
+    SketchFrame frame;
+    frame.origin = {0.0, 0.0, z};
+    sketch.frame = frame;
+    Feature drawn;
+    drawn.type = FeatureType::Sketch;
+    drawn.name = name + " sketch";
+    drawn.sketch = std::move(sketch);
+    const FeatureId id = part.addFeature(std::move(drawn));
+    Feature body;
+    body.type = FeatureType::Extrude;
+    body.name = name;
+    body.sketches = {id};
+    body.params = {{"depth", depth}};
+    part.addFeature(std::move(body));
+}
+
+double plateThickness(const Train& t) {
+    double m = 1.0;
+    for (const Placed& p : t.gears) m = std::max(m, p.gear.module);
+    return std::max(4.0, std::round(2.0 * m));
+}
+
+}  // namespace
+
+const char* heldName(Held held) { return kHeldNames[static_cast<int>(held)]; }
+std::optional<Held> heldFrom(const std::string& name) {
+    for (int i = 0; i < 3; ++i) {
+        if (name == kHeldNames[i]) return static_cast<Held>(i);
+    }
+    return std::nullopt;
+}
+
+Train train(const Pair& pair) {
+    Train t;
+    t.gears = layout(pair);
+    const Spec& p = pair.pinion;
+    const Spec& w = pair.wheel;
+    t.width = std::max(p.width, w.width);
+    t.input = "Pinion";
+    // The pinion is gear 0 except in an internal pair, where the ring comes first.
+    const int pin = w.kind == Kind::Internal ? 1 : 0, other = 1 - pin;
+    TrainJoint input = turning("Pinion", pin, axisOf(t.gears[pin]), -1, 1.0);
+    if (w.kind == Kind::Rack) {
+        // Turning the pinion (above the rack) by +θ moves its lowest point, and the rack, +X by r θ.
+        const double r = geometry(p).reference / 2.0;
+        TrainJoint rack;
+        rack.name = "Rack";
+        rack.moving = other;
+        rack.slides = true;
+        rack.direction = {1.0, 0.0, 0.0};
+        rack.driver = 0;
+        rack.ratio = kPi * r / 180.0;
+        // As far as the rack reaches under the pinion either way.
+        const double pt = kPi * w.module / std::cos(rad(w.helixAngle));
+        const double length = w.teeth * pt, at = axisOf(t.gears[pin])[0];
+        const double travel = std::max(0.0, std::min(at, length - at) - geometry(p).tip / 2.0);
+        rack.low = -travel;
+        rack.high = travel;
+        input.low = -travel / rack.ratio;
+        input.high = travel / rack.ratio;
+        t.joints = {input, rack};
+        t.output = "Rack";
+        t.ratio = 2.0 * kPi * r;
+        return t;
+    }
+    const bool internal = w.kind == Kind::Internal;
+    const double ratio = (internal ? 1.0 : -1.0) * p.teeth / static_cast<double>(w.teeth);
+    t.joints = {input, turning(internal ? "Ring gear" : "Wheel", other, axisOf(t.gears[other]), 0, ratio)};
+    t.output = t.joints[1].name;
+    t.ratio = 1.0 / ratio;
+    return t;
+}
+
+Train train(const Planetary& set, Held held) {
+    Train t;
+    t.gears = layout(set);
+    t.width = set.width;
+    t.carrier = true;
+    t.carrierHeld = held == Held::Carrier;
+    t.carrierOrbit = checkPlanetary(set).sunPlanet;
+    const double zs = set.sun, zp = set.planet, zr = set.ring;
+    // Each planet with a bore for its pin, as a carrier's planets have.
+    for (std::size_t i = 2; i < t.gears.size(); ++i) {
+        Spec& planet = t.gears[i].gear;
+        if (planet.bore <= 0.0) planet.bore = std::max(2.0, std::floor(0.4 * geometry(planet).root));
+    }
+    const auto planets = [&](double ratio) {
+        for (std::size_t i = 2; i < t.gears.size(); ++i) {
+            TrainJoint j = turning(t.gears[i].name, static_cast<int>(i), axisOf(t.gears[i]), 0, ratio);
+            j.base = kCarrier;
+            t.joints.push_back(j);
+        }
+    };
+    // Willis: (ωs - ωc) / (ωr - ωc) = -zr / zs; a planet turns on its pin by -(ωs - ωc) zs / zp.
+    switch (held) {
+        case Held::Ring:
+            t.held = {1};
+            t.input = "Sun";
+            t.output = "Carrier";
+            t.joints.push_back(turning("Sun", 0, {0, 0, 0}, -1, 1.0));
+            t.joints.push_back(turning("Carrier", kCarrier, {0, 0, 0}, 0, zs / (zs + zr)));
+            planets(-zs * zr / (zp * (zs + zr)));
+            t.ratio = (zs + zr) / zs;
+            break;
+        case Held::Carrier:
+            t.input = "Sun";
+            t.output = "Ring gear";
+            t.joints.push_back(turning("Sun", 0, {0, 0, 0}, -1, 1.0));
+            t.joints.push_back(turning("Ring gear", 1, {0, 0, 0}, 0, -zs / zr));
+            planets(-zs / zp);
+            t.ratio = -zr / zs;
+            break;
+        case Held::Sun:
+            t.held = {0};
+            t.input = "Ring gear";
+            t.output = "Carrier";
+            t.joints.push_back(turning("Ring gear", 1, {0, 0, 0}, -1, 1.0));
+            t.joints.push_back(turning("Carrier", kCarrier, {0, 0, 0}, 0, zr / (zs + zr)));
+            planets(zs * zr / (zp * (zs + zr)));
+            t.ratio = (zs + zr) / zr;
+            break;
+    }
+    return t;
+}
+
+TrainAssembly assemble(const Train& t) {
+    TrainAssembly out;
+    for (std::size_t i = 0; i < t.gears.size(); ++i) {
+        Component c;
+        c.id = static_cast<ComponentId>(i + 1);
+        c.name = t.gears[i].name;
+        c.placement = t.gears[i].placement;
+        out.components.push_back(c);
+    }
+    for (const int held : t.held) out.components[static_cast<std::size_t>(held)].fixed = true;
+    Component frame;
+    frame.id = static_cast<ComponentId>(t.gears.size() + 1);
+    frame.name = "Frame";
+    frame.fixed = true;
+    out.components.push_back(frame);
+    if (t.carrier) {
+        Component carrier;
+        carrier.id = static_cast<ComponentId>(t.gears.size() + 2);
+        carrier.name = "Carrier";
+        carrier.fixed = t.carrierHeld;
+        out.components.push_back(carrier);
+    }
+    const auto component = [&](int index) -> const Component& {
+        if (index == kFrame) return out.components[t.gears.size()];
+        if (index == kCarrier) return out.components[t.gears.size() + 1];
+        return out.components[static_cast<std::size_t>(index)];
+    };
+    for (std::size_t i = 0; i < t.joints.size(); ++i) {
+        const TrainJoint& tj = t.joints[i];
+        Joint j = makeJoint(tj.slides ? Joint::Type::Prismatic : Joint::Type::Revolute, component(tj.base),
+                            component(tj.moving), tj.point, tj.direction);
+        j.id = static_cast<JointId>(i + 1);
+        j.name = tj.name;
+        j.low = tj.low;
+        j.high = tj.high;
+        if (tj.driver >= 0) {
+            j.driver = static_cast<JointId>(tj.driver + 1);
+            j.ratio = tj.ratio;
+        }
+        out.joints.push_back(j);
+    }
+    return out;
+}
+
+Document framePart(const Train& t) {
+    Document doc(DocumentType::Part, "Frame");
+    double x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300;
+    for (const Placed& p : t.gears) {
+        for (const Point2& q : outline(p.gear, 0.05).outer.points) {
+            const auto at = p.placement.apply({q.x, q.y, 0.0});
+            x0 = std::min(x0, at[0]);
+            y0 = std::min(y0, at[1]);
+            x1 = std::max(x1, at[0]);
+            y1 = std::max(y1, at[1]);
+        }
+    }
+    const double margin = 6.0, thick = plateThickness(t);
+    Sketch s;
+    rectangle(s, x0 - margin, y0 - margin, x1 + margin, y1 + margin);
+    // A bore at each gear that turns on a fixed axis (not on the carrier), for its shaft.
+    for (const TrainJoint& j : t.joints) {
+        if (j.slides || j.base != kFrame || j.moving < 0) continue;
+        const Spec& g = t.gears[static_cast<std::size_t>(j.moving)].gear;
+        if (g.bore > 0.0) s.circles.push_back({{j.point[0], j.point[1]}, g.bore / 2.0});
+    }
+    extrudeAt(doc, -1.0 - thick, std::move(s), thick, "Plate");
+    Appearance look;
+    look.material = "aluminium";
+    doc.setAppearance(look);
+    doc.setProperties({{"Description", "Frame"}});
+    doc.markSaved();
+    return doc;
+}
+
+Document carrierPart(const Train& t) {
+    Document doc(DocumentType::Part, "Carrier");
+    if (!t.carrier || t.gears.size() < 3) return doc;
+    const Spec& planet = t.gears[2].gear;
+    const double rp = geometry(planet).root / 2.0, thick = plateThickness(t), gap = 1.0;
+    // A spider in front of the teeth, so the gears behind it stay in sight: a hub on the axis, an arm
+    // and a boss to each planet's pin; the sun's shaft through the hub.
+    const double z = t.width + gap, hub = std::max(0.35 * t.carrierOrbit, t.gears[0].gear.bore / 2.0 + 3.0);
+    Sketch centre;
+    centre.circles.push_back({{0.0, 0.0}, hub});
+    if (t.gears[0].gear.bore > 0.0) centre.circles.push_back({{0.0, 0.0}, t.gears[0].gear.bore / 2.0 + 0.5});
+    extrudeAt(doc, z, std::move(centre), thick, "Hub");
+    const double armWidth = std::max(planet.bore + 2.0, 0.5 * rp);
+    for (std::size_t i = 2; i < t.gears.size(); ++i) {
+        const auto at = axisOf(t.gears[i]);
+        const double a = std::atan2(at[1], at[0]), c = std::cos(a), sn = std::sin(a);
+        const double r0 = 0.5 * hub, r1 = t.carrierOrbit, h = armWidth / 2.0;
+        const auto pt = [&](double u, double v) { return Point2{u * c - v * sn, u * sn + v * c}; };
+        Sketch arm;
+        const Point2 p0 = pt(r0, -h), p1 = pt(r1, -h), p2 = pt(r1, h), p3 = pt(r0, h);
+        arm.lines = {{p0, p1}, {p1, p2}, {p2, p3}, {p3, p0}};
+        extrudeAt(doc, z, std::move(arm), thick, "Arm " + std::to_string(i - 1));
+        Sketch boss;
+        boss.circles.push_back({{at[0], at[1]}, std::max(0.55 * rp, armWidth / 2.0 + 1.0)});
+        extrudeAt(doc, z, std::move(boss), thick, "Boss " + std::to_string(i - 1));
+    }
+    // A pin through each planet's bore, from the plate down to the back of the teeth.
+    Sketch pins;
+    for (std::size_t i = 2; i < t.gears.size(); ++i) {
+        const auto at = axisOf(t.gears[i]);
+        pins.circles.push_back({{at[0], at[1]}, t.gears[i].gear.bore / 2.0 - 0.1});
+    }
+    extrudeAt(doc, 0.0, std::move(pins), t.width + gap, "Pins");
+    Appearance look;
+    look.material = "steel";
+    doc.setAppearance(look);
+    doc.setProperties({{"Description", "Planet carrier"}});
+    doc.markSaved();
+    return doc;
+}
+
 // ---- The body round the teeth -----------------------------------------------------------------
 
 namespace {

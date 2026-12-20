@@ -3382,5 +3382,11 @@
  "Gear data": "Datos del engranaje",
  "The gear data table (ISO 1340) of the gear on the sheet, in its upper right corner: module, teeth, profile, shift, diameters, span, accuracy, mate; it follows the part": "La tabla del engranaje (ISO 1340) de la rueda de la hoja, en su esquina superior derecha: módulo, dientes, perfil, desplazamiento, diámetros, cota sobre dientes, calidad, rueda conjugada; sigue a la pieza",
  "Place a view of the gear on the sheet first.": "Coloque primero una vista del engranaje en la hoja.",
- "The part on this sheet is not a gear made by the Gear Designer.": "La pieza de esta hoja no es un engranaje del diseñador de engranajes."
+ "The part on this sheet is not a gear made by the Gear Designer.": "La pieza de esta hoja no es un engranaje del diseñador de engranajes.",
+ "Ring gear (sun in, carrier out)": "Corona (entrada sol, salida portasatélites)",
+ "Carrier (sun in, ring out)": "Portasatélites (entrada sol, salida corona)",
+ "Sun (ring in, carrier out)": "Sol (entrada corona, salida portasatélites)",
+ "The member that stands still in the assembly; the others turn on their joints": "El elemento que queda fijo en el ensamblaje; los demás giran en sus articulaciones",
+ "Held:": "Fijo:",
+ "Ratio as held": "Relación con este fijo"
 }

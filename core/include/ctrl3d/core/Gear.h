@@ -11,6 +11,7 @@
 // Lengths are millimetres, angles degrees where a person gives them, forces newtons, torques
 // newton metres, stresses N/mm2.
 
+#include <array>
 #include <map>
 #include <optional>
 #include <string>
@@ -329,6 +330,48 @@ std::vector<Placed> layout(const Pair& pair);
 // A planetary set: sun and ring on the origin, the planets round them at their angles, each turned
 // to mesh with both.
 std::vector<Placed> layout(const Planetary& set);
+
+// Gears in mesh that turn: an assembly with a frame, a joint for each gear about its own axis
+// (a rack's slide along X), a planetary set's planets on a carrier. The input joint is free; every
+// other follows it by its ratio, so the teeth stay in each other's spaces at every turn.
+enum class Held { Ring, Carrier, Sun };  // the member of a planetary set that stands still
+const char* heldName(Held held);         // "ring", "carrier", "sun"
+std::optional<Held> heldFrom(const std::string& name);
+inline constexpr int kFrame = -1, kCarrier = -2;
+struct TrainJoint {
+    std::string name;
+    int moving = 0;                         // a gear (its index in Train::gears) or kCarrier
+    int base = kFrame;                      // kFrame or kCarrier
+    bool slides = false;                    // a rack: along 'direction'
+    std::array<double, 3> point{0, 0, 0};   // the axis in the assembly's coordinates
+    std::array<double, 3> direction{0, 0, 1};
+    int driver = -1;                        // the joint it follows (index in Train::joints); -1: the input
+    double ratio = 1.0;                     // degrees (a rack: mm) per degree of the input
+    double low = -36000.0, high = 36000.0;  // a hundred turns each way
+};
+struct Train {
+    std::vector<Placed> gears;              // as in mesh at value 0 (a planetary set's planets with a bore for their pins)
+    std::vector<TrainJoint> joints;         // the input first
+    std::vector<int> held;                  // gears that stand in the frame
+    bool carrier = false, carrierHeld = false;
+    double carrierOrbit = 0.0;              // the planets' centres from the axis
+    double width = 0.0;                     // the teeth from z = 0 up to it
+    std::string input, output;
+    double ratio = 0.0;                     // input turns per output turn, signed (a rack: mm per input turn)
+};
+Train train(const Pair& pair);
+Train train(const Planetary& set, Held held = Held::Ring);
+// The assembly of a train without its files: the gears' components first (ids 1, 2 ...), then the
+// frame and the carrier; the joints (ids 1 ... in the train's order) coupled to the input.
+struct TrainAssembly {
+    std::vector<Component> components;
+    std::vector<Joint> joints;
+};
+TrainAssembly assemble(const Train& train);
+// The parts round the gears: a frame plate behind them (below z = 0) with a bore at each turning
+// gear's axis, and a planetary set's carrier in front of them with a pin in each planet.
+Document framePart(const Train& train);
+Document carrierPart(const Train& train);
 
 // inv α = tan α - α (radians), and its inverse.
 double involute(double angle);

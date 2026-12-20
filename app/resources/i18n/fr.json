@@ -3382,5 +3382,11 @@
  "Gear data": "Données de denture",
  "The gear data table (ISO 1340) of the gear on the sheet, in its upper right corner: module, teeth, profile, shift, diameters, span, accuracy, mate; it follows the part": "Le tableau de denture (ISO 1340) de la roue de la feuille, dans son coin supérieur droit : module, dents, profil, déport, diamètres, cote sur k dents, qualité, roue conjuguée ; il suit la pièce",
  "Place a view of the gear on the sheet first.": "Placez d'abord une vue de la roue sur la feuille.",
- "The part on this sheet is not a gear made by the Gear Designer.": "La pièce de cette feuille n'est pas une roue du concepteur d'engrenages."
+ "The part on this sheet is not a gear made by the Gear Designer.": "La pièce de cette feuille n'est pas une roue du concepteur d'engrenages.",
+ "Ring gear (sun in, carrier out)": "Couronne (entrée planétaire, sortie porte-satellites)",
+ "Carrier (sun in, ring out)": "Porte-satellites (entrée planétaire, sortie couronne)",
+ "Sun (ring in, carrier out)": "Planétaire (entrée couronne, sortie porte-satellites)",
+ "The member that stands still in the assembly; the others turn on their joints": "L'élément fixe dans l'assemblage ; les autres tournent sur leurs liaisons",
+ "Held:": "Fixe :",
+ "Ratio as held": "Rapport ainsi bloqué"
 }
