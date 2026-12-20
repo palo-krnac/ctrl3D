@@ -3388,5 +3388,12 @@
  "Sun (ring in, carrier out)": "Sonne (Eingang Hohlrad, Ausgang Steg)",
  "The member that stands still in the assembly; the others turn on their joints": "Das Glied, das in der Baugruppe stillsteht; die anderen drehen sich in ihren Gelenken",
  "Held:": "Festgehalten:",
- "Ratio as held": "Übersetzung so festgehalten"
+ "Ratio as held": "Übersetzung so festgehalten",
+ "Bevel: mate's teeth:": "Kegelrad: Zähne des Gegenrads:",
+ "Bevel: shaft angle Σ:": "Kegelrad: Achswinkel Σ:",
+ "δ %1°, Re %2 mm, δa %3°, δf %4°": "δ %1°, Re %2 mm, δa %3°, δf %4°",
+ "Bevel (straight)": "Kegelrad (gerade)",
+ "A bevel gear: the mate's number of teeth, for its pitch cone": "Kegelrad: Zähnezahl des Gegenrads, für seinen Teilkegel",
+ "A bevel gear: the angle between the two shafts": "Kegelrad: der Winkel zwischen den beiden Wellen",
+ "Outer cone distance Re": "Äußere Teilkegellänge Re"
 }

@@ -5134,9 +5134,11 @@ struct Server::Impl {
             });
         add("gear",
             "Designs cylindrical gears cut by a hob (ISO 53 basic rack, ISO 21771): the exact involute flank and the root's "
-            "trochoid. 'gear' {kind external|internal|rack, module (mn), teeth, pressure_angle (20), helix_angle (deg, + right "
+            "trochoid. 'gear' {kind external|internal|rack|bevel, module (mn), teeth, pressure_angle (20), helix_angle (deg, + right "
             "hand), shift (x), width, addendum, dedendum, root_radius (1, 1.25, 0.38 x mn), thinning (mm off the tooth for "
-            "backlash), bore, rim (a ring's outer diameter, a rack's height under the root); the body: direction "
+            "backlash), bore, rim (a ring's outer diameter, a rack's height under the root); kind bevel: a straight bevel gear "
+            "(ISO 23509, module = outer transverse module, width along the cone, mate_teeth, shaft_angle 90; apex at the origin, "
+            "axis +Z, a hub on its back face); the body: direction "
             "forward|reverse|symmetric, hub none|front|back|both, hub_diameter, hub_length (0: the usual), shaft "
             "bore|keyway|two-keyways (DIN 6885-1)|d-flat|double-d (flat)|square|hexagon|spline-iso14 (bore = minor d, "
             "spline_series light|medium)|spline-din5480 (bore = dB, spline_module), set_screw (M), set_screw_angle, "
@@ -5207,6 +5209,8 @@ struct Server::Impl {
                     g.webHoleDiameter = j.value("web_hole_diameter", g.webHoleDiameter);
                     g.rackHoles = j.value("rack_holes", g.rackHoles);
                     g.rackScrew = j.value("rack_screw", g.rackScrew);
+                    g.mateTeeth = j.value("mate_teeth", g.mateTeeth);
+                    g.shaftAngle = j.value("shaft_angle", g.shaftAngle);
                     return g;
                 };
                 const auto geometryJson = [](const gr::Spec& g) {
@@ -5278,8 +5282,16 @@ struct Server::Impl {
                         json m = args["mate"];
                         if (!m.contains("module")) m["module"] = g.module;
                         if (!m.contains("pressure_angle")) m["pressure_angle"] = g.pressureAngle;
+                        if (g.kind == gr::Kind::Bevel && !m.contains("kind")) m["kind"] = "bevel";
                         mate = specFrom(m);
                         if (!m.contains("helix_angle")) mate->helixAngle = mate->kind == gr::Kind::External ? -g.helixAngle : g.helixAngle;
+                        if (g.kind == gr::Kind::Bevel || mate->kind == gr::Kind::Bevel) {
+                            // A bevel pair: each knows the other's teeth, both the shaft angle.
+                            mate->helixAngle = 0.0;
+                            g.mateTeeth = mate->teeth;
+                            mate->mateTeeth = g.teeth;
+                            if (!m.contains("shaft_angle")) mate->shaftAngle = g.shaftAngle;
+                        }
                     }
                     double centre = args.value("centre_distance", 0.0);
                     if (mate && centre > 0.0 && args.value("fit", false)) {

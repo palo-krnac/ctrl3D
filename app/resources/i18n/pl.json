@@ -3388,5 +3388,12 @@
  "Sun (ring in, carrier out)": "Słoneczne (wejście wieniec, wyjście jarzmo)",
  "The member that stands still in the assembly; the others turn on their joints": "Człon, który stoi w złożeniu; pozostałe obracają się na swoich przegubach",
  "Held:": "Unieruchomiony:",
- "Ratio as held": "Przełożenie przy tym unieruchomieniu"
+ "Ratio as held": "Przełożenie przy tym unieruchomieniu",
+ "Bevel: mate's teeth:": "Stożkowe: zęby koła współpracującego:",
+ "Bevel: shaft angle Σ:": "Stożkowe: kąt osi Σ:",
+ "δ %1°, Re %2 mm, δa %3°, δf %4°": "δ %1°, Re %2 mm, δa %3°, δf %4°",
+ "Bevel (straight)": "Stożkowe (proste)",
+ "A bevel gear: the mate's number of teeth, for its pitch cone": "Koło stożkowe: liczba zębów współpracującego, do stożka podziałowego",
+ "A bevel gear: the angle between the two shafts": "Koło stożkowe: kąt między wałami",
+ "Outer cone distance Re": "Zewnętrzna długość tworzącej Re"
 }

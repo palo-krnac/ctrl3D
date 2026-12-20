@@ -3388,5 +3388,12 @@
  "Sun (ring in, carrier out)": "Solare (ingresso corona, uscita portasatelliti)",
  "The member that stands still in the assembly; the others turn on their joints": "L'elemento fermo nell'assieme; gli altri ruotano sui loro giunti",
  "Held:": "Fermo:",
- "Ratio as held": "Rapporto con questo fermo"
+ "Ratio as held": "Rapporto con questo fermo",
+ "Bevel: mate's teeth:": "Conica: denti della coniugata:",
+ "Bevel: shaft angle Σ:": "Conica: angolo tra gli assi Σ:",
+ "δ %1°, Re %2 mm, δa %3°, δf %4°": "δ %1°, Re %2 mm, δa %3°, δf %4°",
+ "Bevel (straight)": "Conica (diritta)",
+ "A bevel gear: the mate's number of teeth, for its pitch cone": "Ruota conica: denti della coniugata, per il cono primitivo",
+ "A bevel gear: the angle between the two shafts": "Ruota conica: l'angolo tra i due alberi",
+ "Outer cone distance Re": "Generatrice esterna Re"
 }

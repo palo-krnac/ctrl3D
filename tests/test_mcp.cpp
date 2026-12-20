@@ -5838,6 +5838,13 @@ TEST_CASE("gear: a pair designed and rated, its shifts fitted to a centre distan
     CHECK(body["gear"]["problem"].get<std::string>().empty());
     const json spline = call(server, "gear", {{"gear", {{"module", 2}, {"teeth", 56}, {"bore", 32}, {"shaft", "spline-iso14"}}}});
     CHECK(spline["gear"]["body"]["shaft"].get<std::string>().find("ISO 14 - 8 x 32 x 36") != std::string::npos);
+    // A straight bevel pair: the mate takes the kind, each the other's teeth.
+    const json bevelPair = call(server, "gear", {{"gear", {{"kind", "bevel"}, {"module", 3}, {"teeth", 20}, {"width", 18}}},
+                                                 {"mate", {{"teeth", 40}, {"width", 18}}}, {"torque", 50}, {"speed", 1000}});
+    CHECK(bevelPair["rating"]["problems"].empty());
+    CHECK(bevelPair["rating"]["ratio"].get<double>() == Catch::Approx(2.0));
+    CHECK(bevelPair["gear"]["tip"].get<double>() == Catch::Approx(65.3666).margin(1e-3));
+    CHECK(bevelPair["table"][5][1] == "26.5651°");
     const json badShaft = rpc(server, "tools/call", {{"name", "gear"}, {"arguments", {{"gear", {{"shaft", "oval"}}}}}});
     CHECK(badShaft["result"]["isError"].get<bool>());
     // The gear table on a drawing of the pinion of the pair, its values linked to the part's properties.
@@ -5867,7 +5874,7 @@ TEST_CASE("gear: a pair designed and rated, its shifts fitted to a centre distan
     }
     }
     call(server, "new_document", json::object());
-    const json bad = rpc(server, "tools/call", {{"name", "gear"}, {"arguments", {{"gear", {{"kind", "bevel"}}}}}});
+    const json bad = rpc(server, "tools/call", {{"name", "gear"}, {"arguments", {{"gear", {{"kind", "worm"}}}}}});
     CHECK(bad["result"]["isError"].get<bool>());
     std::error_code cleanup;
     std::filesystem::remove_all(folder, cleanup);

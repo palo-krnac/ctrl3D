@@ -3388,5 +3388,12 @@
  "Sun (ring in, carrier out)": "Napkerék (be: gyűrűkerék, ki: bolygókar)",
  "The member that stands still in the assembly; the others turn on their joints": "Az összeállításban álló tag; a többi a csuklóin forog",
  "Held:": "Rögzített:",
- "Ratio as held": "Áttétel így rögzítve"
+ "Ratio as held": "Áttétel így rögzítve",
+ "Bevel: mate's teeth:": "Kúpkerék: ellenkerék fogszáma:",
+ "Bevel: shaft angle Σ:": "Kúpkerék: tengelyszög Σ:",
+ "δ %1°, Re %2 mm, δa %3°, δf %4°": "δ %1°, Re %2 mm, δa %3°, δf %4°",
+ "Bevel (straight)": "Kúpkerék (egyenes)",
+ "A bevel gear: the mate's number of teeth, for its pitch cone": "Kúpkerék: az ellenkerék fogszáma, a gördülőkúphoz",
+ "A bevel gear: the angle between the two shafts": "Kúpkerék: a két tengely szöge",
+ "Outer cone distance Re": "Külső kúphossz Re"
 }

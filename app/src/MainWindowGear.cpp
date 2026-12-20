@@ -28,6 +28,7 @@
 #include <QTextBrowser>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <cmath>
 #include <initializer_list>
 
@@ -49,6 +50,13 @@ public:
         m_paths.clear();
         m_section = QPainterPath();
         m_axis = {};
+        m_dark = 1;
+        if (std::any_of(gears.begin(), gears.end(), [](const gr::Placed& g) { return g.gear.kind == gr::Kind::Bevel; })) {
+            bevelView(gears);
+            m_dark = 2;
+            update();
+            return;
+        }
         for (const gr::Placed& g : gears) {
             QPainterPath path;
             path.setFillRule(Qt::OddEvenFill);
@@ -106,10 +114,20 @@ protected:
         pen.setWidthF(1.2);
         painter.setPen(pen);
         for (std::size_t i = 0; i < m_paths.size(); ++i) {
-            painter.setBrush(i == 0 ? QColor(160, 165, 172) : QColor(214, 217, 221));
+            painter.setBrush(static_cast<int>(i) < m_dark ? QColor(160, 165, 172) : QColor(214, 217, 221));
             painter.drawPath(m_paths[i]);
         }
-        if (!section) return;
+        if (!section) {
+            // Bevel gears: their axes and pitch cones over the sections.
+            QPen thin(QColor(40, 40, 40));
+            thin.setCosmetic(true);
+            thin.setWidthF(0.8);
+            thin.setStyle(Qt::DashDotLine);
+            painter.setPen(thin);
+            painter.setBrush(Qt::NoBrush);
+            for (const QLineF& line : m_axis) painter.drawLine(line);
+            return;
+        }
         painter.translate(box.right() + gap - sectionBox.left(), 0.0);
         QBrush hatch(QColor(60, 60, 60), Qt::BDiagPattern);
         hatch.setTransform(QTransform::fromScale(1.0 / scale, 1.0 / scale));
@@ -127,6 +145,47 @@ protected:
     }
 
 private:
+    // Bevel gears in the plane of their axes (X across, Z up): each one's section through its axis,
+    // its pitch cone and axis dash-dotted, all meeting at the apex.
+    void bevelView(const std::vector<gr::Placed>& gears) {
+        for (const gr::Placed& g : gears) {
+            if (!gr::problem(g.gear).empty()) continue;
+            const gr::BevelGeometry bv = gr::bevel(g.gear);
+            const gr::Body b = gr::body(g.gear);
+            const double d = bv.pitchAngle * M_PI / 180.0, sd = std::sin(d), cd = std::cos(d);
+            const double re = bv.coneDistance, ri = bv.innerConeDistance, toe = ri / re, m = g.gear.module;
+            const auto along = [&](double r0, double t) { return std::pair{r0 * sd + t * cd, r0 * cd - t * sd}; };
+            const double hole = g.gear.bore / 2.0;
+            std::vector<std::pair<double, double>> half;  // (radius, height)
+            half.push_back({hole, bv.front});
+            half.push_back(along(ri, -bv.dedendum * toe));
+            half.push_back(along(ri, bv.addendum * toe));
+            half.push_back(along(re, bv.addendum));
+            half.push_back(along(re, -(bv.dedendum + m)));
+            if (b.frontHub > 0.0 && b.hubDiameter > 0.0) {
+                half.push_back({b.hubDiameter / 2.0, bv.back});
+                half.push_back({b.hubDiameter / 2.0, bv.back + b.frontHub});
+                half.push_back({hole, bv.back + b.frontHub});
+            } else {
+                half.push_back({hole, bv.back});
+            }
+            // The gear's axis in the plane of the axes, and the radius across it in that plane.
+            const auto o = g.placement.apply({0.0, 0.0, 0.0}), tip = g.placement.apply({0.0, 0.0, 1.0});
+            const double ax = tip[0] - o[0], az = tip[2] - o[2];
+            const auto map = [&](double r, double z) { return QPointF(o[0] + r * az + z * ax, -(o[2] - r * ax + z * az)); };
+            for (const double side : {1.0, -1.0}) {
+                QPolygonF poly;
+                for (const auto& [r, z] : half) poly << map(side * r, z);
+                QPainterPath path;
+                path.addPolygon(poly);
+                path.closeSubpath();
+                m_paths.push_back(path);
+            }
+            m_axis.push_back(QLineF(map(0.0, 0.0), map(0.0, bv.back + b.frontHub + 5.0)));
+            for (const double side : {1.0, -1.0}) m_axis.push_back(QLineF(map(0.0, 0.0), map(side * re * sd, re * cd)));
+        }
+    }
+
     // The section through the axis, the gear's axis horizontal: both halves of the half section.
     void sectionOf(const gr::Spec& g) {
         const gr::Body b = gr::body(g);
@@ -187,6 +246,7 @@ private:
     std::vector<QPainterPath> m_paths;
     QPainterPath m_section;
     std::vector<QLineF> m_axis;
+    int m_dark = 1;  // how many paths are the first gear's
 };
 
 // The fields of one gear.
@@ -225,6 +285,8 @@ struct GearFields {
     QDoubleSpinBox* webHoleDiameter = nullptr;
     QSpinBox* rackHoles = nullptr;
     QComboBox* rackScrew = nullptr;
+    QSpinBox* mateTeeth = nullptr;       // a bevel gear's mate
+    QDoubleSpinBox* shaftAngle = nullptr;
 
     gr::Spec spec() const {
         gr::Spec g;
@@ -262,34 +324,45 @@ struct GearFields {
         g.webHoleDiameter = webHoleDiameter->value();
         g.rackHoles = rackHoles->value();
         g.rackScrew = screws[std::max(0, rackScrew->currentIndex())];
+        g.mateTeeth = mateTeeth->value();
+        g.shaftAngle = shaftAngle->value();
+        if (g.kind == gr::Kind::Bevel) g.helixAngle = 0.0;
         return g;
     }
     // Which of the body's fields mean something for this kind and shaft.
     void enable() const {
         const int k = kind->currentIndex();
-        const bool external = k == 0, rack = k == 2;
+        const bool external = k == 0, rack = k == 2, bevel = k == 3;
         for (QWidget* w : std::initializer_list<QWidget*>{shaft, hub, hubDiameter, hubLength, setScrew, setScrewAngle,
                                                           toothChamfer, boreChamfer, hubChamfer, web, webThickness,
                                                           rimThickness, webHoles, webHoleDiameter, bore}) {
             w->setEnabled(external);
         }
+        // A bevel gear: a hole and a hub on its back; no web or chamfers; straight teeth.
+        for (QWidget* w : std::initializer_list<QWidget*>{shaft, bore, hub, hubDiameter, hubLength, setScrew, setScrewAngle}) {
+            if (bevel) w->setEnabled(true);
+        }
+        mateTeeth->setEnabled(bevel);
+        shaftAngle->setEnabled(bevel);
+        if (bevel) helix->setEnabled(false);
         direction->setEnabled(external || rack);
         rackHoles->setEnabled(rack);
         rackScrew->setEnabled(rack);
         const auto s = static_cast<gr::Shaft>(shaft->currentIndex());
-        flat->setEnabled(external && (s == gr::Shaft::DFlat || s == gr::Shaft::DoubleD));
-        series->setEnabled(external && s == gr::Shaft::SplineIso14);
-        splineModule->setEnabled(external && s == gr::Shaft::SplineDin5480);
-        const bool hubbed = external && hub->currentIndex() != 0;
+        const bool holed = external || bevel;
+        flat->setEnabled(holed && (s == gr::Shaft::DFlat || s == gr::Shaft::DoubleD));
+        series->setEnabled(holed && s == gr::Shaft::SplineIso14);
+        splineModule->setEnabled(holed && s == gr::Shaft::SplineDin5480);
+        const bool hubbed = holed && hub->currentIndex() != 0;
         hubDiameter->setEnabled(hubbed);
         hubLength->setEnabled(hubbed);
-        hubChamfer->setEnabled(hubbed);
+        hubChamfer->setEnabled(hubbed && !bevel);
         const bool webbed = external && web->isChecked();
         webThickness->setEnabled(webbed);
         rimThickness->setEnabled(webbed);
         webHoles->setEnabled(webbed);
         webHoleDiameter->setEnabled(webbed && webHoles->value() > 0);
-        setScrewAngle->setEnabled(external && setScrew->currentIndex() > 0);
+        setScrewAngle->setEnabled(holed && setScrew->currentIndex() > 0);
     }
 };
 
@@ -338,7 +411,7 @@ void MainWindow::gearDesigner(const QString& mode) {
         auto* form = new QFormLayout;
         GearFields f;
         f.kind = new QComboBox(box);
-        f.kind->addItems({tr("External"), tr("Internal (ring)"), tr("Rack")});
+        f.kind->addItems({tr("External"), tr("Internal (ring)"), tr("Rack"), tr("Bevel (straight)")});
         f.kind->setCurrentIndex(kind);
         f.kind->setEnabled(kinds);
         form->addRow(tr("Kind:"), f.kind);
@@ -369,6 +442,14 @@ void MainWindow::gearDesigner(const QString& mode) {
         form->addRow(tr("Dedendum hfP*:"), f.dedendum);
         f.rootRadius = spin(box, 0.0, 0.6, 0.38, 3, QStringLiteral(" mn"));
         form->addRow(tr("Root radius ρfP*:"), f.rootRadius);
+        f.mateTeeth = new QSpinBox(box);
+        f.mateTeeth->setRange(0, 2000);
+        f.mateTeeth->setValue(40);
+        f.mateTeeth->setToolTip(tr("A bevel gear: the mate's number of teeth, for its pitch cone"));
+        form->addRow(tr("Bevel: mate's teeth:"), f.mateTeeth);
+        f.shaftAngle = spin(box, 10.0, 170.0, 90.0, 2, QStringLiteral("°"));
+        f.shaftAngle->setToolTip(tr("A bevel gear: the angle between the two shafts"));
+        form->addRow(tr("Bevel: shaft angle Σ:"), f.shaftAngle);
         // The body, on a tab of its own.
         auto* bodyPage = new QWidget(box);
         auto* bodyForm = new QFormLayout(bodyPage);
@@ -550,6 +631,15 @@ void MainWindow::gearDesigner(const QString& mode) {
         pair.wheel.module = pair.pinion.module;
         pair.wheel.pressureAngle = pair.pinion.pressureAngle;
         pair.wheel.helixAngle = pair.wheel.kind == gr::Kind::External ? -pair.pinion.helixAngle : pair.pinion.helixAngle;
+        pinion.kind->setCurrentIndex(pair.wheel.kind == gr::Kind::Bevel ? 3 : 0);
+        if (pair.wheel.kind == gr::Kind::Bevel) {
+            // A bevel pair: the pinion is a bevel gear too, each knows the other's teeth.
+            pair.pinion.kind = gr::Kind::Bevel;
+            pair.pinion.helixAngle = pair.wheel.helixAngle = 0.0;
+            pair.pinion.mateTeeth = pair.wheel.teeth;
+            pair.wheel.mateTeeth = pair.pinion.teeth;
+            pair.pinion.shaftAngle = pair.wheel.shaftAngle;
+        }
         wheel.module->setValue(pair.wheel.module);
         wheel.pressure->setValue(pair.wheel.pressureAngle);
         wheel.helix->setValue(pair.wheel.helixAngle);
@@ -636,7 +726,7 @@ void MainWindow::gearDesigner(const QString& mode) {
                 html += list(notes, "#a05a00") + geometryRows(g);
             }
             makeParts->setEnabled(why.empty());
-            dxf->setEnabled(why.empty());
+            dxf->setEnabled(why.empty() && g.kind != gr::Kind::Bevel);
         } else if (m == 1) {
             const gr::Pair pair = pairOf();
             const gr::Rating r = gr::rate(pair);
@@ -650,11 +740,16 @@ void MainWindow::gearDesigner(const QString& mode) {
                 html += QStringLiteral("<tr><td>%1</td><td align=\"right\"><b>%2</b></td></tr>").arg(label, value);
             };
             if (r.ratio > 0.0) row(tr("Ratio"), fixed(r.ratio, 4));
-            row(tr("Centre distance aw"), fixed(r.centreDistance));
-            row(tr("Shift sum"), fixed(r.shiftSum, 4));
-            row(tr("Working pressure angle"), fixed(r.workingPressureAngle) + QStringLiteral("°"));
+            const bool cones = pair.wheel.kind == gr::Kind::Bevel;
+            if (cones) {
+                row(tr("Outer cone distance Re"), fixed(r.centreDistance));
+            } else {
+                row(tr("Centre distance aw"), fixed(r.centreDistance));
+                row(tr("Shift sum"), fixed(r.shiftSum, 4));
+                row(tr("Working pressure angle"), fixed(r.workingPressureAngle) + QStringLiteral("°"));
+            }
             row(tr("Contact ratio εα"), fixed(r.contactRatio));
-            row(tr("Overlap ratio εβ"), fixed(r.overlapRatio));
+            if (!cones) row(tr("Overlap ratio εβ"), fixed(r.overlapRatio));
             row(tr("Tip clearance"), fixed(r.clearance1) + QStringLiteral(" / ") + fixed(r.clearance2));
             row(tr("Backlash jt / jbn"), fixed(r.backlash) + QStringLiteral(" / ") + fixed(r.normalBacklash));
             if (pair.torque > 0.0) {
@@ -669,7 +764,9 @@ void MainWindow::gearDesigner(const QString& mode) {
             html += QStringLiteral("</table><p><b>%1</b></p>").arg(tr("Pinion")) + geometryRows(pair.pinion);
             html += QStringLiteral("<p><b>%1</b></p>").arg(tr("Wheel")) + geometryRows(pair.wheel);
             makeParts->setEnabled(r.centreDistance > 0.0 && gr::problem(pair.pinion).empty() && gr::problem(pair.wheel).empty());
-            dxf->setEnabled(gr::problem(pair.pinion).empty());
+            centre->setEnabled(!cones);
+            fit->setEnabled(!cones);
+            dxf->setEnabled(gr::problem(pair.pinion).empty() && pair.pinion.kind != gr::Kind::Bevel);
         } else {
             const gr::Planetary set = setOf();
             const gr::PlanetaryCheck c = gr::checkPlanetary(set);
@@ -699,7 +796,7 @@ void MainWindow::gearDesigner(const QString& mode) {
     }
     connect(fit, &QPushButton::clicked, &dialog, [&] {
         const gr::Pair pair = pairOf();
-        if (pair.centreDistance <= 0.0) return;
+        if (pair.centreDistance <= 0.0 || pair.wheel.kind == gr::Kind::Bevel) return;
         const double sum = gr::shiftSumFor(pair.pinion, pair.wheel, pair.centreDistance);
         if (pair.wheel.kind == gr::Kind::Rack) {
             pinion.shift->setValue(sum);

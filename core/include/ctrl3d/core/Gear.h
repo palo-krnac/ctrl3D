@@ -24,8 +24,10 @@
 
 namespace ctrl3d::core::gear {
 
-enum class Kind { External, Internal, Rack };
-const char* kindName(Kind kind);  // "external", "internal", "rack"
+// A bevel gear is straight (its teeth run to the apex of its pitch cone); it needs its mate's teeth
+// and the angle between the shafts for its cone.
+enum class Kind { External, Internal, Rack, Bevel };
+const char* kindName(Kind kind);  // "external", "internal", "rack", "bevel"
 std::optional<Kind> kindFrom(const std::string& name);
 
 // Which way the teeth run from the plane they stand on: from it (0 to b), back (-b to 0), or across
@@ -95,6 +97,11 @@ struct Spec {
     double webHoleDiameter = 0.0;  // 0: as large as fits
     int rackHoles = 0;           // a rack: counterbored holes for cap screws (ISO 4762) along it
     double rackScrew = 0.0;      // their thread M; 0: by the module
+    // A bevel gear: 'module' is the outer transverse module (at the heel), 'width' the face width along
+    // the cone; its mate's teeth and the shaft angle Σ give its pitch cone. Its apex is the origin, its
+    // axis +Z, the heel further out than the toe. A hub stands on its back face.
+    int mateTeeth = 0;
+    double shaftAngle = 90.0;
 
     bool operator==(const Spec&) const = default;
 };
@@ -122,6 +129,32 @@ struct Geometry {
     double span = 0.0;
 };
 Geometry geometry(const Spec& gear);
+
+// A straight bevel gear's cones (ISO 23509, DIN 3971): angles in degrees, lengths in mm; the tooth
+// shapes on its back cone are those of its virtual cylindrical gear (Tredgold).
+struct BevelGeometry {
+    double pitchAngle = 0.0;           // δ
+    double coneDistance = 0.0;         // Re, outer
+    double meanConeDistance = 0.0;     // Rm
+    double innerConeDistance = 0.0;    // Ri = Re - b
+    double addendum = 0.0, dedendum = 0.0;  // hae, hfe at the heel
+    double addendumAngle = 0.0, dedendumAngle = 0.0;  // θa, θf
+    double faceAngle = 0.0, rootAngle = 0.0;          // δa, δf
+    double outerTip = 0.0;             // dae
+    double meanPitch = 0.0;            // dm
+    double meanModule = 0.0;           // mm
+    double virtualTeeth = 0.0;         // zv = z / cos δ
+    double crown = 0.0;                // from the apex to the crown point (the heel's tip), along the axis
+    double front = 0.0, back = 0.0;    // the flat front and back faces, from the apex along the axis
+};
+BevelGeometry bevel(const Spec& gear);
+// The section of a bevel gear's teeth on the plane z = 'height' (square to its axis): where the
+// lines from the apex through its tooth flanks on the back cone meet the plane. Every section is the
+// same loop scaled by its height. Counter-clockwise, a tooth on +Y.
+Loop bevelSection(const Spec& gear, double height, int perFlank = 12);
+// One tooth of that section down to the axis, between the middles of the spaces either side of it
+// (at 90° ± 180° / z): a slice whose copies make the gear.
+Loop bevelToothSection(const Spec& gear, double height, int perFlank = 12);
 
 // The sizes the body comes to, with the usual ones filled in, and what the shaft hole is called
 // ("Ø20 H7, keyway DIN 6885 6 x 6", "ISO 14 - 6 x 23 x 26", "DIN 5480 - N25 x 1.25 x 18 x 9H").

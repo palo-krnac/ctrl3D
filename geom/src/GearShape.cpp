@@ -150,6 +150,71 @@ Shape gearSolid(Kernel& kernel, const core::gear::Spec& gear, std::string* error
         return shape;
     }
 
+    if (gear.kind == gr::Kind::Bevel) {
+        // Straight teeth run to the apex: a ruled loft between two sections square to the axis, one
+        // past the heel and one inside the toe, each the other scaled about the apex; then the blank
+        // between the back cone and the front cone, its flat faces, a hub on the back and the hole.
+        const gr::BevelGeometry bv = gr::bevel(gear);
+        const double d = bv.pitchAngle * kPi / 180.0, sd = std::sin(d), cd = std::cos(d);
+        const double re = bv.coneDistance, ri = bv.innerConeDistance, m = gear.module;
+        const double reach = bv.addendum + 2.0 * m;  // past the tips along the back and front cones
+        // The heel's section on the back cone reaches from the tip (lowest) to the root (highest);
+        // the loft runs from inside the toe to past the heel along every line from the apex.
+        const double tipZ = re * cd - reach * sd, rootZ = re * cd + (bv.dedendum + m) * sd;
+        const double heel = 1.05 * rootZ, toe = 0.95 * (ri / re) * tipZ;
+        const double k = toe / heel;
+        const auto lofted = [&](const core::Loop& high) {
+            core::Loop low = high;
+            for (core::Point2& p : low.points) p = {p.x * k, p.y * k};
+            return kernel.loft({low, high}, {at(toe), at(heel)}, true);
+        };
+        // The blank in the section's coordinates (radius, height): the front face, the front cone,
+        // out past the tips, the back cone, the back face.
+        const auto along = [&](double r0, double t) { return core::Point2{r0 * sd + t * cd, r0 * cd - t * sd}; };
+        const double toeRatio = ri / re;
+        core::Profile blank;
+        const core::Point2 frontEdge = along(ri, -bv.dedendum * toeRatio), backEdge = along(re, -(bv.dedendum + m));
+        blank.outer.points = {{0.0, bv.front}, frontEdge, along(ri, reach), along(re, reach), backEdge, {0.0, bv.back}};
+        blank.outer.edges.assign(blank.outer.points.size(), core::LoopEdge{});
+        if (core::area(blank.outer) < 0.0) std::reverse(blank.outer.points.begin(), blank.outer.points.end());
+        const Shape turned = kernel.revolve({blank}, section(), {0.0, 0.0}, {0.0, 1.0}, 0.0, 2.0 * kPi);
+        if (turned.isNull()) return failed("the kernel could not make the bevel blank");
+        // One tooth down to the axis trimmed by the blank (quick: the cones meet one tooth), its
+        // copies sewn round; where the kernel cannot, all the teeth trimmed at once.
+        const Shape slice = lofted(gr::bevelToothSection(gear, heel, kFlankPoints));
+        if (!slice.isNull()) {
+            const Shape trimmed = kernel.common(slice, turned);
+            if (!trimmed.isNull()) shape = kernel.ringOfCopies(trimmed, gear.teeth, kPi / 2.0 - kPi / gear.teeth, 0.0, 0.0);
+        }
+        if (shape.isNull()) {
+            const Shape teeth = lofted(gr::bevelSection(gear, heel, kFlankPoints));
+            if (teeth.isNull()) return failed("the kernel could not make the bevel teeth");
+            shape = kernel.common(teeth, turned);
+        }
+        if (shape.isNull()) return failed("the kernel could not trim the bevel teeth");
+        if (body.frontHub > 0.0 && body.hubDiameter > 0.0) {
+            const Shape hub = kernel.extrude({disc(body.hubDiameter / 2.0)}, at(bv.back), 0.0, body.frontHub);
+            if (hub.isNull()) return failed("the kernel could not make the hub");
+            shape = kernel.fuseTouching(shape, {hub});
+        }
+        std::vector<Shape> cuts;
+        if (gear.bore > 0.0) {
+            core::Profile p;
+            p.outer = gr::shaftLoop(gear);  // counter-clockwise
+            cuts.push_back(kernel.extrude({p}, at(0.0), bv.front - 1.0, bv.back + body.frontHub + 1.0));
+        }
+        if (body.tapDrill > 0.0) cuts.push_back(setScrewHole(kernel, gear, body, body.hubDiameter / 2.0 + 1.0));
+        if (!cuts.empty()) {
+            for (const Shape& c : cuts) {
+                if (c.isNull()) return failed("the kernel could not make the hole");
+            }
+            shape = kernel.cutAll(shape, cuts);
+            if (shape.isNull()) return failed("the kernel could not drill the bevel gear");
+        }
+        if (error != nullptr) error->clear();
+        return shape;
+    }
+
     // The teeth, without the hole (it goes through the hubs too).
     gr::Spec teeth = gear;
     teeth.bore = 0.0;
