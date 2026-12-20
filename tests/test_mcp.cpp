@@ -5803,17 +5803,85 @@ TEST_CASE("gear: a pair designed and rated, its shifts fitted to a centre distan
     CHECK(r["shift_sum"].get<double>() > 0.4);
     CHECK(r["gear"]["undercut"] == false);
     CHECK(r["rating"]["load"]["contact_safety"][0].get<double>() > 1.0);
-    CHECK(r["files"].size() == 3);
+    CHECK(r["files"].size() == 4);  // the two gears, the frame, the assembly
+    CHECK(r["train"]["joints"][1]["driver"] == "Pinion");
+    CHECK(r["train"]["joints"][1]["ratio"].get<double>() == Catch::Approx(-19.0 / 43.0));
+    {
+        // The assembly turns: the wheel follows the pinion.
+        call(server, "open_document", {{"path", (folder / "pair.ctrl3dasm").string()}});
+        const json moved = call(server, "set_joints", {{"values", {{{"id", 1}, {"value", 86.0}}}}});
+        INFO(moved.dump());
+        REQUIRE(moved["joints"].size() == 2);
+        CHECK(moved["joints"][1]["value"].get<double>() == Catch::Approx(-38.0));
+    }
     CHECK(std::filesystem::file_size(folder / "pinion.dxf") > 10000);
     CHECK(r["table"][0][0] == "Normal module mn");
     const json set = call(server, "gear", {{"planetary", {{"sun", 20}, {"planet", 16}, {"ring", 52}, {"planets", 3}, {"module", 1}}}});
     CHECK(set["planetary"]["ratio"].get<double>() == Catch::Approx(3.6));
     CHECK(set["planetary"]["problems"].empty());
+    const json turning = call(server, "gear", {{"planetary", {{"sun", 20}, {"planet", 16}, {"ring", 52}, {"planets", 3}, {"module", 1}, {"held", "carrier"}}},
+                                               {"assembly", (folder / "planetary.ctrl3dasm").string()}});
+    CHECK(turning["train"]["ratio"].get<double>() == Catch::Approx(-52.0 / 20.0));
+    CHECK(turning["train"]["joints"].size() == 5);
+    CHECK(turning["files"].size() == 6);  // sun, ring, planet, frame, carrier, the assembly
+    const json badHeld = rpc(server, "tools/call", {{"name", "gear"}, {"arguments", {{"planetary", {{"held", "planet"}}}}}});
+    CHECK(badHeld["result"]["isError"].get<bool>());
     // Added to the open part as a feature.
     call(server, "new_document", json::object());
     const json added = call(server, "gear", {{"gear", {{"teeth", 31}, {"helix_angle", 15}}}, {"add", true}});
     CHECK(added["feature"]["type"] == "Gear");
-    const json bad = rpc(server, "tools/call", {{"name", "gear"}, {"arguments", {{"gear", {{"kind", "bevel"}}}}}});
+    // The body: a keyway by DIN 6885, hubs on both sides, a recessed web with holes, a set screw.
+    const json body = call(server, "gear", {{"gear", {{"module", 2}, {"teeth", 48}, {"width", 24}, {"bore", 25},
+                                                      {"shaft", "keyway"}, {"hub", "both"}, {"web", true},
+                                                      {"web_holes", 6}, {"set_screw", 6}, {"bore_chamfer", 1}}}});
+    CHECK(body["gear"]["body"]["shaft"].get<std::string>().find("DIN 6885 8 x 7") != std::string::npos);
+    CHECK(body["gear"]["problem"].get<std::string>().empty());
+    const json spline = call(server, "gear", {{"gear", {{"module", 2}, {"teeth", 56}, {"bore", 32}, {"shaft", "spline-iso14"}}}});
+    CHECK(spline["gear"]["body"]["shaft"].get<std::string>().find("ISO 14 - 8 x 32 x 36") != std::string::npos);
+    // A straight bevel pair: the mate takes the kind, each the other's teeth.
+    const json bevelPair = call(server, "gear", {{"gear", {{"kind", "bevel"}, {"module", 3}, {"teeth", 20}, {"width", 18}}},
+                                                 {"mate", {{"teeth", 40}, {"width", 18}}}, {"torque", 50}, {"speed", 1000}});
+    CHECK(bevelPair["rating"]["problems"].empty());
+    CHECK(bevelPair["rating"]["ratio"].get<double>() == Catch::Approx(2.0));
+    CHECK(bevelPair["gear"]["tip"].get<double>() == Catch::Approx(65.3666).margin(1e-3));
+    CHECK(bevelPair["table"][5][1] == "26.5651°");
+    // A worm and its wheel: the mate takes the kind, the starts, q; the pair rates efficiency.
+    const json wormPair = call(server, "gear", {{"gear", {{"kind", "worm"}, {"module", 2}, {"teeth", 2}, {"width", 60}}},
+                                                {"mate", {{"teeth", 40}, {"width", 14}}}, {"torque", 10}, {"speed", 1450}});
+    CHECK(wormPair["rating"]["problems"].empty());
+    CHECK(wormPair["rating"]["centre_distance"].get<double>() == Catch::Approx(50.0));
+    CHECK(wormPair["rating"]["worm"]["efficiency"].get<double>() > 0.7);
+    CHECK_FALSE(wormPair["rating"]["worm"]["self_locking"].get<bool>());
+    const json badShaft = rpc(server, "tools/call", {{"name", "gear"}, {"arguments", {{"gear", {{"shaft", "oval"}}}}}});
+    CHECK(badShaft["result"]["isError"].get<bool>());
+    // The gear table on a drawing of the pinion of the pair, its values linked to the part's properties.
+    std::string pinion;
+    for (const json& f : r["files"]) {
+        const std::string name = f.is_string() ? f.get<std::string>() : f.value("path", std::string());
+        if (name.size() > 7 && name.substr(name.size() - 7) == ".ctrl3d") {
+            pinion = name;
+            break;
+        }
+    }
+    REQUIRE_FALSE(pinion.empty());
+    if (added.value("model", json::object()).value("exactKernel", false)) {  // a drawing shows bodies only with the exact kernel
+    call(server, "new_drawing", {{"model", pinion}});
+    const json gt = call(server, "gear_table", json::object());
+    REQUIRE(gt["sheets"][0]["tables"].size() == 1);
+    const json gearTable = gt["sheets"][0]["tables"][0];
+    CHECK(gearTable["cells"].size() > 10);
+    CHECK(gearTable["box"][0].get<double>() > 200.0);  // the upper right corner of an A3
+    const std::string gearDxf = (folder / "pinion_drawing.dxf").string();
+    call(server, "export_drawing", {{"path", gearDxf}});
+    {
+        std::ifstream in(gearDxf);
+        const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        CHECK(text.find("Gear data") != std::string::npos);
+        CHECK(text.find("Normal module mn") != std::string::npos);
+    }
+    }
+    call(server, "new_document", json::object());
+    const json bad = rpc(server, "tools/call", {{"name", "gear"}, {"arguments", {{"gear", {{"kind", "hypoid"}}}}}});
     CHECK(bad["result"]["isError"].get<bool>());
     std::error_code cleanup;
     std::filesystem::remove_all(folder, cleanup);

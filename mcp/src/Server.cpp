@@ -5134,17 +5134,28 @@ struct Server::Impl {
             });
         add("gear",
             "Designs cylindrical gears cut by a hob (ISO 53 basic rack, ISO 21771): the exact involute flank and the root's "
-            "trochoid. 'gear' {kind external|internal|rack, module (mn), teeth, pressure_angle (20), helix_angle (deg, + right "
+            "trochoid. 'gear' {kind external|internal|rack|bevel|worm|worm-wheel, module (mn), teeth, pressure_angle (20), helix_angle (deg, + right "
             "hand), shift (x), width, addendum, dedendum, root_radius (1, 1.25, 0.38 x mn), thinning (mm off the tooth for "
-            "backlash), bore, rim (a ring's outer diameter, a rack's height under the root)}. With 'mate' (the same keys) the "
+            "backlash), bore, rim (a ring's outer diameter, a rack's height under the root); kind bevel: a straight bevel gear "
+            "(ISO 23509, module = outer transverse module, width along the cone, mate_teeth, shaft_angle 90; apex at the origin, "
+            "axis +Z, a hub on its back face); kind worm: a ZA worm (DIN 3975, module = axial module, teeth = starts, width = "
+            "length, q the diameter quotient, its middle at the origin, hub front|back|both = shaft stubs) and kind worm-wheel "
+            "(mate_teeth = the worm's starts; a gear with 'mate' takes the other kind, the pair rates efficiency, "
+            "self-locking, sliding speed and the wheel's torque); the body: direction "
+            "forward|reverse|symmetric, hub none|front|back|both, hub_diameter, hub_length (0: the usual), shaft "
+            "bore|keyway|two-keyways (DIN 6885-1)|d-flat|double-d (flat)|square|hexagon|spline-iso14 (bore = minor d, "
+            "spline_series light|medium)|spline-din5480 (bore = dB, spline_module), set_screw (M), set_screw_angle, "
+            "tooth_chamfer, bore_chamfer, hub_chamfer, web (true), web_thickness, rim_thickness, web_holes, "
+            "web_hole_diameter, rack_holes, rack_screw (M)}. With 'mate' (the same keys) the "
             "pair: 'centre_distance' (0: the shifts' own; 'fit' true splits the shift sum it needs between the two), the "
             "working pressure angle, contact and overlap ratio, clearance, backlash, undercut, interference; with 'torque' (N m "
             "on the pinion) and 'speed' (rpm) rated to ISO 6336 (contact and bending, method B; 'pinion_material', "
             "'wheel_material', 'application' KA, 'quality' ISO 1328 grade, 'face_load' KHb). 'planetary' {sun, planet, ring, "
-            "planets, module, pressure_angle, width, sun_shift, planet_shift, ring_shift, ring_addendum (0.8), thinning} checks "
+            "planets, module, pressure_angle, width, sun_shift, planet_shift, ring_shift, ring_addendum (0.8), thinning, held ring|carrier|sun} checks "
             "a set (ratio, coaxial, even spacing, neighbouring planets). Writes 'dxf' (the outline for a cutting machine), "
             "'part' (a .ctrl3d part of the gear with its drawing table's properties), 'folder' + 'assembly' (the pair or the "
-            "set in mesh: parts and an assembly); 'add' true adds the gear as a feature to the open part (undoable). Returns "
+            "set in mesh that turns: parts, a frame, a planetary carrier with pins, a joint for each gear coupled to the "
+            "input by its ratio, poses Start and one turn of the output to play; returns 'train'); 'add' true adds the gear as a feature to the open part (undoable). Returns "
             "the geometry (d, da, df, db, form circle, tooth and tip thickness, span over k teeth), the rating, the drawing "
             "table rows and what is wrong.",
             objectSchema({{"gear", {{"type", "object"}}}, {"mate", {{"type", "object"}}}, {"centre_distance", {{"type", "number"}}},
@@ -5174,6 +5185,36 @@ struct Server::Impl {
                     g.thinning = j.value("thinning", g.thinning);
                     g.bore = j.value("bore", g.bore);
                     g.rim = j.value("rim", g.rim);
+                    const auto named = [&](const char* key, auto from, auto& to, const char* choices) {
+                        if (!j.contains(key)) return;
+                        const auto v = from(j[key].get<std::string>());
+                        if (!v) throw ToolError(std::string("No ") + key + " " + j[key].get<std::string>() + " (" + choices + ")");
+                        to = *v;
+                    };
+                    named("direction", gr::directionFrom, g.direction, "forward, reverse, symmetric");
+                    named("hub", gr::hubFrom, g.hub, "none, front, back, both");
+                    named("shaft", gr::shaftFrom, g.shaft,
+                          "bore, keyway, two-keyways, d-flat, double-d, square, hexagon, spline-iso14, spline-din5480");
+                    g.hubDiameter = j.value("hub_diameter", g.hubDiameter);
+                    g.hubLength = j.value("hub_length", g.hubLength);
+                    g.flat = j.value("flat", g.flat);
+                    g.splineSeries = j.value("spline_series", std::string("light")) == "medium" ? 1 : 0;
+                    g.splineModule = j.value("spline_module", g.splineModule);
+                    g.setScrew = j.value("set_screw", g.setScrew);
+                    g.setScrewAngle = j.value("set_screw_angle", g.setScrewAngle);
+                    g.toothChamfer = j.value("tooth_chamfer", g.toothChamfer);
+                    g.boreChamfer = j.value("bore_chamfer", g.boreChamfer);
+                    g.hubChamfer = j.value("hub_chamfer", g.hubChamfer);
+                    g.web = j.value("web", g.web);
+                    g.webThickness = j.value("web_thickness", g.webThickness);
+                    g.rimThickness = j.value("rim_thickness", g.rimThickness);
+                    g.webHoles = j.value("web_holes", g.webHoles);
+                    g.webHoleDiameter = j.value("web_hole_diameter", g.webHoleDiameter);
+                    g.rackHoles = j.value("rack_holes", g.rackHoles);
+                    g.rackScrew = j.value("rack_screw", g.rackScrew);
+                    g.mateTeeth = j.value("mate_teeth", g.mateTeeth);
+                    g.shaftAngle = j.value("shaft_angle", g.shaftAngle);
+                    g.diameterQuotient = j.value("q", g.diameterQuotient);
                     return g;
                 };
                 const auto geometryJson = [](const gr::Spec& g) {
@@ -5194,10 +5235,22 @@ struct Server::Impl {
                         o["virtual_teeth"] = x.virtualTeeth;
                     }
                     if (g.kind == gr::Kind::External) o["span"] = {{"teeth", x.spanTeeth}, {"over", x.span}};
+                    const gr::Body b = gr::body(g);
+                    json body = {{"from", b.from}, {"to", b.to}};
+                    if (!b.shaft.empty()) body["shaft"] = b.shaft;
+                    if (b.hubDiameter > 0.0) body["hub"] = {{"diameter", b.hubDiameter}, {"front", b.frontHub}, {"back", b.backHub}};
+                    if (b.webOuter > 0.0) {
+                        body["web"] = {{"outer", b.webOuter}, {"inner", b.webInner}, {"thickness", b.webThickness},
+                                       {"holes", b.webHoles}, {"hole_diameter", b.webHoleDiameter}, {"hole_circle", b.webHoleCircle}};
+                    }
+                    if (b.keyWidth > 0.0) body["keyway"] = {{"width", b.keyWidth}, {"height", b.keyHeight}, {"hub_depth", b.hubDepth}};
+                    if (b.tapDrill > 0.0) body["set_screw"] = {{"tap_drill", b.tapDrill}, {"at", b.setScrewAt}};
+                    o["body"] = body;
                     return o;
                 };
                 json out;
                 std::vector<gr::Placed> placed;
+                std::optional<gr::Train> turning;  // a pair or a set: the assembly turns
                 if (args.contains("planetary")) {
                     const json& j = args["planetary"];
                     gr::Planetary set;
@@ -5220,7 +5273,10 @@ struct Server::Impl {
                     out["sun"] = geometryJson(gr::sunOf(set));
                     out["planet"] = geometryJson(gr::planetOf(set));
                     out["ring"] = geometryJson(gr::ringOf(set));
-                    placed = gr::layout(set);
+                    const auto held = gr::heldFrom(j.value("held", std::string("ring")));
+                    if (!held) throw ToolError("No held " + j.value("held", std::string()) + " (ring, carrier, sun)");
+                    turning = gr::train(set, *held);
+                    placed = turning->gears;
                 } else {
                     gr::Spec g = args.contains("gear") ? specFrom(args["gear"]) : gr::Spec{};
                     std::optional<gr::Spec> mate;
@@ -5230,8 +5286,24 @@ struct Server::Impl {
                         json m = args["mate"];
                         if (!m.contains("module")) m["module"] = g.module;
                         if (!m.contains("pressure_angle")) m["pressure_angle"] = g.pressureAngle;
+                        if (g.kind == gr::Kind::Bevel && !m.contains("kind")) m["kind"] = "bevel";
+                        if (g.kind == gr::Kind::Worm && !m.contains("kind")) m["kind"] = "worm-wheel";
+                        if (g.kind == gr::Kind::Worm && !m.contains("q")) m["q"] = g.diameterQuotient;
                         mate = specFrom(m);
                         if (!m.contains("helix_angle")) mate->helixAngle = mate->kind == gr::Kind::External ? -g.helixAngle : g.helixAngle;
+                        if (g.kind == gr::Kind::Worm || mate->kind == gr::Kind::WormWheel) {
+                            // A worm and its wheel: each knows the other's count.
+                            mate->helixAngle = g.helixAngle = 0.0;
+                            g.mateTeeth = mate->teeth;
+                            mate->mateTeeth = g.teeth;
+                        }
+                        if (g.kind == gr::Kind::Bevel || mate->kind == gr::Kind::Bevel) {
+                            // A bevel pair: each knows the other's teeth, both the shaft angle.
+                            mate->helixAngle = 0.0;
+                            g.mateTeeth = mate->teeth;
+                            mate->mateTeeth = g.teeth;
+                            if (!m.contains("shaft_angle")) mate->shaftAngle = g.shaftAngle;
+                        }
                     }
                     double centre = args.value("centre_distance", 0.0);
                     if (mate && centre > 0.0 && args.value("fit", false)) {
@@ -5280,8 +5352,14 @@ struct Server::Impl {
                                               {"form_factor", {r.formFactor1, r.formFactor2}},
                                               {"stress_factor", {r.stressFactor1, r.stressFactor2}}};
                         }
+                        if (pair.pinion.kind == gr::Kind::Worm) {
+                            rating["worm"] = {{"lead_angle", r.leadAngle}, {"sliding_speed", r.slidingSpeed}, {"friction", r.friction},
+                                              {"efficiency", r.efficiency}, {"self_locking", r.selfLocking},
+                                              {"output_torque", r.outputTorque}};
+                        }
                         out["rating"] = rating;
-                        placed = gr::layout(pair);
+                        turning = gr::train(pair);
+                        placed = turning->gears;
                     } else {
                         placed.push_back({g, core::Transform{}, gr::designation(g)});
                     }
@@ -5315,9 +5393,18 @@ struct Server::Impl {
                         folder.assign(parent.begin(), parent.end());
                     }
                     std::string error;
-                    const auto files = io::saveGearSet(placed, folder, assembly, error);
+                    const auto files = turning ? io::saveGearTrain(*turning, folder, assembly, error)
+                                               : io::saveGearSet(placed, folder, assembly, error);
                     if (files.empty()) throw ToolError(error);
                     out["files"] = files;
+                    if (turning) {
+                        json joints = json::array();
+                        for (const gr::TrainJoint& tj : turning->joints) {
+                            joints.push_back({{"name", tj.name}, {"slides", tj.slides}, {"ratio", tj.ratio},
+                                              {"driver", tj.driver < 0 ? json() : json(turning->joints[static_cast<std::size_t>(tj.driver)].name)}});
+                        }
+                        out["train"] = {{"input", turning->input}, {"output", turning->output}, {"ratio", turning->ratio}, {"joints", joints}};
+                    }
                 }
                 return out;
             });
@@ -9861,6 +9948,40 @@ struct Server::Impl {
                     }
                     sheet.tables.push_back(std::move(table));
                     json result = commitDrawing(std::move(drawing), "Add table");
+                    result["added"] = next;
+                    return result;
+                });
+            add("gear_table",
+                "Adds the gear data table (ISO 1340) of the gear shown on a sheet: module, teeth, pressure angle, helix, "
+                "shift, diameters, span over k teeth, accuracy, mate and centre distance, shaft. Its values are linked to the "
+                "part's properties, so it follows the part. Placed in the sheet's upper right corner unless 'at' (its lower "
+                "left corner, mm). Returns its id. Undoable.",
+                objectSchema({{"sheet", {{"type", "integer"}}}, {"at", {{"type", "array"}}}}, {}),
+                [this](const json& args) {
+                    core::Drawing drawing = requireDrawingDocument();
+                    core::Sheet& sheet = drawing.sheets[sheetIndex(args, drawing)];
+                    if (sheet.views.empty()) {
+                        throw ToolError("The sheet has no view; place a view of the gear first.");
+                    }
+                    const auto size = sheet.size();
+                    auto table = core::gear::tableOf(drawingBuilder.modelProperties(drawing.viewSource(sheet.views.front())),
+                                                     size[0], size[1]);
+                    if (!table) {
+                        throw ToolError("The part on the sheet is not a gear made by the gear tool or the Gear Designer.");
+                    }
+                    if (args.contains("at")) {
+                        json only = {{"at", args["at"]}};
+                        applyTableArgs(*table, only);
+                    }
+                    int next = 1;
+                    for (const core::Sheet& each : drawing.sheets) {
+                        for (const core::DrawingTable& other : each.tables) {
+                            next = std::max(next, other.id + 1);
+                        }
+                    }
+                    table->id = next;
+                    sheet.tables.push_back(std::move(*table));
+                    json result = commitDrawing(std::move(drawing), "Gear table");
                     result["added"] = next;
                     return result;
                 });

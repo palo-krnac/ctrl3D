@@ -19,4 +19,11 @@ bool writeGearDxf(const core::gear::Spec& gear, const std::string& path, std::st
 std::vector<std::string> saveGearSet(const std::vector<core::gear::Placed>& gears, const std::string& folder,
                                      const std::string& assembly, std::string& error);
 
+// Gears in mesh that turn: their parts, a frame (and a planetary set's carrier) in 'folder', and an
+// assembly at 'assembly' with a joint for each moving part, coupled to the input by its ratio, and
+// two poses (the start and the input turned until the output has gone round once) to play.
+// Returns the files written, the assembly last; empty, with the reason in 'error', on failure.
+std::vector<std::string> saveGearTrain(const core::gear::Train& train, const std::string& folder,
+                                       const std::string& assembly, std::string& error);
+
 }  // namespace ctrl3d::io
