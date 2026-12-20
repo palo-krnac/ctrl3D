@@ -907,7 +907,41 @@ std::vector<std::pair<std::string, std::string>> dataRows(const Spec& g, const S
         rows.push_back({"Tooth thickness sn", number(geo.toothThickness)});
     }
     rows.push_back({"Accuracy grade ISO 1328-1", std::to_string(quality)});
-    if (g.kind == Kind::External && g.bore > 0.0) rows.push_back({"Shaft", body(g).shaft});
+    if (g.kind == Kind::External && g.bore > 0.0) {
+        // The hole for the shaft, short enough for the table's column; the full designation is "Gear shaft".
+        const Body b = body(g);
+        const std::string d = number(g.bore);
+        switch (g.shaft) {
+            case Shaft::Bore: rows.push_back({"Bore", "Ø" + d + " H7"}); break;
+            case Shaft::Keyway:
+            case Shaft::TwoKeyways:
+                rows.push_back({"Bore", "Ø" + d + " H7"});
+                if (b.keyWidth > 0.0) {
+                    rows.push_back({std::string(g.shaft == Shaft::TwoKeyways ? "2 keyways" : "Keyway") + " DIN 6885 b / d + t2",
+                                    number(b.keyWidth) + " JS9 / " + number(g.bore + b.hubDepth)});
+                }
+                break;
+            case Shaft::DFlat:
+            case Shaft::DoubleD:
+                rows.push_back({"Bore", "Ø" + d});
+                rows.push_back({g.shaft == Shaft::DoubleD ? "Across the flats" : "Bore to the flat", number(b.flat)});
+                break;
+            case Shaft::Square: rows.push_back({"Square hole", d}); break;
+            case Shaft::Hexagon: rows.push_back({"Hexagon hole", d}); break;
+            case Shaft::SplineIso14:
+                if (const auto sp = straightSplineFor(g.bore, g.splineSeries)) {
+                    rows.push_back({std::string("Spline ISO 14 (") + (g.splineSeries == 1 ? "medium" : "light") + ")",
+                                    std::to_string(sp->splines) + " x " + number(sp->minor) + " x " + number(sp->major)});
+                }
+                break;
+            case Shaft::SplineDin5480: {
+                const InvoluteSpline sp = involuteSplineFor(g.bore, g.splineModule);
+                rows.push_back({"Spline DIN 5480", "N" + number(sp.reference) + "x" + number(sp.module) + "x" +
+                                                       std::to_string(sp.teeth) + " 9H"});
+                break;
+            }
+        }
+    }
     if (mate != nullptr) {
         rows.push_back({"Mating gear: number of teeth", std::to_string(mate->teeth)});
         if (a > 0.0) rows.push_back({"Centre distance a", number(a)});
@@ -946,7 +980,7 @@ std::map<std::string, std::string> properties(const Spec& g, const Spec* mate, d
 
 DrawingTable table(const Spec& g, const Spec* mate, double a, int quality) {
     DrawingTable t;
-    t.widths = {58.0, 32.0};
+    t.widths = {58.0, 36.0};
     t.header = true;
     t.cells.push_back({"Gear data", ""});
     const auto rows = dataRows(g, mate, a, quality);
@@ -956,6 +990,28 @@ DrawingTable table(const Spec& g, const Spec* mate, double a, int quality) {
         std::snprintf(value, sizeof value, "$PRP:\"Gear value %02d\"", static_cast<int>(i));
         t.cells.push_back({row, value});
     }
+    return t;
+}
+
+std::optional<DrawingTable> tableOf(const std::map<std::string, std::string>& p, double w, double h) {
+    if (p.find("Gear kind") == p.end()) return std::nullopt;
+    DrawingTable t;
+    t.widths = {58.0, 36.0};
+    t.header = true;
+    t.cells.push_back({"Gear data", ""});
+    for (int i = 1;; ++i) {
+        char key[32];
+        std::snprintf(key, sizeof key, "Gear row %02d", i);
+        if (p.find(key) == p.end()) break;
+        char row[48], value[48];
+        std::snprintf(row, sizeof row, "$PRP:\"Gear row %02d\"", i);
+        std::snprintf(value, sizeof value, "$PRP:\"Gear value %02d\"", i);
+        t.cells.push_back({row, value});
+    }
+    if (t.cells.size() < 2) return std::nullopt;
+    // Inside the frame (10 mm from the paper's edge), 2 mm clear of it.
+    const double right = w - 12.0, top = h - 12.0;
+    t.at = {right - 94.0, top - t.rowHeight * static_cast<double>(t.cells.size())};
     return t;
 }
 

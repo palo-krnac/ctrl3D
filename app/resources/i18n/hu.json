@@ -3376,5 +3376,11 @@
  "Hub": "Agy",
  "Web": "Tárcsa",
  "%1 thick, Ø%2 to Ø%3": "%1 vastag, Ø%2 – Ø%3",
- "Lightening holes": "Könnyítő furatok"
+ "Lightening holes": "Könnyítő furatok",
+ "Gear Table": "Fogazati táblázat",
+ "Gear table": "Fogazati táblázat",
+ "Gear data": "Fogazati adatok",
+ "The gear data table (ISO 1340) of the gear on the sheet, in its upper right corner: module, teeth, profile, shift, diameters, span, accuracy, mate; it follows the part": "A lapon lévő fogaskerék fogazati táblázata (ISO 1340) a jobb felső sarokban: modul, fogszám, profil, profileltolás, átmérők, fogmérő méret, pontosság, ellenkerék; követi az alkatrészt",
+ "Place a view of the gear on the sheet first.": "Először helyezze el a fogaskerék nézetét a lapon.",
+ "The part on this sheet is not a gear made by the Gear Designer.": "Az alkatrész ezen a lapon nem a fogaskerék-tervezővel készült fogaskerék."
 }

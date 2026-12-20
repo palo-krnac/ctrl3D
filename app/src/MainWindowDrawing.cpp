@@ -2,6 +2,8 @@
 // sheets and views in the tree, their properties in the panel and the Drawing tab of the ribbon.
 #include "MainWindow.h"
 
+#include "ctrl3d/core/Gear.h"
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -967,13 +969,44 @@ void MainWindow::buildDrawingTab() {
         commitDrawing(std::move(drawing), tr("Add table"));
         editTable(next);
     });
+    QAction* gearTable = makeAction("drawing-gear-table", "gear", tr("Gear Table"),
+                                    tr("The gear data table (ISO 1340) of the gear on the sheet, in its upper right corner: "
+                                       "module, teeth, profile, shift, diameters, span, accuracy, mate; it follows the part"));
+    connect(gearTable, &QAction::triggered, this, [this] {
+        if (!isDrawing()) {
+            return;
+        }
+        Drawing drawing = m_document.drawing();
+        Sheet& sheet = drawing.sheets[static_cast<std::size_t>(m_sheet)];
+        if (sheet.views.empty()) {
+            statusBar()->showMessage(tr("Place a view of the gear on the sheet first."), 5000);
+            return;
+        }
+        const auto size = sheet.size();
+        auto made = ctrl3d::core::gear::tableOf(m_drawingBuilder->modelProperties(drawing.viewSource(sheet.views.front())),
+                                                size[0], size[1]);
+        if (!made) {
+            statusBar()->showMessage(tr("The part on this sheet is not a gear made by the Gear Designer."), 5000);
+            return;
+        }
+        int next = 1;
+        for (const Sheet& each : drawing.sheets) {
+            for (const auto& other : each.tables) {
+                next = std::max(next, other.id + 1);
+            }
+        }
+        made->id = next;
+        made->cells.front().front() = tr("Gear data").toStdString();
+        sheet.tables.push_back(*made);
+        commitDrawing(std::move(drawing), tr("Gear table"));
+    });
     QAction* layers = makeAction("drawing-layers", "stack-2", tr("Layers..."),
                                  tr("The drawing's layers: colour, line width, shown, printed; layers of your own"));
     connect(layers, &QAction::triggered, this, &MainWindow::editLayers);
     QAction* underlay = makeAction("drawing-underlay", "file-import", tr("Insert DXF/DWG..."),
                                    tr("Lay a DXF or DWG drawing on the sheet: a company's title block, an old drawing"));
     connect(underlay, &QAction::triggered, this, &MainWindow::insertUnderlay);
-    group(parts, {editParts, table, layers, underlay});
+    group(parts, {editParts, table, gearTable, layers, underlay});
     // One tool at a time: checking one unchecks the others.
     std::vector<std::pair<QAction*, DrawingWidget::Tool>> tools{
         {m_drawingDimensionAction, DrawingWidget::Tool::Dimension}, {m_drawingNoteAction, DrawingWidget::Tool::Note},

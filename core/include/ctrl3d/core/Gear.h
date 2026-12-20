@@ -294,6 +294,11 @@ std::map<std::string, std::string> properties(const Spec& gear, const Spec* mate
                                               double centreDistance = 0.0, int quality = 7);
 // The table itself for a drawing sheet, its values linked to those properties ($PRP).
 DrawingTable table(const Spec& gear, const Spec* mate = nullptr, double centreDistance = 0.0, int quality = 7);
+// The table for a sheet from a part's properties alone (as a drawing view sees the model): as many rows
+// as the part carries, in the sheet's upper right corner inside the frame (width x height of the paper).
+// Nothing when the part is not a gear.
+std::optional<DrawingTable> tableOf(const std::map<std::string, std::string>& properties, double sheetWidth,
+                                    double sheetHeight);
 // A Spec back from those properties (a part made earlier); nothing when they are not a gear's.
 std::optional<Spec> fromProperties(const std::map<std::string, std::string>& properties);
 

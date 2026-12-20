@@ -3376,5 +3376,11 @@
  "Hub": "Náboj",
  "Web": "Disk",
  "%1 thick, Ø%2 to Ø%3": "hrúbka %1, Ø%2 až Ø%3",
- "Lightening holes": "Odľahčovacie otvory"
+ "Lightening holes": "Odľahčovacie otvory",
+ "Gear Table": "Tabuľka ozubenia",
+ "Gear table": "Tabuľka ozubenia",
+ "Gear data": "Údaje ozubenia",
+ "The gear data table (ISO 1340) of the gear on the sheet, in its upper right corner: module, teeth, profile, shift, diameters, span, accuracy, mate; it follows the part": "Tabuľka ozubenia (ISO 1340) kolesa na výkrese v jeho pravom hornom rohu: modul, počet zubov, profil, posunutie, priemery, rozmer cez zuby, presnosť, protikoleso; mení sa s dielom",
+ "Place a view of the gear on the sheet first.": "Najprv daj na výkres pohľad ozubeného kolesa.",
+ "The part on this sheet is not a gear made by the Gear Designer.": "Diel na tomto výkrese nie je ozubené koleso z okna návrhu ozubenia."
 }

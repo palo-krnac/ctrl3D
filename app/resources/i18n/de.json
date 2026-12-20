@@ -3376,5 +3376,11 @@
  "Hub": "Nabe",
  "Web": "Steg",
  "%1 thick, Ø%2 to Ø%3": "%1 dick, Ø%2 bis Ø%3",
- "Lightening holes": "Erleichterungsbohrungen"
+ "Lightening holes": "Erleichterungsbohrungen",
+ "Gear Table": "Verzahnungstabelle",
+ "Gear table": "Verzahnungstabelle",
+ "Gear data": "Verzahnungsdaten",
+ "The gear data table (ISO 1340) of the gear on the sheet, in its upper right corner: module, teeth, profile, shift, diameters, span, accuracy, mate; it follows the part": "Die Verzahnungstabelle (ISO 1340) des Zahnrads auf dem Blatt, oben rechts: Modul, Zähnezahl, Profil, Profilverschiebung, Durchmesser, Zahnweite, Qualität, Gegenrad; sie folgt dem Teil",
+ "Place a view of the gear on the sheet first.": "Zuerst eine Ansicht des Zahnrads auf das Blatt setzen.",
+ "The part on this sheet is not a gear made by the Gear Designer.": "Das Teil auf diesem Blatt ist kein Zahnrad aus dem Zahnradentwurf."
 }

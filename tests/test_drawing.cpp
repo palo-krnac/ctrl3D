@@ -235,6 +235,21 @@ TEST_CASE("An empty sheet has its frame, zones and title block, in every file") 
     CHECK(pdf.find("/Zcaron") != std::string::npos);
     CHECK(pdf.find("/lcaron") != std::string::npos);
     CHECK(pdf.find("/MediaBox [0 0 1190.5512 841.8898]") != std::string::npos);
+    // Greek letters (a gear table's αn, β) in the standard Symbol font, cut into runs.
+    ctrl3d::geom::SheetPicture greek = picture;
+    ctrl3d::geom::DrawingItem angle = greek.items.front();
+    for (const auto& item : picture.items) {
+        if (item.kind == ctrl3d::geom::DrawingItem::Kind::Text) {
+            angle = item;
+            break;
+        }
+    }
+    angle.text = "Pressure angle αn";
+    greek.items.push_back(angle);
+    const std::string withGreek = ctrl3d::geom::drawingPdf({greek});
+    CHECK(withGreek.find("/BaseFont /Symbol") != std::string::npos);
+    CHECK(withGreek.find("(Pressure angle ) Tj /F2") != std::string::npos);
+    CHECK(withGreek.find("(a) Tj /F1") != std::string::npos);
     // The cross-reference table points at each object.
     const auto table = pdf.find("xref");
     REQUIRE(table != std::string::npos);
