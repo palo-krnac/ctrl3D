@@ -166,6 +166,11 @@ TEST_CASE("Rolled sections have the area the tables give", "[toolbox]") {
     CHECK(toolboxDesignation(Standard::Iso, ToolboxKind::ChannelN, "120", 0) == "UPN 120");
     CHECK(areaOf(ToolboxKind::SquareTube, "40 x 40 x 3") == Approx(4.21).epsilon(0.02));
     CHECK(areaOf(ToolboxKind::RoundTube, "48.3 x 3.2") == Approx(4.53).epsilon(0.005));
+    // The usual EN 10219 range: the cross sections of the tables (cm²).
+    CHECK(areaOf(ToolboxKind::SquareTube, "150 x 150 x 5") == Approx(28.7).epsilon(0.02));
+    CHECK(areaOf(ToolboxKind::SquareTube, "300 x 300 x 12.5") == Approx(140.0).epsilon(0.02));
+    CHECK(areaOf(ToolboxKind::RectTube, "200 x 100 x 6") == Approx(33.6).epsilon(0.02));
+    CHECK(areaOf(ToolboxKind::RoundTube, "168.3 x 6.3") == Approx(32.1).epsilon(0.005));
     CHECK(toolboxDesignation(Standard::Iso, ToolboxKind::IBeam, "200", 0) == "IPE 200");
     CHECK(toolboxDesignation(Standard::Din, ToolboxKind::PillowBlock, "205", 0) == "UCP 205");
 }

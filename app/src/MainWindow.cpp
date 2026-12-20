@@ -9594,6 +9594,27 @@ bool MainWindow::askMember(std::map<std::string, double>& params) {
     auto* miter = new QCheckBox(tr("Mitre the corners"), &dialog);
     miter->setChecked(value(ctrl3d::geom::kParamMiter, 1.0) != 0.0);
     form->addRow(miter);
+    // The standard sizes of a tube or an angle (EN 10219, EN 10056) fill the fields; any size stays typable.
+    auto* standard = new QComboBox(&dialog);
+    standard->setMaxVisibleItems(20);
+    form->insertRow(1, tr("Standard size:"), standard);
+    const auto standards = [](int chosen) {
+        using ctrl3d::core::ToolboxKind;
+        std::vector<std::string> all;
+        const auto add = [&](ToolboxKind k) {
+            for (const std::string& each : ctrl3d::core::toolboxSizes(k)) all.push_back(each);
+        };
+        if (chosen == 0) {
+            add(ToolboxKind::SquareTube);
+            add(ToolboxKind::RectTube);
+        } else if (chosen == 1) {
+            add(ToolboxKind::RoundTube);
+        } else if (chosen == 2) {
+            add(ToolboxKind::EqualAngle);
+            add(ToolboxKind::UnequalAngle);
+        }
+        return all;
+    };
     // Only the sizes the profile has can be edited.
     const auto refresh = [=] {
         const int chosen = kind->currentIndex();
@@ -9601,9 +9622,62 @@ bool MainWindow::askMember(std::map<std::string, double>& params) {
         widthLabel->setText(round ? tr("Diameter:") : tr("Width:"));
         height->setEnabled(!round);
         wall->setEnabled(chosen <= 2);
+        const QSignalBlocker quiet(standard);
+        standard->clear();
+        standard->addItem(tr("Custom"));
+        for (const std::string& each : standards(chosen)) standard->addItem(QString::fromStdString(each));
+        standard->setEnabled(standard->count() > 1);
     };
     connect(kind, &QComboBox::currentIndexChanged, &dialog, refresh);
+    connect(standard, &QComboBox::currentIndexChanged, &dialog, [=](int index) {
+        if (index <= 0) return;
+        // "150 x 150 x 5", "48.3 x 3.2", "50 x 5" (an equal angle), "100 x 50 x 6".
+        std::vector<double> n;
+        for (const QString& part : standard->itemText(index).split(QLatin1Char('x'))) n.push_back(part.trimmed().toDouble());
+        const int chosen = kind->currentIndex();
+        // Filled together: one field at a time would read as a size typed by hand.
+        const QSignalBlocker quietWidth(width), quietHeight(height), quietWall(wall);
+        if (chosen == 1 && n.size() == 2) {
+            width->setValue(n[0]);
+            wall->setValue(n[1]);
+        } else if (n.size() == 3) {
+            width->setValue(n[0]);
+            height->setValue(n[1]);
+            wall->setValue(n[2]);
+        } else if (n.size() == 2) {
+            width->setValue(n[0]);
+            height->setValue(n[0]);
+            wall->setValue(n[1]);
+        }
+    });
     refresh();
+    // The sizes already set, if they are a standard one.
+    for (int i = 1; i < standard->count(); ++i) {
+        std::vector<double> n;
+        for (const QString& part : standard->itemText(i).split(QLatin1Char('x'))) n.push_back(part.trimmed().toDouble());
+        const bool roundTube = kind->currentIndex() == 1;
+        const double w = n[0], h = roundTube ? height->value() : (n.size() == 3 ? n[1] : n[0]), t = n.back();
+        if (std::fabs(w - width->value()) < 1e-6 && std::fabs(h - height->value()) < 1e-6 && std::fabs(t - wall->value()) < 1e-6) {
+            const QSignalBlocker quiet(standard);
+            standard->setCurrentIndex(i);
+            break;
+        }
+    }
+    // Typing a size by hand makes it custom.
+    for (LengthSpin* each : {width, height, wall}) {
+        connect(each, &LengthSpin::valueChanged, &dialog, [=] {
+            if (standard->currentIndex() <= 0) return;
+            std::vector<double> n;
+            for (const QString& part : standard->currentText().split(QLatin1Char('x'))) n.push_back(part.trimmed().toDouble());
+            const bool roundTube = kind->currentIndex() == 1;
+            const double w = n[0], h = roundTube ? height->value() : (n.size() == 3 ? n[1] : n[0]), t = n.back();
+            if (std::fabs(w - width->value()) > 1e-6 || std::fabs(h - height->value()) > 1e-6 ||
+                std::fabs(t - wall->value()) > 1e-6) {
+                const QSignalBlocker quiet(standard);
+                standard->setCurrentIndex(0);
+            }
+        });
+    }
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);

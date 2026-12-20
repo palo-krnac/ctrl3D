@@ -3415,5 +3415,6 @@
  "Torque on the wheel": "Couple sur la roue",
  "Force round the worm (= along the wheel)": "Effort tangentiel de la vis (= axial de la roue)",
  "Force round the wheel (= along the worm)": "Effort tangentiel de la roue (= axial de la vis)",
- "Radial force": "Effort radial"
+ "Radial force": "Effort radial",
+ "Standard size:": "Dimension normalisée :"
 }
