@@ -596,7 +596,7 @@ TEST_CASE("gear: a helical pair meshes along its whole face width", "[gear]") {
     }
 }
 
-TEST_CASE("gear: straight bevel gears: cones by ISO 23509, teeth to the apex, a pair in mesh that turns", "[gear]") {
+TEST_CASE("gear: bevel gears, straight and spiral: cones by ISO 23509, teeth to the apex, a pair in mesh that turns", "[gear]") {
     // The usual example (KHK, m 3, 20 / 40 teeth at 90°): δ1 26.565°, Re 67.082, dae 65.367 and 122.683.
     Spec pinion = spur(20, 3.0);
     pinion.kind = Kind::Bevel;
@@ -686,6 +686,43 @@ TEST_CASE("gear: straight bevel gears: cones by ISO 23509, teeth to the apex, a 
     };
     for (const double v : {0.0, 7.0}) CHECK(shared(v, 0.0) < 0.05);
     CHECK(shared(0.0, 4.5) > 5.0);
+    // A spiral bevel pair: the same spiral angle, opposite hands, in mesh as it turns.
+    Pair spiralPair = pair;
+    spiralPair.pinion.helixAngle = 35.0;
+    spiralPair.wheel.helixAngle = -35.0;
+    const Rating sr = rate(spiralPair);
+    INFO((sr.problems.empty() ? std::string() : sr.problems.front()));
+    CHECK(sr.problems.empty());
+    CHECK(sr.overlapRatio > 1.0);
+    CHECK(sr.axialForce > r.axialForce);  // the spiral pushes the pinion out of mesh
+    CHECK(designation(spiralPair.pinion) == "Spiral bevel gear m3 z20 β35° R / z40");
+    Pair sameHand = spiralPair;
+    sameHand.wheel.helixAngle = 35.0;
+    CHECK_FALSE(rate(sameHand).problems.empty());
+    {
+        const auto t0 = std::chrono::steady_clock::now();
+        const ctrl3d::geom::Shape s1 = ctrl3d::geom::gearSolid(*kernel, spiralPair.pinion);
+        const ctrl3d::geom::Shape s2 = ctrl3d::geom::gearSolid(*kernel, spiralPair.wheel);
+        CHECK(std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() < 6.0);
+        REQUIRE_FALSE(s1.isNull());
+        REQUIRE_FALSE(s2.isNull());
+        CHECK(kernel->solids(s1) == 1);
+        // As much material as the straight pair, near enough (the teeth are only bent round).
+        CHECK(kernel->volume(s1) == Approx(kernel->volume(one)).epsilon(0.03));
+        const Train st = train(spiralPair);
+        const auto sharedSpiral = [&](double input, double wheelOff) {
+            TrainAssembly a = assemble(st);
+            driveJoint(a.joints, 1, input);
+            applyJoints(a.components, a.joints);
+            const auto turn = Transform::rotation(0, 0, 1, wheelOff * kPi / 180.0);
+            const auto p0 = kernel->transformed(s1, a.components[0].placement);
+            const auto p1 = kernel->transformed(s2, a.components[1].placement * turn);
+            return kernel->volume(p0) - kernel->volume(kernel->cut(p0, p1));
+        };
+        // (Within a cubic millimetre: the sections are the transverse ones, not the cutter's.)
+        for (const double v : {0.0, 7.0}) CHECK(sharedSpiral(v, 0.0) < 1.0);
+        CHECK(sharedSpiral(0.0, 4.5) > 5.0);
+    }
     // A hub on the back face with a keyway through it.
     Spec hubbed = wheel;
     hubbed.bore = 25.0;

@@ -5845,6 +5845,12 @@ TEST_CASE("gear: a pair designed and rated, its shifts fitted to a centre distan
     CHECK(bevelPair["rating"]["ratio"].get<double>() == Catch::Approx(2.0));
     CHECK(bevelPair["gear"]["tip"].get<double>() == Catch::Approx(65.3666).margin(1e-3));
     CHECK(bevelPair["table"][5][1] == "26.5651°");
+    // A spiral one: the mate takes the other hand; the overlap carries the contact.
+    const json spiralPair = call(server, "gear", {{"gear", {{"kind", "bevel"}, {"module", 3}, {"teeth", 20}, {"width", 18},
+                                                             {"helix_angle", 35}}},
+                                                  {"mate", {{"teeth", 40}, {"width", 18}}}, {"torque", 50}, {"speed", 1000}});
+    CHECK(spiralPair["rating"]["problems"].empty());
+    CHECK(spiralPair["rating"]["overlap_ratio"].get<double>() > 1.0);
     // A worm and its wheel: the mate takes the kind, the starts, q; the pair rates efficiency.
     const json wormPair = call(server, "gear", {{"gear", {{"kind", "worm"}, {"module", 2}, {"teeth", 2}, {"width", 60}}},
                                                 {"mate", {{"teeth", 40}, {"width", 14}}}, {"torque", 10}, {"speed", 1450}});

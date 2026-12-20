@@ -5298,8 +5298,9 @@ struct Server::Impl {
                             mate->mateTeeth = g.teeth;
                         }
                         if (g.kind == gr::Kind::Bevel || mate->kind == gr::Kind::Bevel) {
-                            // A bevel pair: each knows the other's teeth, both the shaft angle.
-                            mate->helixAngle = 0.0;
+                            // A bevel pair: each knows the other's teeth, both the shaft angle; a spiral
+                            // one has the same spiral angle of the other hand.
+                            if (!m.contains("helix_angle")) mate->helixAngle = -g.helixAngle;
                             g.mateTeeth = mate->teeth;
                             mate->mateTeeth = g.teeth;
                             if (!m.contains("shaft_angle")) mate->shaftAngle = g.shaftAngle;

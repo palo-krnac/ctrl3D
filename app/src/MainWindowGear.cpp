@@ -394,7 +394,7 @@ struct GearFields {
         g.mateTeeth = mateTeeth->value();
         g.shaftAngle = shaftAngle->value();
         g.diameterQuotient = quotient->value();
-        if (g.kind == gr::Kind::Bevel || g.kind == gr::Kind::Worm || g.kind == gr::Kind::WormWheel) g.helixAngle = 0.0;
+        if (g.kind == gr::Kind::Worm || g.kind == gr::Kind::WormWheel) g.helixAngle = 0.0;
         return g;
     }
     // Which of the body's fields mean something for this kind and shaft.
@@ -407,14 +407,14 @@ struct GearFields {
                                                           rimThickness, webHoles, webHoleDiameter, bore}) {
             w->setEnabled(external);
         }
-        // A bevel gear: a hole and a hub on its back; no web or chamfers; straight teeth.
+        // A bevel gear: a hole and a hub on its back; no web or chamfers; straight or spiral teeth.
         for (QWidget* w : std::initializer_list<QWidget*>{shaft, bore, hub, hubDiameter, hubLength, setScrew, setScrewAngle}) {
             if (bevel) w->setEnabled(true);
         }
         mateTeeth->setEnabled(bevel || wormed || wheel);
         shaftAngle->setEnabled(bevel);
         quotient->setEnabled(wormed || wheel);
-        if (bevel || wormed || wheel) helix->setEnabled(false);
+        if (wormed || wheel) helix->setEnabled(false);
         if (wormed) {
             // A worm: a hole and shaft stubs (the hub's choice and size).
             for (QWidget* w : std::initializer_list<QWidget*>{shaft, bore, hub, hubDiameter, hubLength}) w->setEnabled(true);
@@ -485,7 +485,7 @@ void MainWindow::gearDesigner(const QString& mode) {
         auto* form = new QFormLayout;
         GearFields f;
         f.kind = new QComboBox(box);
-        f.kind->addItems({tr("External"), tr("Internal (ring)"), tr("Rack"), tr("Bevel (straight)"), tr("Worm (ZA)"), tr("Worm wheel")});
+        f.kind->addItems({tr("External"), tr("Internal (ring)"), tr("Rack"), tr("Bevel"), tr("Worm (ZA)"), tr("Worm wheel")});
         f.kind->setCurrentIndex(kind);
         f.kind->setEnabled(kinds);
         form->addRow(tr("Kind:"), f.kind);
@@ -718,9 +718,10 @@ void MainWindow::gearDesigner(const QString& mode) {
             pair.wheel.diameterQuotient = pair.pinion.diameterQuotient;
         }
         if (pair.wheel.kind == gr::Kind::Bevel) {
-            // A bevel pair: the pinion is a bevel gear too, each knows the other's teeth.
+            // A bevel pair: the pinion is a bevel gear too, each knows the other's teeth; a spiral
+            // pair has the same spiral angle of the other hand.
             pair.pinion.kind = gr::Kind::Bevel;
-            pair.pinion.helixAngle = pair.wheel.helixAngle = 0.0;
+            pair.wheel.helixAngle = -pair.pinion.helixAngle;
             pair.pinion.mateTeeth = pair.wheel.teeth;
             pair.wheel.mateTeeth = pair.pinion.teeth;
             pair.pinion.shaftAngle = pair.wheel.shaftAngle;
@@ -843,7 +844,7 @@ void MainWindow::gearDesigner(const QString& mode) {
                 row(tr("Working pressure angle"), fixed(r.workingPressureAngle) + QStringLiteral("°"));
             }
             row(tr("Contact ratio εα"), fixed(r.contactRatio));
-            if (!cones) row(tr("Overlap ratio εβ"), fixed(r.overlapRatio));
+            if (!cones || (!wormed && std::fabs(pair.pinion.helixAngle) > 1e-9)) row(tr("Overlap ratio εβ"), fixed(r.overlapRatio));
             row(tr("Tip clearance"), fixed(r.clearance1) + QStringLiteral(" / ") + fixed(r.clearance2));
             row(tr("Backlash jt / jbn"), fixed(r.backlash) + QStringLiteral(" / ") + fixed(r.normalBacklash));
             if (pair.torque > 0.0 && wormed) {

@@ -3416,5 +3416,6 @@
  "Force round the worm (= along the wheel)": "Fuerza tangencial del sinfín (= axial de la rueda)",
  "Force round the wheel (= along the worm)": "Fuerza tangencial de la rueda (= axial del sinfín)",
  "Radial force": "Fuerza radial",
- "Standard size:": "Tamaño normalizado:"
+ "Standard size:": "Tamaño normalizado:",
+ "Bevel": "Cónico"
 }
