@@ -3429,5 +3429,21 @@
  "Iy %1 cm⁴, Wel,y %2 cm³, Wpl,y %3 cm³, iy %4 cm": "Iy %1 cm⁴, Wel,y %2 cm³, Wpl,y %3 cm³, iy %4 cm",
  "Iz %1 cm⁴, Wel,z %2 cm³, Wpl,z %3 cm³, iz %4 cm": "Iz %1 cm⁴, Wel,z %2 cm³, Wpl,z %3 cm³, iz %4 cm",
  "A %1 cm², G %2 kg/m, AL %3 m²/m": "A %1 cm², G %2 kg/m, AL %3 m²/m",
- "Wide flange beam HEM": "Dwuteownik szerokostopowy HEM"
+ "Wide flange beam HEM": "Dwuteownik szerokostopowy HEM",
+ "Axial force N (+ compression):": "Siła osiowa N (+ ściskanie):",
+ "Bending My / Mz:": "Zginanie My / Mz:",
+ "Buckling length Lcr,y / Lcr,z:": "Długość wyboczeniowa Lcr,y / Lcr,z:",
+ "Check (EN 1993-1-1)": "Sprawdzenie (EN 1993-1-1)",
+ "Class %1, fy %2 N/mm²": "Klasa %1, fy %2 N/mm²",
+ "Flat bar FL": "Płaskownik FL",
+ "I-beam IPN": "Dwuteownik IPN",
+ "It carries it.": "Spełnia.",
+ "It does not carry it.": "Nie spełnia.",
+ "Mc,y,Rd %1 kN·m, Mc,z,Rd %2 kN·m, Vpl,Rd %3 kN": "Mc,y,Rd %1 kN·m, Mc,z,Rd %2 kN·m, Vpl,Rd %3 kN",
+ "Npl,Rd %1 kN; Nb,Rd y %2 kN (χ %3, curve %4), z %5 kN (χ %6, curve %7)": "Npl,Rd %1 kN; Nb,Rd y %2 kN (χ %3, krzywa %4), z %5 kN (χ %6, krzywa %7)",
+ "Rectangular hollow section, hot finished": "Kształtownik zamknięty prostokątny, gorącowalcowany",
+ "Shear Vz:": "Ścinanie Vz:",
+ "Square hollow section, hot finished": "Kształtownik zamknięty kwadratowy, gorącowalcowany",
+ "Steel:": "Stal:",
+ "Use: axial %1, bending y %2, bending z %3, shear %4, together %5": "Wykorzystanie: siła osiowa %1, zginanie y %2, zginanie z %3, ścinanie %4, łącznie %5"
 }

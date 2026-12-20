@@ -3165,6 +3165,41 @@ struct Server::Impl {
                             {"centroid", {v->cy, v->cz}}};
             });
 
+        add("steel_check",
+            "Checks a toolbox profile ('kind' and 'size' as toolbox_list gives them) by EN 1993-1-1 for what "
+            "it is to carry: 'grade' S235, S275, S355 (default), S420, S460; 'N' kN (compression positive), "
+            "'My', 'Mz' kN·m, 'Vz' kN, the buckling lengths 'lcr_y', 'lcr_z' mm (0: none). Answers the class, "
+            "the resistances (γM0 = γM1 = 1.0), the buckling curves, χ and slenderness, the use of each and of "
+            "them together (linear, on the safe side), 'carries' and notes on what is left out.",
+            objectSchema({{"kind", {{"type", "string"}}}, {"size", {{"type", "string"}}}, {"grade", {{"type", "string"}}},
+                          {"N", {{"type", "number"}}}, {"My", {{"type", "number"}}}, {"Mz", {{"type", "number"}}},
+                          {"Vz", {{"type", "number"}}}, {"lcr_y", {{"type", "number"}}}, {"lcr_z", {{"type", "number"}}}},
+                         {"kind", "size"}),
+            [](const json& args) {
+                if (!args["kind"].is_string() || !args["size"].is_string()) throw ParamError("'kind' and 'size' must be strings");
+                const core::ToolboxEntry* entry = core::findToolboxKind(args["kind"].get<std::string>());
+                if (entry == nullptr) throw ParamError("Unknown 'kind'; toolbox_list names them");
+                const std::string grade = args.value("grade", std::string("S355"));
+                if (core::findSteelGrade(grade) == nullptr) throw ParamError("'grade' must be S235, S275, S355, S420 or S460");
+                core::MemberLoads loads;
+                loads.N = args.value("N", 0.0);
+                loads.My = args.value("My", 0.0);
+                loads.Mz = args.value("Mz", 0.0);
+                loads.Vz = args.value("Vz", 0.0);
+                loads.LcrY = args.value("lcr_y", 0.0);
+                loads.LcrZ = args.value("lcr_z", 0.0);
+                const auto c = core::checkMember(entry->kind, args["size"].get<std::string>(), grade, loads);
+                if (!c) throw ToolError("Not a profile of the tables, or not a size of it");
+                const auto curve = [](char k) { return k == '0' ? std::string("a0") : std::string(1, k); };
+                return json{{"class", c->sectionClass}, {"fy", c->fy}, {"Npl_Rd", c->NplRd}, {"Nb_Rd_y", c->NbRdY},
+                            {"Nb_Rd_z", c->NbRdZ}, {"chi_y", c->chiY}, {"chi_z", c->chiZ}, {"lambda_y", c->lambdaY},
+                            {"lambda_z", c->lambdaZ}, {"curve_y", curve(c->curveY)}, {"curve_z", curve(c->curveZ)},
+                            {"Mc_Rd_y", c->McRdY}, {"Mc_Rd_z", c->McRdZ}, {"Vpl_Rd", c->VplRd},
+                            {"use", {{"axial", c->useAxial}, {"bending_y", c->useBendingY}, {"bending_z", c->useBendingZ},
+                                     {"shear", c->useShear}, {"together", c->useTogether}}},
+                            {"worst", c->worst}, {"carries", c->worst <= 1.0}, {"notes", c->notes}};
+            });
+
         add("toolbox_part",
             "Discards the current document and starts a standard part from the toolbox, built "
             "from ordinary features with a visible thread: 'kind' and 'size' as toolbox_list "

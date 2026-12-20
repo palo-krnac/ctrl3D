@@ -3429,5 +3429,21 @@
  "Iy %1 cm⁴, Wel,y %2 cm³, Wpl,y %3 cm³, iy %4 cm": "Iy %1 cm⁴, Wel,y %2 cm³, Wpl,y %3 cm³, iy %4 cm",
  "Iz %1 cm⁴, Wel,z %2 cm³, Wpl,z %3 cm³, iz %4 cm": "Iz %1 cm⁴, Wel,z %2 cm³, Wpl,z %3 cm³, iz %4 cm",
  "A %1 cm², G %2 kg/m, AL %3 m²/m": "A %1 cm², G %2 kg/m, AL %3 m²/m",
- "Wide flange beam HEM": "Viga de ala ancha HEM"
+ "Wide flange beam HEM": "Viga de ala ancha HEM",
+ "Axial force N (+ compression):": "Axil N (+ compresión):",
+ "Bending My / Mz:": "Flexión My / Mz:",
+ "Buckling length Lcr,y / Lcr,z:": "Longitud de pandeo Lcr,y / Lcr,z:",
+ "Check (EN 1993-1-1)": "Comprobación (EN 1993-1-1)",
+ "Class %1, fy %2 N/mm²": "Clase %1, fy %2 N/mm²",
+ "Flat bar FL": "Pletina FL",
+ "I-beam IPN": "Viga IPN",
+ "It carries it.": "Cumple.",
+ "It does not carry it.": "No cumple.",
+ "Mc,y,Rd %1 kN·m, Mc,z,Rd %2 kN·m, Vpl,Rd %3 kN": "Mc,y,Rd %1 kN·m, Mc,z,Rd %2 kN·m, Vpl,Rd %3 kN",
+ "Npl,Rd %1 kN; Nb,Rd y %2 kN (χ %3, curve %4), z %5 kN (χ %6, curve %7)": "Npl,Rd %1 kN; Nb,Rd y %2 kN (χ %3, curva %4), z %5 kN (χ %6, curva %7)",
+ "Rectangular hollow section, hot finished": "Perfil hueco rectangular, conformado en caliente",
+ "Shear Vz:": "Cortante Vz:",
+ "Square hollow section, hot finished": "Perfil hueco cuadrado, conformado en caliente",
+ "Steel:": "Acero:",
+ "Use: axial %1, bending y %2, bending z %3, shear %4, together %5": "Aprovechamiento: axil %1, flexión y %2, flexión z %3, cortante %4, conjunto %5"
 }

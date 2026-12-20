@@ -353,5 +353,58 @@ TEST_CASE("Profiles carry the values of the steel tables", "[toolbox]") {
     // An angle: the centroid off the corner (L 50 x 5: e 14.0 mm), not a screw.
     CHECK(toolboxSection(ToolboxKind::EqualAngle, "50 x 5")->cz == Approx(14.0).epsilon(0.02));
     CHECK_FALSE(toolboxSection(ToolboxKind::HexBolt, "M8"));
+    // IPN 200 (DIN 1025-1, flanges 14 %): A 33.4 cm², Iy 2140 cm⁴, Iz 117 cm⁴.
+    const auto ipn = toolboxSection(ToolboxKind::IBeamN, "200");
+    REQUIRE(ipn);
+    CHECK(ipn->area / 100.0 == Approx(33.4).epsilon(0.01));
+    CHECK(ipn->Iy / 1e4 == Approx(2140.0).epsilon(0.01));
+    CHECK(ipn->Iz / 1e4 == Approx(117.0).epsilon(0.02));
+    // FL 100 x 10: the plain rectangle, strong axis across the width.
+    const auto fl = toolboxSection(ToolboxKind::FlatBar, "100 x 10");
+    REQUIRE(fl);
+    CHECK(fl->area == Approx(1000.0).epsilon(1e-6));
+    CHECK(fl->Iy == Approx(10.0 * 100.0 * 100.0 * 100.0 / 12.0).epsilon(1e-4));
+    CHECK(fl->Iz == Approx(100.0 * 1000.0 / 12.0).epsilon(1e-4));
+    CHECK(fl->Wply == Approx(10.0 * 100.0 * 100.0 / 4.0).epsilon(1e-4));
+    // EN 10210 SHS 100 x 100 x 5 (hot finished, tighter corners): A 18.7 cm², more than the cold one.
+    const auto hot = toolboxSection(ToolboxKind::HotSquareTube, "100 x 100 x 5");
+    REQUIRE(hot);
+    CHECK(hot->area / 100.0 == Approx(18.7).epsilon(0.01));
+    CHECK(hot->Iy > shs->Iy);
+    CHECK(toolboxDesignation(Standard::Iso, ToolboxKind::HotRectTube, "200 x 100 x 8", 0) == "EN 10210 - 200 x 100 x 8");
 }
 
+
+TEST_CASE("A profile is checked by EN 1993-1-1", "[toolbox]") {
+    // IPE 200, S235, 3 m between holds both ways, 150 kN of compression: class 1, curve a (y) and b (z),
+    // λz 1.43, χz 0.371, Nb,z,Rd 248 kN; Mc,y,Rd = Wpl,y fy = 51.8 kN·m; Vpl,Rd = Avz fy / √3 = 190 kN.
+    MemberLoads loads;
+    loads.N = 150.0;
+    loads.LcrY = loads.LcrZ = 3000.0;
+    const auto c = checkMember(ToolboxKind::IBeam, "200", "S235", loads);
+    REQUIRE(c);
+    CHECK(c->sectionClass == 1);
+    CHECK(c->curveY == 'a');
+    CHECK(c->curveZ == 'b');
+    CHECK(c->lambdaZ == Approx(1.43).epsilon(0.005));
+    CHECK(c->chiZ == Approx(0.371).epsilon(0.01));
+    CHECK(c->NbRdZ == Approx(248.0).epsilon(0.01));
+    CHECK(c->McRdY == Approx(51.8).epsilon(0.01));
+    CHECK(c->VplRd == Approx(190.0).epsilon(0.01));
+    CHECK(c->useAxial == Approx(150.0 / c->NbRdZ));
+    CHECK(c->worst < 1.0);
+    // Twice that does not hold; S355 helps less than its strength (buckling).
+    loads.N = 300.0;
+    CHECK(checkMember(ToolboxKind::IBeam, "200", "S235", loads)->worst > 1.0);
+    const auto strong = checkMember(ToolboxKind::IBeam, "200", "S355", loads);
+    CHECK(strong->NbRdZ < 248.0 * 355.0 / 235.0);
+    // Bending alone: the plastic modulus of a class 1 section, the elastic one of a class 3.
+    MemberLoads bending;
+    bending.My = 40.0;
+    bending.Vz = 50.0;
+    CHECK(checkMember(ToolboxKind::IBeam, "200", "S235", bending)->useBendingY == Approx(40.0 / 51.8).epsilon(0.01));
+    // A hot finished hollow section buckles on curve a, a cold formed one on c.
+    CHECK(checkMember(ToolboxKind::HotSquareTube, "100 x 100 x 5", "S355", loads)->curveY == 'a');
+    CHECK(checkMember(ToolboxKind::SquareTube, "100 x 100 x 5", "S355", loads)->curveY == 'c');
+    CHECK_FALSE(checkMember(ToolboxKind::IBeam, "200", "S999", loads));
+}

@@ -3429,5 +3429,21 @@
  "Iy %1 cm⁴, Wel,y %2 cm³, Wpl,y %3 cm³, iy %4 cm": "Iy %1 cm⁴, Wel,y %2 cm³, Wpl,y %3 cm³, iy %4 cm",
  "Iz %1 cm⁴, Wel,z %2 cm³, Wpl,z %3 cm³, iz %4 cm": "Iz %1 cm⁴, Wel,z %2 cm³, Wpl,z %3 cm³, iz %4 cm",
  "A %1 cm², G %2 kg/m, AL %3 m²/m": "A %1 cm², G %2 kg/m, AL %3 m²/m",
- "Wide flange beam HEM": "Trave ad ali larghe HEM"
+ "Wide flange beam HEM": "Trave ad ali larghe HEM",
+ "Axial force N (+ compression):": "Sforzo normale N (+ compressione):",
+ "Bending My / Mz:": "Flessione My / Mz:",
+ "Buckling length Lcr,y / Lcr,z:": "Lunghezza di libera inflessione Lcr,y / Lcr,z:",
+ "Check (EN 1993-1-1)": "Verifica (EN 1993-1-1)",
+ "Class %1, fy %2 N/mm²": "Classe %1, fy %2 N/mm²",
+ "Flat bar FL": "Piatto FL",
+ "I-beam IPN": "Trave IPN",
+ "It carries it.": "Verificato.",
+ "It does not carry it.": "Non verificato.",
+ "Mc,y,Rd %1 kN·m, Mc,z,Rd %2 kN·m, Vpl,Rd %3 kN": "Mc,y,Rd %1 kN·m, Mc,z,Rd %2 kN·m, Vpl,Rd %3 kN",
+ "Npl,Rd %1 kN; Nb,Rd y %2 kN (χ %3, curve %4), z %5 kN (χ %6, curve %7)": "Npl,Rd %1 kN; Nb,Rd y %2 kN (χ %3, curva %4), z %5 kN (χ %6, curva %7)",
+ "Rectangular hollow section, hot finished": "Profilo cavo rettangolare, finito a caldo",
+ "Shear Vz:": "Taglio Vz:",
+ "Square hollow section, hot finished": "Profilo cavo quadrato, finito a caldo",
+ "Steel:": "Acciaio:",
+ "Use: axial %1, bending y %2, bending z %3, shear %4, together %5": "Utilizzo: sforzo normale %1, flessione y %2, flessione z %3, taglio %4, insieme %5"
 }

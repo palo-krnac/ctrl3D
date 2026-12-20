@@ -3429,5 +3429,21 @@
  "Iy %1 cm⁴, Wel,y %2 cm³, Wpl,y %3 cm³, iy %4 cm": "Iy %1 cm⁴, Wel,y %2 cm³, Wpl,y %3 cm³, iy %4 cm",
  "Iz %1 cm⁴, Wel,z %2 cm³, Wpl,z %3 cm³, iz %4 cm": "Iz %1 cm⁴, Wel,z %2 cm³, Wpl,z %3 cm³, iz %4 cm",
  "A %1 cm², G %2 kg/m, AL %3 m²/m": "A %1 cm², G %2 kg/m, AL %3 m²/m",
- "Wide flange beam HEM": "Széles talpú gerenda HEM"
+ "Wide flange beam HEM": "Széles talpú gerenda HEM",
+ "Axial force N (+ compression):": "Normálerő N (+ nyomás):",
+ "Bending My / Mz:": "Hajlítás My / Mz:",
+ "Buckling length Lcr,y / Lcr,z:": "Kihajlási hossz Lcr,y / Lcr,z:",
+ "Check (EN 1993-1-1)": "Ellenőrzés (EN 1993-1-1)",
+ "Class %1, fy %2 N/mm²": "%1. osztály, fy %2 N/mm²",
+ "Flat bar FL": "Laposacél FL",
+ "I-beam IPN": "I-tartó IPN",
+ "It carries it.": "Megfelel.",
+ "It does not carry it.": "Nem felel meg.",
+ "Mc,y,Rd %1 kN·m, Mc,z,Rd %2 kN·m, Vpl,Rd %3 kN": "Mc,y,Rd %1 kN·m, Mc,z,Rd %2 kN·m, Vpl,Rd %3 kN",
+ "Npl,Rd %1 kN; Nb,Rd y %2 kN (χ %3, curve %4), z %5 kN (χ %6, curve %7)": "Npl,Rd %1 kN; Nb,Rd y %2 kN (χ %3, %4 görbe), z %5 kN (χ %6, %7 görbe)",
+ "Rectangular hollow section, hot finished": "Téglalap zártszelvény, melegen hengerelt",
+ "Shear Vz:": "Nyíróerő Vz:",
+ "Square hollow section, hot finished": "Négyzet zártszelvény, melegen hengerelt",
+ "Steel:": "Acél:",
+ "Use: axial %1, bending y %2, bending z %3, shear %4, together %5": "Kihasználtság: normálerő %1, hajlítás y %2, hajlítás z %3, nyírás %4, együtt %5"
 }

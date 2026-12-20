@@ -597,7 +597,7 @@ TEST_CASE("a welded frame through the server: members and the cut list") {
 TEST_CASE("the toolbox through the server: list, part, standard") {
     Server server;
     const json list = call(server, "toolbox_list");
-    REQUIRE(list["kinds"].size() == 39);
+    REQUIRE(list["kinds"].size() == 43);
     CHECK(list["kinds"][0]["kind"] == "hex_bolt");
     const json washer = call(server, "toolbox_part", {{"kind", "washer"}, {"size", "M8"}, {"standard", "din"}});
     CHECK(washer["document"]["name"] == "DIN 125 - M8");
@@ -616,6 +616,12 @@ TEST_CASE("the toolbox through the server: list, part, standard") {
     CHECK(flat["Iy"].get<double>() == Catch::Approx(60.0 * 1000.0 / 12.0).epsilon(1e-4));  // the height (10) up
     CHECK(flat["Wpl_y"].get<double>() == Catch::Approx(60.0 * 100.0 / 4.0).epsilon(1e-4));
     callExpectingToolError(server, "section_properties", {{"kind", "hex_bolt"}, {"size", "M8"}});
+    const json checked = call(server, "steel_check", {{"kind", "i_beam"}, {"size", "200"}, {"grade", "S235"},
+                                                      {"N", 150}, {"lcr_y", 3000}, {"lcr_z", 3000}});
+    CHECK(checked["class"] == 1);
+    CHECK(checked["curve_z"] == "b");
+    CHECK(checked["Nb_Rd_z"].get<double>() == Catch::Approx(248.0).epsilon(0.01));
+    CHECK(checked["carries"].get<bool>());
 }
 
 // --- Sheet metal, the cases a wide sweep of generated parts turned up (tools/checks/sheet_sweep.py) ---

@@ -45,12 +45,16 @@ enum class ToolboxKind {
     WideBeamA,         // HEA
     WideBeamB,         // HEB
     WideBeamM,         // HEM: thick flanges
+    IBeamN,            // IPN: flanges that taper 14 %
     Channel,           // UPE
     ChannelN,          // UPN: flanges that taper
     EqualAngle,        // L
     UnequalAngle,      // L with two different legs
     SquareTube,        // square hollow section
     RectTube,          // rectangular hollow section
+    HotSquareTube,     // square hollow section, hot finished (EN 10210)
+    HotRectTube,       // rectangular hollow section, hot finished
+    FlatBar,           // FL (EN 10058)
     RoundTube,
     StepperMotor,      // NEMA 17, 23, 34
     ServoMotor,        // AC servo motor with a square flange of 40, 60 or 80 mm
@@ -99,6 +103,40 @@ SectionValues sectionValues(const Profile& profile, bool heightAlongX = false);
 // Of a rolled or hollow profile of the toolbox: all of them, the torsion and warping constants
 // and the shear area by the tables' formulas; nothing for another kind.
 std::optional<SectionValues> toolboxSection(ToolboxKind kind, const std::string& size);
+
+// A steel grade of EN 10025 / EN 10210 / EN 10219 for EN 1993-1-1: yield and ultimate strength,
+// N/mm², up to 40 mm thick (fy40) and from 40 to 80 mm (fy80).
+struct SteelGrade {
+    std::string name;
+    double fy40 = 235.0, fy80 = 215.0, fu = 360.0;
+};
+const std::vector<SteelGrade>& steelGrades();
+const SteelGrade* findSteelGrade(const std::string& name);
+
+// What a member carries (EN 1993-1-1): N kN (compression positive, tension negative), My about the
+// strong axis and Mz about the weak one kN·m, Vz kN along the height; the buckling lengths mm
+// (0: no buckling about that axis).
+struct MemberLoads {
+    double N = 0.0, My = 0.0, Mz = 0.0, Vz = 0.0;
+    double LcrY = 0.0, LcrZ = 0.0;
+};
+// The check of a toolbox profile: its class (Table 5.2), the resistances (γM0 = γM1 = 1.0), the
+// flexural buckling reduction by the curves of Table 6.2, the use of each and of them together
+// (N/Nb,Rd + My/Mc,y,Rd + Mz/Mc,z,Rd, on the safe side of 6.3.3), and what it leaves out.
+struct MemberCheck {
+    int sectionClass = 0;              // 1 to 4
+    double fy = 0.0;                   // N/mm²
+    double NplRd = 0.0, NbRdY = 0.0, NbRdZ = 0.0;   // kN
+    double chiY = 1.0, chiZ = 1.0, lambdaY = 0.0, lambdaZ = 0.0;
+    char curveY = 'a', curveZ = 'b';
+    double McRdY = 0.0, McRdZ = 0.0;   // kN·m
+    double VplRd = 0.0;                // kN
+    double useAxial = 0.0, useBendingY = 0.0, useBendingZ = 0.0, useShear = 0.0, useTogether = 0.0;
+    double worst = 0.0;                // the largest use; over 1: it does not carry it
+    std::vector<std::string> notes;
+};
+std::optional<MemberCheck> checkMember(ToolboxKind kind, const std::string& size, const std::string& grade,
+                                       const MemberLoads& loads);
 
 // The lengths a size comes in, mm; empty for parts without a length.
 std::vector<double> toolboxLengths(ToolboxKind kind, const std::string& size);

@@ -3429,5 +3429,21 @@
  "Iy %1 cm⁴, Wel,y %2 cm³, Wpl,y %3 cm³, iy %4 cm": "Iy %1 cm⁴, Wel,y %2 cm³, Wpl,y %3 cm³, iy %4 cm",
  "Iz %1 cm⁴, Wel,z %2 cm³, Wpl,z %3 cm³, iz %4 cm": "Iz %1 cm⁴, Wel,z %2 cm³, Wpl,z %3 cm³, iz %4 cm",
  "A %1 cm², G %2 kg/m, AL %3 m²/m": "A %1 cm², G %2 kg/m, AL %3 m²/m",
- "Wide flange beam HEM": "Širokopřírubový nosník HEM"
+ "Wide flange beam HEM": "Širokopřírubový nosník HEM",
+ "Axial force N (+ compression):": "Osová síla N (+ tlak):",
+ "Bending My / Mz:": "Ohyb My / Mz:",
+ "Buckling length Lcr,y / Lcr,z:": "Vzpěrná délka Lcr,y / Lcr,z:",
+ "Check (EN 1993-1-1)": "Posouzení (EN 1993-1-1)",
+ "Class %1, fy %2 N/mm²": "Třída %1, fy %2 N/mm²",
+ "Flat bar FL": "Pásovina FL",
+ "I-beam IPN": "I-profil IPN",
+ "It carries it.": "Vyhovuje.",
+ "It does not carry it.": "Nevyhovuje.",
+ "Mc,y,Rd %1 kN·m, Mc,z,Rd %2 kN·m, Vpl,Rd %3 kN": "Mc,y,Rd %1 kN·m, Mc,z,Rd %2 kN·m, Vpl,Rd %3 kN",
+ "Npl,Rd %1 kN; Nb,Rd y %2 kN (χ %3, curve %4), z %5 kN (χ %6, curve %7)": "Npl,Rd %1 kN; Nb,Rd y %2 kN (χ %3, křivka %4), z %5 kN (χ %6, křivka %7)",
+ "Rectangular hollow section, hot finished": "Obdélníkový jekl, válcovaný za tepla",
+ "Shear Vz:": "Smyk Vz:",
+ "Square hollow section, hot finished": "Čtvercový jekl, válcovaný za tepla",
+ "Steel:": "Ocel:",
+ "Use: axial %1, bending y %2, bending z %3, shear %4, together %5": "Využití: osová síla %1, ohyb y %2, ohyb z %3, smyk %4, spolu %5"
 }
