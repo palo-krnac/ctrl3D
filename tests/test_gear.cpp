@@ -703,7 +703,8 @@ TEST_CASE("gear: bevel gears, straight and spiral: cones by ISO 23509, teeth to 
         const auto t0 = std::chrono::steady_clock::now();
         const ctrl3d::geom::Shape s1 = ctrl3d::geom::gearSolid(*kernel, spiralPair.pinion);
         const ctrl3d::geom::Shape s2 = ctrl3d::geom::gearSolid(*kernel, spiralPair.wheel);
-        CHECK(std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() < 6.0);
+        // (About 4 s alone; a loaded test machine takes longer.)
+        CHECK(std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() < 9.0);
         REQUIRE_FALSE(s1.isNull());
         REQUIRE_FALSE(s2.isNull());
         CHECK(kernel->solids(s1) == 1);

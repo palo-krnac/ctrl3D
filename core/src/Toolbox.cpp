@@ -4,6 +4,8 @@
 #include <cmath>
 #include <cstdio>
 #include <map>
+#include <tuple>
+#include <utility>
 
 namespace ctrl3d::core {
 namespace {
@@ -217,6 +219,15 @@ const std::vector<Section>& sections(ToolboxKind kind) {
         {"340", 340, 300, 12, 21.5, 27}, {"360", 360, 300, 12.5, 22.5, 27}, {"400", 400, 300, 13.5, 24, 27},
         {"450", 450, 300, 14, 26, 27},   {"500", 500, 300, 14.5, 28, 27}, {"550", 550, 300, 15, 29, 27},
         {"600", 600, 300, 15.5, 30, 27}};
+    // Taper flange I-beams: the flange is 'tf' thick a quarter of the width in from its edge and
+    // slopes 14 %; 'toe' rounds its edge.
+    static const std::vector<Section> ipn = {
+        {"80", 80, 42, 3.9, 5.9, 3.9, 2.3},       {"100", 100, 50, 4.5, 6.8, 4.5, 2.7},    {"120", 120, 58, 5.1, 7.7, 5.1, 3.1},
+        {"140", 140, 66, 5.7, 8.6, 5.7, 3.4},     {"160", 160, 74, 6.3, 9.5, 6.3, 3.8},    {"180", 180, 82, 6.9, 10.4, 6.9, 4.1},
+        {"200", 200, 90, 7.5, 11.3, 7.5, 4.5},    {"220", 220, 98, 8.1, 12.2, 8.1, 4.9},   {"240", 240, 106, 8.7, 13.1, 8.7, 5.2},
+        {"260", 260, 113, 9.4, 14.1, 9.4, 5.6},   {"280", 280, 119, 10.1, 15.2, 10.1, 6.1}, {"300", 300, 125, 10.8, 16.2, 10.8, 6.5},
+        {"320", 320, 131, 11.5, 17.3, 11.5, 6.9}, {"340", 340, 137, 12.2, 18.3, 12.2, 7.3}, {"360", 360, 143, 13, 19.5, 13, 7.8},
+        {"380", 380, 149, 13.7, 20.5, 13.7, 8.2}, {"400", 400, 155, 14.4, 21.6, 14.4, 8.6}};
     static const std::vector<Section> hem = {
         {"100", 120, 106, 12, 20, 12},   {"120", 140, 126, 12.5, 21, 12}, {"140", 160, 146, 13, 22, 12},
         {"160", 180, 166, 14, 23, 15},   {"180", 200, 186, 14.5, 24, 15}, {"200", 220, 206, 15, 25, 18},
@@ -252,6 +263,7 @@ const std::vector<Section>& sections(ToolboxKind kind) {
         case ToolboxKind::WideBeamA: return hea;
         case ToolboxKind::WideBeamB: return heb;
         case ToolboxKind::WideBeamM: return hem;
+        case ToolboxKind::IBeamN:    return ipn;
         case ToolboxKind::Channel:   return upe;
         case ToolboxKind::ChannelN:  return upn;
         case ToolboxKind::UnequalAngle: return unequal;
@@ -293,9 +305,52 @@ const std::vector<Hollow>& hollows(ToolboxKind kind) {
         {101.6, 0, 4}, {101.6, 0, 5}, {114.3, 0, 4.5}, {114.3, 0, 5}, {114.3, 0, 6.3}, {139.7, 0, 5},
         {139.7, 0, 6.3}, {168.3, 0, 5}, {168.3, 0, 6.3}, {168.3, 0, 8}, {193.7, 0, 6.3}, {219.1, 0, 6.3},
         {219.1, 0, 8}, {273, 0, 8}, {323.9, 0, 8}};
-    return kind == ToolboxKind::SquareTube ? square : kind == ToolboxKind::RectTube ? rect : round;
+    // EN 10210-2 (hot finished): the stockists' range, walls of the hot series.
+    static const std::vector<Hollow> hotSquare = [] {
+        std::vector<Hollow> rows;
+        const std::vector<std::pair<double, std::vector<double>>> sizes = {
+            {40, {3, 4, 5}}, {50, {3, 4, 5, 6.3}}, {60, {4, 5, 6.3, 8}}, {70, {4, 5, 6.3, 8}}, {80, {4, 5, 6.3, 8}},
+            {90, {5, 6.3, 8}}, {100, {5, 6.3, 8, 10}}, {120, {5, 6.3, 8, 10, 12.5}}, {140, {6.3, 8, 10, 12.5}},
+            {150, {6.3, 8, 10, 12.5, 16}}, {160, {6.3, 8, 10, 12.5, 16}}, {180, {8, 10, 12.5, 16}},
+            {200, {8, 10, 12.5, 16}}, {250, {10, 12.5, 16}}, {300, {10, 12.5, 16}}};
+        for (const auto& [side, walls] : sizes) {
+            for (const double t : walls) rows.push_back({side, side, t});
+        }
+        return rows;
+    }();
+    static const std::vector<Hollow> hotRect = [] {
+        std::vector<Hollow> rows;
+        const std::vector<std::tuple<double, double, std::vector<double>>> sizes = {
+            {50, 30, {3, 4}}, {60, 40, {4, 5}}, {80, 40, {4, 5}}, {100, 50, {4, 5, 6.3}}, {100, 60, {5, 6.3}},
+            {120, 60, {5, 6.3}}, {120, 80, {5, 6.3, 8}}, {150, 100, {5, 6.3, 8, 10}}, {160, 80, {5, 6.3, 8}},
+            {200, 100, {6.3, 8, 10, 12.5}}, {200, 120, {6.3, 8, 10}}, {250, 150, {8, 10, 12.5, 16}},
+            {300, 200, {8, 10, 12.5, 16}}};
+        for (const auto& [h, b, walls] : sizes) {
+            for (const double t : walls) rows.push_back({h, b, t});
+        }
+        return rows;
+    }();
+    // EN 10058 flat bars: width x thickness.
+    static const std::vector<Hollow> flat = [] {
+        std::vector<Hollow> rows;
+        for (const double w : {20, 25, 30, 35, 40, 45, 50, 60, 70, 80, 90, 100, 120, 140, 150, 160, 180, 200}) {
+            for (const double t : {3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30}) {
+                if (t <= w / 2.0) rows.push_back({w, t, 0.0});
+            }
+        }
+        return rows;
+    }();
+    switch (kind) {
+        case ToolboxKind::SquareTube:    return square;
+        case ToolboxKind::RectTube:      return rect;
+        case ToolboxKind::HotSquareTube: return hotSquare;
+        case ToolboxKind::HotRectTube:   return hotRect;
+        case ToolboxKind::FlatBar:       return flat;
+        default:                         return round;
+    }
 }
 std::string hollowName(ToolboxKind kind, const Hollow& each) {
+    if (kind == ToolboxKind::FlatBar) return number(each.h) + " x " + number(each.b);
     return kind == ToolboxKind::RoundTube ? number(each.h) + " x " + number(each.t)
                                           : number(each.h) + " x " + number(each.b) + " x " + number(each.t);
 }
@@ -750,12 +805,16 @@ const std::vector<ToolboxEntry>& toolboxKinds() {
         {ToolboxKind::WideBeamA, "wide_beam_a", "Wide flange beam HEA", false, G::Profiles, true},
         {ToolboxKind::WideBeamB, "wide_beam_b", "Wide flange beam HEB", false, G::Profiles, true},
         {ToolboxKind::WideBeamM, "wide_beam_m", "Wide flange beam HEM", false, G::Profiles, true},
+        {ToolboxKind::IBeamN, "i_beam_n", "I-beam IPN", false, G::Profiles, true},
         {ToolboxKind::Channel, "channel", "Channel UPE", false, G::Profiles, true},
         {ToolboxKind::ChannelN, "channel_n", "Channel UPN", false, G::Profiles, true},
         {ToolboxKind::EqualAngle, "equal_angle", "Equal angle L", false, G::Profiles, true},
         {ToolboxKind::UnequalAngle, "unequal_angle", "Unequal angle L", false, G::Profiles, true},
         {ToolboxKind::SquareTube, "square_tube", "Square hollow section", false, G::Profiles, true},
         {ToolboxKind::RectTube, "rect_tube", "Rectangular hollow section", false, G::Profiles, true},
+        {ToolboxKind::HotSquareTube, "square_tube_hot", "Square hollow section, hot finished", false, G::Profiles, true},
+        {ToolboxKind::HotRectTube, "rect_tube_hot", "Rectangular hollow section, hot finished", false, G::Profiles, true},
+        {ToolboxKind::FlatBar, "flat_bar", "Flat bar FL", false, G::Profiles, true},
         {ToolboxKind::RoundTube, "round_tube", "Round tube", false, G::Profiles, true},
         {ToolboxKind::StepperMotor, "stepper_motor", "Stepper motor NEMA", true, G::Motors, false},
         {ToolboxKind::ServoMotor, "servo_motor", "Servo motor", false, G::Motors, false},
@@ -882,6 +941,7 @@ std::vector<std::string> toolboxSizes(ToolboxKind kind) {
         case ToolboxKind::WideBeamA:
         case ToolboxKind::WideBeamB:
         case ToolboxKind::WideBeamM:
+        case ToolboxKind::IBeamN:
         case ToolboxKind::Channel:
         case ToolboxKind::ChannelN:
         case ToolboxKind::EqualAngle:
@@ -892,6 +952,9 @@ std::vector<std::string> toolboxSizes(ToolboxKind kind) {
             break;
         case ToolboxKind::SquareTube:
         case ToolboxKind::RectTube:
+        case ToolboxKind::HotSquareTube:
+        case ToolboxKind::HotRectTube:
+        case ToolboxKind::FlatBar:
         case ToolboxKind::RoundTube:
             for (const Hollow& each : hollows(kind)) {
                 sizes.push_back(hollowName(kind, each));
@@ -1042,6 +1105,10 @@ std::string toolboxDesignation(Standard standard, ToolboxKind kind, const std::s
         case ToolboxKind::WideBeamA:          return "HEA " + size;
         case ToolboxKind::WideBeamB:          return "HEB " + size;
         case ToolboxKind::WideBeamM:          return "HEM " + size;
+        case ToolboxKind::IBeamN:             return "IPN " + size;
+        case ToolboxKind::HotSquareTube:
+        case ToolboxKind::HotRectTube:        return "EN 10210 - " + size;
+        case ToolboxKind::FlatBar:            return "FL " + size;
         case ToolboxKind::Channel:            return "UPE " + size;
         case ToolboxKind::ChannelN:           return "UPN " + size;
         case ToolboxKind::EqualAngle:
@@ -1432,15 +1499,42 @@ std::optional<Document> toolboxPart(Standard standard, ToolboxKind kind, const s
             addSketch(part, std::move(outline));
             break;
         }
+        case ToolboxKind::FlatBar: {
+            const auto& table = hollows(kind);
+            const auto row = std::find_if(table.begin(), table.end(),
+                                          [&](const Hollow& each) { return size == hollowName(kind, each); });
+            const double w = row->h / 2.0, t = row->b / 2.0;
+            Sketch outline = on(SketchPlane::Front);
+            rounded(outline, {{-w, -t}, {w, -t}, {w, t}, {-w, t}}, {0, 0, 0, 0});
+            addSketch(part, std::move(outline));
+            break;
+        }
+        case ToolboxKind::IBeamN: {
+            const auto& table = sections(kind);
+            const auto row = std::find_if(table.begin(), table.end(), [&](const Section& each) { return size == each.name; });
+            const double h = row->h / 2.0, b = row->b / 2.0, w = row->tw / 2.0;
+            // The flange has its table thickness a quarter of the width in from its edge and slopes 14 %.
+            const double atToe = row->tf - 0.14 * (row->b / 4.0), atWeb = row->tf + 0.14 * (row->b / 4.0 - w);
+            Sketch outline = on(SketchPlane::Front);
+            rounded(outline,
+                    {{-b, -h}, {b, -h}, {b, -h + atToe}, {w, -h + atWeb}, {w, h - atWeb}, {b, h - atToe},
+                     {b, h},   {-b, h}, {-b, h - atToe}, {-w, h - atWeb}, {-w, -h + atWeb}, {-b, -h + atToe}},
+                    {0, 0, row->toe, row->r, row->r, row->toe, 0, 0, row->toe, row->r, row->r, row->toe});
+            addSketch(part, std::move(outline));
+            break;
+        }
         case ToolboxKind::SquareTube:
-        case ToolboxKind::RectTube: {
+        case ToolboxKind::RectTube:
+        case ToolboxKind::HotSquareTube:
+        case ToolboxKind::HotRectTube: {
             const auto& table = hollows(kind);
             const auto row = std::find_if(table.begin(), table.end(),
                                           [&](const Hollow& each) { return size == hollowName(kind, each); });
             // Cold formed (EN 10219-2): the outside corner radius twice the wall, up to 10 mm walls;
-            // 2.4 times above.
-            const double h = row->h / 2.0, b = row->b / 2.0, t = row->t, outer = (t > 10.0 ? 2.4 : 2.0) * t,
-                         inner = outer - t;
+            // 2.4 times above. Hot finished (EN 10210-2): 1.5 times outside, the wall inside.
+            const bool hot = kind == ToolboxKind::HotSquareTube || kind == ToolboxKind::HotRectTube;
+            const double h = row->h / 2.0, b = row->b / 2.0, t = row->t;
+            const double outer = hot ? 1.5 * t : (t > 10.0 ? 2.4 : 2.0) * t, inner = hot ? t : outer - t;
             Sketch outline = on(SketchPlane::Front);
             rounded(outline, {{-h, -b}, {h, -b}, {h, b}, {-h, b}}, {outer, outer, outer, outer});
             rounded(outline, {{-h + t, -b + t}, {h - t, -b + t}, {h - t, b - t}, {-h + t, b - t}},
@@ -1673,9 +1767,12 @@ SectionValues sectionValues(const Profile& profile, bool heightAlongX) {
 }
 
 std::optional<SectionValues> toolboxSection(ToolboxKind kind, const std::string& size) {
-    const bool hollow = kind == ToolboxKind::SquareTube || kind == ToolboxKind::RectTube || kind == ToolboxKind::RoundTube;
+    const bool boxed = kind == ToolboxKind::SquareTube || kind == ToolboxKind::RectTube ||
+                       kind == ToolboxKind::HotSquareTube || kind == ToolboxKind::HotRectTube;
+    const bool hollow = boxed || kind == ToolboxKind::RoundTube || kind == ToolboxKind::FlatBar;
     const bool rolled = kind == ToolboxKind::IBeam || kind == ToolboxKind::WideBeamA || kind == ToolboxKind::WideBeamB ||
-                        kind == ToolboxKind::WideBeamM || kind == ToolboxKind::Channel || kind == ToolboxKind::ChannelN ||
+                        kind == ToolboxKind::WideBeamM || kind == ToolboxKind::IBeamN || kind == ToolboxKind::Channel ||
+                        kind == ToolboxKind::ChannelN ||
                         kind == ToolboxKind::EqualAngle || kind == ToolboxKind::UnequalAngle;
     if (!hollow && !rolled) return std::nullopt;
     const auto part = toolboxPart(Standard::Iso, kind, size, 0.0);
@@ -1683,7 +1780,7 @@ std::optional<SectionValues> toolboxSection(ToolboxKind kind, const std::string&
     const std::vector<Profile> profiles = findProfiles(*part->features().back().sketch);
     if (profiles.empty()) return std::nullopt;
     // The hollow sections lie with their height along X.
-    SectionValues v = sectionValues(profiles.front(), kind == ToolboxKind::RectTube || kind == ToolboxKind::SquareTube);
+    SectionValues v = sectionValues(profiles.front(), boxed || kind == ToolboxKind::FlatBar);  // the height along X
     if (rolled) {
         const auto& table = sections(kind);
         const auto row = std::find_if(table.begin(), table.end(), [&](const Section& each) { return size == each.name; });
@@ -1715,13 +1812,21 @@ std::optional<SectionValues> toolboxSection(ToolboxKind kind, const std::string&
     const auto row = std::find_if(table.begin(), table.end(), [&](const Hollow& each) { return size == hollowName(kind, each); });
     if (row == table.end()) return std::nullopt;
     const double t = row->t;
+    if (kind == ToolboxKind::FlatBar) {
+        // A thin rectangle lying flat (the width along X): St. Venant with the end correction.
+        const double w = row->h, th = row->b;
+        v.It = w * th * th * th / 3.0 * (1.0 - 0.63 * th / w);
+        v.Avz = v.area;
+        return v;
+    }
     if (kind == ToolboxKind::RoundTube) {
         v.It = 2.0 * v.Iy;
         v.Wt = 2.0 * v.Wely;
         v.Avz = 2.0 * v.area / kPi;
     } else {
         // EN 10219-2 Annex B: the middle line round the corners of radius Rc.
-        const double hh = row->h, bb = row->b, rc = (t > 10.0 ? 2.4 : 2.0) * t - t / 2.0;
+        const bool hot = kind == ToolboxKind::HotSquareTube || kind == ToolboxKind::HotRectTube;
+        const double hh = row->h, bb = row->b, rc = hot ? 1.25 * t : (t > 10.0 ? 2.4 : 2.0) * t - t / 2.0;
         const double around = 2.0 * ((bb - t) + (hh - t)) - 2.0 * rc * (4.0 - kPi);
         const double inside = (bb - t) * (hh - t) - rc * rc * (4.0 - kPi);
         const double k = 2.0 * inside * t / around;
@@ -1731,6 +1836,140 @@ std::optional<SectionValues> toolboxSection(ToolboxKind kind, const std::string&
     }
     v.Iw = 0.0;
     return v;
+}
+
+const std::vector<SteelGrade>& steelGrades() {
+    // EN 1993-1-1 Table 3.1 (EN 10025-2; hollow sections EN 10210 / EN 10219 the same).
+    static const std::vector<SteelGrade> grades = {
+        {"S235", 235.0, 215.0, 360.0}, {"S275", 275.0, 255.0, 430.0}, {"S355", 355.0, 335.0, 490.0},
+        {"S420", 420.0, 390.0, 520.0}, {"S460", 460.0, 430.0, 540.0}};
+    return grades;
+}
+
+const SteelGrade* findSteelGrade(const std::string& name) {
+    for (const SteelGrade& g : steelGrades()) {
+        if (g.name == name) return &g;
+    }
+    return nullptr;
+}
+
+std::optional<MemberCheck> checkMember(ToolboxKind kind, const std::string& size, const std::string& gradeName,
+                                       const MemberLoads& loads) {
+    const auto v = toolboxSection(kind, size);
+    const SteelGrade* grade = findSteelGrade(gradeName);
+    if (!v || grade == nullptr) return std::nullopt;
+    MemberCheck c;
+    const bool iShape = kind == ToolboxKind::IBeam || kind == ToolboxKind::WideBeamA || kind == ToolboxKind::WideBeamB ||
+                        kind == ToolboxKind::WideBeamM || kind == ToolboxKind::IBeamN;
+    const bool channel = kind == ToolboxKind::Channel || kind == ToolboxKind::ChannelN;
+    const bool angle = kind == ToolboxKind::EqualAngle || kind == ToolboxKind::UnequalAngle;
+    const bool hotBox = kind == ToolboxKind::HotSquareTube || kind == ToolboxKind::HotRectTube;
+    const bool coldBox = kind == ToolboxKind::SquareTube || kind == ToolboxKind::RectTube;
+    const bool tube = kind == ToolboxKind::RoundTube;
+    // The thickest part decides the yield strength.
+    double thick = 0.0, h = 0.0, b = 0.0, tw = 0.0, tf = 0.0, r = 0.0;
+    if (iShape || channel || angle) {
+        const auto& table = sections(kind);
+        const auto row = std::find_if(table.begin(), table.end(), [&](const Section& each) { return size == each.name; });
+        h = row->h, b = row->b, tw = row->tw, tf = row->tf, r = row->r;
+        thick = std::max(tw, tf);
+    } else {
+        const auto& table = hollows(kind);
+        const auto row = std::find_if(table.begin(), table.end(), [&](const Hollow& each) { return size == hollowName(kind, each); });
+        h = row->h;
+        b = kind == ToolboxKind::FlatBar ? row->b : (tube ? row->h : row->b);
+        thick = kind == ToolboxKind::FlatBar ? row->b : row->t;
+        tw = tf = thick;
+    }
+    c.fy = thick <= 40.0 ? grade->fy40 : grade->fy80;
+    if (thick > 80.0) c.notes.push_back("over 80 mm thick: the yield strength is taken as for 80 mm");
+    const double fy = c.fy, eps = std::sqrt(235.0 / fy);
+    const bool compressed = loads.N > 0.0;
+    // Table 5.2: the slenderest part's class.
+    const auto classOf = [](double ratio, double l1, double l2, double l3) { return ratio <= l1 ? 1 : ratio <= l2 ? 2 : ratio <= l3 ? 3 : 4; };
+    if (iShape || channel) {
+        const double outstand = iShape ? (b - tw - 2.0 * r) / 2.0 : b - tw - r;
+        const int flange = classOf(outstand / tf, 9.0 * eps, 10.0 * eps, 14.0 * eps);
+        const double web = (h - 2.0 * tf - 2.0 * r) / tw;
+        const int webClass = compressed ? classOf(web, 33.0 * eps, 38.0 * eps, 42.0 * eps) : classOf(web, 72.0 * eps, 83.0 * eps, 124.0 * eps);
+        c.sectionClass = std::max(flange, webClass);
+    } else if (coldBox || hotBox) {
+        const double flat = (std::min(h, b) - 3.0 * thick) / thick, deep = (std::max(h, b) - 3.0 * thick) / thick;
+        const int flange = classOf(flat, 33.0 * eps, 38.0 * eps, 42.0 * eps);
+        const int webClass = compressed ? classOf(deep, 33.0 * eps, 38.0 * eps, 42.0 * eps) : classOf(deep, 72.0 * eps, 83.0 * eps, 124.0 * eps);
+        c.sectionClass = std::max(flange, webClass);
+    } else if (tube) {
+        c.sectionClass = classOf(h / thick, 50.0 * eps * eps, 70.0 * eps * eps, 90.0 * eps * eps);
+    } else if (angle) {
+        c.sectionClass = h / tw <= 15.0 * eps && (h + b) / (2.0 * tw) <= 11.5 * eps ? 3 : 4;
+    } else {
+        c.sectionClass = 1;  // a solid flat bar
+    }
+    if (c.sectionClass == 4) {
+        c.notes.push_back("class 4: the effective section (EN 1993-1-5) is not worked out; the full section is used, which overrates it");
+    }
+    // Resistances (γM0 = γM1 = 1.0, as the National Annexes mostly set).
+    c.NplRd = v->area * fy / 1000.0;
+    const bool plastic = c.sectionClass <= 2;
+    c.McRdY = (plastic ? v->Wply : v->Wely) * fy / 1e6;
+    c.McRdZ = (plastic ? v->Wplz : v->Welz) * fy / 1e6;
+    c.VplRd = v->Avz * fy / std::sqrt(3.0) / 1000.0;
+    // Table 6.2: the buckling curves.
+    const bool s460 = grade->fy40 >= 460.0;
+    if (iShape) {
+        if (h / b > 1.2) {
+            c.curveY = tf <= 40.0 ? (s460 ? '0' : 'a') : (s460 ? 'a' : 'b');
+            c.curveZ = tf <= 40.0 ? (s460 ? '0' : 'b') : (s460 ? 'a' : 'c');
+        } else {
+            c.curveY = tf <= 100.0 ? (s460 ? 'a' : 'b') : 'd';
+            c.curveZ = tf <= 100.0 ? (s460 ? 'a' : 'c') : 'd';
+        }
+    } else if (hotBox || tube) {
+        c.curveY = c.curveZ = s460 ? '0' : 'a';  // a round tube: hot finished or cold formed, curve c then
+        if (tube) {
+            c.curveY = c.curveZ = 'c';
+            c.notes.push_back("a round tube is taken as cold formed (curve c); hot finished ones may use curve a");
+        }
+    } else {
+        c.curveY = c.curveZ = 'c';  // cold formed hollow, channels, angles, solid
+    }
+    const auto alphaOf = [](char curve) {
+        switch (curve) {
+            case '0': return 0.13;
+            case 'a': return 0.21;
+            case 'b': return 0.34;
+            case 'c': return 0.49;
+            default:  return 0.76;
+        }
+    };
+    const double lambda1 = kPi * std::sqrt(210000.0 / fy);
+    const auto chiOf = [&](double length, double radius, char curve, double& lambda) {
+        if (length <= 0.0) {
+            lambda = 0.0;
+            return 1.0;
+        }
+        lambda = length / radius / lambda1;
+        if (lambda <= 0.2) return 1.0;
+        const double phi = 0.5 * (1.0 + alphaOf(curve) * (lambda - 0.2) + lambda * lambda);
+        return std::min(1.0, 1.0 / (phi + std::sqrt(phi * phi - lambda * lambda)));
+    };
+    c.chiY = chiOf(loads.LcrY, v->iy, c.curveY, c.lambdaY);
+    c.chiZ = chiOf(loads.LcrZ, v->iz, c.curveZ, c.lambdaZ);
+    if (angle) c.notes.push_back("an angle buckles about its weakest (v-v) axis too: the axes along its legs are checked here");
+    c.NbRdY = c.chiY * c.NplRd;
+    c.NbRdZ = c.chiZ * c.NplRd;
+    const double Nb = compressed ? std::min(c.NbRdY, c.NbRdZ) : c.NplRd;
+    c.useAxial = std::fabs(loads.N) / Nb;
+    c.useBendingY = std::fabs(loads.My) / c.McRdY;
+    c.useBendingZ = c.McRdZ > 0.0 ? std::fabs(loads.Mz) / c.McRdZ : 0.0;
+    c.useShear = std::fabs(loads.Vz) / c.VplRd;
+    c.useTogether = c.useAxial + c.useBendingY + c.useBendingZ;
+    if (c.useShear > 0.5) c.notes.push_back("the shear is over half the shear resistance: the bending resistance is to be reduced (6.2.8)");
+    if (std::fabs(loads.My) > 0.0 && (iShape || channel)) {
+        c.notes.push_back("lateral torsional buckling (6.3.2) is not checked: the compressed flange is taken as held sideways");
+    }
+    c.worst = std::max({c.useAxial, c.useBendingY, c.useBendingZ, c.useShear, c.useTogether});
+    return c;
 }
 
 }  // namespace ctrl3d::core

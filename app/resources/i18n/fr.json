@@ -3429,5 +3429,21 @@
  "Iy %1 cm⁴, Wel,y %2 cm³, Wpl,y %3 cm³, iy %4 cm": "Iy %1 cm⁴, Wel,y %2 cm³, Wpl,y %3 cm³, iy %4 cm",
  "Iz %1 cm⁴, Wel,z %2 cm³, Wpl,z %3 cm³, iz %4 cm": "Iz %1 cm⁴, Wel,z %2 cm³, Wpl,z %3 cm³, iz %4 cm",
  "A %1 cm², G %2 kg/m, AL %3 m²/m": "A %1 cm², G %2 kg/m, AL %3 m²/m",
- "Wide flange beam HEM": "Poutrelle à larges ailes HEM"
+ "Wide flange beam HEM": "Poutrelle à larges ailes HEM",
+ "Axial force N (+ compression):": "Effort normal N (+ compression) :",
+ "Bending My / Mz:": "Flexion My / Mz :",
+ "Buckling length Lcr,y / Lcr,z:": "Longueur de flambement Lcr,y / Lcr,z :",
+ "Check (EN 1993-1-1)": "Vérification (EN 1993-1-1)",
+ "Class %1, fy %2 N/mm²": "Classe %1, fy %2 N/mm²",
+ "Flat bar FL": "Fer plat FL",
+ "I-beam IPN": "Poutrelle IPN",
+ "It carries it.": "Vérifié.",
+ "It does not carry it.": "Non vérifié.",
+ "Mc,y,Rd %1 kN·m, Mc,z,Rd %2 kN·m, Vpl,Rd %3 kN": "Mc,y,Rd %1 kN·m, Mc,z,Rd %2 kN·m, Vpl,Rd %3 kN",
+ "Npl,Rd %1 kN; Nb,Rd y %2 kN (χ %3, curve %4), z %5 kN (χ %6, curve %7)": "Npl,Rd %1 kN ; Nb,Rd y %2 kN (χ %3, courbe %4), z %5 kN (χ %6, courbe %7)",
+ "Rectangular hollow section, hot finished": "Profil creux rectangulaire, finition à chaud",
+ "Shear Vz:": "Effort tranchant Vz :",
+ "Square hollow section, hot finished": "Profil creux carré, finition à chaud",
+ "Steel:": "Acier :",
+ "Use: axial %1, bending y %2, bending z %3, shear %4, together %5": "Taux : effort normal %1, flexion y %2, flexion z %3, tranchant %4, ensemble %5"
 }

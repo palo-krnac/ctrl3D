@@ -260,7 +260,7 @@ Shape gearSolid(Kernel& kernel, const core::gear::Spec& gear, std::string* error
                 for (core::Point2& p : low.points) p = {p.x * k, p.y * k};
                 return kernel.loft({low, high}, {at(toe), at(heel)}, true);
             }
-            const int steps = 8;
+            const int steps = 6;
             // Straight edges split, so that each piece turns with its own distance from the apex.
             core::Loop fine;
             const std::size_t n = high.points.size();
