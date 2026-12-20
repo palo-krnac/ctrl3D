@@ -88,6 +88,8 @@
 #include <BRepClass_FaceClassifier.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
+#include <Geom2d_Curve.hxx>
+#include <gp_Pnt2d.hxx>
 #include <Bnd_Box.hxx>
 #include <IFSelect_ReturnStatus.hxx>
 #include <NCollection_DataMap.hxx>
@@ -1195,6 +1197,8 @@ public:
                     merged = unify.Shape();
                 }
             } catch (const Standard_Failure&) {
+                // (A turned ring's lofts defeat the merging: its ends stay in pieces, their seams
+                // not drawn.)
             }
             BRepCheck_Analyzer check(merged);
             if (!check.IsValid()) {
@@ -1256,10 +1260,14 @@ public:
                 made = fuser.Shape();
                 if (glue && !made.IsNull()) {
                     // Pieces laid side by side leave their seams on the faces they share: merge them.
-                    ShapeUpgrade_UnifySameDomain unify(made, Standard_True, Standard_True, Standard_False);
-                    unify.Build();
-                    if (!unify.Shape().IsNull()) {
-                        made = unify.Shape();
+                    try {
+                        ShapeUpgrade_UnifySameDomain unify(made, Standard_True, Standard_True, Standard_False);
+                        unify.Build();
+                        if (!unify.Shape().IsNull()) {
+                            made = unify.Shape();
+                        }
+                    } catch (const Standard_Failure&) {
+                        // (Lofted pieces the merging cannot take: the fused shape as it is.)
                     }
                 }
             }
@@ -4286,9 +4294,60 @@ public:
             TopTools_IndexedMapOfShape edges;
             TopExp::MapShapes(occ, TopAbs_EDGE, edges);
             mesh.edges.resize(static_cast<std::size_t>(edges.Extent()));
+            TopTools_IndexedDataMapOfShapeListOfShape owners;
+            TopExp::MapShapesAndAncestors(occ, TopAbs_EDGE, TopAbs_FACE, owners);
+            // A seam between two pieces of one surface (copies laid round that the kernel could not
+            // merge: a plane, a cone, a cylinder) is no edge of the part: not drawn.
+            const auto seam = [&](const TopoDS_Edge& edge) {
+                const int at = owners.FindIndex(edge);
+                if (at == 0) return false;
+                const TopTools_ListOfShape& faces = owners.FindFromIndex(at);
+                if (faces.Extent() != 2 || faces.First().IsSame(faces.Last())) return false;  // not a closed face's own seam
+                const BRepAdaptor_Surface a(TopoDS::Face(faces.First())), b(TopoDS::Face(faces.Last()));
+                if (a.GetType() != b.GetType()) return false;
+                constexpr double close = 1e-6, square = 1e-9;
+                switch (a.GetType()) {
+                    case GeomAbs_Plane: {
+                        const gp_Pln p = a.Plane(), q = b.Plane();
+                        return p.Axis().IsParallel(q.Axis(), square) && p.Distance(q.Location()) < close;
+                    }
+                    case GeomAbs_Cylinder: {
+                        const gp_Cylinder p = a.Cylinder(), q = b.Cylinder();
+                        return p.Axis().IsCoaxial(q.Axis(), square, close) && std::fabs(p.Radius() - q.Radius()) < close;
+                    }
+                    case GeomAbs_Cone: {
+                        const gp_Cone p = a.Cone(), q = b.Cone();
+                        return p.Axis().IsCoaxial(q.Axis(), square, close) && p.Apex().Distance(q.Apex()) < close &&
+                               std::fabs(p.SemiAngle() - q.SemiAngle()) < square;
+                    }
+                    case GeomAbs_BSplineSurface:
+                    case GeomAbs_BezierSurface: {
+                        // Strips of one loft (a spiral gear's flank): no crease between them.
+                        const TopoDS_Face& fa = TopoDS::Face(faces.First());
+                        const TopoDS_Face& fb = TopoDS::Face(faces.Last());
+                        double f0 = 0.0, f1 = 0.0, g0 = 0.0, g1 = 0.0;
+                        const Handle(Geom2d_Curve) ca = BRep_Tool::CurveOnSurface(edge, fa, f0, f1);
+                        const Handle(Geom2d_Curve) cb = BRep_Tool::CurveOnSurface(edge, fb, g0, g1);
+                        if (ca.IsNull() || cb.IsNull()) return false;
+                        for (const double t : {0.25, 0.5, 0.75}) {
+                            const gp_Pnt2d ua = ca->Value(f0 + (f1 - f0) * t), ub = cb->Value(g0 + (g1 - g0) * t);
+                            gp_Pnt pa, pb;
+                            gp_Vec da, ea, db, eb;
+                            a.D1(ua.X(), ua.Y(), pa, da, ea);
+                            b.D1(ub.X(), ub.Y(), pb, db, eb);
+                            const gp_Vec na = da.Crossed(ea), nb = db.Crossed(eb);
+                            if (na.Magnitude() < 1e-12 || nb.Magnitude() < 1e-12) return false;
+                            if (na.Angle(nb) > 0.05 && na.Angle(nb) < M_PI - 0.05) return false;  // ~3°
+                        }
+                        return true;
+                    }
+                    default:
+                        return false;
+                }
+            };
             for (int edgeIndex = 1; edgeIndex <= edges.Extent(); ++edgeIndex) {
                 const TopoDS_Edge& edge = TopoDS::Edge(edges(edgeIndex));
-                if (BRep_Tool::Degenerated(edge)) {
+                if (BRep_Tool::Degenerated(edge) || seam(edge)) {
                     continue;
                 }
                 const BRepAdaptor_Curve curve(edge);

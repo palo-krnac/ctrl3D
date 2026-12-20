@@ -772,8 +772,9 @@ TEST_CASE("gear: a worm and its wheel: DIN 3975, a ZA thread, the throat, in mes
     Pair pair;
     pair.pinion = w;
     pair.wheel = wheel;
-    pair.torque = 10.0;
+    pair.torque = 3.0;
     pair.speed = 1450.0;
+    pair.wheelMaterial = "CuSn12 bronze";
     const Rating r = rate(pair);
     INFO((r.problems.empty() ? std::string() : r.problems.front()));
     CHECK(r.problems.empty());
@@ -782,7 +783,20 @@ TEST_CASE("gear: a worm and its wheel: DIN 3975, a ZA thread, the throat, in mes
     CHECK(r.efficiency > 0.7);
     CHECK(r.efficiency < 0.95);
     CHECK_FALSE(r.selfLocking);
-    CHECK(r.outputTorque == Approx(10.0 * 20.0 * r.efficiency).epsilon(1e-9));
+    CHECK(r.outputTorque == Approx(3.0 * 20.0 * r.efficiency).epsilon(1e-9));
+    // AGMA 6034 by hand: C 1.969 in, Cs 720 + 10.37 C³ = 799.1, Dm 3.150 in, Fe 0.5276 in (the wheel,
+    // under 0.67 d1), Cm (mG 20) 0.82, Cv (305 ft/min) 0.4713: 407.9 lbf = 1814.4 N.
+    CHECK(r.allowedForce == Approx(1814.44).epsilon(1e-4));
+    CHECK(r.contactSafety2 == Approx(1814.44 / r.axialForce).epsilon(1e-4));
+    CHECK(r.contactSafety2 > 1.0);
+    CHECK(r.bendingSafety2 > 1.2);
+    CHECK(r.powerLoss == Approx(3.0 * 1450.0 * kPi / 30.0 * (1.0 - r.efficiency)).epsilon(1e-9));
+    Pair heavy = pair;
+    heavy.torque = 10.0;  // 166 N·m out of a 50 mm worm pair: far beyond it
+    CHECK_FALSE(rate(heavy).problems.empty());
+    Pair steel = pair;
+    steel.wheelMaterial = "C45 normalised";
+    CHECK(rate(steel).allowedForce == 0.0);  // not rated: AGMA 6034 is for bronze wheels
     Pair locking = pair;
     locking.pinion.teeth = locking.wheel.mateTeeth = 1;
     locking.pinion.diameterQuotient = locking.wheel.diameterQuotient = 16.0;

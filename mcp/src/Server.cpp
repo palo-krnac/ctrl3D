@@ -3128,6 +3128,43 @@ struct Server::Impl {
                 return json{{"kinds", kinds}};
             });
 
+        add("section_properties",
+            "The cross-section values of a profile, as the steel tables give them: for a toolbox profile "
+            "('kind' and 'size' as toolbox_list gives them: IPE, HEA, HEB, HEM, UPE, UPN, L, square, "
+            "rectangular and round hollow sections EN 10219) or a structural member's ('member': {profile "
+            "0 rectangular tube, 1 round tube, 2 angle, 3 flat bar, 4 round bar, width, height, wall}). In mm: "
+            "area A mm², mass kg/m (steel), surface m²/m, Iy Iz mm⁴, Wel Wpl mm³, i mm; for a toolbox profile "
+            "also the torsion constant It mm⁴, Wt mm³ (closed), the warping constant Iw mm⁶ and the shear "
+            "area Avz mm². y-y is the strong axis, across the height.",
+            objectSchema({{"kind", {{"type", "string"}}}, {"size", {{"type", "string"}}}, {"member", {{"type", "object"}}}}),
+            [](const json& args) {
+                std::optional<core::SectionValues> v;
+                if (args.contains("member") && args["member"].is_object()) {
+                    const json& m = args["member"];
+                    core::MemberProfile profile;
+                    profile.kind = static_cast<core::MemberKind>(std::clamp(m.value("profile", 0), 0, 4));
+                    profile.width = m.value("width", 40.0);
+                    profile.height = m.value("height", profile.width);
+                    profile.wall = m.value("wall", 3.0);
+                    std::string error;
+                    const auto section = core::memberSection(profile, &error);
+                    if (!section) throw ToolError("No profile: " + error);
+                    v = core::sectionValues(*section);
+                } else {
+                    if (!args.contains("kind") || !args["kind"].is_string() || !args.contains("size") || !args["size"].is_string()) {
+                        throw ParamError("give 'kind' and 'size', or 'member'");
+                    }
+                    const core::ToolboxEntry* entry = core::findToolboxKind(args["kind"].get<std::string>());
+                    if (entry == nullptr) throw ParamError("Unknown 'kind'; toolbox_list names them");
+                    v = core::toolboxSection(entry->kind, args["size"].get<std::string>());
+                    if (!v) throw ToolError("Not a profile of the tables, or not a size of it");
+                }
+                return json{{"area", v->area}, {"mass", v->mass}, {"surface", v->surface}, {"Iy", v->Iy}, {"Iz", v->Iz},
+                            {"Wel_y", v->Wely}, {"Wel_z", v->Welz}, {"Wpl_y", v->Wply}, {"Wpl_z", v->Wplz},
+                            {"iy", v->iy}, {"iz", v->iz}, {"It", v->It}, {"Wt", v->Wt}, {"Iw", v->Iw}, {"Avz", v->Avz},
+                            {"centroid", {v->cy, v->cz}}};
+            });
+
         add("toolbox_part",
             "Discards the current document and starts a standard part from the toolbox, built "
             "from ordinary features with a visible thread: 'kind' and 'size' as toolbox_list "
@@ -5333,6 +5370,8 @@ struct Server::Impl {
                         pair.torque = args.value("torque", 0.0);
                         pair.speed = args.value("speed", 0.0);
                         pair.pinionMaterial = args.value("pinion_material", pair.pinionMaterial);
+                        // A worm wheel is bronze unless told otherwise.
+                        if (mate->kind == gr::Kind::WormWheel) pair.wheelMaterial = "CuSn12Ni2 bronze centrifugally cast";
                         pair.wheelMaterial = args.value("wheel_material", pair.wheelMaterial);
                         pair.application = args.value("application", pair.application);
                         pair.quality = args.value("quality", pair.quality);
@@ -5356,7 +5395,9 @@ struct Server::Impl {
                         if (pair.pinion.kind == gr::Kind::Worm) {
                             rating["worm"] = {{"lead_angle", r.leadAngle}, {"sliding_speed", r.slidingSpeed}, {"friction", r.friction},
                                               {"efficiency", r.efficiency}, {"self_locking", r.selfLocking},
-                                              {"output_torque", r.outputTorque}};
+                                              {"output_torque", r.outputTorque}, {"allowed_force", r.allowedForce},
+                                              {"wear_safety", r.contactSafety2}, {"root_stress", r.bendingStress2},
+                                              {"root_safety", r.bendingSafety2}, {"power_loss", r.powerLoss}};
                         }
                         out["rating"] = rating;
                         turning = gr::train(pair);

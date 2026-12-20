@@ -3417,5 +3417,17 @@
  "Force round the wheel (= along the worm)": "Forza tangenziale della ruota (= assiale della vite)",
  "Radial force": "Forza radiale",
  "Standard size:": "Dimensione normalizzata:",
- "Bevel": "Conico"
+ "Bevel": "Conico",
+ "Power lost to heat": "Potenza persa in calore",
+ "Root stress / safety of the wheel": "Tensione / sicurezza al piede della ruota",
+ "Safety of the flanks": "Sicurezza dei fianchi",
+ "Wheel force allowed (AGMA 6034)": "Forza ammissibile sulla ruota (AGMA 6034)",
+ ", Avz %1 cm²": ", Avz %1 cm²",
+ ", Iw %1 cm⁶": ", Iw %1 cm⁶",
+ ", Wt %1 cm³": ", Wt %1 cm³",
+ "It %1 cm⁴": "It %1 cm⁴",
+ "Iy %1 cm⁴, Wel,y %2 cm³, Wpl,y %3 cm³, iy %4 cm": "Iy %1 cm⁴, Wel,y %2 cm³, Wpl,y %3 cm³, iy %4 cm",
+ "Iz %1 cm⁴, Wel,z %2 cm³, Wpl,z %3 cm³, iz %4 cm": "Iz %1 cm⁴, Wel,z %2 cm³, Wpl,z %3 cm³, iz %4 cm",
+ "A %1 cm², G %2 kg/m, AL %3 m²/m": "A %1 cm², G %2 kg/m, AL %3 m²/m",
+ "Wide flange beam HEM": "Trave ad ali larghe HEM"
 }

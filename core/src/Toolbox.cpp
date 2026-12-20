@@ -198,17 +198,30 @@ const std::vector<Section>& sections(ToolboxKind kind) {
         {"80", 80, 46, 3.8, 5.2, 5},     {"100", 100, 55, 4.1, 5.7, 7},   {"120", 120, 64, 4.4, 6.3, 7},
         {"140", 140, 73, 4.7, 6.9, 7},   {"160", 160, 82, 5.0, 7.4, 9},   {"180", 180, 91, 5.3, 8.0, 9},
         {"200", 200, 100, 5.6, 8.5, 12}, {"220", 220, 110, 5.9, 9.2, 12}, {"240", 240, 120, 6.2, 9.8, 15},
-        {"270", 270, 135, 6.6, 10.2, 15}, {"300", 300, 150, 7.1, 10.7, 15}};
+        {"270", 270, 135, 6.6, 10.2, 15}, {"300", 300, 150, 7.1, 10.7, 15}, {"330", 330, 160, 7.5, 11.5, 18},
+        {"360", 360, 170, 8.0, 12.7, 18}, {"400", 400, 180, 8.6, 13.5, 21}, {"450", 450, 190, 9.4, 14.6, 21},
+        {"500", 500, 200, 10.2, 16, 21},  {"550", 550, 210, 11.1, 17.2, 24}, {"600", 600, 220, 12, 19, 24}};
     static const std::vector<Section> hea = {
         {"100", 96, 100, 5, 8, 12},      {"120", 114, 120, 5, 8, 12},     {"140", 133, 140, 5.5, 8.5, 12},
         {"160", 152, 160, 6, 9, 15},     {"180", 171, 180, 6, 9.5, 15},   {"200", 190, 200, 6.5, 10, 18},
         {"220", 210, 220, 7, 11, 18},    {"240", 230, 240, 7.5, 12, 21},  {"260", 250, 260, 7.5, 12.5, 24},
-        {"280", 270, 280, 8, 13, 24},    {"300", 290, 300, 8.5, 14, 27}};
+        {"280", 270, 280, 8, 13, 24},    {"300", 290, 300, 8.5, 14, 27},  {"320", 310, 300, 9, 15.5, 27},
+        {"340", 330, 300, 9.5, 16.5, 27}, {"360", 350, 300, 10, 17.5, 27}, {"400", 390, 300, 11, 19, 27},
+        {"450", 440, 300, 11.5, 21, 27}, {"500", 490, 300, 12, 23, 27},   {"550", 540, 300, 12.5, 24, 27},
+        {"600", 590, 300, 13, 25, 27}};
     static const std::vector<Section> heb = {
         {"100", 100, 100, 6, 10, 12},    {"120", 120, 120, 6.5, 11, 12},  {"140", 140, 140, 7, 12, 12},
         {"160", 160, 160, 8, 13, 15},    {"180", 180, 180, 8.5, 14, 15},  {"200", 200, 200, 9, 15, 18},
         {"220", 220, 220, 9.5, 16, 18},  {"240", 240, 240, 10, 17, 21},   {"260", 260, 260, 10, 17.5, 24},
-        {"280", 280, 280, 10.5, 18, 24}, {"300", 300, 300, 11, 19, 27}};
+        {"280", 280, 280, 10.5, 18, 24}, {"300", 300, 300, 11, 19, 27},  {"320", 320, 300, 11.5, 20.5, 27},
+        {"340", 340, 300, 12, 21.5, 27}, {"360", 360, 300, 12.5, 22.5, 27}, {"400", 400, 300, 13.5, 24, 27},
+        {"450", 450, 300, 14, 26, 27},   {"500", 500, 300, 14.5, 28, 27}, {"550", 550, 300, 15, 29, 27},
+        {"600", 600, 300, 15.5, 30, 27}};
+    static const std::vector<Section> hem = {
+        {"100", 120, 106, 12, 20, 12},   {"120", 140, 126, 12.5, 21, 12}, {"140", 160, 146, 13, 22, 12},
+        {"160", 180, 166, 14, 23, 15},   {"180", 200, 186, 14.5, 24, 15}, {"200", 220, 206, 15, 25, 18},
+        {"220", 240, 226, 15.5, 26, 18}, {"240", 270, 248, 18, 32, 21},   {"260", 290, 268, 18, 32.5, 24},
+        {"280", 310, 288, 18.5, 33, 24}, {"300", 340, 310, 21, 39, 27}};
     static const std::vector<Section> upe = {
         {"80", 80, 50, 4, 7, 10},        {"100", 100, 55, 4.5, 7.5, 10},  {"120", 120, 60, 5, 8, 12},
         {"140", 140, 65, 5, 9, 12},      {"160", 160, 70, 5.5, 9.5, 12},  {"180", 180, 75, 5.5, 10.5, 12},
@@ -238,6 +251,7 @@ const std::vector<Section>& sections(ToolboxKind kind) {
         case ToolboxKind::IBeam:     return ipe;
         case ToolboxKind::WideBeamA: return hea;
         case ToolboxKind::WideBeamB: return heb;
+        case ToolboxKind::WideBeamM: return hem;
         case ToolboxKind::Channel:   return upe;
         case ToolboxKind::ChannelN:  return upn;
         case ToolboxKind::UnequalAngle: return unequal;
@@ -735,6 +749,7 @@ const std::vector<ToolboxEntry>& toolboxKinds() {
         {ToolboxKind::IBeam, "i_beam", "I-beam IPE", false, G::Profiles, true},
         {ToolboxKind::WideBeamA, "wide_beam_a", "Wide flange beam HEA", false, G::Profiles, true},
         {ToolboxKind::WideBeamB, "wide_beam_b", "Wide flange beam HEB", false, G::Profiles, true},
+        {ToolboxKind::WideBeamM, "wide_beam_m", "Wide flange beam HEM", false, G::Profiles, true},
         {ToolboxKind::Channel, "channel", "Channel UPE", false, G::Profiles, true},
         {ToolboxKind::ChannelN, "channel_n", "Channel UPN", false, G::Profiles, true},
         {ToolboxKind::EqualAngle, "equal_angle", "Equal angle L", false, G::Profiles, true},
@@ -866,6 +881,7 @@ std::vector<std::string> toolboxSizes(ToolboxKind kind) {
         case ToolboxKind::IBeam:
         case ToolboxKind::WideBeamA:
         case ToolboxKind::WideBeamB:
+        case ToolboxKind::WideBeamM:
         case ToolboxKind::Channel:
         case ToolboxKind::ChannelN:
         case ToolboxKind::EqualAngle:
@@ -1025,6 +1041,7 @@ std::string toolboxDesignation(Standard standard, ToolboxKind kind, const std::s
         case ToolboxKind::IBeam:              return "IPE " + size;
         case ToolboxKind::WideBeamA:          return "HEA " + size;
         case ToolboxKind::WideBeamB:          return "HEB " + size;
+        case ToolboxKind::WideBeamM:          return "HEM " + size;
         case ToolboxKind::Channel:            return "UPE " + size;
         case ToolboxKind::ChannelN:           return "UPN " + size;
         case ToolboxKind::EqualAngle:
@@ -1367,7 +1384,8 @@ std::optional<Document> toolboxPart(Standard standard, ToolboxKind kind, const s
         }
         case ToolboxKind::IBeam:
         case ToolboxKind::WideBeamA:
-        case ToolboxKind::WideBeamB: {
+        case ToolboxKind::WideBeamB:
+        case ToolboxKind::WideBeamM: {
             const auto& table = sections(kind);
             const auto row = std::find_if(table.begin(), table.end(), [&](const Section& each) { return size == each.name; });
             const double h = row->h / 2.0, b = row->b / 2.0, w = row->tw / 2.0, f = row->tf, r = row->r;
@@ -1520,6 +1538,199 @@ std::optional<Document> toolboxPart(Standard standard, ToolboxKind kind, const s
         part.setAppearance(appearance);
     }
     return part;
+}
+
+namespace {
+
+using Polygon = std::vector<Point2>;
+
+// The polygons of a region, the outer one counter-clockwise and the holes clockwise, so that every
+// integral over them is the region's.
+std::vector<Polygon> polygonsOf(const Profile& profile) {
+    std::vector<Polygon> out;
+    const auto add = [&](const Loop& loop, bool outer) {
+        Polygon points = outline(loop, 0.01);
+        double twice = 0.0;
+        for (std::size_t i = 0; i < points.size(); ++i) {
+            const Point2& a = points[i];
+            const Point2& b = points[(i + 1) % points.size()];
+            twice += a.x * b.y - b.x * a.y;
+        }
+        if ((twice > 0.0) != outer) std::reverse(points.begin(), points.end());
+        out.push_back(std::move(points));
+    };
+    add(profile.outer, true);
+    for (const Loop& hole : profile.holes) add(hole, false);
+    return out;
+}
+
+// Area, first and second moments about the origin (Green's theorem over the polygons).
+struct Moments { double a = 0, sx = 0, sy = 0, ixx = 0, iyy = 0; };  // sx = ∫y, ixx = ∫y²
+Moments momentsOf(const std::vector<Polygon>& polygons) {
+    Moments m;
+    for (const Polygon& p : polygons) {
+        for (std::size_t i = 0; i < p.size(); ++i) {
+            const Point2& a = p[i];
+            const Point2& b = p[(i + 1) % p.size()];
+            const double c = a.x * b.y - b.x * a.y;
+            m.a += c / 2.0;
+            m.sy += (a.x + b.x) * c / 6.0;
+            m.sx += (a.y + b.y) * c / 6.0;
+            m.iyy += (a.x * a.x + a.x * b.x + b.x * b.x) * c / 12.0;
+            m.ixx += (a.y * a.y + a.y * b.y + b.y * b.y) * c / 12.0;
+        }
+    }
+    return m;
+}
+
+// The part of the polygons with y above a line (Sutherland-Hodgman against one half-plane).
+std::vector<Polygon> above(const std::vector<Polygon>& polygons, double line) {
+    std::vector<Polygon> out;
+    for (const Polygon& p : polygons) {
+        Polygon kept;
+        for (std::size_t i = 0; i < p.size(); ++i) {
+            const Point2& a = p[i];
+            const Point2& b = p[(i + 1) % p.size()];
+            const bool ina = a.y >= line, inb = b.y >= line;
+            if (ina) kept.push_back(a);
+            if (ina != inb) {
+                const double t = (line - a.y) / (b.y - a.y);
+                kept.push_back({a.x + (b.x - a.x) * t, line});
+            }
+        }
+        if (kept.size() >= 3) out.push_back(std::move(kept));
+    }
+    return out;
+}
+
+std::vector<Polygon> swapped(const std::vector<Polygon>& polygons) {
+    std::vector<Polygon> out = polygons;
+    for (Polygon& p : out) {
+        for (Point2& q : p) std::swap(q.x, q.y);
+        std::reverse(p.begin(), p.end());  // a mirror turns the direction round
+    }
+    return out;
+}
+
+// The plastic modulus about a horizontal axis: the line that halves the area, the first moments of
+// the two halves about it.
+double plasticAboutX(const std::vector<Polygon>& polygons, double area) {
+    double low = 1e300, high = -1e300;
+    for (const Polygon& p : polygons) {
+        for (const Point2& q : p) {
+            low = std::min(low, q.y);
+            high = std::max(high, q.y);
+        }
+    }
+    for (int i = 0; i < 80; ++i) {
+        const double mid = (low + high) / 2.0;
+        (momentsOf(above(polygons, mid)).a > area / 2.0 ? low : high) = mid;
+    }
+    const double line = (low + high) / 2.0;
+    const Moments top = momentsOf(above(polygons, line));
+    const Moments all = momentsOf(polygons);
+    const double bottomA = all.a - top.a, bottomS = all.sx - top.sx;
+    return (top.sx - line * top.a) + (line * bottomA - bottomS);
+}
+
+}  // namespace
+
+SectionValues sectionValues(const Profile& profile, bool heightAlongX) {
+    SectionValues v;
+    std::vector<Polygon> polygons = polygonsOf(profile);
+    if (heightAlongX) polygons = swapped(polygons);  // the height up
+    const Moments m = momentsOf(polygons);
+    if (m.a <= 1e-12) return v;
+    v.area = m.a;
+    v.mass = m.a * 7.85e-3;
+    v.cz = m.sx / m.a;
+    v.cy = m.sy / m.a;
+    v.Iy = m.ixx - m.a * v.cz * v.cz;
+    v.Iz = m.iyy - m.a * v.cy * v.cy;
+    double minY = 1e300, maxY = -1e300, minX = 1e300, maxX = -1e300;
+    for (const Point2& q : polygons.front()) {
+        minY = std::min(minY, q.y);
+        maxY = std::max(maxY, q.y);
+        minX = std::min(minX, q.x);
+        maxX = std::max(maxX, q.x);
+    }
+    v.Wely = v.Iy / std::max(maxY - v.cz, v.cz - minY);
+    v.Welz = v.Iz / std::max(maxX - v.cy, v.cy - minX);
+    v.Wply = plasticAboutX(polygons, m.a);
+    v.Wplz = plasticAboutX(swapped(polygons), m.a);
+    v.iy = std::sqrt(v.Iy / m.a);
+    v.iz = std::sqrt(v.Iz / m.a);
+    double around = 0.0;
+    const Polygon& outer = polygons.front();
+    for (std::size_t i = 0; i < outer.size(); ++i) {
+        const Point2& a = outer[i];
+        const Point2& b = outer[(i + 1) % outer.size()];
+        around += std::hypot(b.x - a.x, b.y - a.y);
+    }
+    v.surface = around / 1000.0;
+    if (heightAlongX) std::swap(v.cy, v.cz);
+    return v;
+}
+
+std::optional<SectionValues> toolboxSection(ToolboxKind kind, const std::string& size) {
+    const bool hollow = kind == ToolboxKind::SquareTube || kind == ToolboxKind::RectTube || kind == ToolboxKind::RoundTube;
+    const bool rolled = kind == ToolboxKind::IBeam || kind == ToolboxKind::WideBeamA || kind == ToolboxKind::WideBeamB ||
+                        kind == ToolboxKind::WideBeamM || kind == ToolboxKind::Channel || kind == ToolboxKind::ChannelN ||
+                        kind == ToolboxKind::EqualAngle || kind == ToolboxKind::UnequalAngle;
+    if (!hollow && !rolled) return std::nullopt;
+    const auto part = toolboxPart(Standard::Iso, kind, size, 0.0);
+    if (!part || part->features().empty() || !part->features().back().sketch) return std::nullopt;
+    const std::vector<Profile> profiles = findProfiles(*part->features().back().sketch);
+    if (profiles.empty()) return std::nullopt;
+    // The hollow sections lie with their height along X.
+    SectionValues v = sectionValues(profiles.front(), kind == ToolboxKind::RectTube || kind == ToolboxKind::SquareTube);
+    if (rolled) {
+        const auto& table = sections(kind);
+        const auto row = std::find_if(table.begin(), table.end(), [&](const Section& each) { return size == each.name; });
+        if (row == table.end()) return std::nullopt;
+        const double h = row->h, b = row->b, tw = row->tw, tf = row->tf, r = row->r;
+        if (kind == ToolboxKind::EqualAngle || kind == ToolboxKind::UnequalAngle) {
+            // Two thin legs (the root's fillet adds a little); no warping to speak of.
+            v.It = (h + b - tw) * tw * tw * tw / 3.0;
+            v.Avz = h * tw;
+            v.Iw = 0.0;
+        } else if (kind == ToolboxKind::Channel || kind == ToolboxKind::ChannelN) {
+            v.It = (2.0 * b * tf * tf * tf + (h - 2.0 * tf) * tw * tw * tw) / 3.0;
+            v.Avz = std::max(v.area - 2.0 * b * tf + (tw + r) * tf, (h - 2.0 * tf) * tw);
+            const double hs = h - tf, bs = b - tw / 2.0;  // between the middle lines
+            v.Iw = tf * bs * bs * bs * hs * hs / 12.0 * (3.0 * bs * tf + 2.0 * hs * tw) / (6.0 * bs * tf + hs * tw);
+        } else {
+            // I and H: the flanges, the web and the fillets where they meet (EN 10365, after Kollbrunner).
+            const double alpha = -0.042 + 0.2204 * tw / tf + 0.1355 * r / tf - 0.0865 * r * tw / (tf * tf) -
+                                 0.0725 * tw * tw / (tf * tf);
+            const double d = ((tf + r) * (tf + r) + tw * (r + tw / 4.0)) / (2.0 * r + tf);
+            v.It = 2.0 / 3.0 * b * tf * tf * tf + (h - 2.0 * tf) * tw * tw * tw / 3.0 + 2.0 * alpha * std::pow(d, 4.0) -
+                   0.420 * std::pow(tf, 4.0);
+            v.Iw = v.Iz * (h - tf) * (h - tf) / 4.0;
+            v.Avz = std::max(v.area - 2.0 * b * tf + (tw + 2.0 * r) * tf, (h - 2.0 * tf) * tw);
+        }
+        return v;
+    }
+    const auto& table = hollows(kind);
+    const auto row = std::find_if(table.begin(), table.end(), [&](const Hollow& each) { return size == hollowName(kind, each); });
+    if (row == table.end()) return std::nullopt;
+    const double t = row->t;
+    if (kind == ToolboxKind::RoundTube) {
+        v.It = 2.0 * v.Iy;
+        v.Wt = 2.0 * v.Wely;
+        v.Avz = 2.0 * v.area / kPi;
+    } else {
+        // EN 10219-2 Annex B: the middle line round the corners of radius Rc.
+        const double hh = row->h, bb = row->b, rc = (t > 10.0 ? 2.4 : 2.0) * t - t / 2.0;
+        const double around = 2.0 * ((bb - t) + (hh - t)) - 2.0 * rc * (4.0 - kPi);
+        const double inside = (bb - t) * (hh - t) - rc * rc * (4.0 - kPi);
+        const double k = 2.0 * inside * t / around;
+        v.It = t * t * t * around / 3.0 + 2.0 * k * inside;
+        v.Wt = v.It / (t + k / t);
+        v.Avz = v.area * hh / (bb + hh);
+    }
+    v.Iw = 0.0;
+    return v;
 }
 
 }  // namespace ctrl3d::core

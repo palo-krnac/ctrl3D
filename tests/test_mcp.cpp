@@ -597,7 +597,7 @@ TEST_CASE("a welded frame through the server: members and the cut list") {
 TEST_CASE("the toolbox through the server: list, part, standard") {
     Server server;
     const json list = call(server, "toolbox_list");
-    REQUIRE(list["kinds"].size() == 38);
+    REQUIRE(list["kinds"].size() == 39);
     CHECK(list["kinds"][0]["kind"] == "hex_bolt");
     const json washer = call(server, "toolbox_part", {{"kind", "washer"}, {"size", "M8"}, {"standard", "din"}});
     CHECK(washer["document"]["name"] == "DIN 125 - M8");
@@ -607,6 +607,15 @@ TEST_CASE("the toolbox through the server: list, part, standard") {
     if (pin["model"]["exactKernel"].get<bool>()) {
         CHECK(pin["model"]["volume"].get<double>() == Catch::Approx(3.14159265358979 * 9.0 * 30.0));
     }
+    // The table values of a profile, and of a structural member's.
+    const json ipe = call(server, "section_properties", {{"kind", "i_beam"}, {"size", "200"}});
+    CHECK(ipe["Iy"].get<double>() / 1e4 == Catch::Approx(1943.0).epsilon(0.005));
+    CHECK(ipe["mass"].get<double>() == Catch::Approx(22.4).epsilon(0.005));
+    const json flat = call(server, "section_properties", {{"member", {{"profile", 3}, {"width", 60}, {"height", 10}}}});
+    CHECK(flat["area"].get<double>() == Catch::Approx(600.0).epsilon(1e-6));
+    CHECK(flat["Iy"].get<double>() == Catch::Approx(60.0 * 1000.0 / 12.0).epsilon(1e-4));  // the height (10) up
+    CHECK(flat["Wpl_y"].get<double>() == Catch::Approx(60.0 * 100.0 / 4.0).epsilon(1e-4));
+    callExpectingToolError(server, "section_properties", {{"kind", "hex_bolt"}, {"size", "M8"}});
 }
 
 // --- Sheet metal, the cases a wide sweep of generated parts turned up (tools/checks/sheet_sweep.py) ---
@@ -5853,8 +5862,10 @@ TEST_CASE("gear: a pair designed and rated, its shifts fitted to a centre distan
     CHECK(spiralPair["rating"]["overlap_ratio"].get<double>() > 1.0);
     // A worm and its wheel: the mate takes the kind, the starts, q; the pair rates efficiency.
     const json wormPair = call(server, "gear", {{"gear", {{"kind", "worm"}, {"module", 2}, {"teeth", 2}, {"width", 60}}},
-                                                {"mate", {{"teeth", 40}, {"width", 14}}}, {"torque", 10}, {"speed", 1450}});
+                                                {"mate", {{"teeth", 40}, {"width", 14}}}, {"torque", 3}, {"speed", 1450}});
     CHECK(wormPair["rating"]["problems"].empty());
+    CHECK(wormPair["rating"]["worm"]["wear_safety"].get<double>() > 1.0);  // a bronze wheel unless told
+    CHECK(wormPair["rating"]["worm"]["power_loss"].get<double>() > 0.0);
     CHECK(wormPair["rating"]["centre_distance"].get<double>() == Catch::Approx(50.0));
     CHECK(wormPair["rating"]["worm"]["efficiency"].get<double>() > 0.7);
     CHECK_FALSE(wormPair["rating"]["worm"]["self_locking"].get<bool>());

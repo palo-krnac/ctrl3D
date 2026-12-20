@@ -900,6 +900,8 @@ const std::vector<Material>& materials() {
         {"C45 normalised", 206000.0, 0.3, 500.0, 200.0},
         {"EN-GJS-700 ductile iron", 175000.0, 0.28, 600.0, 280.0},
         {"CuSn12 bronze", 98000.0, 0.35, 450.0, 160.0},
+        {"CuSn12 bronze chilled cast", 98000.0, 0.35, 450.0, 180.0},
+        {"CuSn12Ni2 bronze centrifugally cast", 98000.0, 0.35, 520.0, 190.0},
     };
     return table;
 }
@@ -1034,6 +1036,55 @@ Rating rateBevel(const Pair& pair) {
 // A worm (the pinion) and its wheel: the mesh in the wheel's middle plane, where the worm's axial
 // section is a rack; the forces and the efficiency with AGMA's friction for a case-hardened steel worm
 // on a bronze wheel (μ = 0.103 e^(-0.110 vs^0.450) + 0.012, vs in ft/min).
+// AGMA 6034 (in inches, pounds and feet per minute, as it is written): the tangential force a
+// bronze wheel carries for long life, Wt = Cs Dm^0.8 Fe Cm Cv, and its root stress by Lewis.
+void rateWormLoad(const Pair& pair, const WormGeometry& g, Rating& out) {
+    const Spec& p = pair.pinion;
+    const Spec& w = pair.wheel;
+    constexpr double inch = 25.4;
+    const std::string& name = pair.wheelMaterial;
+    if (name.find("ronze") == std::string::npos) {
+        out.warnings.push_back("the load capacity is rated for a bronze wheel on a hardened steel worm (AGMA 6034): choose a bronze for the wheel");
+        return;
+    }
+    const double c = g.centreDistance / inch, dg = g.wheelPitch / inch, dw = g.wormPitch / inch;
+    double cs = 1000.0;  // materials factor
+    if (c <= 3.0) {
+        cs = 720.0 + 10.37 * c * c * c;
+    } else if (name.find("entrifug") != std::string::npos) {
+        if (dg > 25.0) cs = 1251.0 - 180.0 * std::log10(dg);
+    } else if (name.find("hilled") != std::string::npos) {
+        if (dg > 8.0) cs = 1412.0 - 456.0 * std::log10(dg);
+    } else if (dg > 2.5) {
+        cs = 1190.0 - 477.0 * std::log10(dg);  // sand cast
+    }
+    const double mg = std::max(static_cast<double>(w.teeth) / p.teeth, 3.01);
+    const double cm = mg <= 20.0 ? 0.02 * std::sqrt(std::max(0.0, -mg * mg + 40.0 * mg - 76.0)) + 0.46
+                    : mg <= 76.0 ? 0.0107 * std::sqrt(-mg * mg + 56.0 * mg + 5145.0)
+                                 : 1.1483 - 0.00658 * mg;  // ratio factor
+    const double vs = out.slidingSpeed * 196.850394;  // ft/min
+    const double cv = vs < 700.0 ? 0.659 * std::exp(-0.0011 * vs) : vs <= 3000.0 ? 13.31 * std::pow(vs, -0.571)
+                                                                             : 65.52 * std::pow(vs, -0.774);
+    const double fe = std::min(w.width / inch, 0.67 * dw);  // the face that carries
+    const double allowed = cs * std::pow(dg, 0.8) * fe * cm * cv * 4.4482216;  // lbf -> N
+    const double carried = out.axialForce * pair.application;  // round the wheel
+    out.allowedForce = allowed;
+    out.contactSafety2 = carried > 0.0 ? allowed / carried : 0.0;
+    // The root: Lewis on the wheel's normal pitch, the form factor of the pressure angle.
+    const double an = g.normalPressureAngle;
+    const double y = an < 17.0 ? 0.100 : an < 22.5 ? 0.125 : an < 27.5 ? 0.150 : 0.175;
+    const double pn = g.axialPitch * std::cos(rad(g.leadAngle));
+    out.bendingStress2 = carried / (pn * std::min(w.width, 0.67 * g.wormPitch) * y);
+    const Material* bronze = findMaterial(name);
+    const double limit = bronze != nullptr ? bronze->bendingLimit : 160.0;
+    out.bendingSafety2 = out.bendingStress2 > 0.0 ? limit / out.bendingStress2 : 0.0;
+    if (out.contactSafety2 > 0.0 && out.contactSafety2 < 1.0) {
+        out.problems.push_back("the wheel's flanks carry less than this torque for long life (AGMA 6034): a larger centre distance or a wider wheel");
+    }
+    if (out.bendingSafety2 > 0.0 && out.bendingSafety2 < 1.2) out.warnings.push_back("the wheel's root safety is under 1.2");
+    if (out.slidingSpeed > 15.0) out.warnings.push_back("a sliding speed over 15 m/s: beyond the rating's range");
+}
+
 Rating rateWorm(const Pair& pair) {
     Rating out;
     const Spec& p = pair.pinion;
@@ -1090,7 +1141,8 @@ Rating rateWorm(const Pair& pair) {
         out.axialForce = ft2;
         out.radialForce = ft2 * std::tan(an) * std::cos(rho) / std::cos(gamma + rho);  // Niemann
         out.outputTorque = ft2 * g.wheelPitch / 2000.0;
-        out.warnings.push_back("the flanks' strength (ISO/TS 14521) is not rated here");
+        if (pair.speed > 0.0) out.powerLoss = pair.torque * pair.speed * kPi / 30.0 * (1.0 - out.efficiency);
+        rateWormLoad(pair, g, out);
     }
     return out;
 }
