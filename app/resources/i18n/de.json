@@ -3415,5 +3415,6 @@
  "Torque on the wheel": "Moment am Rad",
  "Force round the worm (= along the wheel)": "Umfangskraft der Schnecke (= Axialkraft des Rads)",
  "Force round the wheel (= along the worm)": "Umfangskraft des Rads (= Axialkraft der Schnecke)",
- "Radial force": "Radialkraft"
+ "Radial force": "Radialkraft",
+ "Standard size:": "Normgröße:"
 }

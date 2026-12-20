@@ -3415,5 +3415,6 @@
  "Torque on the wheel": "Par en la rueda",
  "Force round the worm (= along the wheel)": "Fuerza tangencial del sinfín (= axial de la rueda)",
  "Force round the wheel (= along the worm)": "Fuerza tangencial de la rueda (= axial del sinfín)",
- "Radial force": "Fuerza radial"
+ "Radial force": "Fuerza radial",
+ "Standard size:": "Tamaño normalizado:"
 }
