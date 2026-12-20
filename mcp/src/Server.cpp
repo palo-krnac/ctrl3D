@@ -5146,10 +5146,11 @@ struct Server::Impl {
             "working pressure angle, contact and overlap ratio, clearance, backlash, undercut, interference; with 'torque' (N m "
             "on the pinion) and 'speed' (rpm) rated to ISO 6336 (contact and bending, method B; 'pinion_material', "
             "'wheel_material', 'application' KA, 'quality' ISO 1328 grade, 'face_load' KHb). 'planetary' {sun, planet, ring, "
-            "planets, module, pressure_angle, width, sun_shift, planet_shift, ring_shift, ring_addendum (0.8), thinning} checks "
+            "planets, module, pressure_angle, width, sun_shift, planet_shift, ring_shift, ring_addendum (0.8), thinning, held ring|carrier|sun} checks "
             "a set (ratio, coaxial, even spacing, neighbouring planets). Writes 'dxf' (the outline for a cutting machine), "
             "'part' (a .ctrl3d part of the gear with its drawing table's properties), 'folder' + 'assembly' (the pair or the "
-            "set in mesh: parts and an assembly); 'add' true adds the gear as a feature to the open part (undoable). Returns "
+            "set in mesh that turns: parts, a frame, a planetary carrier with pins, a joint for each gear coupled to the "
+            "input by its ratio, poses Start and one turn of the output to play; returns 'train'); 'add' true adds the gear as a feature to the open part (undoable). Returns "
             "the geometry (d, da, df, db, form circle, tooth and tip thickness, span over k teeth), the rating, the drawing "
             "table rows and what is wrong.",
             objectSchema({{"gear", {{"type", "object"}}}, {"mate", {{"type", "object"}}}, {"centre_distance", {{"type", "number"}}},
@@ -5241,6 +5242,7 @@ struct Server::Impl {
                 };
                 json out;
                 std::vector<gr::Placed> placed;
+                std::optional<gr::Train> turning;  // a pair or a set: the assembly turns
                 if (args.contains("planetary")) {
                     const json& j = args["planetary"];
                     gr::Planetary set;
@@ -5263,7 +5265,10 @@ struct Server::Impl {
                     out["sun"] = geometryJson(gr::sunOf(set));
                     out["planet"] = geometryJson(gr::planetOf(set));
                     out["ring"] = geometryJson(gr::ringOf(set));
-                    placed = gr::layout(set);
+                    const auto held = gr::heldFrom(j.value("held", std::string("ring")));
+                    if (!held) throw ToolError("No held " + j.value("held", std::string()) + " (ring, carrier, sun)");
+                    turning = gr::train(set, *held);
+                    placed = turning->gears;
                 } else {
                     gr::Spec g = args.contains("gear") ? specFrom(args["gear"]) : gr::Spec{};
                     std::optional<gr::Spec> mate;
@@ -5324,7 +5329,8 @@ struct Server::Impl {
                                               {"stress_factor", {r.stressFactor1, r.stressFactor2}}};
                         }
                         out["rating"] = rating;
-                        placed = gr::layout(pair);
+                        turning = gr::train(pair);
+                        placed = turning->gears;
                     } else {
                         placed.push_back({g, core::Transform{}, gr::designation(g)});
                     }
@@ -5358,9 +5364,18 @@ struct Server::Impl {
                         folder.assign(parent.begin(), parent.end());
                     }
                     std::string error;
-                    const auto files = io::saveGearSet(placed, folder, assembly, error);
+                    const auto files = turning ? io::saveGearTrain(*turning, folder, assembly, error)
+                                               : io::saveGearSet(placed, folder, assembly, error);
                     if (files.empty()) throw ToolError(error);
                     out["files"] = files;
+                    if (turning) {
+                        json joints = json::array();
+                        for (const gr::TrainJoint& tj : turning->joints) {
+                            joints.push_back({{"name", tj.name}, {"slides", tj.slides}, {"ratio", tj.ratio},
+                                              {"driver", tj.driver < 0 ? json() : json(turning->joints[static_cast<std::size_t>(tj.driver)].name)}});
+                        }
+                        out["train"] = {{"input", turning->input}, {"output", turning->output}, {"ratio", turning->ratio}, {"joints", joints}};
+                    }
                 }
                 return out;
             });

@@ -3382,5 +3382,11 @@
  "Gear data": "Verzahnungsdaten",
  "The gear data table (ISO 1340) of the gear on the sheet, in its upper right corner: module, teeth, profile, shift, diameters, span, accuracy, mate; it follows the part": "Die Verzahnungstabelle (ISO 1340) des Zahnrads auf dem Blatt, oben rechts: Modul, Zähnezahl, Profil, Profilverschiebung, Durchmesser, Zahnweite, Qualität, Gegenrad; sie folgt dem Teil",
  "Place a view of the gear on the sheet first.": "Zuerst eine Ansicht des Zahnrads auf das Blatt setzen.",
- "The part on this sheet is not a gear made by the Gear Designer.": "Das Teil auf diesem Blatt ist kein Zahnrad aus dem Zahnradentwurf."
+ "The part on this sheet is not a gear made by the Gear Designer.": "Das Teil auf diesem Blatt ist kein Zahnrad aus dem Zahnradentwurf.",
+ "Ring gear (sun in, carrier out)": "Hohlrad (Eingang Sonne, Ausgang Steg)",
+ "Carrier (sun in, ring out)": "Steg (Eingang Sonne, Ausgang Hohlrad)",
+ "Sun (ring in, carrier out)": "Sonne (Eingang Hohlrad, Ausgang Steg)",
+ "The member that stands still in the assembly; the others turn on their joints": "Das Glied, das in der Baugruppe stillsteht; die anderen drehen sich in ihren Gelenken",
+ "Held:": "Festgehalten:",
+ "Ratio as held": "Übersetzung so festgehalten"
 }

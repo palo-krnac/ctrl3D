@@ -471,6 +471,95 @@ TEST_CASE("gear: pairs and planetary sets are laid out in mesh, teeth in spaces"
     CHECK(designation(h) == "Helical gear m2 z23 β20° L");
 }
 
+TEST_CASE("gear: trains turn: every gear on its joint, coupled to the input, in mesh at every angle", "[gear]") {
+    // The gears where the joints put them with the input at 'value'.
+    const auto turned = [](const Train& t, double value) {
+        TrainAssembly a = assemble(t);
+        driveJoint(a.joints, 1, value);
+        applyJoints(a.components, a.joints);
+        std::vector<Placed> out = t.gears;
+        for (std::size_t i = 0; i < out.size(); ++i) out[i].placement = a.components[i].placement;
+        return out;
+    };
+    const auto clear = [&](const Train& t, double value) {
+        const auto g = turned(t, value);
+        int hits = 0;
+        for (std::size_t i = 0; i < g.size(); ++i) {
+            for (std::size_t j = 0; j < g.size(); ++j) {
+                if (i != j) hits += overlap(g[i], g[j]);
+            }
+        }
+        return hits;
+    };
+    Pair pair;
+    pair.pinion = spur(19);
+    pair.wheel = spur(42);
+    pair.pinion.thinning = pair.wheel.thinning = 0.05;
+    Train t = train(pair);
+    REQUIRE(t.joints.size() == 2);
+    CHECK(t.joints[1].ratio == Approx(-19.0 / 42.0));
+    CHECK(t.ratio == Approx(-42.0 / 19.0));
+    for (double v : {0.0, 3.7, 9.47, 25.0, 181.3, 397.0}) CHECK(clear(t, v) == 0);
+    // A wheel that does not follow its pinion cuts into it.
+    Train stuck = t;
+    stuck.joints[1].ratio = 0.0;
+    CHECK(clear(stuck, 5.0) > 0);
+    // The wheel turns the other way, 19/42 as far.
+    TrainAssembly a = assemble(t);
+    driveJoint(a.joints, 1, 84.0);
+    CHECK(a.joints[1].value == Approx(-38.0));
+
+    Pair in;
+    in.pinion = spur(17);
+    in.wheel = spur(55);
+    in.wheel.kind = Kind::Internal;
+    in.wheel.addendum = 0.8;
+    in.pinion.thinning = in.wheel.thinning = 0.05;
+    t = train(in);
+    CHECK(t.joints[1].ratio == Approx(17.0 / 55.0));
+    for (double v : {0.0, 6.1, 33.0, 250.0}) CHECK(clear(t, v) == 0);
+
+    Pair rack;
+    rack.pinion = spur(20);
+    rack.wheel = spur(30);
+    rack.wheel.kind = Kind::Rack;
+    rack.pinion.thinning = rack.wheel.thinning = 0.05;
+    t = train(rack);
+    REQUIRE(t.joints[1].slides);
+    CHECK(t.joints[1].ratio == Approx(kPi * geometry(rack.pinion).reference / 360.0));  // r π / 180 mm per degree
+    CHECK(t.joints[0].high > 30.0);
+    for (double v : {0.0, 4.4, 20.0, -35.0, t.joints[0].high}) CHECK(clear(t, v) == 0);
+
+    for (const Held held : {Held::Ring, Held::Carrier, Held::Sun}) {
+        Planetary set;
+        set.sun = 20;
+        set.planet = 16;
+        set.ring = 52;
+        set.planets = 3;
+        set.thinning = 0.03;
+        t = train(set, held);
+        INFO(heldName(held));
+        REQUIRE(t.carrier);
+        CHECK(t.joints.size() == 5);
+        CHECK(t.gears[2].gear.bore > 0.0);
+        for (double v : {0.0, 2.3, 17.0, 90.0, 333.0}) CHECK(clear(t, v) == 0);
+    }
+    t = train(Planetary{}, Held::Ring);
+    CHECK(t.ratio == Approx(3.6));
+    // The input turned 3.6 times takes the carrier round once.
+    a = assemble(t);
+    driveJoint(a.joints, 1, 3.6 * 360.0);
+    CHECK(a.joints[1].value == Approx(360.0));
+    CHECK(heldFrom("carrier") == Held::Carrier);
+    CHECK_FALSE(heldFrom("planet"));
+    // The frame and the carrier are parts with a body.
+    const auto bodies = [](const Document& d) {
+        return std::count_if(d.features().begin(), d.features().end(), [](const Feature& f) { return f.type == FeatureType::Extrude; });
+    };
+    CHECK(bodies(framePart(t)) == 1);
+    CHECK(bodies(carrierPart(t)) == 1 + 2 * 3 + 1);  // hub, an arm and a boss to each planet, the pins
+}
+
 TEST_CASE("gear: a helical pair meshes along its whole face width", "[gear]") {
     const auto kernel = ctrl3d::geom::createKernel();
     if (!kernel->isExact()) return;

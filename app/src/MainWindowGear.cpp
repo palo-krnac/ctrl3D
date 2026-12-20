@@ -519,6 +519,10 @@ void MainWindow::gearDesigner(const QString& mode) {
     planetForm->addRow(tr("Tooth thinning:"), pThin);
     auto* ringAdd = spin(planetBox, 0.3, 1.0, 0.8, 3, QStringLiteral(" mn"));
     planetForm->addRow(tr("Ring addendum:"), ringAdd);
+    auto* held = new QComboBox(planetBox);
+    held->addItems({tr("Ring gear (sun in, carrier out)"), tr("Carrier (sun in, ring out)"), tr("Sun (ring in, carrier out)")});
+    held->setToolTip(tr("The member that stands still in the assembly; the others turn on their joints"));
+    planetForm->addRow(tr("Held:"), held);
     stack->addWidget(planetBox);
 
     auto* right = new QVBoxLayout;
@@ -674,6 +678,10 @@ void MainWindow::gearDesigner(const QString& mode) {
             html += list(c.problems, "#b00020");
             html += QStringLiteral("<table cellspacing=\"0\" cellpadding=\"2\">");
             html += QStringLiteral("<tr><td>%1</td><td align=\"right\"><b>%2 : 1</b></td></tr>").arg(tr("Ratio (ring held)"), fixed(c.ratio, 4));
+            if (held->currentIndex() != 0 && c.sunPlanet > 0.0) {
+                const gr::Train t = gr::train(set, static_cast<gr::Held>(held->currentIndex()));
+                html += QStringLiteral("<tr><td>%1</td><td align=\"right\"><b>%2 : 1</b></td></tr>").arg(tr("Ratio as held"), fixed(t.ratio, 4));
+            }
             html += QStringLiteral("<tr><td>%1</td><td align=\"right\"><b>%2</b></td></tr>").arg(tr("Carrier radius"), fixed(c.sunPlanet));
             html += QStringLiteral("<tr><td>%1</td><td align=\"right\"><b>%2</b></td></tr>").arg(tr("Gap between planets"), fixed(c.planetGap));
             html += QStringLiteral("</table>");
@@ -740,9 +748,10 @@ void MainWindow::gearDesigner(const QString& mode) {
                                                                   QDir(folder).filePath(name + QStringLiteral(".ctrl3dasm")),
                                                                   tr("Assembly (*.ctrl3dasm)"));
             if (assembly.isEmpty()) return;
-            const auto placed = m == 1 ? gr::layout(pairOf()) : gr::layout(setOf());
+            // Gears that turn: each on its joint, coupled to the input; a frame and a carrier round them.
+            const gr::Train t = m == 1 ? gr::train(pairOf()) : gr::train(setOf(), static_cast<gr::Held>(held->currentIndex()));
             const QString parts = QFileInfo(assembly).dir().filePath(QFileInfo(assembly).completeBaseName());
-            if (ctrl3d::io::saveGearSet(placed, parts.toStdString(), assembly.toStdString(), error).empty()) {
+            if (ctrl3d::io::saveGearTrain(t, parts.toStdString(), assembly.toStdString(), error).empty()) {
                 QMessageBox::warning(&dialog, tr("Gear Designer"), QString::fromStdString(error));
                 return;
             }

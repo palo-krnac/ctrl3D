@@ -3382,5 +3382,11 @@
  "Gear data": "Dane uzębienia",
  "The gear data table (ISO 1340) of the gear on the sheet, in its upper right corner: module, teeth, profile, shift, diameters, span, accuracy, mate; it follows the part": "Tabela uzębienia (ISO 1340) koła na arkuszu, w jego prawym górnym rogu: moduł, liczba zębów, zarys, przesunięcie, średnice, wymiar przez zęby, dokładność, koło współpracujące; podąża za częścią",
  "Place a view of the gear on the sheet first.": "Najpierw umieść widok koła na arkuszu.",
- "The part on this sheet is not a gear made by the Gear Designer.": "Część na tym arkuszu nie jest kołem z projektanta kół zębatych."
+ "The part on this sheet is not a gear made by the Gear Designer.": "Część na tym arkuszu nie jest kołem z projektanta kół zębatych.",
+ "Ring gear (sun in, carrier out)": "Wieniec (wejście słoneczne, wyjście jarzmo)",
+ "Carrier (sun in, ring out)": "Jarzmo (wejście słoneczne, wyjście wieniec)",
+ "Sun (ring in, carrier out)": "Słoneczne (wejście wieniec, wyjście jarzmo)",
+ "The member that stands still in the assembly; the others turn on their joints": "Człon, który stoi w złożeniu; pozostałe obracają się na swoich przegubach",
+ "Held:": "Unieruchomiony:",
+ "Ratio as held": "Przełożenie przy tym unieruchomieniu"
 }

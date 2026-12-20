@@ -5803,12 +5803,29 @@ TEST_CASE("gear: a pair designed and rated, its shifts fitted to a centre distan
     CHECK(r["shift_sum"].get<double>() > 0.4);
     CHECK(r["gear"]["undercut"] == false);
     CHECK(r["rating"]["load"]["contact_safety"][0].get<double>() > 1.0);
-    CHECK(r["files"].size() == 3);
+    CHECK(r["files"].size() == 4);  // the two gears, the frame, the assembly
+    CHECK(r["train"]["joints"][1]["driver"] == "Pinion");
+    CHECK(r["train"]["joints"][1]["ratio"].get<double>() == Catch::Approx(-19.0 / 43.0));
+    {
+        // The assembly turns: the wheel follows the pinion.
+        call(server, "open_document", {{"path", (folder / "pair.ctrl3dasm").string()}});
+        const json moved = call(server, "set_joints", {{"values", {{{"id", 1}, {"value", 86.0}}}}});
+        INFO(moved.dump());
+        REQUIRE(moved["joints"].size() == 2);
+        CHECK(moved["joints"][1]["value"].get<double>() == Catch::Approx(-38.0));
+    }
     CHECK(std::filesystem::file_size(folder / "pinion.dxf") > 10000);
     CHECK(r["table"][0][0] == "Normal module mn");
     const json set = call(server, "gear", {{"planetary", {{"sun", 20}, {"planet", 16}, {"ring", 52}, {"planets", 3}, {"module", 1}}}});
     CHECK(set["planetary"]["ratio"].get<double>() == Catch::Approx(3.6));
     CHECK(set["planetary"]["problems"].empty());
+    const json turning = call(server, "gear", {{"planetary", {{"sun", 20}, {"planet", 16}, {"ring", 52}, {"planets", 3}, {"module", 1}, {"held", "carrier"}}},
+                                               {"assembly", (folder / "planetary.ctrl3dasm").string()}});
+    CHECK(turning["train"]["ratio"].get<double>() == Catch::Approx(-52.0 / 20.0));
+    CHECK(turning["train"]["joints"].size() == 5);
+    CHECK(turning["files"].size() == 6);  // sun, ring, planet, frame, carrier, the assembly
+    const json badHeld = rpc(server, "tools/call", {{"name", "gear"}, {"arguments", {{"planetary", {{"held", "planet"}}}}}});
+    CHECK(badHeld["result"]["isError"].get<bool>());
     // Added to the open part as a feature.
     call(server, "new_document", json::object());
     const json added = call(server, "gear", {{"gear", {{"teeth", 31}, {"helix_angle", 15}}}, {"add", true}});
