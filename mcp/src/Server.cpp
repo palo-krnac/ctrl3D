@@ -5134,11 +5134,14 @@ struct Server::Impl {
             });
         add("gear",
             "Designs cylindrical gears cut by a hob (ISO 53 basic rack, ISO 21771): the exact involute flank and the root's "
-            "trochoid. 'gear' {kind external|internal|rack|bevel, module (mn), teeth, pressure_angle (20), helix_angle (deg, + right "
+            "trochoid. 'gear' {kind external|internal|rack|bevel|worm|worm-wheel, module (mn), teeth, pressure_angle (20), helix_angle (deg, + right "
             "hand), shift (x), width, addendum, dedendum, root_radius (1, 1.25, 0.38 x mn), thinning (mm off the tooth for "
             "backlash), bore, rim (a ring's outer diameter, a rack's height under the root); kind bevel: a straight bevel gear "
             "(ISO 23509, module = outer transverse module, width along the cone, mate_teeth, shaft_angle 90; apex at the origin, "
-            "axis +Z, a hub on its back face); the body: direction "
+            "axis +Z, a hub on its back face); kind worm: a ZA worm (DIN 3975, module = axial module, teeth = starts, width = "
+            "length, q the diameter quotient, its middle at the origin, hub front|back|both = shaft stubs) and kind worm-wheel "
+            "(mate_teeth = the worm's starts; a gear with 'mate' takes the other kind, the pair rates efficiency, "
+            "self-locking, sliding speed and the wheel's torque); the body: direction "
             "forward|reverse|symmetric, hub none|front|back|both, hub_diameter, hub_length (0: the usual), shaft "
             "bore|keyway|two-keyways (DIN 6885-1)|d-flat|double-d (flat)|square|hexagon|spline-iso14 (bore = minor d, "
             "spline_series light|medium)|spline-din5480 (bore = dB, spline_module), set_screw (M), set_screw_angle, "
@@ -5211,6 +5214,7 @@ struct Server::Impl {
                     g.rackScrew = j.value("rack_screw", g.rackScrew);
                     g.mateTeeth = j.value("mate_teeth", g.mateTeeth);
                     g.shaftAngle = j.value("shaft_angle", g.shaftAngle);
+                    g.diameterQuotient = j.value("q", g.diameterQuotient);
                     return g;
                 };
                 const auto geometryJson = [](const gr::Spec& g) {
@@ -5283,8 +5287,16 @@ struct Server::Impl {
                         if (!m.contains("module")) m["module"] = g.module;
                         if (!m.contains("pressure_angle")) m["pressure_angle"] = g.pressureAngle;
                         if (g.kind == gr::Kind::Bevel && !m.contains("kind")) m["kind"] = "bevel";
+                        if (g.kind == gr::Kind::Worm && !m.contains("kind")) m["kind"] = "worm-wheel";
+                        if (g.kind == gr::Kind::Worm && !m.contains("q")) m["q"] = g.diameterQuotient;
                         mate = specFrom(m);
                         if (!m.contains("helix_angle")) mate->helixAngle = mate->kind == gr::Kind::External ? -g.helixAngle : g.helixAngle;
+                        if (g.kind == gr::Kind::Worm || mate->kind == gr::Kind::WormWheel) {
+                            // A worm and its wheel: each knows the other's count.
+                            mate->helixAngle = g.helixAngle = 0.0;
+                            g.mateTeeth = mate->teeth;
+                            mate->mateTeeth = g.teeth;
+                        }
                         if (g.kind == gr::Kind::Bevel || mate->kind == gr::Kind::Bevel) {
                             // A bevel pair: each knows the other's teeth, both the shaft angle.
                             mate->helixAngle = 0.0;
@@ -5339,6 +5351,11 @@ struct Server::Impl {
                                               {"bending_safety", {r.bendingSafety1, r.bendingSafety2}},
                                               {"form_factor", {r.formFactor1, r.formFactor2}},
                                               {"stress_factor", {r.stressFactor1, r.stressFactor2}}};
+                        }
+                        if (pair.pinion.kind == gr::Kind::Worm) {
+                            rating["worm"] = {{"lead_angle", r.leadAngle}, {"sliding_speed", r.slidingSpeed}, {"friction", r.friction},
+                                              {"efficiency", r.efficiency}, {"self_locking", r.selfLocking},
+                                              {"output_torque", r.outputTorque}};
                         }
                         out["rating"] = rating;
                         turning = gr::train(pair);

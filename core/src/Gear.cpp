@@ -440,6 +440,8 @@ const char* kindName(Kind kind) {
         case Kind::Internal: return "internal";
         case Kind::Rack: return "rack";
         case Kind::Bevel: return "bevel";
+        case Kind::Worm: return "worm";
+        case Kind::WormWheel: return "worm-wheel";
         default: return "external";
     }
 }
@@ -449,6 +451,8 @@ std::optional<Kind> kindFrom(const std::string& name) {
     if (name == "internal" || name == "ring") return Kind::Internal;
     if (name == "rack") return Kind::Rack;
     if (name == "bevel") return Kind::Bevel;
+    if (name == "worm") return Kind::Worm;
+    if (name == "worm-wheel") return Kind::WormWheel;
     return std::nullopt;
 }
 
@@ -470,7 +474,26 @@ double inverseInvolute(double value) {
 
 std::string problem(const Spec& g) {
     if (!(g.module > 0.0)) return "the module must be above zero";
-    if (g.teeth < (g.kind == Kind::Rack ? 1 : 4)) return "too few teeth";
+    if (g.teeth < (g.kind == Kind::Rack || g.kind == Kind::Worm ? 1 : 4)) return "too few teeth";
+    if (g.kind == Kind::Worm || g.kind == Kind::WormWheel) {
+        if (!(g.pressureAngle >= 10.0 && g.pressureAngle <= 35.0)) return "the pressure angle must be between 10 and 35 degrees";
+        if (!(g.width > 0.0)) return "the face width must be above zero";
+        if (!(g.addendum > 0.0 && g.dedendum > g.addendum)) return "the addendum and dedendum make no thread";
+        if (!(g.diameterQuotient >= 5.0 && g.diameterQuotient <= 25.0)) return "the diameter quotient q must be between 5 and 25 (DIN 3976)";
+        const WormGeometry w = worm(g);
+        if (g.kind == Kind::Worm) {
+            if (g.teeth > 8) return "a worm has at most 8 starts";
+            if (w.wormRoot <= 0.0) return "the worm has no core: a larger q";
+            if (g.bore > 0.0 && g.bore > w.wormRoot - 2.0 * g.module) return "the bore leaves no core under the thread";
+            if (g.width < w.lead) return "the worm is shorter than one lead";
+            return {};
+        }
+        if (g.mateTeeth < 1 || g.mateTeeth > 8) return "a worm wheel needs its worm's starts (1 to 8)";
+        if (g.width >= 2.0 * w.throatRadius) return "the face width is wider than the hollow round the worm";
+        const std::string helical = problem(wormWheelAsHelical(g));
+        if (!helical.empty()) return helical;
+        return {};
+    }
     if (g.teeth > 2000) return "too many teeth";
     if (!(g.pressureAngle >= 10.0 && g.pressureAngle <= 35.0)) return "the pressure angle must be between 10 and 35 degrees";
     if (!(std::fabs(g.helixAngle) <= 45.0)) return "the helix angle must be at most 45 degrees";
@@ -524,6 +547,27 @@ Geometry geometry(const Spec& g) {
     geo.virtualTeeth = z / (std::pow(std::cos(bb), 2) * cb);
     const double x = g.shift;
     geo.toothThickness = mn * (kPi / 2.0 + 2.0 * x * std::tan(an)) - g.thinning;
+    if (g.kind == Kind::WormWheel) {
+        Geometry h = geometry(wormWheelAsHelical(g));
+        h.tip = worm(g).wheelThroat;
+        h.spanTeeth = 0;
+        h.span = 0.0;
+        return h;
+    }
+    if (g.kind == Kind::Worm) {
+        const WormGeometry wg = worm(g);
+        Geometry w;
+        w.transverseModule = g.module;
+        w.transversePressureAngle = g.pressureAngle;
+        w.reference = wg.wormPitch;
+        w.tip = wg.wormTip;
+        w.root = wg.wormRoot;
+        w.form = wg.wormRoot;
+        w.lead = wg.lead;
+        w.toothThickness = wg.axialPitch / 2.0 * std::cos(rad(wg.leadAngle)) - g.thinning;
+        w.tipThickness = (wg.axialPitch / 2.0 - 2.0 * g.addendum * g.module * std::tan(rad(g.pressureAngle))) * std::cos(rad(wg.leadAngle)) - g.thinning;
+        return w;
+    }
     if (g.kind == Kind::Bevel) {
         // At the heel; the teeth's numbers that depend on curvature from the virtual gear (Tredgold).
         const BevelGeometry bv = bevel(g);
@@ -687,6 +731,53 @@ Loop bevelSection(const Spec& g, double height, int perFlank) {
         put(mirror(F.back()), arc);
     }
     return loop;
+}
+
+WormGeometry worm(const Spec& g) {
+    WormGeometry w;
+    const bool isWorm = g.kind == Kind::Worm;
+    const double z1 = isWorm ? g.teeth : g.mateTeeth, z2 = isWorm ? g.mateTeeth : g.teeth;
+    const double mx = g.module, q = g.diameterQuotient, x2 = isWorm ? 0.0 : g.shift;
+    const double gamma = std::atan2(z1, q);
+    w.leadAngle = deg(gamma);
+    w.axialPitch = kPi * mx;
+    w.lead = z1 * w.axialPitch;
+    w.wormPitch = q * mx;
+    w.wormTip = w.wormPitch + 2.0 * g.addendum * mx;
+    w.wormRoot = w.wormPitch - 2.0 * g.dedendum * mx;
+    w.wheelPitch = z2 * mx;
+    w.wheelThroat = w.wheelPitch + 2.0 * mx * (g.addendum + x2);
+    w.wheelRoot = w.wheelPitch - 2.0 * mx * (g.dedendum - x2);
+    w.centreDistance = (w.wormPitch + w.wheelPitch) / 2.0 + x2 * mx;
+    w.throatRadius = w.centreDistance - w.wheelThroat / 2.0;
+    w.wheelOutside = w.wheelThroat + (z1 <= 1 ? 2.0 : z1 <= 3 ? 1.5 : 1.0) * mx;
+    w.normalModule = mx * std::cos(gamma);
+    w.normalPressureAngle = deg(std::atan(std::tan(rad(g.pressureAngle)) * std::cos(gamma)));
+    return w;
+}
+
+Spec wormWheelAsHelical(const Spec& wheel) {
+    const WormGeometry w = worm(wheel);
+    Spec h = wheel;
+    h.kind = Kind::External;
+    const double mn = w.normalModule;
+    h.module = mn;
+    h.pressureAngle = w.normalPressureAngle;
+    h.helixAngle = w.leadAngle;
+    h.shift = wheel.shift * wheel.module / mn;
+    // Its tip at the outside diameter (the throat comes out of it), its root the wheel's.
+    h.addendum = (w.wheelOutside - w.wheelPitch) / (2.0 * mn) - h.shift;
+    h.dedendum = (w.wheelPitch - w.wheelRoot) / (2.0 * mn) + h.shift;
+    h.rootRadius = wheel.rootRadius * wheel.module / mn;
+    h.mateTeeth = 0;
+    // Where the teeth would come to a point before the outside diameter, the blank stops sooner
+    // (never below the throat).
+    const double least = (w.wheelThroat - w.wheelPitch) / (2.0 * mn) - h.shift;
+    for (int i = 0; i < 40 && h.addendum > least; ++i) {
+        if (geometry(h).tipThickness >= 0.25 * mn) break;
+        h.addendum = std::max(least, h.addendum - 0.05);
+    }
+    return h;
 }
 
 Loop bevelToothSection(const Spec& g, double height, int perFlank) {
@@ -914,9 +1005,74 @@ Rating rateBevel(const Pair& pair) {
     return out;
 }
 
+// A worm (the pinion) and its wheel: the mesh in the wheel's middle plane, where the worm's axial
+// section is a rack; the forces and the efficiency with AGMA's friction for a case-hardened steel worm
+// on a bronze wheel (μ = 0.103 e^(-0.110 vs^0.450) + 0.012, vs in ft/min).
+Rating rateWorm(const Pair& pair) {
+    Rating out;
+    const Spec& p = pair.pinion;
+    const Spec& w = pair.wheel;
+    if (p.kind != Kind::Worm || w.kind != Kind::WormWheel) out.problems.push_back("a worm wheel meshes with a worm");
+    for (const Spec* s : {&p, &w}) {
+        const std::string why = problem(*s);
+        if (!why.empty()) out.problems.push_back((s == &p ? "worm: " : "wheel: ") + why);
+    }
+    if (std::fabs(p.module - w.module) > 1e-9) out.problems.push_back("the worm and the wheel need the same axial module");
+    if (std::fabs(p.pressureAngle - w.pressureAngle) > 1e-9) out.problems.push_back("the worm and the wheel need the same pressure angle");
+    if (std::fabs(p.diameterQuotient - w.diameterQuotient) > 1e-9) out.problems.push_back("the worm and the wheel need the same diameter quotient q");
+    if (w.mateTeeth != p.teeth || p.mateTeeth != w.teeth) out.problems.push_back("the wheel must know the worm's starts and the worm the wheel's teeth");
+    if (!out.problems.empty()) return out;
+    const WormGeometry g = worm(w);
+    const double mx = p.module, a = rad(p.pressureAngle), gamma = rad(g.leadAngle);
+    out.ratio = static_cast<double>(w.teeth) / p.teeth;
+    out.referenceDistance = (g.wormPitch + g.wheelPitch) / 2.0;
+    out.centreDistance = g.centreDistance;
+    out.workingPressureAngle = p.pressureAngle;
+    out.workingPitch1 = g.wormPitch;
+    out.workingPitch2 = g.wheelPitch;
+    out.leadAngle = g.leadAngle;
+    // The wheel in mesh with the worm's axial section (a rack) in its middle plane.
+    const double r2 = g.wheelPitch / 2.0, ra2 = g.wheelThroat / 2.0, rb2 = r2 * std::cos(a);
+    const double rackReach = (p.addendum - w.shift) * mx / std::sin(a);
+    out.contactRatio = (std::sqrt(std::max(0.0, ra2 * ra2 - rb2 * rb2)) - r2 * std::sin(a) + rackReach) / (kPi * mx * std::cos(a));
+    out.totalRatio = out.contactRatio;
+    out.clearance1 = (w.dedendum - p.addendum) * mx;
+    out.clearance2 = (p.dedendum - w.addendum) * mx;
+    out.backlash = (p.thinning + w.thinning) / std::cos(gamma);
+    out.normalBacklash = out.backlash * std::cos(a) * std::cos(gamma);
+    if (out.contactRatio < 1.1) out.warnings.push_back("the contact ratio in the middle plane is under 1.1");
+    if (out.clearance1 < 0.0 || out.clearance2 < 0.0) out.problems.push_back("a tip touches the mate's root: no tip clearance");
+    if (w.teeth < 26) out.warnings.push_back("under 26 teeth on the wheel: undercut is likely (DIN 3975)");
+    if (pair.speed > 0.0) {
+        const double vs = kPi * g.wormPitch * pair.speed / (60000.0 * std::cos(gamma));
+        out.slidingSpeed = vs;
+        const double fpm = vs * 196.850394;
+        out.friction = fpm > 10.0 ? 0.103 * std::exp(-0.110 * std::pow(fpm, 0.450)) + 0.012 : 0.124 * std::exp(-0.074 * std::pow(std::max(fpm, 0.0), 0.645));
+        out.pitchSpeed = kPi * g.wormPitch * pair.speed / 60000.0;
+    } else {
+        out.friction = 0.124;  // standing
+    }
+    const double an = rad(g.normalPressureAngle);
+    const double rho = std::atan(out.friction / std::cos(an));
+    out.efficiency = std::tan(gamma) / std::tan(gamma + rho);
+    out.selfLocking = gamma <= rho;
+    if (out.selfLocking) out.warnings.push_back("self-locking: the wheel cannot drive the worm back (not a brake: vibration can still let it slip)");
+    if (pair.torque > 0.0) {
+        const double ft1 = 2000.0 * pair.torque / g.wormPitch;      // round the worm = along the wheel's axis
+        const double ft2 = ft1 / std::tan(gamma + rho);             // round the wheel = along the worm
+        out.tangentialForce = ft1;
+        out.axialForce = ft2;
+        out.radialForce = ft2 * std::tan(an) * std::cos(rho) / std::cos(gamma + rho);  // Niemann
+        out.outputTorque = ft2 * g.wheelPitch / 2000.0;
+        out.warnings.push_back("the flanks' strength (ISO/TS 14521) is not rated here");
+    }
+    return out;
+}
+
 }  // namespace
 
 Rating rate(const Pair& pair) {
+    if (pair.pinion.kind == Kind::Worm || pair.wheel.kind == Kind::WormWheel) return rateWorm(pair);
     if (pair.pinion.kind == Kind::Bevel || pair.wheel.kind == Kind::Bevel) return rateBevel(pair);
     Rating out;
     const Spec& p = pair.pinion;
@@ -1175,6 +1331,40 @@ PlanetaryCheck checkPlanetary(const Planetary& s) {
 std::vector<std::pair<std::string, std::string>> dataRows(const Spec& g, const Spec* mate, double a, int quality) {
     const Geometry geo = geometry(g);
     std::vector<std::pair<std::string, std::string>> rows;
+    if (g.kind == Kind::Worm || g.kind == Kind::WormWheel) {
+        // A worm or its wheel (DIN 3975, the drawing's data after DIN 3966-3).
+        const WormGeometry wg = worm(g);
+        const bool isWorm = g.kind == Kind::Worm;
+        rows.push_back({"Axial module mx", number(g.module)});
+        rows.push_back({isWorm ? "Number of starts z1" : "Number of teeth z2", std::to_string(g.teeth)});
+        rows.push_back({"Flank form", "ZA (DIN 3975)"});
+        rows.push_back({"Axial pressure angle αx", number(g.pressureAngle) + "°"});
+        rows.push_back({"Lead angle γm", number(wg.leadAngle, 4) + "°"});
+        rows.push_back({"Hand of helix", "right"});
+        rows.push_back({"Diameter quotient q", number(g.diameterQuotient)});
+        if (isWorm) {
+            rows.push_back({"Axial pitch px", number(wg.axialPitch, 4)});
+            rows.push_back({"Lead pz", number(wg.lead, 4)});
+            rows.push_back({"Reference diameter dm1", number(wg.wormPitch)});
+            rows.push_back({"Tip diameter da1", number(wg.wormTip)});
+            rows.push_back({"Root diameter df1", number(wg.wormRoot)});
+            rows.push_back({"Thread length b1", number(g.width)});
+            rows.push_back({"Accuracy grade DIN 3974", std::to_string(quality)});
+            rows.push_back({"Mating wheel: number of teeth", std::to_string(mate != nullptr ? mate->teeth : g.mateTeeth)});
+        } else {
+            rows.push_back({"Profile shift coefficient x2", number(g.shift, 4)});
+            rows.push_back({"Reference diameter d2", number(wg.wheelPitch)});
+            rows.push_back({"Throat diameter da2", number(wg.wheelThroat)});
+            rows.push_back({"Outside diameter de2", number(geometry(wormWheelAsHelical(g)).tip)});
+            rows.push_back({"Root diameter df2", number(wg.wheelRoot)});
+            rows.push_back({"Throat radius rk", number(wg.throatRadius)});
+            rows.push_back({"Centre distance a", number(wg.centreDistance)});
+            rows.push_back({"Accuracy grade DIN 3974", std::to_string(quality)});
+            if (g.bore > 0.0) rows.push_back({"Bore", "Ø" + number(g.bore) + " H7"});
+            rows.push_back({"Mating worm: number of starts", std::to_string(mate != nullptr ? mate->teeth : g.mateTeeth)});
+        }
+        return rows;
+    }
     if (g.kind == Kind::Bevel) {
         // A straight bevel gear (ISO 23509, the drawing's data after ISO 1340 / DIN 3966-2).
         const BevelGeometry bv = bevel(g);
@@ -1388,12 +1578,20 @@ std::optional<Spec> fromProperties(const std::map<std::string, std::string>& p) 
         g.rackScrew = full.rackScrew;
         g.mateTeeth = full.mateTeeth;
         g.shaftAngle = full.shaftAngle;
+        g.diameterQuotient = full.diameterQuotient;
     }
     return g;
 }
 
 std::string designation(const Spec& g) {
     const bool helical = std::fabs(g.helixAngle) > 1e-9;
+    if (g.kind == Kind::Worm || g.kind == Kind::WormWheel) {
+        // DIN 3975: "Worm ZA m 2 z1 2 q 10", "Worm wheel m 2 z2 40 / z1 2 q 10".
+        std::string w = std::string(g.kind == Kind::Worm ? "Worm ZA m" : "Worm wheel m") + number(g.module) +
+                        (g.kind == Kind::Worm ? " z" + std::to_string(g.teeth) : " z" + std::to_string(g.teeth) + " / z" + std::to_string(g.mateTeeth)) +
+                        " q" + number(g.diameterQuotient);
+        return w;
+    }
     std::string name = g.kind == Kind::Bevel ? std::string("Bevel gear")
                        : g.kind == Kind::Rack ? (helical ? "Helical rack" : "Rack")
                        : g.kind == Kind::Internal ? (helical ? "Internal helical gear" : "Internal gear")
@@ -1440,6 +1638,19 @@ std::vector<Placed> layout(const Pair& pair) {
         const double x = std::round(w.teeth / 2.0) * pt;
         out.push_back({p, turned(x, a, 180.0), "Pinion"});
         out.push_back({w, Transform{}, "Rack"});
+        return out;
+    }
+    if (w.kind == Kind::WormWheel || p.kind == Kind::Worm) {
+        // The wheel's axis along Z, the middle of its face at the origin; the worm's along X at
+        // y = -a under it, a thread of the worm at the top in a space of the wheel there.
+        const WormGeometry wg = worm(w);
+        const double r2 = wg.wheelPitch / 2.0;
+        const double twist = (w.width / 2.0) * std::tan(rad(wg.leadAngle)) / r2;
+        const double psi = -kPi - kPi / w.teeth - twist;
+        out.push_back({p, Transform::translation(0.0, -wg.centreDistance, 0.0) *
+                              Transform::rotation(1.0, 1.0, 1.0, 2.0 * kPi / 3.0), "Worm"});
+        out.push_back({w, Transform::rotation(0.0, 0.0, 1.0, psi) * Transform::translation(0.0, 0.0, -w.width / 2.0),
+                       "Worm wheel"});
         return out;
     }
     if (w.kind == Kind::Bevel) {
@@ -1573,6 +1784,14 @@ Train train(const Pair& pair) {
     const bool internal = w.kind == Kind::Internal;
     const double ratio = (internal ? 1.0 : -1.0) * p.teeth / static_cast<double>(w.teeth);
     t.joints = {input, turning(internal ? "Ring gear" : "Wheel", other, axisOf(t.gears[other]), 0, ratio)};
+    if (w.kind == Kind::WormWheel) {
+        t.joints[0].name = "Worm";
+        t.joints[0].direction = {1.0, 0.0, 0.0};
+        t.joints[1].name = "Worm wheel";
+        t.input = "Worm";
+        t.output = "Worm wheel";
+        t.width = w.width;
+    }
     if (w.kind == Kind::Bevel) {
         // The wheel turns about its own axis, through the common apex.
         const double s = rad(p.shaftAngle);
@@ -1682,18 +1901,31 @@ TrainAssembly assemble(const Train& t) {
 
 Document framePart(const Train& t) {
     Document doc(DocumentType::Part, "Frame");
-    const bool cones = std::any_of(t.gears.begin(), t.gears.end(), [](const Placed& p) { return p.gear.kind == Kind::Bevel; });
+    const bool cones = std::any_of(t.gears.begin(), t.gears.end(), [](const Placed& p) {
+        return p.gear.kind == Kind::Bevel || p.gear.kind == Kind::Worm || p.gear.kind == Kind::WormWheel;
+    });
     if (cones) {
         // Bevel gears: a base plate under both (square to Y, below the lowest of them), the gears
         // taken as their tip circles at the crown and their hubs.
         double x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300, top = -1e300, z0 = 1e300, low = 1e300;
         for (const Placed& p : t.gears) {
-            const BevelGeometry bv = bevel(p.gear);
-            const Body by = body(p.gear);
-            const double hub = by.hubDiameter > 0.0 ? by.hubDiameter / 2.0 : 0.0;
+            // Each gear as two circles round its axis: where it is widest and where it ends.
+            std::vector<std::pair<double, double>> rings;
+            if (p.gear.kind == Kind::Bevel) {
+                const BevelGeometry bv = bevel(p.gear);
+                const Body by = body(p.gear);
+                rings = {{bv.outerTip / 2.0, bv.crown}, {by.hubDiameter > 0.0 ? by.hubDiameter / 2.0 : 0.0, bv.back + by.frontHub}};
+            } else if (p.gear.kind == Kind::Worm) {
+                const WormGeometry wg = worm(p.gear);
+                rings = {{wg.wormTip / 2.0, -p.gear.width / 2.0}, {wg.wormTip / 2.0, p.gear.width / 2.0}};
+            } else {
+                const WormGeometry wg = worm(p.gear);
+                const Body by = body(wormWheelAsHelical(p.gear));
+                rings = {{wg.wheelOutside / 2.0, by.from - by.backHub}, {wg.wheelOutside / 2.0, by.to + by.frontHub}};
+            }
             for (int i = 0; i < 72; ++i) {
                 const double a = 2.0 * kPi * i / 72.0;
-                for (const auto& [r, z] : {std::pair{bv.outerTip / 2.0, bv.crown}, std::pair{hub, bv.back + by.frontHub}}) {
+                for (const auto& [r, z] : rings) {
                     const auto q = p.placement.apply({r * std::cos(a), r * std::sin(a), z});
                     x0 = std::min(x0, q[0]);
                     x1 = std::max(x1, q[0]);
@@ -2056,6 +2288,7 @@ Body body(const Spec& g) {
         }
         return b;
     }
+    if (g.kind == Kind::WormWheel) return body(wormWheelAsHelical(g));
     if (g.kind != Kind::External && g.kind != Kind::Bevel) return b;
     const Geometry geo = geometry(g);
     const double mn = g.module;
@@ -2250,7 +2483,8 @@ std::map<std::string, double> paramsOf(const Spec& g) {
             {"rackHoles", static_cast<double>(g.rackHoles)},
             {"rackScrew", g.rackScrew},
             {"mateTeeth", static_cast<double>(g.mateTeeth)},
-            {"shaftAngle", g.shaftAngle}};
+            {"shaftAngle", g.shaftAngle},
+            {"diameterQuotient", g.diameterQuotient}};
 }
 
 Spec specOf(const std::map<std::string, double>& p) {
@@ -2260,7 +2494,8 @@ Spec specOf(const std::map<std::string, double>& p) {
         return it == p.end() ? fallback : it->second;
     };
     const int kind = static_cast<int>(std::lround(get("kind", 0.0)));
-    g.kind = kind == 1 ? Kind::Internal : kind == 2 ? Kind::Rack : kind == 3 ? Kind::Bevel : Kind::External;
+    g.kind = kind == 1 ? Kind::Internal : kind == 2 ? Kind::Rack : kind == 3 ? Kind::Bevel : kind == 4 ? Kind::Worm : kind == 5 ? Kind::WormWheel : Kind::External;
+    g.diameterQuotient = get("diameterQuotient", 10.0);
     g.mateTeeth = std::max(0, static_cast<int>(std::lround(get("mateTeeth", 0.0))));
     g.shaftAngle = get("shaftAngle", 90.0);
     g.module = get("module", g.module);

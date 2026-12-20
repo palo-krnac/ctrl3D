@@ -150,6 +150,86 @@ Shape gearSolid(Kernel& kernel, const core::gear::Spec& gear, std::string* error
         return shape;
     }
 
+    if (gear.kind == gr::Kind::Worm) {
+        // A ZA worm along Z, its middle at the origin: each start's straight-sided axial section swept
+        // along its helix (right-hand) past both ends, trimmed to the length, on its core; shaft
+        // stubs on its ends, a hole through it.
+        const gr::WormGeometry w = gr::worm(gear);
+        const double mx = gear.module, half = gear.width / 2.0, ra = w.wormTip / 2.0, rf = w.wormRoot / 2.0;
+        const double r1 = w.wormPitch / 2.0, ta = std::tan(gear.pressureAngle * kPi / 180.0);
+        // Half the thread's axial width at radius r; the thinning taken off square to the flanks.
+        const double thin = gear.thinning / (2.0 * std::cos(w.leadAngle * kPi / 180.0));
+        const auto halfWidth = [&](double r) { return w.axialPitch / 4.0 - thin - (r - r1) * ta; };
+        const double inside = rf - 0.3 * mx;  // into the core, so the two fuse
+        const double from = -w.lead * std::ceil(half / w.lead + 1.0), to = -from;
+        std::vector<Shape> threads;
+        for (int j = 0; j < gear.teeth; ++j) {
+            const double at = j * w.axialPitch;
+            const std::vector<core::Point2> section = {{inside, at - halfWidth(inside)},
+                                                       {ra, at - halfWidth(ra)},
+                                                       {ra, at + halfWidth(ra)},
+                                                       {inside, at + halfWidth(inside)}};
+            const Shape thread = kernel.helix(section, {0.0, 0.0, 0.0}, {0.0, 0.0, 1.0}, {1.0, 0.0, 0.0}, w.lead, from, to);
+            if (thread.isNull()) return failed("the kernel could not sweep the worm's thread");
+            threads.push_back(thread);
+        }
+        const Shape length = kernel.extrude({disc(ra + mx)}, at(-half), 0.0, gear.width);
+        Shape thread = threads.front();
+        if (threads.size() > 1) {
+            thread = kernel.fuseAll(threads.front(), std::vector<Shape>(threads.begin() + 1, threads.end()));
+            if (thread.isNull()) return failed("the kernel could not join the worm's starts");
+        }
+        thread = kernel.common(thread, length);
+        if (thread.isNull()) return failed("the kernel could not trim the worm's thread");
+        std::vector<Shape> parts = {thread};
+        // Shaft stubs: on one end or both.
+        double stub = gear.hubDiameter > 0.0 ? gear.hubDiameter : std::floor(0.75 * w.wormRoot);
+        const double stubLength = gear.hubLength > 0.0 ? gear.hubLength : std::max(stub, gear.width / 3.0);
+        if (gear.hub == gr::Hub::Front || gear.hub == gr::Hub::Both) parts.push_back(kernel.extrude({disc(stub / 2.0)}, at(half), 0.0, stubLength));
+        if (gear.hub == gr::Hub::Back || gear.hub == gr::Hub::Both) parts.push_back(kernel.extrude({disc(stub / 2.0)}, at(-half - stubLength), 0.0, stubLength));
+        shape = kernel.extrude({disc(rf)}, at(-half), 0.0, gear.width);
+        for (const Shape& part : parts) {
+            if (part.isNull()) return failed("the kernel could not make the worm's shaft");
+        }
+        shape = kernel.fuseAll(shape, parts);
+        if (shape.isNull()) return failed("the kernel could not put the worm together");
+        if (gear.bore > 0.0) {
+            core::Profile p;
+            p.outer = gr::shaftLoop(gear);
+            const double reach = half + stubLength + 1.0;
+            const Shape hole = kernel.extrude({p}, at(-reach), 0.0, 2.0 * reach);
+            if (hole.isNull()) return failed("the kernel could not make the hole");
+            shape = kernel.cutAll(shape, {hole});
+            if (shape.isNull()) return failed("the kernel could not drill the worm");
+        }
+        if (error != nullptr) error->clear();
+        return shape;
+    }
+    if (gear.kind == gr::Kind::WormWheel) {
+        // Cut like a helical gear at the lead angle (the hob's teeth meet it as a crossed helical
+        // gear's would), its tips taken back to the throat: the hollow round the worm's axis.
+        const gr::WormGeometry w = gr::worm(gear);
+        const gr::Spec helical = gr::wormWheelAsHelical(gear);
+        std::string why;
+        shape = gearSolid(kernel, helical, &why);
+        if (shape.isNull()) return failed(why);
+        const gr::Body hb = gr::body(helical);
+        const double zc = hb.from + gear.width / 2.0, rk = w.throatRadius, a = w.centreDistance;
+        const double h = std::min(gear.width / 2.0 + 0.5, 0.999 * rk), c = std::sqrt(rk * rk - h * h);
+        const double outside = w.wheelOutside / 2.0 + gear.module;
+        core::Profile hollow;
+        hollow.outer.points = {{a - c, zc - h}, {outside, zc - h}, {outside, zc + h}, {a - c, zc + h}};
+        hollow.outer.edges.assign(4, core::LoopEdge{});
+        hollow.outer.edges[3].isArc = true;
+        hollow.outer.edges[3].center = {a, zc};
+        hollow.outer.edges[3].counterClockwise = true;
+        const Shape cutter = kernel.revolve({hollow}, section(), {0.0, 0.0}, {0.0, 1.0}, 0.0, 2.0 * kPi);
+        if (cutter.isNull()) return failed("the kernel could not make the throat");
+        shape = kernel.cutAll(shape, {cutter});
+        if (shape.isNull()) return failed("the kernel could not cut the throat");
+        if (error != nullptr) error->clear();
+        return shape;
+    }
     if (gear.kind == gr::Kind::Bevel) {
         // Straight teeth run to the apex: a ruled loft between two sections square to the axis, one
         // past the heel and one inside the toe, each the other scaled about the apex; then the blank

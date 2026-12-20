@@ -26,8 +26,9 @@ namespace ctrl3d::core::gear {
 
 // A bevel gear is straight (its teeth run to the apex of its pitch cone); it needs its mate's teeth
 // and the angle between the shafts for its cone.
-enum class Kind { External, Internal, Rack, Bevel };
-const char* kindName(Kind kind);  // "external", "internal", "rack", "bevel"
+// A worm (ZA, DIN 3975 / ISO 14521: a straight-sided axial section) drives its worm wheel at 90°.
+enum class Kind { External, Internal, Rack, Bevel, Worm, WormWheel };
+const char* kindName(Kind kind);  // "external", "internal", "rack", "bevel", "worm", "worm-wheel"
 std::optional<Kind> kindFrom(const std::string& name);
 
 // Which way the teeth run from the plane they stand on: from it (0 to b), back (-b to 0), or across
@@ -102,6 +103,10 @@ struct Spec {
     // axis +Z, the heel further out than the toe. A hub stands on its back face.
     int mateTeeth = 0;
     double shaftAngle = 90.0;
+    // A worm and its wheel: 'module' is the axial module mx, a worm's 'teeth' its starts z1 and its
+    // 'width' its length; its diameter is q mx. A worm wheel's 'mateTeeth' are the worm's starts;
+    // both need the same q. The lead angle γ = atan(z1 / q) is their helix angle (right-hand).
+    double diameterQuotient = 10.0;
 
     bool operator==(const Spec&) const = default;
 };
@@ -155,6 +160,28 @@ Loop bevelSection(const Spec& gear, double height, int perFlank = 12);
 // One tooth of that section down to the axis, between the middles of the spaces either side of it
 // (at 90° ± 180° / z): a slice whose copies make the gear.
 Loop bevelToothSection(const Spec& gear, double height, int perFlank = 12);
+
+// A worm and its wheel (DIN 3975): lengths in mm, angles in degrees.
+struct WormGeometry {
+    double leadAngle = 0.0;           // γ
+    double axialPitch = 0.0;          // px = π mx
+    double lead = 0.0;                // pz = z1 px
+    double wormPitch = 0.0;           // d1 = q mx
+    double wormTip = 0.0, wormRoot = 0.0;  // da1, df1
+    double wheelPitch = 0.0;          // d2 = z2 mx
+    double wheelThroat = 0.0;         // da2, at the middle of the face
+    double wheelOutside = 0.0;        // de2, at the faces
+    double wheelRoot = 0.0;           // df2
+    double throatRadius = 0.0;        // rk: the hollow round the worm
+    double centreDistance = 0.0;      // a = (d1 + d2) / 2 + x2 mx
+    double normalModule = 0.0;        // mn = mx cos γ
+    double normalPressureAngle = 0.0; // tan αn = tan αx cos γ
+};
+// From a worm (its mate's teeth in 'mateTeeth') or a worm wheel (the worm's starts in 'mateTeeth').
+WormGeometry worm(const Spec& gear);
+// A worm wheel as the helical gear it is cut like, tip at the outside diameter (the throat is cut
+// out of it round the worm afterwards): its normal module, pressure angle and helix.
+Spec wormWheelAsHelical(const Spec& wheel);
 
 // The sizes the body comes to, with the usual ones filled in, and what the shaft hole is called
 // ("Ø20 H7, keyway DIN 6885 6 x 6", "ISO 14 - 6 x 23 x 26", "DIN 5480 - N25 x 1.25 x 18 x 9H").
@@ -280,6 +307,15 @@ struct Rating {
     double bendingSafety1 = 0.0, bendingSafety2 = 0.0;   // SF
     double formFactor1 = 0.0, formFactor2 = 0.0;         // YF
     double stressFactor1 = 0.0, stressFactor2 = 0.0;     // YS
+    // A worm pair: the lead angle, the sliding speed, the friction (AGMA, steel worm on a bronze
+    // wheel), the efficiency driving from the worm, whether the wheel cannot drive the worm back, and
+    // the torque that comes out on the wheel.
+    double leadAngle = 0.0;            // γ, degrees
+    double slidingSpeed = 0.0;         // vg, m/s
+    double friction = 0.0;             // μ
+    double efficiency = 0.0;           // η = tan γ / tan(γ + ρ')
+    bool selfLocking = false;
+    double outputTorque = 0.0;         // N·m on the wheel
     // What a person must know: a gear that is not a gear, interference, undercut, a pointed tip,
     // a contact ratio under 1.1, a safety under 1 (contact) or 1.4 (bending).
     std::vector<std::string> problems;

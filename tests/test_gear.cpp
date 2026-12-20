@@ -701,6 +701,92 @@ TEST_CASE("gear: straight bevel gears: cones by ISO 23509, teeth to the apex, a 
     CHECK(kernel->volume(withHub) == Approx(kernel->volume(two) + hubVolume - holeCut).epsilon(0.02));
 }
 
+TEST_CASE("gear: a worm and its wheel: DIN 3975, a ZA thread, the throat, in mesh as they turn", "[gear]") {
+    Spec w = spur(2, 2.0);
+    w.kind = Kind::Worm;
+    w.mateTeeth = 40;
+    w.width = 60.0;
+    w.diameterQuotient = 10.0;
+    w.thinning = 0.08;
+    Spec wheel = spur(40, 2.0);
+    wheel.kind = Kind::WormWheel;
+    wheel.mateTeeth = 2;
+    wheel.width = 14.0;
+    wheel.diameterQuotient = 10.0;
+    wheel.thinning = 0.08;
+    const WormGeometry g = worm(wheel);
+    CHECK(g.leadAngle == Approx(11.3099).margin(1e-4));  // atan(2 / 10)
+    CHECK(g.wormPitch == Approx(20.0));
+    CHECK(g.wormTip == Approx(24.0));
+    CHECK(g.wheelPitch == Approx(80.0));
+    CHECK(g.wheelThroat == Approx(84.0));
+    CHECK(g.centreDistance == Approx(50.0));
+    CHECK(g.throatRadius == Approx(8.0));
+    CHECK(g.lead == Approx(4.0 * kPi));
+    CHECK(problem(w).empty());
+    CHECK(problem(wheel).empty());
+    CHECK(designation(w) == "Worm ZA m2 z2 q10");
+    CHECK(designation(wheel) == "Worm wheel m2 z40 / z2 q10");
+    CHECK(specOf(paramsOf(wheel)) == wheel);
+    CHECK(*fromProperties(properties(w)) == w);
+    Spec wide = wheel;
+    wide.width = 16.0;
+    CHECK_FALSE(problem(wide).empty());
+    Pair pair;
+    pair.pinion = w;
+    pair.wheel = wheel;
+    pair.torque = 10.0;
+    pair.speed = 1450.0;
+    const Rating r = rate(pair);
+    INFO((r.problems.empty() ? std::string() : r.problems.front()));
+    CHECK(r.problems.empty());
+    CHECK(r.ratio == Approx(20.0));
+    CHECK(r.centreDistance == Approx(50.0));
+    CHECK(r.efficiency > 0.7);
+    CHECK(r.efficiency < 0.95);
+    CHECK_FALSE(r.selfLocking);
+    CHECK(r.outputTorque == Approx(10.0 * 20.0 * r.efficiency).epsilon(1e-9));
+    Pair locking = pair;
+    locking.pinion.teeth = locking.wheel.mateTeeth = 1;
+    locking.pinion.diameterQuotient = locking.wheel.diameterQuotient = 16.0;
+    locking.speed = 10.0;
+    CHECK(rate(locking).selfLocking);
+    const Train t = train(pair);
+    REQUIRE(t.joints.size() == 2);
+    CHECK(t.joints[1].ratio == Approx(-2.0 / 40.0));
+    CHECK(t.joints[0].direction[0] == Approx(1.0));
+
+    const auto kernel = ctrl3d::geom::createKernel();
+    if (!kernel->isExact()) return;
+    const auto start = std::chrono::steady_clock::now();
+    const ctrl3d::geom::Shape one = ctrl3d::geom::gearSolid(*kernel, w);
+    const ctrl3d::geom::Shape two = ctrl3d::geom::gearSolid(*kernel, wheel);
+    const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    REQUIRE_FALSE(one.isNull());
+    REQUIRE_FALSE(two.isNull());
+    CHECK(seconds < 12.0);
+    CHECK(kernel->solids(one) == 1);
+    CHECK(kernel->solids(two) == 1);
+    // The worm's volume: its core and two starts of thread, a trapezoid's area swept round.
+    const double ra = 12.0, rf = 7.5, px = 2.0 * kPi;
+    CHECK(kernel->volume(one) > kPi * rf * rf * 60.0);
+    CHECK(kernel->volume(one) < kPi * ra * ra * 60.0);
+    // In mesh as the worm turns the wheel; the wheel a quarter pitch off cuts into the worm.
+    const auto shared = [&](double input, double wheelOff) {
+        TrainAssembly a = assemble(t);
+        driveJoint(a.joints, 1, input);
+        applyJoints(a.components, a.joints);
+        const auto p0 = kernel->transformed(one, a.components[0].placement);
+        const auto p1 = kernel->transformed(two, Transform::rotation(0, 0, 1, wheelOff * kPi / 180.0) * a.components[1].placement);
+        return kernel->volume(p0) - kernel->volume(kernel->cut(p0, p1));
+    };
+    (void)px;
+    for (const double v : {0.0, 70.0, 200.0}) CHECK(shared(v, 0.0) < 0.1);
+    CHECK(shared(0.0, 360.0 / 40.0 / 2.0) > 5.0);
+    // Turned the wrong way, the wheel runs into the thread.
+    CHECK(shared(70.0, -2.0 * 70.0 * 2.0 / 40.0) > 5.0);
+}
+
 TEST_CASE("gear: shaft holes by the standards: keyways, flats, square, hexagon, ISO 14 and DIN 5480 splines", "[gear]") {
     // DIN 6885-1: a 20 mm shaft takes a 6 x 6 key, 2.8 deep in the hub.
     const auto key = keywayFor(20.0);
