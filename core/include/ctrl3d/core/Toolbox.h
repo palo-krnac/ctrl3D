@@ -44,6 +44,7 @@ enum class ToolboxKind {
     IBeam,             // IPE
     WideBeamA,         // HEA
     WideBeamB,         // HEB
+    WideBeamM,         // HEM: thick flanges
     Channel,           // UPE
     ChannelN,          // UPN: flanges that taper
     EqualAngle,        // L
@@ -75,6 +76,30 @@ const ToolboxEntry* findToolboxKind(const std::string& id);
 
 // The sizes a kind comes in: "M8", "6" (a pin), "8 x 7" (a key), "6204".
 std::vector<std::string> toolboxSizes(ToolboxKind kind);
+// The cross-section values of a profile, as the steel tables give them (EN 10365, EN 10219,
+// EN 1993-1-1), in mm: y-y is the strong axis (across the height), z-z the weak one.
+struct SectionValues {
+    double area = 0.0;                 // A, mm²
+    double mass = 0.0;                 // G, kg/m (steel, 7850 kg/m³)
+    double surface = 0.0;              // AL, painted surface, m²/m
+    double Iy = 0.0, Iz = 0.0;         // second moments of area, mm⁴
+    double Wely = 0.0, Welz = 0.0;     // elastic section moduli, mm³
+    double Wply = 0.0, Wplz = 0.0;     // plastic section moduli, mm³
+    double iy = 0.0, iz = 0.0;         // radii of gyration, mm
+    double It = 0.0;                   // torsion constant, mm⁴
+    double Wt = 0.0;                   // torsion modulus of a closed section, mm³ (0: open)
+    double Iw = 0.0;                   // warping constant, mm⁶
+    double Avz = 0.0;                  // shear area along the height, mm²
+    double cy = 0.0, cz = 0.0;         // the centroid from the profile's own origin, mm
+};
+// Of any profile (a sketch's region): area, centroid, second moments, elastic and plastic moduli
+// (about axes through the centroid parallel to the sketch's), radii, painted surface; the height
+// along the sketch's Y unless 'heightAlongX'. Torsion and shear are left to the tables.
+SectionValues sectionValues(const Profile& profile, bool heightAlongX = false);
+// Of a rolled or hollow profile of the toolbox: all of them, the torsion and warping constants
+// and the shear area by the tables' formulas; nothing for another kind.
+std::optional<SectionValues> toolboxSection(ToolboxKind kind, const std::string& size);
+
 // The lengths a size comes in, mm; empty for parts without a length.
 std::vector<double> toolboxLengths(ToolboxKind kind, const std::string& size);
 

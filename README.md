@@ -364,7 +364,7 @@ Panel **Knižnica** vpravo ponúka normalizované diely na mieru, každý s obr�
 | Poistný krúžok na hriadeľ / do diery | – | 471 / 472 |
 | Guľkové ložisko (rady 60, 62) | 15 | 625 |
 | Vkladacie ložisko UC a jednotky UCP, UCF, UCFL, UCT (204 až 210) | – | – |
-| Profily: IPE, HEA, HEB, UPE, UPN (úkos prírub 8 %), uholník L rovnoramenný a nerovnoramenný, jäkel štvorcový a obdĺžnikový, rúra | EN 10365, DIN 1026-1, EN 10056, 10219, 10220 | |
+| Profily: IPE (80–600), HEA a HEB (100–600), HEM (100–300), UPE, UPN (úkos prírub 8 %), uholník L rovnoramenný a nerovnoramenný, jäkel štvorcový (20–300) a obdĺžnikový (30×20–300×200), rúra; prierezové hodnoty A, G, AL, I, Wel, Wpl, i, It, Wt, Iw, Avz | EN 10365, DIN 1026-1, EN 10056, 10219, 10220, EN 1993-1-1 | |
 | Pohony: krokové motory NEMA 17, 23, 34; servomotory s prírubou 40, 60, 80 mm | NEMA ICS 16 (príruba krokových motorov); servomotory podľa bežných prírub výrobcov | moment, otáčky a výkon sú typické hodnoty veľkosti |
 
 Dvojklikom na diel vyberieš rozmer a dĺžku. V zostave sa diel vloží ako komponent, inak sa otvorí ako samostatný diel. Je to obyčajný diel zo skíc a prvkov, takže sa dá otvoriť a upraviť. Súbory dielov sa ukladajú do priečinka `toolbox` vedľa uloženej zostavy, inak do priečinka programu.

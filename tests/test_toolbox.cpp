@@ -305,3 +305,53 @@ TEST_CASE("A drawing's build leaves threads out and notes them") {
     REQUIRE(measured.size() == 1);
     CHECK(measured.front().length == Approx(mark.length).epsilon(0.02));
 }
+
+TEST_CASE("Profiles carry the values of the steel tables", "[toolbox]") {
+    // EN 10365 (IPE 200): A 28.48 cm², G 22.4 kg/m, Iy 1943 cm⁴, Wel,y 194.3, Wpl,y 220.6 cm³, iy 8.26 cm,
+    // Iz 142.4 cm⁴, Wpl,z 44.61 cm³, It 6.98 cm⁴, Iw 12.99 x 10³ cm⁶, Avz 14.0 cm², AL 0.768 m²/m.
+    const auto ipe = toolboxSection(ToolboxKind::IBeam, "200");
+    REQUIRE(ipe);
+    CHECK(ipe->area / 100.0 == Approx(28.48).epsilon(0.005));
+    CHECK(ipe->mass == Approx(22.4).epsilon(0.005));
+    CHECK(ipe->Iy / 1e4 == Approx(1943.0).epsilon(0.005));
+    CHECK(ipe->Wely / 1e3 == Approx(194.3).epsilon(0.005));
+    CHECK(ipe->Wply / 1e3 == Approx(220.6).epsilon(0.005));
+    CHECK(ipe->iy / 10.0 == Approx(8.26).epsilon(0.005));
+    CHECK(ipe->Iz / 1e4 == Approx(142.4).epsilon(0.005));
+    CHECK(ipe->Wplz / 1e3 == Approx(44.61).epsilon(0.005));
+    CHECK(ipe->It / 1e4 == Approx(6.98).epsilon(0.02));
+    CHECK(ipe->Iw / 1e9 == Approx(12.99).epsilon(0.01));
+    CHECK(ipe->Avz / 100.0 == Approx(14.0).epsilon(0.01));
+    CHECK(ipe->surface == Approx(0.768).epsilon(0.01));
+    // HEB 300 and the HEM added: A 149.1 and 303.1 cm², Iy 25170 and 59200 cm⁴.
+    CHECK(toolboxSection(ToolboxKind::WideBeamB, "300")->Iy / 1e4 == Approx(25170.0).epsilon(0.005));
+    CHECK(toolboxSection(ToolboxKind::WideBeamM, "300")->area / 100.0 == Approx(303.1).epsilon(0.005));
+    CHECK(toolboxSection(ToolboxKind::IBeam, "600")->Iy / 1e4 == Approx(92080.0).epsilon(0.005));
+    // EN 10219-2 (SHS 100 x 100 x 5): A 18.4 cm², I 270 cm⁴, Wel 54.0, Wpl 64.6 cm³, It 439 cm⁴, Wt 81.0 cm³.
+    const auto shs = toolboxSection(ToolboxKind::SquareTube, "100 x 100 x 5");
+    REQUIRE(shs);
+    CHECK(shs->area / 100.0 == Approx(18.4).epsilon(0.01));
+    CHECK(shs->Iy / 1e4 == Approx(270.0).epsilon(0.01));
+    CHECK(shs->Iz == Approx(shs->Iy).epsilon(1e-6));
+    CHECK(shs->Wely / 1e3 == Approx(54.0).epsilon(0.01));
+    CHECK(shs->Wply / 1e3 == Approx(64.6).epsilon(0.01));
+    CHECK(shs->It / 1e4 == Approx(439.0).epsilon(0.01));
+    CHECK(shs->Wt / 1e3 == Approx(81.0).epsilon(0.015));
+    // RHS 200 x 100 x 6: y-y across the 200; a little under two sharp-cornered rectangles.
+    const auto rhs = toolboxSection(ToolboxKind::RectTube, "200 x 100 x 6");
+    const double sharpY = (100.0 * 200.0 * 200.0 * 200.0 - 88.0 * 188.0 * 188.0 * 188.0) / 12.0;
+    const double sharpZ = (200.0 * 100.0 * 100.0 * 100.0 - 188.0 * 88.0 * 88.0 * 88.0) / 12.0;
+    CHECK(rhs->Iy < sharpY);
+    CHECK(rhs->Iy > 0.93 * sharpY);
+    CHECK(rhs->Iz < sharpZ);
+    CHECK(rhs->Iz > 0.93 * sharpZ);
+    CHECK(rhs->Wply > rhs->Wely);
+    // CHS 168.3 x 6.3: I 1053 cm⁴, It = 2 I.
+    const auto chs = toolboxSection(ToolboxKind::RoundTube, "168.3 x 6.3");
+    CHECK(chs->Iy / 1e4 == Approx(1053.0).epsilon(0.01));
+    CHECK(chs->It == Approx(2.0 * chs->Iy));
+    // An angle: the centroid off the corner (L 50 x 5: e 14.0 mm), not a screw.
+    CHECK(toolboxSection(ToolboxKind::EqualAngle, "50 x 5")->cz == Approx(14.0).epsilon(0.02));
+    CHECK_FALSE(toolboxSection(ToolboxKind::HexBolt, "M8"));
+}
+

@@ -733,6 +733,19 @@ void MainWindow::gearDesigner(const QString& mode) {
         pair.torque = torque->value();
         pair.speed = speed->value();
         pair.pinionMaterial = material1->currentText().toStdString();
+        if (pair.wheel.kind == gr::Kind::WormWheel && pair.wheelMaterial != material2->currentText().toStdString() &&
+            material2->currentText().indexOf(QStringLiteral("ronze")) < 0) {
+            // A worm wheel is bronze: chosen once when the wheel becomes one, any other still choosable.
+            static bool offered = false;
+            if (!offered) {
+                offered = true;
+                const int bronze = material2->findText(QStringLiteral("CuSn12Ni2 bronze centrifugally cast"));
+                if (bronze >= 0) {
+                    const QSignalBlocker quiet(material2);
+                    material2->setCurrentIndex(bronze);
+                }
+            }
+        }
         pair.wheelMaterial = material2->currentText().toStdString();
         pair.application = application->value();
         pair.quality = quality->value();
@@ -838,6 +851,13 @@ void MainWindow::gearDesigner(const QString& mode) {
                 row(tr("Efficiency η"), fixed(100.0 * r.efficiency, 1) + QStringLiteral(" %"));
                 row(tr("Self-locking"), r.selfLocking ? tr("Yes") : tr("No"));
                 if (pair.torque > 0.0) row(tr("Torque on the wheel"), fixed(r.outputTorque, 1) + QStringLiteral(" N·m"));
+                if (r.powerLoss > 0.0) row(tr("Power lost to heat"), fixed(r.powerLoss, 0) + QStringLiteral(" W"));
+                if (r.allowedForce > 0.0) {
+                    row(tr("Wheel force allowed (AGMA 6034)"), fixed(r.allowedForce, 0) + QStringLiteral(" N"));
+                    row(tr("Safety of the flanks"), fixed(r.contactSafety2, 2));
+                    row(tr("Root stress / safety of the wheel"),
+                        fixed(r.bendingStress2, 1) + QStringLiteral(" N/mm² / ") + fixed(r.bendingSafety2, 2));
+                }
             } else {
                 row(tr("Centre distance aw"), fixed(r.centreDistance));
                 row(tr("Shift sum"), fixed(r.shiftSum, 4));

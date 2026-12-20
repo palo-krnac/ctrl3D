@@ -3417,5 +3417,17 @@
  "Force round the wheel (= along the worm)": "Umfangskraft des Rads (= Axialkraft der Schnecke)",
  "Radial force": "Radialkraft",
  "Standard size:": "Normgröße:",
- "Bevel": "Kegelrad"
+ "Bevel": "Kegelrad",
+ "Power lost to heat": "Verlustleistung (Wärme)",
+ "Root stress / safety of the wheel": "Fußspannung / Sicherheit des Rades",
+ "Safety of the flanks": "Sicherheit der Flanken",
+ "Wheel force allowed (AGMA 6034)": "Zulässige Radkraft (AGMA 6034)",
+ ", Avz %1 cm²": ", Avz %1 cm²",
+ ", Iw %1 cm⁶": ", Iw %1 cm⁶",
+ ", Wt %1 cm³": ", Wt %1 cm³",
+ "It %1 cm⁴": "It %1 cm⁴",
+ "Iy %1 cm⁴, Wel,y %2 cm³, Wpl,y %3 cm³, iy %4 cm": "Iy %1 cm⁴, Wel,y %2 cm³, Wpl,y %3 cm³, iy %4 cm",
+ "Iz %1 cm⁴, Wel,z %2 cm³, Wpl,z %3 cm³, iz %4 cm": "Iz %1 cm⁴, Wel,z %2 cm³, Wpl,z %3 cm³, iz %4 cm",
+ "A %1 cm², G %2 kg/m, AL %3 m²/m": "A %1 cm², G %2 kg/m, AL %3 m²/m",
+ "Wide flange beam HEM": "Breitflanschträger HEM"
 }

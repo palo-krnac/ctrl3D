@@ -1071,6 +1071,24 @@ QWidget* MainWindow::buildLeftPanel() {
 }
 
 namespace {
+// A profile's table values, as the steel tables print them (cm, cm², cm⁴, cm⁶).
+QString sectionText(const ctrl3d::core::SectionValues& v, bool tables) {
+    const auto n = [](double value, int digits) { return QLocale().toString(value, 'f', digits); };
+    QStringList lines;
+    lines << MainWindow::tr("A %1 cm², G %2 kg/m, AL %3 m²/m").arg(n(v.area / 100.0, 2), n(v.mass, 2), n(v.surface, 3));
+    lines << MainWindow::tr("Iy %1 cm⁴, Wel,y %2 cm³, Wpl,y %3 cm³, iy %4 cm")
+                 .arg(n(v.Iy / 1e4, 1), n(v.Wely / 1e3, 1), n(v.Wply / 1e3, 1), n(v.iy / 10.0, 2));
+    lines << MainWindow::tr("Iz %1 cm⁴, Wel,z %2 cm³, Wpl,z %3 cm³, iz %4 cm")
+                 .arg(n(v.Iz / 1e4, 1), n(v.Welz / 1e3, 1), n(v.Wplz / 1e3, 1), n(v.iz / 10.0, 2));
+    if (tables) {
+        QString torsion = MainWindow::tr("It %1 cm⁴").arg(n(v.It / 1e4, 2));
+        if (v.Wt > 0.0) torsion += MainWindow::tr(", Wt %1 cm³").arg(n(v.Wt / 1e3, 1));
+        if (v.Iw > 0.0) torsion += MainWindow::tr(", Iw %1 cm⁶").arg(n(v.Iw / 1e6, 1));
+        lines << torsion + MainWindow::tr(", Avz %1 cm²").arg(n(v.Avz / 100.0, 2));
+    }
+    return lines.join(QLatin1Char('\n'));
+}
+
 QString toolboxName(ctrl3d::core::ToolboxKind kind) {
     using ctrl3d::core::ToolboxKind;
     switch (kind) {
@@ -1102,6 +1120,7 @@ QString toolboxName(ctrl3d::core::ToolboxKind kind) {
         case ToolboxKind::IBeam:            return MainWindow::tr("I-beam IPE");
         case ToolboxKind::WideBeamA:        return MainWindow::tr("Wide flange beam HEA");
         case ToolboxKind::WideBeamB:        return MainWindow::tr("Wide flange beam HEB");
+        case ToolboxKind::WideBeamM:        return MainWindow::tr("Wide flange beam HEM");
         case ToolboxKind::Channel:          return MainWindow::tr("Channel UPE");
         case ToolboxKind::ChannelN:         return MainWindow::tr("Channel UPN");
         case ToolboxKind::EqualAngle:       return MainWindow::tr("Equal angle L");
@@ -1205,6 +1224,11 @@ void MainWindow::insertToolboxPart(int kindIndex) {
     }
     auto* name = new QLabel(&dialog);
     form->addRow(tr("Designation:"), name);
+    // A profile shows its table values.
+    auto* values = new QLabel(&dialog);
+    values->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    values->hide();
+    form->addRow(values);
     // A drive says what it can do, for choosing one by the load.
     auto* drive = new QLabel(&dialog);
     drive->setWordWrap(true);
@@ -1214,6 +1238,9 @@ void MainWindow::insertToolboxPart(int kindIndex) {
     const auto rename = [=] {
         name->setText(QString::fromStdString(
             toolboxDesignation(standard, kind, size->currentText().toStdString(), chosenLength())));
+        const auto section = toolboxSection(kind, size->currentText().toStdString());
+        values->setVisible(section.has_value());
+        if (section) values->setText(sectionText(*section, true));
         const auto data = toolboxDriveData(kind, size->currentText().toStdString(), chosenLength());
         drive->setVisible(data.has_value());
         if (data) {
@@ -9594,6 +9621,21 @@ bool MainWindow::askMember(std::map<std::string, double>& params) {
     auto* miter = new QCheckBox(tr("Mitre the corners"), &dialog);
     miter->setChecked(value(ctrl3d::geom::kParamMiter, 1.0) != 0.0);
     form->addRow(miter);
+    // What the profile carries: its section values, as the fields stand.
+    auto* values = new QLabel(&dialog);
+    values->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    form->addRow(values);
+    const auto revalue = [=] {
+        ctrl3d::core::MemberProfile profile;
+        profile.kind = static_cast<ctrl3d::core::MemberKind>(kind->currentIndex());
+        profile.width = width->value();
+        profile.height = height->value();
+        profile.wall = wall->value();
+        const auto section = ctrl3d::core::memberSection(profile);
+        values->setText(section ? sectionText(ctrl3d::core::sectionValues(*section), false) : QString());
+    };
+    for (LengthSpin* each : {width, height, wall}) connect(each, &LengthSpin::valueChanged, &dialog, revalue);
+    connect(kind, &QComboBox::currentIndexChanged, &dialog, revalue);
     // The standard sizes of a tube or an angle (EN 10219, EN 10056) fill the fields; any size stays typable.
     auto* standard = new QComboBox(&dialog);
     standard->setMaxVisibleItems(20);
@@ -9649,8 +9691,10 @@ bool MainWindow::askMember(std::map<std::string, double>& params) {
             height->setValue(n[0]);
             wall->setValue(n[1]);
         }
+        revalue();
     });
     refresh();
+    revalue();
     // The sizes already set, if they are a standard one.
     for (int i = 1; i < standard->count(); ++i) {
         std::vector<double> n;

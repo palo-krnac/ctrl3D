@@ -316,6 +316,12 @@ struct Rating {
     double efficiency = 0.0;           // η = tan γ / tan(γ + ρ')
     bool selfLocking = false;
     double outputTorque = 0.0;         // N·m on the wheel
+    // Its load capacity after AGMA 6034 (a hardened steel worm, a bronze wheel): the tangential
+    // force the wheel's flanks carry for long life (wear and pitting), its safety against it (taken
+    // as contactSafety2, with KA), the wheel's root stress and safety (bendingStress2, bendingSafety2)
+    // and the power that goes to heat in the mesh.
+    double allowedForce = 0.0;         // Wt allowed, N
+    double powerLoss = 0.0;            // W
     // What a person must know: a gear that is not a gear, interference, undercut, a pointed tip,
     // a contact ratio under 1.1, a safety under 1 (contact) or 1.4 (bending).
     std::vector<std::string> problems;
