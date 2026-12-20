@@ -3388,5 +3388,12 @@
  "Sun (ring in, carrier out)": "Planétaire (entrée couronne, sortie porte-satellites)",
  "The member that stands still in the assembly; the others turn on their joints": "L'élément fixe dans l'assemblage ; les autres tournent sur leurs liaisons",
  "Held:": "Fixe :",
- "Ratio as held": "Rapport ainsi bloqué"
+ "Ratio as held": "Rapport ainsi bloqué",
+ "Bevel: mate's teeth:": "Conique : dents de la roue conjuguée :",
+ "Bevel: shaft angle Σ:": "Conique : angle des axes Σ :",
+ "δ %1°, Re %2 mm, δa %3°, δf %4°": "δ %1°, Re %2 mm, δa %3°, δf %4°",
+ "Bevel (straight)": "Conique (droit)",
+ "A bevel gear: the mate's number of teeth, for its pitch cone": "Roue conique : nombre de dents de la conjuguée, pour son cône primitif",
+ "A bevel gear: the angle between the two shafts": "Roue conique : l'angle entre les deux arbres",
+ "Outer cone distance Re": "Génératrice extérieure Re"
 }

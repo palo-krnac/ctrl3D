@@ -439,6 +439,7 @@ const char* kindName(Kind kind) {
     switch (kind) {
         case Kind::Internal: return "internal";
         case Kind::Rack: return "rack";
+        case Kind::Bevel: return "bevel";
         default: return "external";
     }
 }
@@ -447,6 +448,7 @@ std::optional<Kind> kindFrom(const std::string& name) {
     if (name == "external" || name == "spur" || name == "helical") return Kind::External;
     if (name == "internal" || name == "ring") return Kind::Internal;
     if (name == "rack") return Kind::Rack;
+    if (name == "bevel") return Kind::Bevel;
     return std::nullopt;
 }
 
@@ -480,6 +482,19 @@ std::string problem(const Spec& g) {
         const Body b = body(g);
         return b.problems.empty() ? std::string() : b.problems.front();
     }
+    if (g.kind == Kind::Bevel) {
+        if (g.mateTeeth < 4) return "a bevel gear needs its mate's number of teeth for its cone";
+        if (!(g.shaftAngle >= 10.0 && g.shaftAngle <= 170.0)) return "the shaft angle must be between 10 and 170 degrees";
+        if (std::fabs(g.helixAngle) > 1e-9) return "a straight bevel gear has no helix (spiral bevel gears are not made yet)";
+        const BevelGeometry bv = bevel(g);
+        if (g.width > bv.coneDistance / 3.0 + 1e-9) return "the face width is more than a third of the cone distance (ISO 23509)";
+        const Geometry geo = geometry(g);
+        if (geo.tipThickness <= 0.0) return "the teeth come to a point: a smaller shift or a shorter addendum";
+        if (bv.rootAngle <= 0.0) return "the root cone has no room";
+        const Body b = body(g);
+        if (!b.problems.empty()) return b.problems.front();
+        return {};
+    }
     const Geometry geo = geometry(g);
     if (g.kind == Kind::Internal) {
         if (geo.tip <= geo.base) return "the tip circle lies inside the base circle: fewer teeth or a smaller shift";
@@ -509,6 +524,30 @@ Geometry geometry(const Spec& g) {
     geo.virtualTeeth = z / (std::pow(std::cos(bb), 2) * cb);
     const double x = g.shift;
     geo.toothThickness = mn * (kPi / 2.0 + 2.0 * x * std::tan(an)) - g.thinning;
+    if (g.kind == Kind::Bevel) {
+        // At the heel; the teeth's numbers that depend on curvature from the virtual gear (Tredgold).
+        const BevelGeometry bv = bevel(g);
+        const double cd = std::cos(rad(bv.pitchAngle));
+        geo.transverseModule = mn;
+        geo.transversePressureAngle = g.pressureAngle;
+        geo.baseHelixAngle = 0.0;
+        geo.reference = mn * z;
+        geo.base = geo.reference * std::cos(an);
+        geo.lead = 0.0;
+        geo.tip = bv.outerTip;
+        geo.root = geo.reference - 2.0 * bv.dedendum * cd;
+        geo.virtualTeeth = bv.virtualTeeth;
+        const double rv = geo.reference / (2.0 * cd), rvb = rv * std::cos(an), rva = rv + bv.addendum;
+        const double psi = geo.toothThickness / (2.0 * rv) + involute(an) - involute(clampedAcos(rvb / rva));
+        geo.tipThickness = 2.0 * rva * psi;
+        geo.pointed = geo.tipThickness < 0.2 * mn;
+        const double h = mn * (g.dedendum - x) - g.rootRadius * mn * (1.0 - std::sin(an));
+        const double reach = rv * std::sin(an) - h / std::sin(an);
+        geo.undercut = reach < 0.0;
+        geo.minShift = g.dedendum - g.rootRadius * (1.0 - std::sin(an)) - bv.virtualTeeth * std::pow(std::sin(an), 2) / 2.0;
+        geo.form = geo.root;
+        return geo;
+    }
     if (g.kind == Kind::Rack) {
         geo.reference = 0.0;
         geo.base = 0.0;
@@ -556,6 +595,155 @@ Geometry geometry(const Spec& g) {
     geo.span = mn * std::cos(an) * (kPi * (geo.spanTeeth - 0.5) + z * involute(at)) + 2.0 * x * mn * std::sin(an) -
                g.thinning * std::cos(an);
     return geo;
+}
+
+BevelGeometry bevel(const Spec& g) {
+    BevelGeometry b;
+    const double z1 = g.teeth, z2 = g.mateTeeth > 0 ? g.mateTeeth : g.teeth, m = g.module;
+    const double sigma = rad(std::clamp(g.shaftAngle, 1.0, 179.0));
+    const double delta = std::atan2(std::sin(sigma), z2 / z1 + std::cos(sigma));
+    const double sd = std::sin(delta), cd = std::cos(delta);
+    b.pitchAngle = deg(delta);
+    const double de = m * z1;
+    b.coneDistance = de / (2.0 * sd);
+    b.innerConeDistance = b.coneDistance - g.width;
+    b.meanConeDistance = b.coneDistance - g.width / 2.0;
+    b.addendum = m * (g.addendum + g.shift);
+    b.dedendum = m * (g.dedendum - g.shift);
+    b.addendumAngle = deg(std::atan(b.addendum / b.coneDistance));
+    b.dedendumAngle = deg(std::atan(b.dedendum / b.coneDistance));
+    b.faceAngle = b.pitchAngle + b.addendumAngle;
+    b.rootAngle = b.pitchAngle - b.dedendumAngle;
+    b.outerTip = de + 2.0 * b.addendum * cd;
+    b.meanPitch = de * b.meanConeDistance / b.coneDistance;
+    b.meanModule = m * b.meanConeDistance / b.coneDistance;
+    b.virtualTeeth = z1 / cd;
+    b.crown = b.coneDistance * cd - b.addendum * sd;
+    const double toe = b.innerConeDistance / b.coneDistance;
+    b.front = b.innerConeDistance * cd + b.dedendum * toe * sd;
+    b.back = b.coneDistance * cd + (b.dedendum + m) * sd;
+    return b;
+}
+
+Loop bevelSection(const Spec& g, double height, int perFlank) {
+    Loop loop;
+    const BevelGeometry b = bevel(g);
+    const double delta = rad(b.pitchAngle), sd = std::sin(delta), cd = std::cos(delta);
+    // The virtual cylindrical gear on the back cone: its radius is the back cone's slant length.
+    const double rv = b.coneDistance * sd / cd, apex = b.coneDistance / cd;
+    Spec v = g;
+    v.kind = Kind::External;
+    v.helixAngle = 0.0;
+    Geometry vg;
+    vg.reference = 2.0 * rv;
+    vg.tip = 2.0 * (rv + b.addendum);
+    const Side side = sideOf(v, vg, std::clamp(perFlank, 4, 400));
+    if (side.flank.size() < 2) return loop;
+    const double pitchV = 2.0 * kPi / b.virtualTeeth, pitch = 2.0 * kPi / g.teeth;
+    // A point of the virtual gear (its centre the back cone's apex) to the back cone, and along the
+    // line from the apex of the pitch cone to the plane.
+    const auto onPlane = [&](const Point2& p, double turn) {
+        const double rho = std::hypot(p.x, p.y), theta = std::atan2(p.y, p.x);
+        const double phi = kPi / 2.0 + (theta - kPi / 2.0) / cd + turn;
+        const double x = rho * cd * std::cos(phi), y = rho * cd * std::sin(phi), zz = apex - rho * sd;
+        return Point2{x * height / zz, y * height / zz};
+    };
+    const auto mirror = [](const Point2& p) { return Point2{-p.x, p.y}; };
+    const std::vector<Point2>& f = side.fillet;
+    const std::vector<Point2>& F = side.flank;
+    const bool rootArc = std::fabs(f.front().x) > 1e-7;
+    int run = 1;
+    LoopEdge arc;
+    arc.isArc = true;
+    arc.center = {0, 0};
+    arc.counterClockwise = true;
+    for (int k = 0; k < g.teeth; ++k) {
+        // The space between tooth k and tooth k + 1, built on +y in the virtual gear, turned half a
+        // virtual pitch there, then k pitches round the real axis.
+        const double turn = k * pitch;
+        const auto put = [&](const Point2& p, LoopEdge edge) {
+            loop.points.push_back(onPlane(rotate(p, pitchV / 2.0), turn));
+            loop.edges.push_back(edge);
+        };
+        LoopEdge smooth;
+        smooth.smooth = run++;
+        for (std::size_t i = F.size(); i-- > 1;) put(F[i], smooth);
+        smooth.smooth = run++;
+        for (std::size_t i = f.size(); i-- > 1;) put(f[i], smooth);
+        const int left = run++;
+        if (rootArc) {
+            put(f.front(), arc);
+            smooth.smooth = left;
+            put(mirror(f.front()), smooth);
+        } else {
+            smooth.smooth = left;
+            put(f.front(), smooth);
+        }
+        smooth.smooth = left;
+        for (std::size_t i = 1; i + 1 < f.size(); ++i) put(mirror(f[i]), smooth);
+        smooth.smooth = run++;
+        put(mirror(f.back()), smooth);
+        for (std::size_t i = 1; i + 1 < F.size(); ++i) put(mirror(F[i]), smooth);
+        put(mirror(F.back()), arc);
+    }
+    return loop;
+}
+
+Loop bevelToothSection(const Spec& g, double height, int perFlank) {
+    Loop loop;
+    const BevelGeometry b = bevel(g);
+    const double delta = rad(b.pitchAngle), sd = std::sin(delta), cd = std::cos(delta);
+    const double rv = b.coneDistance * sd / cd, apex = b.coneDistance / cd;
+    Spec v = g;
+    v.kind = Kind::External;
+    v.helixAngle = 0.0;
+    Geometry vg;
+    vg.reference = 2.0 * rv;
+    vg.tip = 2.0 * (rv + b.addendum);
+    const Side side = sideOf(v, vg, std::clamp(perFlank, 4, 400));
+    if (side.flank.size() < 2) return loop;
+    const double half = kPi / b.virtualTeeth;  // half a virtual pitch
+    const auto onPlane = [&](const Point2& p) {
+        const double rho = std::hypot(p.x, p.y), theta = std::atan2(p.y, p.x);
+        const double phi = kPi / 2.0 + (theta - kPi / 2.0) / cd;
+        const double x = rho * cd * std::cos(phi), y = rho * cd * std::sin(phi), zz = apex - rho * sd;
+        return Point2{x * height / zz, y * height / zz};
+    };
+    // The tooth on +y: its left side is the space's right side turned half a pitch on, its right
+    // side the mirror of that.
+    const auto left = [&](const Point2& p) { return rotate(p, half); };
+    const auto right = [&](const Point2& p) { const Point2 q = rotate(p, half); return Point2{-q.x, q.y}; };
+    const std::vector<Point2>& f = side.fillet;
+    const std::vector<Point2>& F = side.flank;
+    const bool rootArc = std::fabs(f.front().x) > 1e-7;
+    const double rootR = std::hypot(f.front().x, f.front().y);
+    LoopEdge line, arc;
+    arc.isArc = true;
+    arc.center = {0, 0};
+    arc.counterClockwise = true;
+    const auto put = [&](const Point2& p, LoopEdge e) {
+        loop.points.push_back(onPlane(p));
+        loop.edges.push_back(e);
+    };
+    put({0.0, 0.0}, line);  // the axis
+    if (rootArc) put(rotate({0.0, rootR}, -half), arc);  // the middle of the space on the right
+    LoopEdge smooth;
+    smooth.smooth = 1;
+    for (std::size_t i = 0; i + 1 < f.size(); ++i) put(right(f[i]), smooth);
+    smooth.smooth = 2;
+    for (std::size_t i = 0; i + 1 < F.size(); ++i) put(right(F[i]), smooth);
+    put(right(F.back()), arc);
+    smooth.smooth = 3;
+    for (std::size_t i = F.size(); i-- > 1;) put(left(F[i]), smooth);
+    smooth.smooth = 4;
+    for (std::size_t i = f.size(); i-- > 1;) put(left(f[i]), smooth);
+    if (rootArc) {
+        put(left(f.front()), arc);
+        put(rotate({0.0, rootR}, half), line);  // the middle of the space on the left
+    } else {
+        put(left(f.front()), line);
+    }
+    return loop;
 }
 
 Profile profile(const Spec& g, int perFlank) {
@@ -630,7 +818,106 @@ double shiftSumFor(const Spec& p, const Spec& w, double a) {
     return internal ? -sum : sum;
 }
 
+namespace {
+
+// A straight bevel pair: the mesh from the virtual cylindrical gears on the back cones (Tredgold),
+// the load after ISO 10300 method C - the virtual gears at the middle of the face, 85 % of the face
+// width carrying - with the cylindrical rating's factors.
+Rating rateBevel(const Pair& pair) {
+    Rating out;
+    const Spec& p = pair.pinion;
+    const Spec& w = pair.wheel;
+    for (const Spec* s : {&p, &w}) {
+        const std::string why = problem(*s);
+        if (!why.empty()) out.problems.push_back((s == &p ? "pinion: " : "wheel: ") + why);
+    }
+    if (p.kind != Kind::Bevel || w.kind != Kind::Bevel) out.problems.push_back("a bevel gear meshes with a bevel gear");
+    if (std::fabs(p.module - w.module) > 1e-9) out.problems.push_back("the two gears need the same module");
+    if (std::fabs(p.pressureAngle - w.pressureAngle) > 1e-9) out.problems.push_back("the two gears need the same pressure angle");
+    if (std::fabs(p.shaftAngle - w.shaftAngle) > 1e-9) out.problems.push_back("the two gears need the same shaft angle");
+    if (p.mateTeeth != w.teeth || w.mateTeeth != p.teeth) out.problems.push_back("each bevel gear must know the other's number of teeth");
+    if (!out.problems.empty()) return out;
+    const BevelGeometry b1 = bevel(p), b2 = bevel(w);
+    const Geometry g1 = geometry(p), g2 = geometry(w);
+    const double m = p.module, a = rad(p.pressureAngle);
+    out.ratio = static_cast<double>(w.teeth) / p.teeth;
+    out.referenceDistance = out.centreDistance = b1.coneDistance;  // the cone distance Re
+    out.workingPressureAngle = p.pressureAngle;
+    out.workingPitch1 = g1.reference;
+    out.workingPitch2 = g2.reference;
+    const double c1 = std::cos(rad(b1.pitchAngle)), c2 = std::cos(rad(b2.pitchAngle));
+    const double rv1 = g1.reference / (2.0 * c1), rv2 = g2.reference / (2.0 * c2);
+    const double rva1 = rv1 + b1.addendum, rva2 = rv2 + b2.addendum;
+    const double rvb1 = rv1 * std::cos(a), rvb2 = rv2 * std::cos(a);
+    const double roll1 = std::sqrt(std::max(0.0, rva1 * rva1 - rvb1 * rvb1));
+    const double roll2 = std::sqrt(std::max(0.0, rva2 * rva2 - rvb2 * rvb2));
+    out.contactRatio = (roll1 + roll2 - (rv1 + rv2) * std::sin(a)) / (kPi * m * std::cos(a));
+    out.totalRatio = out.contactRatio;
+    out.clearance1 = b2.dedendum - b1.addendum;
+    out.clearance2 = b1.dedendum - b2.addendum;
+    out.backlash = kPi * m - g1.toothThickness - g2.toothThickness;
+    out.normalBacklash = out.backlash * std::cos(a);
+    // The mate's tip must meet each flank above its base circle on the back cone.
+    const double line = (rv1 + rv2) * std::sin(a);
+    if (line - roll2 < 0.0 || line - roll1 < 0.0) out.interference = true;
+    if (out.interference) out.problems.push_back("interference: a tip meets its mate below where the mate's involute starts");
+    if (out.contactRatio < 1.0) out.problems.push_back("the contact ratio is under 1: the teeth do not hand over");
+    else if (out.contactRatio < 1.1) out.warnings.push_back("the contact ratio is under 1.1");
+    if (out.clearance1 < 0.0 || out.clearance2 < 0.0) out.problems.push_back("a tip touches the mate's root: no tip clearance");
+    if (out.backlash < -1e-6) out.problems.push_back("no backlash: the teeth bind");
+    for (const auto& [g, name] : {std::pair{&g1, "pinion"}, std::pair{&g2, "wheel"}}) {
+        if (g->undercut) out.warnings.push_back(std::string(name) + ": undercut (a larger shift avoids it)");
+        if (g->pointed) out.warnings.push_back(std::string(name) + ": the tip is narrow (under 0.2 m)");
+    }
+    if (pair.torque <= 0.0) return out;
+    // The virtual cylindrical pair in the middle of the face.
+    Pair v = pair;
+    v.pinion = p;
+    v.wheel = w;
+    for (Spec* s : {&v.pinion, &v.wheel}) {
+        const BevelGeometry bs = bevel(*s);
+        s->kind = Kind::External;
+        s->teeth = std::max(4, static_cast<int>(std::lround(bs.virtualTeeth)));
+        s->module = bs.meanModule;
+        s->width = 0.85 * std::min(p.width, w.width);
+        s->thinning = s->thinning * bs.meanConeDistance / bs.coneDistance;
+        s->bore = 0.0;
+        s->hub = Hub::None;
+        s->setScrew = 0.0;
+    }
+    const double dm1 = b1.meanPitch, dv1 = v.pinion.module * v.pinion.teeth;
+    const double ft = 2000.0 * pair.torque / dm1;
+    v.torque = ft * dv1 / 2000.0;
+    v.speed = pair.speed * dm1 / dv1;  // the same pitch line speed
+    const Rating r = rate(v);
+    out.pitchSpeed = kPi * dm1 * pair.speed / 60000.0;
+    out.tangentialForce = ft;
+    out.radialForce = ft * std::tan(a) * std::cos(rad(b1.pitchAngle));  // on the pinion
+    out.axialForce = ft * std::tan(a) * std::sin(rad(b1.pitchAngle));
+    out.dynamic = r.dynamic;
+    out.contactStress = r.contactStress;
+    out.contactSafety1 = r.contactSafety1;
+    out.contactSafety2 = r.contactSafety2;
+    out.bendingStress1 = r.bendingStress1;
+    out.bendingStress2 = r.bendingStress2;
+    out.bendingSafety1 = r.bendingSafety1;
+    out.bendingSafety2 = r.bendingSafety2;
+    out.formFactor1 = r.formFactor1;
+    out.formFactor2 = r.formFactor2;
+    out.stressFactor1 = r.stressFactor1;
+    out.stressFactor2 = r.stressFactor2;
+    if (std::find(r.problems.begin(), r.problems.end(), std::string("unknown material")) != r.problems.end()) {
+        out.problems.push_back("unknown material");
+    }
+    if (r.contactStress > 0.0 && std::min(out.contactSafety1, out.contactSafety2) < 1.0) out.problems.push_back("the flanks will pit: contact safety under 1");
+    if (r.bendingStress1 > 0.0 && std::min(out.bendingSafety1, out.bendingSafety2) < 1.4) out.problems.push_back("a tooth may break: bending safety under 1.4");
+    return out;
+}
+
+}  // namespace
+
 Rating rate(const Pair& pair) {
+    if (pair.pinion.kind == Kind::Bevel || pair.wheel.kind == Kind::Bevel) return rateBevel(pair);
     Rating out;
     const Spec& p = pair.pinion;
     const Spec& w = pair.wheel;
@@ -888,6 +1175,30 @@ PlanetaryCheck checkPlanetary(const Planetary& s) {
 std::vector<std::pair<std::string, std::string>> dataRows(const Spec& g, const Spec* mate, double a, int quality) {
     const Geometry geo = geometry(g);
     std::vector<std::pair<std::string, std::string>> rows;
+    if (g.kind == Kind::Bevel) {
+        // A straight bevel gear (ISO 23509, the drawing's data after ISO 1340 / DIN 3966-2).
+        const BevelGeometry bv = bevel(g);
+        rows.push_back({"Outer transverse module met", number(g.module)});
+        rows.push_back({"Number of teeth z", std::to_string(g.teeth)});
+        const bool basic = std::fabs(g.addendum - 1.0) < 1e-9 && std::fabs(g.dedendum - 1.25) < 1e-9;
+        rows.push_back({"Basic rack profile", basic ? "ISO 53" : "ha " + number(g.addendum) + " m, hf " + number(g.dedendum) + " m"});
+        rows.push_back({"Pressure angle α", number(g.pressureAngle) + "°"});
+        rows.push_back({"Shaft angle Σ", number(g.shaftAngle) + "°"});
+        rows.push_back({"Pitch cone angle δ", number(bv.pitchAngle, 4) + "°"});
+        rows.push_back({"Face angle δa", number(bv.faceAngle, 4) + "°"});
+        rows.push_back({"Root angle δf", number(bv.rootAngle, 4) + "°"});
+        rows.push_back({"Outer cone distance Re", number(bv.coneDistance)});
+        rows.push_back({"Face width b", number(g.width)});
+        rows.push_back({"Profile shift coefficient x", number(g.shift, 4)});
+        rows.push_back({"Outer pitch diameter de", number(geo.reference)});
+        rows.push_back({"Outer tip diameter dae", number(bv.outerTip)});
+        rows.push_back({"Apex to crown", number(bv.crown)});
+        rows.push_back({"Tooth thickness at the heel", number(geo.toothThickness)});
+        rows.push_back({"Accuracy grade ISO 17485", std::to_string(quality)});
+        if (g.bore > 0.0) rows.push_back({"Bore", "Ø" + number(g.bore) + " H7"});
+        rows.push_back({"Mating gear: number of teeth", std::to_string(mate != nullptr ? mate->teeth : g.mateTeeth)});
+        return rows;
+    }
     rows.push_back({"Normal module mn", number(g.module)});
     rows.push_back({"Number of teeth z", std::to_string(g.teeth)});
     const bool iso53 = std::fabs(g.addendum - 1.0) < 1e-9 && std::fabs(g.dedendum - 1.25) < 1e-9;
@@ -907,7 +1218,7 @@ std::vector<std::pair<std::string, std::string>> dataRows(const Spec& g, const S
         rows.push_back({"Tooth thickness sn", number(geo.toothThickness)});
     }
     rows.push_back({"Accuracy grade ISO 1328-1", std::to_string(quality)});
-    if (g.kind == Kind::External && g.bore > 0.0) {
+    if ((g.kind == Kind::External || g.kind == Kind::Bevel) && g.bore > 0.0) {
         // The hole for the shaft, short enough for the table's column; the full designation is "Gear shaft".
         const Body b = body(g);
         const std::string d = number(g.bore);
@@ -966,7 +1277,7 @@ std::map<std::string, std::string> properties(const Spec& g, const Spec* mate, d
     out["Gear rim"] = number(g.rim, 6);
     // The body, for a part made earlier to be read back.
     for (const auto& [key, value] : paramsOf(g)) out["Gear body " + key] = number(value, 6);
-    if (g.kind == Kind::External && g.bore > 0.0) out["Gear shaft"] = body(g).shaft;
+    if ((g.kind == Kind::External || g.kind == Kind::Bevel) && g.bore > 0.0) out["Gear shaft"] = body(g).shaft;
     int i = 1;
     for (const auto& [label, value] : dataRows(g, mate, a, quality)) {
         char key[32];
@@ -1075,17 +1386,21 @@ std::optional<Spec> fromProperties(const std::map<std::string, std::string>& p) 
         g.webHoleDiameter = full.webHoleDiameter;
         g.rackHoles = full.rackHoles;
         g.rackScrew = full.rackScrew;
+        g.mateTeeth = full.mateTeeth;
+        g.shaftAngle = full.shaftAngle;
     }
     return g;
 }
 
 std::string designation(const Spec& g) {
     const bool helical = std::fabs(g.helixAngle) > 1e-9;
-    std::string name = g.kind == Kind::Rack ? (helical ? "Helical rack" : "Rack")
+    std::string name = g.kind == Kind::Bevel ? std::string("Bevel gear")
+                       : g.kind == Kind::Rack ? (helical ? "Helical rack" : "Rack")
                        : g.kind == Kind::Internal ? (helical ? "Internal helical gear" : "Internal gear")
                                                   : (helical ? "Helical gear" : "Gear");
     name += " m" + number(g.module) + (g.kind == Kind::Rack ? " x" : " z") + std::to_string(g.teeth);
     if (helical) name += " β" + number(std::fabs(g.helixAngle), 2) + "° " + (g.helixAngle > 0 ? "R" : "L");
+    if (g.kind == Kind::Bevel) name += " / z" + std::to_string(g.mateTeeth) + (std::fabs(g.shaftAngle - 90.0) > 1e-9 ? " Σ" + number(g.shaftAngle, 2) + "°" : "");
     return name;
 }
 
@@ -1125,6 +1440,15 @@ std::vector<Placed> layout(const Pair& pair) {
         const double x = std::round(w.teeth / 2.0) * pt;
         out.push_back({p, turned(x, a, 180.0), "Pinion"});
         out.push_back({w, Transform{}, "Rack"});
+        return out;
+    }
+    if (w.kind == Kind::Bevel) {
+        // Both apexes at the origin: the pinion's axis along Z, the wheel's turned Σ about Y toward
+        // +X; their pitch cones touch along the line in the XZ plane at δ1 from Z, where a space of
+        // the pinion (turned to +X) takes a tooth of the wheel (turned to its own -X).
+        out.push_back({p, turned(0.0, 0.0, -90.0 + 180.0 / p.teeth), "Pinion"});
+        out.push_back({w, Transform::rotation(0.0, 1.0, 0.0, rad(p.shaftAngle)) * Transform::rotation(0.0, 0.0, 1.0, kPi / 2.0),
+                       "Wheel"});
         return out;
     }
     if (w.kind == Kind::Internal) {
@@ -1249,6 +1573,12 @@ Train train(const Pair& pair) {
     const bool internal = w.kind == Kind::Internal;
     const double ratio = (internal ? 1.0 : -1.0) * p.teeth / static_cast<double>(w.teeth);
     t.joints = {input, turning(internal ? "Ring gear" : "Wheel", other, axisOf(t.gears[other]), 0, ratio)};
+    if (w.kind == Kind::Bevel) {
+        // The wheel turns about its own axis, through the common apex.
+        const double s = rad(p.shaftAngle);
+        t.joints[1].direction = {std::sin(s), 0.0, std::cos(s)};
+        t.width = std::max(bevel(p).back, bevel(w).back);
+    }
     t.output = t.joints[1].name;
     t.ratio = 1.0 / ratio;
     return t;
@@ -1352,6 +1682,60 @@ TrainAssembly assemble(const Train& t) {
 
 Document framePart(const Train& t) {
     Document doc(DocumentType::Part, "Frame");
+    const bool cones = std::any_of(t.gears.begin(), t.gears.end(), [](const Placed& p) { return p.gear.kind == Kind::Bevel; });
+    if (cones) {
+        // Bevel gears: a base plate under both (square to Y, below the lowest of them), the gears
+        // taken as their tip circles at the crown and their hubs.
+        double x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300, top = -1e300, z0 = 1e300, low = 1e300;
+        for (const Placed& p : t.gears) {
+            const BevelGeometry bv = bevel(p.gear);
+            const Body by = body(p.gear);
+            const double hub = by.hubDiameter > 0.0 ? by.hubDiameter / 2.0 : 0.0;
+            for (int i = 0; i < 72; ++i) {
+                const double a = 2.0 * kPi * i / 72.0;
+                for (const auto& [r, z] : {std::pair{bv.outerTip / 2.0, bv.crown}, std::pair{hub, bv.back + by.frontHub}}) {
+                    const auto q = p.placement.apply({r * std::cos(a), r * std::sin(a), z});
+                    x0 = std::min(x0, q[0]);
+                    x1 = std::max(x1, q[0]);
+                    z0 = std::min(z0, q[2]);
+                    top = std::max(top, q[2]);
+                    low = std::min(low, q[1]);
+                }
+            }
+            // The apex too: the plate runs under the meeting point.
+            x0 = std::min(x0, 0.0);
+            z0 = std::min(z0, 0.0);
+        }
+        (void)y0;
+        (void)y1;
+        const double thick = plateThickness(t), margin = 6.0;
+        // The plate's sketch on the XZ plane facing -Y: sketch x along X, sketch y along Z.
+        Sketch s;
+        rectangle(s, x0 - margin, z0 - margin, x1 + margin, top + margin);
+        SketchFrame frame;
+        frame.origin = {0.0, low - 2.0, 0.0};
+        frame.x = {1.0, 0.0, 0.0};
+        frame.y = {0.0, 0.0, 1.0};
+        frame.normal = {0.0, -1.0, 0.0};
+        s.frame = frame;
+        Feature drawn;
+        drawn.type = FeatureType::Sketch;
+        drawn.name = "Plate sketch";
+        drawn.sketch = std::move(s);
+        const FeatureId id = doc.addFeature(std::move(drawn));
+        Feature plate;
+        plate.type = FeatureType::Extrude;
+        plate.name = "Plate";
+        plate.sketches = {id};
+        plate.params = {{"depth", thick}};
+        doc.addFeature(std::move(plate));
+        Appearance look;
+        look.material = "aluminium";
+        doc.setAppearance(look);
+        doc.setProperties({{"Description", "Frame"}});
+        doc.markSaved();
+        return doc;
+    }
     double x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300;
     for (const Placed& p : t.gears) {
         for (const Point2& q : outline(p.gear, 0.05).outer.points) {
@@ -1593,7 +1977,7 @@ std::optional<Screw> screwFor(double size) {
 
 Loop shaftLoop(const Spec& g) {
     Loop loop;
-    if (g.kind != Kind::External || g.bore <= 0.0) return loop;
+    if ((g.kind != Kind::External && g.kind != Kind::Bevel) || g.bore <= 0.0) return loop;
     const double r = g.bore / 2.0;
     const double up = kPi / 2.0;
     LoopEdge arc;
@@ -1672,9 +2056,18 @@ Body body(const Spec& g) {
         }
         return b;
     }
-    if (g.kind != Kind::External) return b;
+    if (g.kind != Kind::External && g.kind != Kind::Bevel) return b;
     const Geometry geo = geometry(g);
-    const double rf = geo.root / 2.0, mn = g.module;
+    const double mn = g.module;
+    double rf = geo.root / 2.0;
+    if (g.kind == Kind::Bevel) {
+        // The hole goes through the front face, which ends at the toe's root.
+        const BevelGeometry bv = bevel(g);
+        const double d = rad(bv.pitchAngle), toe = bv.innerConeDistance / bv.coneDistance;
+        rf = bv.innerConeDistance * std::sin(d) - bv.dedendum * toe * std::cos(d);
+        b.from = bv.front;
+        b.to = bv.back;
+    }
     // The hole.
     double holeOuter = 0.0;  // how far it reaches from the axis
     if (g.bore > 0.0) {
@@ -1754,15 +2147,27 @@ Body body(const Spec& g) {
             d = g.bore > 0.0 ? std::max(1.8 * g.bore, 2.0 * holeOuter + 6.0) : 0.5 * geo.root;
             d = std::min(d, geo.root - 2.0 * mn);
         }
-        b.hubDiameter = d;
         const double l = g.hubLength > 0.0 ? g.hubLength : std::max(g.bore, w / 2.0);
-        if (g.hub == Hub::Front || g.hub == Hub::Both) b.frontHub = l;
-        if (g.hub == Hub::Back || g.hub == Hub::Both) b.backHub = l;
+        if (g.kind == Kind::Bevel) {
+            // One hub, on the back face (+Z), no wider than that face.
+            const BevelGeometry bv = bevel(g);
+            const double d0 = rad(bv.pitchAngle);
+            const double backFace = 2.0 * (bv.coneDistance * std::sin(d0) - (bv.dedendum + mn) * std::cos(d0));
+            if (g.hubDiameter <= 0.0) d = std::min(d, backFace - 2.0 * mn);
+            if (d > backFace + 1e-9) fail("the hub is wider than the back face");
+            b.frontHub = l;
+        } else {
+            if (g.hub == Hub::Front || g.hub == Hub::Both) b.frontHub = l;
+            if (g.hub == Hub::Back || g.hub == Hub::Both) b.backHub = l;
+        }
+        b.hubDiameter = d;
         if (d <= 2.0 * holeOuter + 1.0) fail("the hub is no wider than the hole");
         if (d > geo.tip) fail("the hub is wider than the teeth");
     }
     // The web.
-    if (g.web) {
+    if (g.web && g.kind == Kind::Bevel) fail("a bevel gear has no web");
+    if (g.kind == Kind::Bevel && g.toothChamfer > 0.0) fail("a bevel gear's teeth are not chamfered");
+    else if (g.web) {
         const double rim = g.rimThickness > 0.0 ? g.rimThickness : 3.0 * mn;
         b.webOuter = geo.root - 2.0 * rim;
         b.webInner = b.hubDiameter > 0.0 ? b.hubDiameter : std::max(2.0 * holeOuter + 2.0 * std::max(3.0, 2.0 * mn), 0.3 * geo.root);
@@ -1843,7 +2248,9 @@ std::map<std::string, double> paramsOf(const Spec& g) {
             {"webHoles", static_cast<double>(g.webHoles)},
             {"webHoleDiameter", g.webHoleDiameter},
             {"rackHoles", static_cast<double>(g.rackHoles)},
-            {"rackScrew", g.rackScrew}};
+            {"rackScrew", g.rackScrew},
+            {"mateTeeth", static_cast<double>(g.mateTeeth)},
+            {"shaftAngle", g.shaftAngle}};
 }
 
 Spec specOf(const std::map<std::string, double>& p) {
@@ -1853,7 +2260,9 @@ Spec specOf(const std::map<std::string, double>& p) {
         return it == p.end() ? fallback : it->second;
     };
     const int kind = static_cast<int>(std::lround(get("kind", 0.0)));
-    g.kind = kind == 1 ? Kind::Internal : kind == 2 ? Kind::Rack : Kind::External;
+    g.kind = kind == 1 ? Kind::Internal : kind == 2 ? Kind::Rack : kind == 3 ? Kind::Bevel : Kind::External;
+    g.mateTeeth = std::max(0, static_cast<int>(std::lround(get("mateTeeth", 0.0))));
+    g.shaftAngle = get("shaftAngle", 90.0);
     g.module = get("module", g.module);
     g.teeth = static_cast<int>(std::lround(get("teeth", g.teeth)));
     g.pressureAngle = get("pressureAngle", g.pressureAngle);

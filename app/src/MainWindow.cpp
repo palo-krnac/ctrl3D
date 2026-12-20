@@ -4623,6 +4623,15 @@ void MainWindow::updateProperties() {
                 gearRow(tr("Rim under the root:"), "rimThickness", 0.0, 0.0, 5000.0, 2);
                 gearRow(tr("Lightening holes:"), "webHoles", 0.0, 0.0, 36.0, 0);
                 gearRow(tr("Lightening hole diameter:"), "webHoleDiameter", 0.0, 0.0, 5000.0, 2);
+            } else if (spec.kind == ctrl3d::core::gear::Kind::Bevel) {
+                gearRow(tr("Bevel: mate's teeth:"), "mateTeeth", 40.0, 4.0, 2000.0, 0);
+                gearRow(tr("Bevel: shaft angle Σ:"), "shaftAngle", 90.0, 10.0, 170.0, 2);
+                gearChoice(tr("Shaft:"), "shaft", gearShafts(), {0, 1, 2, 3, 4, 5, 6, 7, 8});
+                gearRow(tr("Shaft size:"), "bore", 0.0, 0.0, 5000.0, 2);
+                gearChoice(tr("Hub:"), "hub", {tr("None"), tr("On the back")}, {0, 2});
+                gearRow(tr("Hub diameter:"), "hubDiameter", 0.0, 0.0, 5000.0, 2);
+                gearRow(tr("Hub length:"), "hubLength", 0.0, 0.0, 5000.0, 2);
+                gearChoice(tr("Set screw:"), "setScrew", gearScrews(true), {0, 3, 4, 5, 6, 8, 10, 12, 16});
             } else if (spec.kind == ctrl3d::core::gear::Kind::Rack) {
                 gearChoice(tr("Direction:"), "direction", gearDirections(), {0, 1, 2});
                 gearRow(tr("Mounting holes:"), "rackHoles", 0.0, 0.0, 100.0, 0);
@@ -4635,6 +4644,11 @@ void MainWindow::updateProperties() {
                 const auto geo = ctrl3d::core::gear::geometry(spec);
                 if (spec.kind != ctrl3d::core::gear::Kind::Rack) {
                     note(tr("d %1, da %2, df %3 mm").arg(geo.reference, 0, 'f', 3).arg(geo.tip, 0, 'f', 3).arg(geo.root, 0, 'f', 3));
+                }
+                if (spec.kind == ctrl3d::core::gear::Kind::Bevel) {
+                    const auto bv = ctrl3d::core::gear::bevel(spec);
+                    note(tr("δ %1°, Re %2 mm, δa %3°, δf %4°").arg(bv.pitchAngle, 0, 'f', 4).arg(bv.coneDistance, 0, 'f', 3)
+                             .arg(bv.faceAngle, 0, 'f', 4).arg(bv.rootAngle, 0, 'f', 4));
                 }
                 if (geo.undercut) note(tr("Undercut: a larger shift avoids it."));
                 const auto made = ctrl3d::core::gear::body(spec);

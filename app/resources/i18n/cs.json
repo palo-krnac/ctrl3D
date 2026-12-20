@@ -3388,5 +3388,12 @@
  "Sun (ring in, carrier out)": "Slunce (vstup věnec, výstup unašeč)",
  "The member that stands still in the assembly; the others turn on their joints": "Člen, který v sestavě stojí; ostatní se otáčejí na svých kloubech",
  "Held:": "Pevný člen:",
- "Ratio as held": "Převod při tomto pevném členu"
+ "Ratio as held": "Převod při tomto pevném členu",
+ "Bevel: mate's teeth:": "Kužel: zuby protikola:",
+ "Bevel: shaft angle Σ:": "Kužel: úhel os Σ:",
+ "δ %1°, Re %2 mm, δa %3°, δf %4°": "δ %1°, Re %2 mm, δa %3°, δf %4°",
+ "Bevel (straight)": "Kuželové (přímé)",
+ "A bevel gear: the mate's number of teeth, for its pitch cone": "Kuželové kolo: počet zubů protikola, pro roztečný kužel",
+ "A bevel gear: the angle between the two shafts": "Kuželové kolo: úhel mezi osami hřídelí",
+ "Outer cone distance Re": "Vnější délka kužele Re"
 }

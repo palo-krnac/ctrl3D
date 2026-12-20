@@ -3388,5 +3388,12 @@
  "Sun (ring in, carrier out)": "Sol (entrada corona, salida portasatélites)",
  "The member that stands still in the assembly; the others turn on their joints": "El elemento que queda fijo en el ensamblaje; los demás giran en sus articulaciones",
  "Held:": "Fijo:",
- "Ratio as held": "Relación con este fijo"
+ "Ratio as held": "Relación con este fijo",
+ "Bevel: mate's teeth:": "Cónico: dientes de la pareja:",
+ "Bevel: shaft angle Σ:": "Cónico: ángulo entre ejes Σ:",
+ "δ %1°, Re %2 mm, δa %3°, δf %4°": "δ %1°, Re %2 mm, δa %3°, δf %4°",
+ "Bevel (straight)": "Cónico (recto)",
+ "A bevel gear: the mate's number of teeth, for its pitch cone": "Rueda cónica: dientes de la pareja, para su cono primitivo",
+ "A bevel gear: the angle between the two shafts": "Rueda cónica: el ángulo entre los dos ejes",
+ "Outer cone distance Re": "Generatriz exterior Re"
 }
