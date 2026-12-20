@@ -1057,7 +1057,8 @@ public:
         return together(body, tools, true);
     }
 
-    Shape ringOfCopies(const Shape& slice, int count, double side, double twist, double z0) override {
+    Shape ringOfCopies(const Shape& slice, int count, double side, double twist, double z0,
+                       const std::function<double(double, double)>& turnAt) override {
         if (slice.isNull() || count < 2) {
             return {};
         }
@@ -1065,14 +1066,14 @@ public:
             const TopoDS_Shape& one = unwrap(slice);
             const double step = 2.0 * M_PI / count;
             // Does a point lie on a side: its angle about Z, less the twist at its height, one of the two?
-            const auto onSide = [&](const gp_Pnt& p) {
+            const auto onSide = [&](const gp_Pnt& p, double tolerance) {
                 const double r = std::hypot(p.X(), p.Y());
                 if (r < 1e-7) {
                     return true;  // the axis lies on both sides
                 }
-                const double a = std::atan2(p.Y(), p.X()) - twist * (p.Z() - z0);
+                const double a = std::atan2(p.Y(), p.X()) - (turnAt ? turnAt(r, p.Z()) : twist * (p.Z() - z0));
                 for (const double s : {side, side + step}) {
-                    if (std::fabs(std::remainder(a - s, 2.0 * M_PI)) * r < 1e-6) {
+                    if (std::fabs(std::remainder(a - s, 2.0 * M_PI)) * r < tolerance) {
                         return true;
                     }
                 }
@@ -1080,17 +1081,74 @@ public:
             };
             std::vector<TopoDS_Face> kept;
             int dropped = 0;
-            for (TopExp_Explorer it(one, TopAbs_FACE); it.More(); it.Next()) {
+            if (turnAt) {
+                // A turned slice's sides are lofts through turned points, only near the turned sides
+                // between them: a side is told by its partner instead, the other side, which is its
+                // copy one step on (and both near the turned sides, so that nothing else pairs).
+                std::vector<TopoDS_Face> faces;
+                std::vector<std::vector<gp_Pnt>> corners;
+                for (TopExp_Explorer it(one, TopAbs_FACE); it.More(); it.Next()) {
+                    faces.push_back(TopoDS::Face(it.Current()));
+                    std::vector<gp_Pnt> points;
+                    for (TopExp_Explorer v(faces.back(), TopAbs_VERTEX); v.More(); v.Next()) {
+                        points.push_back(BRep_Tool::Pnt(TopoDS::Vertex(v.Current())));
+                    }
+                    corners.push_back(std::move(points));
+                }
+                gp_Trsf turn;
+                turn.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp::DZ()), step);
+                const auto near = [&](const std::vector<gp_Pnt>& points) {
+                    for (const gp_Pnt& p : points) {
+                        if (!onSide(p, 0.5)) return false;
+                    }
+                    return true;
+                };
+                std::vector<bool> side(faces.size(), false);
+                for (std::size_t a = 0; a < faces.size(); ++a) {
+                    if (side[a] || corners[a].empty() || !near(corners[a])) continue;
+                    for (std::size_t b = 0; b < faces.size(); ++b) {
+                        if (b == a || side[b] || corners[b].size() != corners[a].size()) continue;
+                        bool same = true;
+                        for (const gp_Pnt& p : corners[a]) {
+                            const gp_Pnt q = p.Transformed(turn);
+                            bool found = false;
+                            for (const gp_Pnt& o : corners[b]) {
+                                if (q.Distance(o) < 1e-5) {
+                                    found = true;
+                                    break;
+                                }
+                            }
+                            if (!found) {
+                                same = false;
+                                break;
+                            }
+                        }
+                        if (same) {
+                            side[a] = side[b] = true;
+                            break;
+                        }
+                    }
+                }
+                for (std::size_t f = 0; f < faces.size(); ++f) {
+                    if (side[f]) {
+                        ++dropped;
+                    } else {
+                        kept.push_back(faces[f]);
+                    }
+                }
+            }
+            for (TopExp_Explorer it(one, TopAbs_FACE); it.More() && !turnAt; it.Next()) {
                 const TopoDS_Face& face = TopoDS::Face(it.Current());
                 bool all = true;
                 for (TopExp_Explorer v(face, TopAbs_VERTEX); v.More() && all; v.Next()) {
-                    all = onSide(BRep_Tool::Pnt(TopoDS::Vertex(v.Current())));
+                    all = onSide(BRep_Tool::Pnt(TopoDS::Vertex(v.Current())), 1e-6);
                 }
+                // Its middle too (else a wedge of an end face between the sides would go).
                 if (all) {
                     BRepAdaptor_Surface surface(face);
                     const double u = (surface.FirstUParameter() + surface.LastUParameter()) / 2.0;
                     const double w = (surface.FirstVParameter() + surface.LastVParameter()) / 2.0;
-                    all = onSide(surface.Value(u, w));
+                    all = onSide(surface.Value(u, w), 1e-6);
                 }
                 if (all) {
                     ++dropped;

@@ -508,7 +508,7 @@ std::string problem(const Spec& g) {
     if (g.kind == Kind::Bevel) {
         if (g.mateTeeth < 4) return "a bevel gear needs its mate's number of teeth for its cone";
         if (!(g.shaftAngle >= 10.0 && g.shaftAngle <= 170.0)) return "the shaft angle must be between 10 and 170 degrees";
-        if (std::fabs(g.helixAngle) > 1e-9) return "a straight bevel gear has no helix (spiral bevel gears are not made yet)";
+        if (std::fabs(g.helixAngle) > 45.0) return "the spiral angle must be at most 45 degrees";
         const BevelGeometry bv = bevel(g);
         if (g.width > bv.coneDistance / 3.0 + 1e-9) return "the face width is more than a third of the cone distance (ISO 23509)";
         const Geometry geo = geometry(g);
@@ -572,8 +572,13 @@ Geometry geometry(const Spec& g) {
         // At the heel; the teeth's numbers that depend on curvature from the virtual gear (Tredgold).
         const BevelGeometry bv = bevel(g);
         const double cd = std::cos(rad(bv.pitchAngle));
+        // A spiral bevel gear in its transverse section (the spiral angle constant along the face).
+        const double spiral = rad(g.helixAngle);
+        const double at = std::atan(std::tan(rad(g.pressureAngle)) / std::cos(spiral));
+        geo.toothThickness = mn * (kPi / 2.0 + 2.0 * x * std::tan(at)) - g.thinning / std::cos(spiral);
+        const double an = at;
         geo.transverseModule = mn;
-        geo.transversePressureAngle = g.pressureAngle;
+        geo.transversePressureAngle = deg(at);
         geo.baseHelixAngle = 0.0;
         geo.reference = mn * z;
         geo.base = geo.reference * std::cos(an);
@@ -675,9 +680,14 @@ Loop bevelSection(const Spec& g, double height, int perFlank) {
     const double delta = rad(b.pitchAngle), sd = std::sin(delta), cd = std::cos(delta);
     // The virtual cylindrical gear on the back cone: its radius is the back cone's slant length.
     const double rv = b.coneDistance * sd / cd, apex = b.coneDistance / cd;
+    // A spiral bevel gear's transverse section: its spiral angle is the same all along the face
+    // (a logarithmic spiral), so every section is the straight one of the transverse pressure angle.
     Spec v = g;
     v.kind = Kind::External;
     v.helixAngle = 0.0;
+    const double spiral = rad(g.helixAngle);
+    v.pressureAngle = deg(std::atan(std::tan(rad(g.pressureAngle)) / std::cos(spiral)));
+    v.thinning = g.thinning / std::cos(spiral);
     Geometry vg;
     vg.reference = 2.0 * rv;
     vg.tip = 2.0 * (rv + b.addendum);
@@ -785,9 +795,14 @@ Loop bevelToothSection(const Spec& g, double height, int perFlank) {
     const BevelGeometry b = bevel(g);
     const double delta = rad(b.pitchAngle), sd = std::sin(delta), cd = std::cos(delta);
     const double rv = b.coneDistance * sd / cd, apex = b.coneDistance / cd;
+    // A spiral bevel gear's transverse section: its spiral angle is the same all along the face
+    // (a logarithmic spiral), so every section is the straight one of the transverse pressure angle.
     Spec v = g;
     v.kind = Kind::External;
     v.helixAngle = 0.0;
+    const double spiral = rad(g.helixAngle);
+    v.pressureAngle = deg(std::atan(std::tan(rad(g.pressureAngle)) / std::cos(spiral)));
+    v.thinning = g.thinning / std::cos(spiral);
     Geometry vg;
     vg.reference = 2.0 * rv;
     vg.tip = 2.0 * (rv + b.addendum);
@@ -927,6 +942,7 @@ Rating rateBevel(const Pair& pair) {
     if (std::fabs(p.pressureAngle - w.pressureAngle) > 1e-9) out.problems.push_back("the two gears need the same pressure angle");
     if (std::fabs(p.shaftAngle - w.shaftAngle) > 1e-9) out.problems.push_back("the two gears need the same shaft angle");
     if (p.mateTeeth != w.teeth || w.mateTeeth != p.teeth) out.problems.push_back("each bevel gear must know the other's number of teeth");
+    if (std::fabs(p.helixAngle + w.helixAngle) > 1e-9) out.problems.push_back("spiral bevel gears in mesh need the same spiral angle of opposite hands");
     if (!out.problems.empty()) return out;
     const BevelGeometry b1 = bevel(p), b2 = bevel(w);
     const Geometry g1 = geometry(p), g2 = geometry(w);
@@ -942,15 +958,22 @@ Rating rateBevel(const Pair& pair) {
     const double rvb1 = rv1 * std::cos(a), rvb2 = rv2 * std::cos(a);
     const double roll1 = std::sqrt(std::max(0.0, rva1 * rva1 - rvb1 * rvb1));
     const double roll2 = std::sqrt(std::max(0.0, rva2 * rva2 - rvb2 * rvb2));
-    out.contactRatio = (roll1 + roll2 - (rv1 + rv2) * std::sin(a)) / (kPi * m * std::cos(a));
-    out.totalRatio = out.contactRatio;
+    // In the transverse section (a spiral bevel gear's pressure angle there is αt).
+    const double spiral = rad(p.helixAngle);
+    const double at = std::atan(std::tan(a) / std::cos(spiral));
+    const double rvbT1 = rv1 * std::cos(at), rvbT2 = rv2 * std::cos(at);
+    const double rollT1 = std::sqrt(std::max(0.0, rva1 * rva1 - rvbT1 * rvbT1));
+    const double rollT2 = std::sqrt(std::max(0.0, rva2 * rva2 - rvbT2 * rvbT2));
+    out.contactRatio = (rollT1 + rollT2 - (rv1 + rv2) * std::sin(at)) / (kPi * m * std::cos(at));
+    out.overlapRatio = std::min(p.width, w.width) * std::tan(std::fabs(spiral)) / (kPi * b1.meanModule);
+    out.totalRatio = out.contactRatio + out.overlapRatio;
     out.clearance1 = b2.dedendum - b1.addendum;
     out.clearance2 = b1.dedendum - b2.addendum;
     out.backlash = kPi * m - g1.toothThickness - g2.toothThickness;
     out.normalBacklash = out.backlash * std::cos(a);
     // The mate's tip must meet each flank above its base circle on the back cone.
-    const double line = (rv1 + rv2) * std::sin(a);
-    if (line - roll2 < 0.0 || line - roll1 < 0.0) out.interference = true;
+    const double line = (rv1 + rv2) * std::sin(at);
+    if (line - rollT2 < 0.0 || line - rollT1 < 0.0) out.interference = true;
     if (out.interference) out.problems.push_back("interference: a tip meets its mate below where the mate's involute starts");
     if (out.contactRatio < 1.0) out.problems.push_back("the contact ratio is under 1: the teeth do not hand over");
     else if (out.contactRatio < 1.1) out.warnings.push_back("the contact ratio is under 1.1");
@@ -969,7 +992,7 @@ Rating rateBevel(const Pair& pair) {
         const BevelGeometry bs = bevel(*s);
         s->kind = Kind::External;
         s->teeth = std::max(4, static_cast<int>(std::lround(bs.virtualTeeth)));
-        s->module = bs.meanModule;
+        s->module = bs.meanModule * std::cos(rad(s->helixAngle));  // the mean normal module
         s->width = 0.85 * std::min(p.width, w.width);
         s->thinning = s->thinning * bs.meanConeDistance / bs.coneDistance;
         s->bore = 0.0;
@@ -983,8 +1006,11 @@ Rating rateBevel(const Pair& pair) {
     const Rating r = rate(v);
     out.pitchSpeed = kPi * dm1 * pair.speed / 60000.0;
     out.tangentialForce = ft;
-    out.radialForce = ft * std::tan(a) * std::cos(rad(b1.pitchAngle));  // on the pinion
-    out.axialForce = ft * std::tan(a) * std::sin(rad(b1.pitchAngle));
+    // On the pinion; a spiral pinion with the hand and turn that push it out of mesh (the usual
+    // choice): its axial force away from the apex grows, its radial force shrinks.
+    const double d1 = rad(b1.pitchAngle), cb = std::cos(spiral), sb = std::sin(std::fabs(spiral));
+    out.radialForce = ft / cb * (std::tan(a) * std::cos(d1) - sb * std::sin(d1));
+    out.axialForce = ft / cb * (std::tan(a) * std::sin(d1) + sb * std::cos(d1));
     out.dynamic = r.dynamic;
     out.contactStress = r.contactStress;
     out.contactSafety1 = r.contactSafety1;
@@ -1372,7 +1398,11 @@ std::vector<std::pair<std::string, std::string>> dataRows(const Spec& g, const S
         rows.push_back({"Number of teeth z", std::to_string(g.teeth)});
         const bool basic = std::fabs(g.addendum - 1.0) < 1e-9 && std::fabs(g.dedendum - 1.25) < 1e-9;
         rows.push_back({"Basic rack profile", basic ? "ISO 53" : "ha " + number(g.addendum) + " m, hf " + number(g.dedendum) + " m"});
-        rows.push_back({"Pressure angle α", number(g.pressureAngle) + "°"});
+        rows.push_back({std::fabs(g.helixAngle) > 1e-9 ? "Normal pressure angle αn" : "Pressure angle α", number(g.pressureAngle) + "°"});
+        if (std::fabs(g.helixAngle) > 1e-9) {
+            rows.push_back({"Mean spiral angle βm", number(std::fabs(g.helixAngle), 3) + "°"});
+            rows.push_back({"Hand of spiral", g.helixAngle > 0 ? "right" : "left"});
+        }
         rows.push_back({"Shaft angle Σ", number(g.shaftAngle) + "°"});
         rows.push_back({"Pitch cone angle δ", number(bv.pitchAngle, 4) + "°"});
         rows.push_back({"Face angle δa", number(bv.faceAngle, 4) + "°"});
@@ -1592,7 +1622,7 @@ std::string designation(const Spec& g) {
                         " q" + number(g.diameterQuotient);
         return w;
     }
-    std::string name = g.kind == Kind::Bevel ? std::string("Bevel gear")
+    std::string name = g.kind == Kind::Bevel ? std::string(helical ? "Spiral bevel gear" : "Bevel gear")
                        : g.kind == Kind::Rack ? (helical ? "Helical rack" : "Rack")
                        : g.kind == Kind::Internal ? (helical ? "Internal helical gear" : "Internal gear")
                                                   : (helical ? "Helical gear" : "Gear");

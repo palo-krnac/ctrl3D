@@ -243,10 +243,58 @@ Shape gearSolid(Kernel& kernel, const core::gear::Spec& gear, std::string* error
         const double tipZ = re * cd - reach * sd, rootZ = re * cd + (bv.dedendum + m) * sd;
         const double heel = 1.05 * rootZ, toe = 0.95 * (ri / re) * tipZ;
         const double k = toe / heel;
+        // A spiral bevel gear's teeth follow a logarithmic spiral (the same spiral angle all along): a
+        // point at distance R from the apex is turned tan β / sin δ ln(R / Rm) about the axis.
+        const double spiral = gear.helixAngle * kPi / 180.0;
+        const bool curved = std::fabs(spiral) > 1e-9;
+        const double meanR = bv.meanConeDistance, rate = std::tan(spiral) / sd;
+        // Each point by its own distance: turned by height alone, the wheel's tips (far off its pitch
+        // cone, δ large) would be a whole pitch out.
+        const auto turnAt = [meanR, rate](double r, double z) {
+            const double rho = std::hypot(r, z);
+            return rho > 1e-9 ? rate * std::log(rho / meanR) : 0.0;
+        };
         const auto lofted = [&](const core::Loop& high) {
-            core::Loop low = high;
-            for (core::Point2& p : low.points) p = {p.x * k, p.y * k};
-            return kernel.loft({low, high}, {at(toe), at(heel)}, true);
+            if (!curved) {
+                core::Loop low = high;
+                for (core::Point2& p : low.points) p = {p.x * k, p.y * k};
+                return kernel.loft({low, high}, {at(toe), at(heel)}, true);
+            }
+            const int steps = 8;
+            // Straight edges split, so that each piece turns with its own distance from the apex.
+            core::Loop fine;
+            const std::size_t n = high.points.size();
+            for (std::size_t i = 0; i < n; ++i) {
+                const core::LoopEdge& e = high.edges[i];
+                const core::Point2 a = high.points[i], b = high.points[(i + 1) % n];
+                fine.points.push_back(a);
+                fine.edges.push_back(e);
+                if (e.isArc || e.smooth != 0) continue;
+                const int pieces = std::clamp(static_cast<int>(std::hypot(b.x - a.x, b.y - a.y) / (0.5 * m)), 1, 24);
+                for (int k = 1; k < pieces; ++k) {
+                    fine.points.push_back({a.x + (b.x - a.x) * k / pieces, a.y + (b.y - a.y) * k / pieces});
+                    fine.edges.push_back(e);
+                }
+            }
+            std::vector<core::Loop> sections;
+            std::vector<core::SketchFrame> frames;
+            for (int i = 0; i <= steps; ++i) {
+                const double z = toe + (heel - toe) * i / steps, scale = z / heel;
+                core::Loop loop = fine;
+                // Each point turned by its own distance from the apex: the tooth's tip and root lie off
+                // the pitch cone, the wheel's far off it.
+                for (core::Point2& p : loop.points) {
+                    const double x = p.x * scale, y = p.y * scale;
+                    const double turn = turnAt(std::hypot(x, y), z), c = std::cos(turn), s = std::sin(turn);
+                    p = {x * c - y * s, x * s + y * c};
+                }
+                for (core::LoopEdge& e : loop.edges) {
+                    if (e.isArc) e.center = {e.center.x * scale, e.center.y * scale};
+                }
+                sections.push_back(std::move(loop));
+                frames.push_back(at(z));
+            }
+            return kernel.loft(sections, frames, true);  // ruled: the pieces turn through the same sections
         };
         // The blank in the section's coordinates (radius, height): the front face, the front cone,
         // out past the tips, the back cone, the back face.
@@ -264,7 +312,10 @@ Shape gearSolid(Kernel& kernel, const core::gear::Spec& gear, std::string* error
         const Shape slice = lofted(gr::bevelToothSection(gear, heel, kFlankPoints));
         if (!slice.isNull()) {
             const Shape trimmed = kernel.common(slice, turned);
-            if (!trimmed.isNull()) shape = kernel.ringOfCopies(trimmed, gear.teeth, kPi / 2.0 - kPi / gear.teeth, 0.0, 0.0);
+            if (!trimmed.isNull() && !curved) shape = kernel.ringOfCopies(trimmed, gear.teeth, kPi / 2.0 - kPi / gear.teeth, 0.0, 0.0);
+            if (!trimmed.isNull() && curved) {
+                shape = kernel.ringOfCopies(trimmed, gear.teeth, kPi / 2.0 - kPi / gear.teeth, 0.0, 0.0, turnAt);
+            }
         }
         if (shape.isNull()) {
             const Shape teeth = lofted(gr::bevelSection(gear, heel, kFlankPoints));
