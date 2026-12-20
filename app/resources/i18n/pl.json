@@ -3376,5 +3376,11 @@
  "Hub": "Piasta",
  "Web": "Tarcza",
  "%1 thick, Ø%2 to Ø%3": "grubość %1, Ø%2 do Ø%3",
- "Lightening holes": "Otwory odciążające"
+ "Lightening holes": "Otwory odciążające",
+ "Gear Table": "Tabela uzębienia",
+ "Gear table": "Tabela uzębienia",
+ "Gear data": "Dane uzębienia",
+ "The gear data table (ISO 1340) of the gear on the sheet, in its upper right corner: module, teeth, profile, shift, diameters, span, accuracy, mate; it follows the part": "Tabela uzębienia (ISO 1340) koła na arkuszu, w jego prawym górnym rogu: moduł, liczba zębów, zarys, przesunięcie, średnice, wymiar przez zęby, dokładność, koło współpracujące; podąża za częścią",
+ "Place a view of the gear on the sheet first.": "Najpierw umieść widok koła na arkuszu.",
+ "The part on this sheet is not a gear made by the Gear Designer.": "Część na tym arkuszu nie jest kołem z projektanta kół zębatych."
 }

@@ -3376,5 +3376,11 @@
  "Hub": "Moyeu",
  "Web": "Voile",
  "%1 thick, Ø%2 to Ø%3": "épaisseur %1, Ø%2 à Ø%3",
- "Lightening holes": "Trous d'allègement"
+ "Lightening holes": "Trous d'allègement",
+ "Gear Table": "Tableau de denture",
+ "Gear table": "Tableau de denture",
+ "Gear data": "Données de denture",
+ "The gear data table (ISO 1340) of the gear on the sheet, in its upper right corner: module, teeth, profile, shift, diameters, span, accuracy, mate; it follows the part": "Le tableau de denture (ISO 1340) de la roue de la feuille, dans son coin supérieur droit : module, dents, profil, déport, diamètres, cote sur k dents, qualité, roue conjuguée ; il suit la pièce",
+ "Place a view of the gear on the sheet first.": "Placez d'abord une vue de la roue sur la feuille.",
+ "The part on this sheet is not a gear made by the Gear Designer.": "La pièce de cette feuille n'est pas une roue du concepteur d'engrenages."
 }

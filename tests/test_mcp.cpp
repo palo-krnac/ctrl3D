@@ -5823,6 +5823,33 @@ TEST_CASE("gear: a pair designed and rated, its shifts fitted to a centre distan
     CHECK(spline["gear"]["body"]["shaft"].get<std::string>().find("ISO 14 - 8 x 32 x 36") != std::string::npos);
     const json badShaft = rpc(server, "tools/call", {{"name", "gear"}, {"arguments", {{"gear", {{"shaft", "oval"}}}}}});
     CHECK(badShaft["result"]["isError"].get<bool>());
+    // The gear table on a drawing of the pinion of the pair, its values linked to the part's properties.
+    std::string pinion;
+    for (const json& f : r["files"]) {
+        const std::string name = f.is_string() ? f.get<std::string>() : f.value("path", std::string());
+        if (name.size() > 7 && name.substr(name.size() - 7) == ".ctrl3d") {
+            pinion = name;
+            break;
+        }
+    }
+    REQUIRE_FALSE(pinion.empty());
+    if (added.value("model", json::object()).value("exactKernel", false)) {  // a drawing shows bodies only with the exact kernel
+    call(server, "new_drawing", {{"model", pinion}});
+    const json gt = call(server, "gear_table", json::object());
+    REQUIRE(gt["sheets"][0]["tables"].size() == 1);
+    const json gearTable = gt["sheets"][0]["tables"][0];
+    CHECK(gearTable["cells"].size() > 10);
+    CHECK(gearTable["box"][0].get<double>() > 200.0);  // the upper right corner of an A3
+    const std::string gearDxf = (folder / "pinion_drawing.dxf").string();
+    call(server, "export_drawing", {{"path", gearDxf}});
+    {
+        std::ifstream in(gearDxf);
+        const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        CHECK(text.find("Gear data") != std::string::npos);
+        CHECK(text.find("Normal module mn") != std::string::npos);
+    }
+    }
+    call(server, "new_document", json::object());
     const json bad = rpc(server, "tools/call", {{"name", "gear"}, {"arguments", {{"gear", {{"kind", "bevel"}}}}}});
     CHECK(bad["result"]["isError"].get<bool>());
     std::error_code cleanup;

@@ -3376,5 +3376,11 @@
  "Hub": "Cubo",
  "Web": "Alma",
  "%1 thick, Ø%2 to Ø%3": "espesor %1, Ø%2 a Ø%3",
- "Lightening holes": "Agujeros de aligeramiento"
+ "Lightening holes": "Agujeros de aligeramiento",
+ "Gear Table": "Tabla de engranaje",
+ "Gear table": "Tabla de engranaje",
+ "Gear data": "Datos del engranaje",
+ "The gear data table (ISO 1340) of the gear on the sheet, in its upper right corner: module, teeth, profile, shift, diameters, span, accuracy, mate; it follows the part": "La tabla del engranaje (ISO 1340) de la rueda de la hoja, en su esquina superior derecha: módulo, dientes, perfil, desplazamiento, diámetros, cota sobre dientes, calidad, rueda conjugada; sigue a la pieza",
+ "Place a view of the gear on the sheet first.": "Coloque primero una vista del engranaje en la hoja.",
+ "The part on this sheet is not a gear made by the Gear Designer.": "La pieza de esta hoja no es un engranaje del diseñador de engranajes."
 }

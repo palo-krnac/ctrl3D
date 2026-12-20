@@ -272,6 +272,25 @@ TEST_CASE("gear: planetary set, drawing table and properties back", "[gear]") {
     CHECK(t.cells.size() == rows.size() + 1);
     CHECK(t.cells[1][1] == "$PRP:\"Gear value 01\"");
     CHECK_FALSE(fromProperties({}));
+    // The table from the part's properties alone, in the upper right corner of an A3 (420 x 297).
+    const auto placed = tableOf(props, 420.0, 297.0);
+    REQUIRE(placed);
+    CHECK(placed->cells.size() == rows.size() + 1);
+    CHECK(placed->at.x + 58.0 + 36.0 == Catch::Approx(408.0));
+    CHECK(placed->at.y + placed->rowHeight * static_cast<double>(placed->cells.size()) == Catch::Approx(285.0));
+    CHECK_FALSE(tableOf({{"Name", "plate"}}, 420.0, 297.0));
+    // The shaft's rows, short enough for the value column.
+    Spec keyed = spur(48, 2.0);
+    keyed.bore = 25.0;
+    keyed.shaft = Shaft::Keyway;
+    std::map<std::string, std::string> shaftRows;
+    for (const auto& [label, value] : dataRows(keyed)) shaftRows[label] = value;
+    CHECK(shaftRows["Bore"] == "Ø25 H7");
+    CHECK(shaftRows["Keyway DIN 6885 b / d + t2"] == "8 JS9 / 28.3");
+    keyed.shaft = Shaft::SplineDin5480;
+    shaftRows.clear();
+    for (const auto& [label, value] : dataRows(keyed)) shaftRows[label] = value;
+    CHECK(shaftRows["Spline DIN 5480"] == "N25x1.25x18 9H");
 }
 
 #include <chrono>
@@ -602,7 +621,7 @@ TEST_CASE("gear: the body: hubs, web and its holes, set screw, chamfers, directi
     CHECK(specOf(paramsOf(g)) == g);
     CHECK(*fromProperties(properties(g)) == g);
     bool shaftRow = false;
-    for (const auto& [label, value] : dataRows(g)) shaftRow = shaftRow || label == "Shaft";
+    for (const auto& [label, value] : dataRows(g)) shaftRow = shaftRow || label.rfind("Keyway DIN 6885", 0) == 0;
     CHECK(shaftRow);
 
     Spec rack = spur(30, 2.0);

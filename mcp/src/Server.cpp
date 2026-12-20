@@ -9907,6 +9907,40 @@ struct Server::Impl {
                     result["added"] = next;
                     return result;
                 });
+            add("gear_table",
+                "Adds the gear data table (ISO 1340) of the gear shown on a sheet: module, teeth, pressure angle, helix, "
+                "shift, diameters, span over k teeth, accuracy, mate and centre distance, shaft. Its values are linked to the "
+                "part's properties, so it follows the part. Placed in the sheet's upper right corner unless 'at' (its lower "
+                "left corner, mm). Returns its id. Undoable.",
+                objectSchema({{"sheet", {{"type", "integer"}}}, {"at", {{"type", "array"}}}}, {}),
+                [this](const json& args) {
+                    core::Drawing drawing = requireDrawingDocument();
+                    core::Sheet& sheet = drawing.sheets[sheetIndex(args, drawing)];
+                    if (sheet.views.empty()) {
+                        throw ToolError("The sheet has no view; place a view of the gear first.");
+                    }
+                    const auto size = sheet.size();
+                    auto table = core::gear::tableOf(drawingBuilder.modelProperties(drawing.viewSource(sheet.views.front())),
+                                                     size[0], size[1]);
+                    if (!table) {
+                        throw ToolError("The part on the sheet is not a gear made by the gear tool or the Gear Designer.");
+                    }
+                    if (args.contains("at")) {
+                        json only = {{"at", args["at"]}};
+                        applyTableArgs(*table, only);
+                    }
+                    int next = 1;
+                    for (const core::Sheet& each : drawing.sheets) {
+                        for (const core::DrawingTable& other : each.tables) {
+                            next = std::max(next, other.id + 1);
+                        }
+                    }
+                    table->id = next;
+                    sheet.tables.push_back(std::move(*table));
+                    json result = commitDrawing(std::move(drawing), "Gear table");
+                    result["added"] = next;
+                    return result;
+                });
             add("set_table",
                 "Changes a table of one's own ('id'): its 'cells', 'at', 'widths', 'header' or 'row_height'; or one cell "
                 "with 'row', 'column' (from 0) and 'text'. Undoable.",
