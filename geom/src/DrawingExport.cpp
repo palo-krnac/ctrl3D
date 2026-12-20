@@ -203,6 +203,57 @@ const Glyph kGlyphs[] = {
     {0x017D, "Zcaron", 'Z'}, {0x017E, "zcaron", 'z'}, {0x20AC, "Euro", 'C'},
 };
 
+// Greek letters (αn, β, εα, σH ... in gear tables and formulas) from the standard Symbol font:
+// its letter for each and its width in thousandths.
+struct GreekGlyph {
+    char32_t code;
+    char letter;
+    int width;
+};
+const GreekGlyph kGreek[] = {
+    {0x03B1, 'a', 631}, {0x03B2, 'b', 549}, {0x03B3, 'g', 411}, {0x03B4, 'd', 494}, {0x03B5, 'e', 439},
+    {0x03B6, 'z', 494}, {0x03B7, 'h', 603}, {0x03B8, 'q', 521}, {0x03B9, 'i', 329}, {0x03BA, 'k', 549},
+    {0x03BB, 'l', 549}, {0x03BC, 'm', 576}, {0x03BD, 'n', 521}, {0x03BE, 'x', 493}, {0x03BF, 'o', 549},
+    {0x03C0, 'p', 549}, {0x03C1, 'r', 549}, {0x03C3, 's', 603}, {0x03C4, 't', 439}, {0x03C5, 'u', 576},
+    {0x03C6, 'f', 521}, {0x03C7, 'c', 549}, {0x03C8, 'y', 686}, {0x03C9, 'w', 686}, {0x0391, 'A', 722},
+    {0x0392, 'B', 667}, {0x0393, 'G', 603}, {0x0394, 'D', 612}, {0x0395, 'E', 611}, {0x0396, 'Z', 611},
+    {0x0397, 'H', 722}, {0x0398, 'Q', 741}, {0x0399, 'I', 333}, {0x039A, 'K', 722}, {0x039B, 'L', 686},
+    {0x039C, 'M', 889}, {0x039D, 'N', 722}, {0x039E, 'X', 645}, {0x039F, 'O', 722}, {0x03A0, 'P', 768},
+    {0x03A1, 'R', 556}, {0x03A3, 'S', 592}, {0x03A4, 'T', 611}, {0x03A5, 'U', 690}, {0x03A6, 'F', 763},
+    {0x03A7, 'C', 722}, {0x03A8, 'Y', 795}, {0x03A9, 'W', 768},
+};
+
+const GreekGlyph* greekOf(char32_t code) {
+    for (const GreekGlyph& glyph : kGreek) {
+        if (glyph.code == code) {
+            return &glyph;
+        }
+    }
+    return nullptr;
+}
+
+// A text cut where it changes between Helvetica and Symbol (Greek).
+std::vector<std::pair<bool, std::string>> fontRuns(const std::string& text) {
+    std::vector<std::pair<bool, std::string>> runs;
+    std::size_t at = 0;
+    while (at < text.size()) {
+        const unsigned char lead = static_cast<unsigned char>(text[at]);
+        const std::size_t length = lead < 0x80 ? 1 : lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : 4;
+        const std::string piece = text.substr(at, length);
+        at += length;
+        const auto codes = codePoints(piece);
+        const GreekGlyph* greek = codes.empty() ? nullptr : greekOf(codes.front());
+        const bool symbol = greek != nullptr;
+        const std::string part = symbol ? std::string(1, greek->letter) : piece;
+        if (runs.empty() || runs.back().first != symbol) {
+            runs.push_back({symbol, part});
+        } else {
+            runs.back().second += part;
+        }
+    }
+    return runs;
+}
+
 const Glyph* glyphOf(char32_t code) {
     for (const Glyph& glyph : kGlyphs) {
         if (glyph.code == code) {
@@ -251,6 +302,10 @@ private:
 double helveticaWidth(const std::string& text) {
     double sum = 0.0;
     for (const char32_t code : codePoints(text)) {
+        if (const GreekGlyph* greek = greekOf(code)) {
+            sum += greek->width;
+            continue;
+        }
         char base = '?';
         if (code >= 32 && code < 127) {
             base = static_cast<char>(code);
@@ -732,9 +787,13 @@ std::string drawingPdf(const std::vector<SheetPicture>& pictures) {
             double dy = item.valign == 1 ? -item.height / 2.0 : item.valign == 2 ? -item.height : 0.0;
             const double a = item.angle * kPi / 180.0, c = std::cos(a), s = std::sin(a);
             const double x = item.points[0][0] + dx * c - dy * s, y = item.points[0][1] + dx * s + dy * c;
-            out << "BT /F1 " << number(size) << " Tf " << number(c) << ' ' << number(s) << ' ' << number(-s) << ' '
-                << number(c) << ' ' << number(x) << ' ' << number(y) << " Tm " << pdfString(page.encode(item.text))
-                << " Tj ET\n";
+            out << "BT " << number(c) << ' ' << number(s) << ' ' << number(-s) << ' ' << number(c) << ' ' << number(x)
+                << ' ' << number(y) << " Tm";
+            for (const auto& [symbol, run] : fontRuns(item.text)) {
+                out << (symbol ? " /F2 " : " /F1 ") << number(size) << " Tf "
+                    << pdfString(symbol ? run : page.encode(run)) << " Tj";
+            }
+            out << " ET\n";
         }
         contents.push_back(out.str());
     }
@@ -755,6 +814,8 @@ std::string drawingPdf(const std::vector<SheetPicture>& pictures) {
                       (differences.empty() ? std::string() : " /Differences [" + differences + "]") + " >> >>");
     // The pictures go after the pages: page i is object 4 + 2i, the pictures from 4 + 2n on.
     const std::size_t firstImage = 4 + 2 * pictures.size();
+    // The Symbol font for Greek letters goes last, after the pictures.
+    const std::size_t symbolFont = firstImage + images.size();
     for (std::size_t i = 0; i < pictures.size(); ++i) {
         std::string xobjects;
         for (std::size_t k = 0; k < images.size(); ++k) {
@@ -763,7 +824,7 @@ std::string drawingPdf(const std::vector<SheetPicture>& pictures) {
             }
         }
         objects.push_back("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + number(pictures[i].width * toPoints) + " " +
-                          number(pictures[i].height * toPoints) + "] /Resources << /Font << /F1 3 0 R >>" +
+                          number(pictures[i].height * toPoints) + "] /Resources << /Font << /F1 3 0 R /F2 " + std::to_string(symbolFont) + " 0 R >>" +
                           (xobjects.empty() ? std::string() : " /XObject << " + xobjects + ">>") + " >> /Contents " +
                           std::to_string(5 + 2 * i) + " 0 R >>");
         objects.push_back("<< /Length " + std::to_string(contents[i].size()) + " >>\nstream\n" + contents[i] + "endstream");
@@ -774,6 +835,7 @@ std::string drawingPdf(const std::vector<SheetPicture>& pictures) {
                           std::to_string(placed.item->pixels[1]) + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Length " +
                           std::to_string(rgb.size()) + " >>\nstream\n" + rgb + "\nendstream");
     }
+    objects.push_back("<< /Type /Font /Subtype /Type1 /BaseFont /Symbol >>");
     std::string file = "%PDF-1.4\n%\xE2\xE3\xCF\xD3\n";
     std::vector<std::size_t> offsets;
     for (std::size_t i = 0; i < objects.size(); ++i) {

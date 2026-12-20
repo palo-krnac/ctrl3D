@@ -1,6 +1,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cmath>
 
 #include "ctrl3d/core/Gear.h"
@@ -272,6 +273,25 @@ TEST_CASE("gear: planetary set, drawing table and properties back", "[gear]") {
     CHECK(t.cells.size() == rows.size() + 1);
     CHECK(t.cells[1][1] == "$PRP:\"Gear value 01\"");
     CHECK_FALSE(fromProperties({}));
+    // The table from the part's properties alone, in the upper right corner of an A3 (420 x 297).
+    const auto placed = tableOf(props, 420.0, 297.0);
+    REQUIRE(placed);
+    CHECK(placed->cells.size() == rows.size() + 1);
+    CHECK(placed->at.x + 58.0 + 36.0 == Catch::Approx(408.0));
+    CHECK(placed->at.y + placed->rowHeight * static_cast<double>(placed->cells.size()) == Catch::Approx(285.0));
+    CHECK_FALSE(tableOf({{"Name", "plate"}}, 420.0, 297.0));
+    // The shaft's rows, short enough for the value column.
+    Spec keyed = spur(48, 2.0);
+    keyed.bore = 25.0;
+    keyed.shaft = Shaft::Keyway;
+    std::map<std::string, std::string> shaftRows;
+    for (const auto& [label, value] : dataRows(keyed)) shaftRows[label] = value;
+    CHECK(shaftRows["Bore"] == "Ø25 H7");
+    CHECK(shaftRows["Keyway DIN 6885 b / d + t2"] == "8 JS9 / 28.3");
+    keyed.shaft = Shaft::SplineDin5480;
+    shaftRows.clear();
+    for (const auto& [label, value] : dataRows(keyed)) shaftRows[label] = value;
+    CHECK(shaftRows["Spline DIN 5480"] == "N25x1.25x18 9H");
 }
 
 #include <chrono>
@@ -452,6 +472,95 @@ TEST_CASE("gear: pairs and planetary sets are laid out in mesh, teeth in spaces"
     CHECK(designation(h) == "Helical gear m2 z23 β20° L");
 }
 
+TEST_CASE("gear: trains turn: every gear on its joint, coupled to the input, in mesh at every angle", "[gear]") {
+    // The gears where the joints put them with the input at 'value'.
+    const auto turned = [](const Train& t, double value) {
+        TrainAssembly a = assemble(t);
+        driveJoint(a.joints, 1, value);
+        applyJoints(a.components, a.joints);
+        std::vector<Placed> out = t.gears;
+        for (std::size_t i = 0; i < out.size(); ++i) out[i].placement = a.components[i].placement;
+        return out;
+    };
+    const auto clear = [&](const Train& t, double value) {
+        const auto g = turned(t, value);
+        int hits = 0;
+        for (std::size_t i = 0; i < g.size(); ++i) {
+            for (std::size_t j = 0; j < g.size(); ++j) {
+                if (i != j) hits += overlap(g[i], g[j]);
+            }
+        }
+        return hits;
+    };
+    Pair pair;
+    pair.pinion = spur(19);
+    pair.wheel = spur(42);
+    pair.pinion.thinning = pair.wheel.thinning = 0.05;
+    Train t = train(pair);
+    REQUIRE(t.joints.size() == 2);
+    CHECK(t.joints[1].ratio == Approx(-19.0 / 42.0));
+    CHECK(t.ratio == Approx(-42.0 / 19.0));
+    for (double v : {0.0, 3.7, 9.47, 25.0, 181.3, 397.0}) CHECK(clear(t, v) == 0);
+    // A wheel that does not follow its pinion cuts into it.
+    Train stuck = t;
+    stuck.joints[1].ratio = 0.0;
+    CHECK(clear(stuck, 5.0) > 0);
+    // The wheel turns the other way, 19/42 as far.
+    TrainAssembly a = assemble(t);
+    driveJoint(a.joints, 1, 84.0);
+    CHECK(a.joints[1].value == Approx(-38.0));
+
+    Pair in;
+    in.pinion = spur(17);
+    in.wheel = spur(55);
+    in.wheel.kind = Kind::Internal;
+    in.wheel.addendum = 0.8;
+    in.pinion.thinning = in.wheel.thinning = 0.05;
+    t = train(in);
+    CHECK(t.joints[1].ratio == Approx(17.0 / 55.0));
+    for (double v : {0.0, 6.1, 33.0, 250.0}) CHECK(clear(t, v) == 0);
+
+    Pair rack;
+    rack.pinion = spur(20);
+    rack.wheel = spur(30);
+    rack.wheel.kind = Kind::Rack;
+    rack.pinion.thinning = rack.wheel.thinning = 0.05;
+    t = train(rack);
+    REQUIRE(t.joints[1].slides);
+    CHECK(t.joints[1].ratio == Approx(kPi * geometry(rack.pinion).reference / 360.0));  // r π / 180 mm per degree
+    CHECK(t.joints[0].high > 30.0);
+    for (double v : {0.0, 4.4, 20.0, -35.0, t.joints[0].high}) CHECK(clear(t, v) == 0);
+
+    for (const Held held : {Held::Ring, Held::Carrier, Held::Sun}) {
+        Planetary set;
+        set.sun = 20;
+        set.planet = 16;
+        set.ring = 52;
+        set.planets = 3;
+        set.thinning = 0.03;
+        t = train(set, held);
+        INFO(heldName(held));
+        REQUIRE(t.carrier);
+        CHECK(t.joints.size() == 5);
+        CHECK(t.gears[2].gear.bore > 0.0);
+        for (double v : {0.0, 2.3, 17.0, 90.0, 333.0}) CHECK(clear(t, v) == 0);
+    }
+    t = train(Planetary{}, Held::Ring);
+    CHECK(t.ratio == Approx(3.6));
+    // The input turned 3.6 times takes the carrier round once.
+    a = assemble(t);
+    driveJoint(a.joints, 1, 3.6 * 360.0);
+    CHECK(a.joints[1].value == Approx(360.0));
+    CHECK(heldFrom("carrier") == Held::Carrier);
+    CHECK_FALSE(heldFrom("planet"));
+    // The frame and the carrier are parts with a body.
+    const auto bodies = [](const Document& d) {
+        return std::count_if(d.features().begin(), d.features().end(), [](const Feature& f) { return f.type == FeatureType::Extrude; });
+    };
+    CHECK(bodies(framePart(t)) == 1);
+    CHECK(bodies(carrierPart(t)) == 1 + 2 * 3 + 1);  // hub, an arm and a boss to each planet, the pins
+}
+
 TEST_CASE("gear: a helical pair meshes along its whole face width", "[gear]") {
     const auto kernel = ctrl3d::geom::createKernel();
     if (!kernel->isExact()) return;
@@ -485,4 +594,399 @@ TEST_CASE("gear: a helical pair meshes along its whole face width", "[gear]") {
         CHECK(overlapAt(pair, h) == 0);
         if (h > 0.0) CHECK(overlapAt(wrong, h) > 0);
     }
+}
+
+TEST_CASE("gear: straight bevel gears: cones by ISO 23509, teeth to the apex, a pair in mesh that turns", "[gear]") {
+    // The usual example (KHK, m 3, 20 / 40 teeth at 90°): δ1 26.565°, Re 67.082, dae 65.367 and 122.683.
+    Spec pinion = spur(20, 3.0);
+    pinion.kind = Kind::Bevel;
+    pinion.mateTeeth = 40;
+    pinion.width = 20.0;
+    pinion.thinning = 0.06;
+    Spec wheel = pinion;
+    wheel.teeth = 40;
+    wheel.mateTeeth = 20;
+    const BevelGeometry b1 = bevel(pinion), b2 = bevel(wheel);
+    CHECK(b1.pitchAngle == Approx(26.5651).margin(1e-4));
+    CHECK(b2.pitchAngle == Approx(63.4349).margin(1e-4));
+    CHECK(b1.coneDistance == Approx(67.0820).margin(1e-4));
+    CHECK(b1.outerTip == Approx(65.3666).margin(1e-4));
+    CHECK(b2.outerTip == Approx(122.6833).margin(1e-4));
+    CHECK(b1.addendumAngle == Approx(2.5606).margin(1e-4));  // atan(3 / 67.082)
+    CHECK(b1.virtualTeeth == Approx(20.0 / std::cos(26.5651 * kPi / 180.0)).margin(1e-4));
+    CHECK(problem(pinion).empty());
+    CHECK(designation(pinion) == "Bevel gear m3 z20 / z40");
+    CHECK(specOf(paramsOf(pinion)) == pinion);
+    CHECK(*fromProperties(properties(pinion)) == pinion);
+    CHECK(kindFrom("bevel") == Kind::Bevel);
+    // Every section square to the axis is one loop scaled about the apex: the flanks are lines through it.
+    const Loop at60 = bevelSection(pinion, 60.0), at30 = bevelSection(pinion, 30.0);
+    REQUIRE(at60.points.size() == at30.points.size());
+    for (std::size_t i = 0; i < at60.points.size(); i += 7) {
+        CHECK(at30.points[i].x == Approx(at60.points[i].x / 2.0).margin(1e-9));
+        CHECK(at30.points[i].y == Approx(at60.points[i].y / 2.0).margin(1e-9));
+    }
+    // The pitch point of the heel lies where the pitch cone meets the back cone.
+    Spec wide = pinion;
+    wide.width = 30.0;
+    CHECK_FALSE(problem(wide).empty());  // more than Re / 3
+    Spec lone = pinion;
+    lone.mateTeeth = 0;
+    CHECK_FALSE(problem(lone).empty());
+    // The pair.
+    Pair pair;
+    pair.pinion = pinion;
+    pair.wheel = wheel;
+    pair.torque = 50.0;
+    pair.speed = 1000.0;
+    const Rating r = rate(pair);
+    INFO((r.problems.empty() ? std::string() : r.problems.front()));
+    CHECK(r.problems.empty());
+    CHECK(r.ratio == Approx(2.0));
+    CHECK(r.contactRatio > 1.4);
+    CHECK(r.backlash == Approx(0.12));
+    CHECK(r.axialForce == Approx(r.tangentialForce * std::tan(20.0 * kPi / 180.0) * std::sin(b1.pitchAngle * kPi / 180.0)));
+    CHECK(r.contactSafety1 > 1.0);
+    Pair odd = pair;
+    odd.wheel.mateTeeth = 21;
+    CHECK_FALSE(rate(odd).problems.empty());
+    const Train t = train(pair);
+    REQUIRE(t.joints.size() == 2);
+    CHECK(t.joints[1].ratio == Approx(-0.5));
+    CHECK(t.joints[1].direction[0] == Approx(1.0));
+    CHECK(t.joints[1].direction[2] == Approx(0.0).margin(1e-12));
+
+    const auto kernel = ctrl3d::geom::createKernel();
+    if (!kernel->isExact()) return;
+    const auto start = std::chrono::steady_clock::now();
+    const ctrl3d::geom::Shape one = ctrl3d::geom::gearSolid(*kernel, pinion);
+    const ctrl3d::geom::Shape two = ctrl3d::geom::gearSolid(*kernel, wheel);
+    const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    REQUIRE_FALSE(one.isNull());
+    REQUIRE_FALSE(two.isNull());
+    CHECK(seconds < 6.0);
+    CHECK(kernel->solids(one) == 1);
+    // Its volume lies between the cones: more than the root cone's frustum, less than the face cone's.
+    const double v1 = kernel->volume(one);
+    const auto frustum = [&](double angle) {
+        const double t = std::tan(angle * kPi / 180.0), z0 = b1.front, z1 = b1.back;
+        return kPi / 3.0 * t * t * (z1 * z1 * z1 - z0 * z0 * z0);
+    };
+    CHECK(v1 > 0.8 * frustum(b1.rootAngle));
+    CHECK(v1 < 1.2 * frustum(b1.faceAngle));
+    // In mesh: the two turned together by the train never share material; the wheel half a tooth off does.
+    const auto shared = [&](double input, double wheelOff) {
+        TrainAssembly a = assemble(t);
+        driveJoint(a.joints, 1, input);
+        applyJoints(a.components, a.joints);
+        const auto turn = Transform::rotation(0, 0, 1, wheelOff * kPi / 180.0);
+        const auto p0 = kernel->transformed(one, a.components[0].placement);
+        const auto p1 = kernel->transformed(two, a.components[1].placement * turn);
+        return kernel->volume(p0) - kernel->volume(kernel->cut(p0, p1));
+    };
+    for (const double v : {0.0, 7.0}) CHECK(shared(v, 0.0) < 0.05);
+    CHECK(shared(0.0, 4.5) > 5.0);
+    // A hub on the back face with a keyway through it.
+    Spec hubbed = wheel;
+    hubbed.bore = 25.0;
+    hubbed.shaft = Shaft::Keyway;
+    hubbed.hub = Hub::Back;
+    hubbed.hubLength = 15.0;
+    REQUIRE(problem(hubbed).empty());
+    const ctrl3d::geom::Shape withHub = ctrl3d::geom::gearSolid(*kernel, hubbed);
+    REQUIRE_FALSE(withHub.isNull());
+    const Body hb = body(hubbed);
+    const double hubVolume = kPi * hb.hubDiameter * hb.hubDiameter / 4.0 * 15.0;
+    const double holeCut = kPi * 12.5 * 12.5 * (b2.back - b2.front + 15.0);
+    CHECK(kernel->volume(withHub) == Approx(kernel->volume(two) + hubVolume - holeCut).epsilon(0.02));
+}
+
+TEST_CASE("gear: a worm and its wheel: DIN 3975, a ZA thread, the throat, in mesh as they turn", "[gear]") {
+    Spec w = spur(2, 2.0);
+    w.kind = Kind::Worm;
+    w.mateTeeth = 40;
+    w.width = 60.0;
+    w.diameterQuotient = 10.0;
+    w.thinning = 0.08;
+    Spec wheel = spur(40, 2.0);
+    wheel.kind = Kind::WormWheel;
+    wheel.mateTeeth = 2;
+    wheel.width = 14.0;
+    wheel.diameterQuotient = 10.0;
+    wheel.thinning = 0.08;
+    const WormGeometry g = worm(wheel);
+    CHECK(g.leadAngle == Approx(11.3099).margin(1e-4));  // atan(2 / 10)
+    CHECK(g.wormPitch == Approx(20.0));
+    CHECK(g.wormTip == Approx(24.0));
+    CHECK(g.wheelPitch == Approx(80.0));
+    CHECK(g.wheelThroat == Approx(84.0));
+    CHECK(g.centreDistance == Approx(50.0));
+    CHECK(g.throatRadius == Approx(8.0));
+    CHECK(g.lead == Approx(4.0 * kPi));
+    CHECK(problem(w).empty());
+    CHECK(problem(wheel).empty());
+    CHECK(designation(w) == "Worm ZA m2 z2 q10");
+    CHECK(designation(wheel) == "Worm wheel m2 z40 / z2 q10");
+    CHECK(specOf(paramsOf(wheel)) == wheel);
+    CHECK(*fromProperties(properties(w)) == w);
+    Spec wide = wheel;
+    wide.width = 16.0;
+    CHECK_FALSE(problem(wide).empty());
+    Pair pair;
+    pair.pinion = w;
+    pair.wheel = wheel;
+    pair.torque = 10.0;
+    pair.speed = 1450.0;
+    const Rating r = rate(pair);
+    INFO((r.problems.empty() ? std::string() : r.problems.front()));
+    CHECK(r.problems.empty());
+    CHECK(r.ratio == Approx(20.0));
+    CHECK(r.centreDistance == Approx(50.0));
+    CHECK(r.efficiency > 0.7);
+    CHECK(r.efficiency < 0.95);
+    CHECK_FALSE(r.selfLocking);
+    CHECK(r.outputTorque == Approx(10.0 * 20.0 * r.efficiency).epsilon(1e-9));
+    Pair locking = pair;
+    locking.pinion.teeth = locking.wheel.mateTeeth = 1;
+    locking.pinion.diameterQuotient = locking.wheel.diameterQuotient = 16.0;
+    locking.speed = 10.0;
+    CHECK(rate(locking).selfLocking);
+    const Train t = train(pair);
+    REQUIRE(t.joints.size() == 2);
+    CHECK(t.joints[1].ratio == Approx(-2.0 / 40.0));
+    CHECK(t.joints[0].direction[0] == Approx(1.0));
+
+    const auto kernel = ctrl3d::geom::createKernel();
+    if (!kernel->isExact()) return;
+    const auto start = std::chrono::steady_clock::now();
+    const ctrl3d::geom::Shape one = ctrl3d::geom::gearSolid(*kernel, w);
+    const ctrl3d::geom::Shape two = ctrl3d::geom::gearSolid(*kernel, wheel);
+    const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    REQUIRE_FALSE(one.isNull());
+    REQUIRE_FALSE(two.isNull());
+    CHECK(seconds < 12.0);
+    CHECK(kernel->solids(one) == 1);
+    CHECK(kernel->solids(two) == 1);
+    // The worm's volume: its core and two starts of thread, a trapezoid's area swept round.
+    const double ra = 12.0, rf = 7.5, px = 2.0 * kPi;
+    CHECK(kernel->volume(one) > kPi * rf * rf * 60.0);
+    CHECK(kernel->volume(one) < kPi * ra * ra * 60.0);
+    // In mesh as the worm turns the wheel; the wheel a quarter pitch off cuts into the worm.
+    const auto shared = [&](double input, double wheelOff) {
+        TrainAssembly a = assemble(t);
+        driveJoint(a.joints, 1, input);
+        applyJoints(a.components, a.joints);
+        const auto p0 = kernel->transformed(one, a.components[0].placement);
+        const auto p1 = kernel->transformed(two, Transform::rotation(0, 0, 1, wheelOff * kPi / 180.0) * a.components[1].placement);
+        return kernel->volume(p0) - kernel->volume(kernel->cut(p0, p1));
+    };
+    (void)px;
+    for (const double v : {0.0, 70.0, 200.0}) CHECK(shared(v, 0.0) < 0.1);
+    CHECK(shared(0.0, 360.0 / 40.0 / 2.0) > 5.0);
+    // Turned the wrong way, the wheel runs into the thread.
+    CHECK(shared(70.0, -2.0 * 70.0 * 2.0 / 40.0) > 5.0);
+}
+
+TEST_CASE("gear: shaft holes by the standards: keyways, flats, square, hexagon, ISO 14 and DIN 5480 splines", "[gear]") {
+    // DIN 6885-1: a 20 mm shaft takes a 6 x 6 key, 2.8 deep in the hub.
+    const auto key = keywayFor(20.0);
+    REQUIRE(key);
+    CHECK(key->width == 6.0);
+    CHECK(key->hubDepth == 2.8);
+    CHECK(keywayFor(22.0)->width == 6.0);
+    CHECK(keywayFor(22.1)->width == 8.0);
+    CHECK_FALSE(keywayFor(5.0));
+    const auto reach = [](const Loop& loop, double& low, double& high) {
+        low = 1e9;
+        high = 0.0;
+        for (const Point2& q : loop.points) {
+            low = std::min(low, std::hypot(q.x, q.y));
+            high = std::max(high, std::hypot(q.x, q.y));
+        }
+    };
+    Spec g = spur(40, 2.0);
+    g.bore = 20.0;
+    g.shaft = Shaft::Keyway;
+    Loop hole = shaftLoop(g);
+    double top = 0.0;
+    for (const Point2& q : hole.points) top = std::max(top, q.y);
+    CHECK(top == Approx(10.0 + 2.8));  // d + t2 = 22.8 across
+    // The circle, less the cap the slot replaces, and the slot.
+    const double cap = 100.0 * std::asin(0.3) - std::sqrt(91.0) * 3.0;
+    CHECK(area(hole) == Approx(kPi * 100.0 - cap + 6.0 * (12.8 - std::sqrt(91.0))).epsilon(1e-9));
+    CHECK(body(g).shaft == "Ø20 H7, keyway DIN 6885 6 x 6 (hub 6 JS9, d + t2 = 22.8)");
+    g.shaft = Shaft::TwoKeyways;
+    CHECK(area(shaftLoop(g)) == Approx(kPi * 100.0 - 2.0 * cap + 2.0 * 6.0 * (12.8 - std::sqrt(91.0))).epsilon(1e-9));
+    // Flats, a square, a hexagon.
+    g.shaft = Shaft::DFlat;
+    g.flat = 18.0;
+    hole = shaftLoop(g);
+    for (const Point2& q : hole.points) CHECK(q.y <= 8.0 + 1e-9);
+    g.shaft = Shaft::DoubleD;
+    g.flat = 16.0;
+    hole = shaftLoop(g);
+    CHECK(hole.points.size() == 4);
+    g.shaft = Shaft::Square;
+    CHECK(area(shaftLoop(g)) == Approx(400.0));
+    g.shaft = Shaft::Hexagon;
+    CHECK(area(shaftLoop(g)) == Approx(std::sqrt(3.0) / 2.0 * 400.0));
+    // ISO 14, light series 6 x 23 x 26 x 6.
+    g.shaft = Shaft::SplineIso14;
+    g.bore = 23.0;
+    double low = 0.0, high = 0.0;
+    reach(shaftLoop(g), low, high);
+    CHECK(low == Approx(11.5));
+    CHECK(high == Approx(13.0));
+    CHECK(shaftLoop(g).points.size() == 24);
+    CHECK(body(g).shaft == "ISO 14 - 6 x 23 x 26 (light series)");
+    g.splineSeries = 1;
+    reach(shaftLoop(g), low, high);
+    CHECK(high == Approx(14.0));  // 6 x 23 x 28
+    g.bore = 24.0;
+    CHECK_FALSE(problem(g).empty());
+    // DIN 5480: N 25 x 1.25 x 18, shift 0.45; the hub's tips on dB - 2 m, its root on dB + 0.44 m.
+    const InvoluteSpline s = involuteSplineFor(25.0);
+    CHECK(s.module == 1.25);
+    CHECK(s.teeth == 18);
+    CHECK(s.shift == Approx(0.45));
+    CHECK(involuteSplineFor(30.0, 2.0).teeth == 13);
+    g.shaft = Shaft::SplineDin5480;
+    g.bore = 25.0;
+    reach(shaftLoop(g), low, high);
+    CHECK(low == Approx((25.0 - 2.5) / 2.0).margin(1e-6));
+    CHECK(high == Approx((25.0 + 0.44 * 1.25) / 2.0).margin(1e-6));
+    CHECK(body(g).shaft == "DIN 5480 - N25 x 1.25 x 18 x 9H");
+    // Too large a hole for the teeth.
+    g.shaft = Shaft::Bore;
+    g.bore = 72.0;
+    CHECK_FALSE(problem(g).empty());
+}
+
+TEST_CASE("gear: the body: hubs, web and its holes, set screw, chamfers, direction, rack holes", "[gear]") {
+    Spec g = spur(48, 2.0);
+    g.width = 24.0;
+    g.bore = 25.0;
+    g.shaft = Shaft::Keyway;
+    g.hub = Hub::Both;
+    Body b = body(g);
+    REQUIRE(b.problems.empty());
+    CHECK(b.hubDiameter == Approx(45.0));  // 1.8 x the bore
+    CHECK(b.frontHub == Approx(25.0));
+    CHECK(b.backHub == Approx(25.0));
+    g.direction = Direction::Symmetric;
+    CHECK(body(g).from == Approx(-12.0));
+    g.direction = Direction::Reverse;
+    CHECK(body(g).to == Approx(0.0));
+    g.web = true;
+    g.webHoles = 6;
+    b = body(g);
+    INFO((b.problems.empty() ? "" : b.problems.front()));
+    REQUIRE(b.problems.empty());
+    CHECK(b.webOuter == Approx(geometry(g).root - 12.0));
+    CHECK(b.webInner == Approx(45.0));
+    CHECK(b.webThickness == Approx(8.0));
+    CHECK(b.webHoleDiameter > 5.0);
+    g.setScrew = 6.0;
+    CHECK(body(g).tapDrill == 5.0);
+    g.setScrew = 7.0;
+    CHECK_FALSE(problem(g).empty());
+    g.setScrew = 6.0;
+    g.toothChamfer = 0.5;
+    g.boreChamfer = 1.0;
+    g.hubChamfer = 1.0;
+    CHECK(problem(g).empty());
+    g.toothChamfer = 5.0;
+    CHECK_FALSE(problem(g).empty());
+    g.toothChamfer = 0.5;
+    // The body comes back from the part's properties and the feature's parameters.
+    CHECK(specOf(paramsOf(g)) == g);
+    CHECK(*fromProperties(properties(g)) == g);
+    bool shaftRow = false;
+    for (const auto& [label, value] : dataRows(g)) shaftRow = shaftRow || label.rfind("Keyway DIN 6885", 0) == 0;
+    CHECK(shaftRow);
+
+    Spec rack = spur(30, 2.0);
+    rack.kind = Kind::Rack;
+    rack.width = 20.0;
+    rack.rackHoles = 4;
+    CHECK(problem(rack).empty());
+    rack.width = 5.0;
+    CHECK_FALSE(problem(rack).empty());
+
+    const auto kernel = ctrl3d::geom::createKernel();
+    if (!kernel->isExact()) return;
+    const auto solid = [&](const Spec& s) {
+        std::string why;
+        const ctrl3d::geom::Shape shape = ctrl3d::geom::gearSolid(*kernel, s, &why);
+        INFO(why);
+        REQUIRE_FALSE(shape.isNull());
+        return shape;
+    };
+    // The teeth with the shaft's hole, every kind: the outline's area times the width.
+    for (const Shaft shaft : {Shaft::Bore, Shaft::Keyway, Shaft::TwoKeyways, Shaft::DFlat, Shaft::DoubleD, Shaft::Square,
+                              Shaft::Hexagon, Shaft::SplineIso14, Shaft::SplineDin5480}) {
+        Spec s = spur(40, 2.0);
+        s.bore = shaft == Shaft::SplineIso14 ? 28.0 : 25.0;
+        s.shaft = shaft;
+        INFO(shaftName(shaft));
+        CHECK(kernel->volume(solid(s)) == Approx(areaOf(outline(s, 0.0005)) * s.width).epsilon(3e-4));
+    }
+    // Hubs on both sides: two rings of the hub's diameter round the hole.
+    Spec h = spur(40, 2.0);
+    h.bore = 20.0;
+    h.hub = Hub::Both;
+    h.hubLength = 15.0;
+    const double hubs = 2.0 * 15.0 * (kPi * std::pow(body(h).hubDiameter / 2.0, 2) - kPi * 100.0);
+    CHECK(kernel->volume(solid(h)) == Approx(areaOf(outline(h, 0.0005)) * h.width + hubs).epsilon(3e-4));
+    const auto box = kernel->boundingBox(solid(h));
+    REQUIRE(box);
+    CHECK((*box)[2] == Approx(-15.0).margin(1e-3));
+    CHECK((*box)[5] == Approx(h.width + 15.0).margin(1e-3));
+    h.direction = Direction::Reverse;
+    CHECK((*kernel->boundingBox(solid(h)))[5] == Approx(15.0).margin(1e-3));
+    // A web with holes takes off the recesses and the holes.
+    Spec w = spur(80, 2.0);
+    w.width = 30.0;
+    w.bore = 30.0;
+    w.web = true;
+    w.webHoles = 6;
+    w.hub = Hub::None;
+    const Body wb = body(w);
+    REQUIRE(wb.problems.empty());
+    const double recess = kPi * (std::pow(wb.webOuter / 2.0, 2) - std::pow(wb.webInner / 2.0, 2)) * (30.0 - wb.webThickness);
+    const double holes = wb.webHoles * kPi * std::pow(wb.webHoleDiameter / 2.0, 2) * wb.webThickness;
+    CHECK(kernel->volume(solid(w)) == Approx(areaOf(outline(w, 0.0005)) * 30.0 - recess - holes).epsilon(3e-4));
+    // Chamfers and a set screw take a little off; the solid stays one.
+    Spec c = h;
+    c.direction = Direction::Forward;
+    c.toothChamfer = 0.6;
+    c.boreChamfer = 1.0;
+    c.hubChamfer = 1.0;
+    c.setScrew = 6.0;
+    const double plain = kernel->volume(solid(h));
+    const double cut = kernel->volume(solid(c));
+    CHECK(cut < plain);
+    CHECK(cut > 0.98 * plain);
+    // A helical gear's chamfered teeth are sewn from one tooth's slice, a spur gear's glued from one
+    // tooth's piece of the rim: with next to no helix the two come to the same solid.
+    Spec almost = c;
+    almost.helixAngle = 1e-4;
+    CHECK(kernel->volume(solid(almost)) == Approx(cut).epsilon(1e-4));
+    Spec webbed = w;
+    webbed.toothChamfer = 0.5;
+    Spec webbedHelix = webbed;
+    webbedHelix.helixAngle = 1e-4;
+    CHECK(kernel->volume(solid(webbedHelix)) == Approx(kernel->volume(solid(webbed))).epsilon(1e-4));
+    // A helical gear with a hub and a keyway.
+    Spec hk = c;
+    hk.helixAngle = 15.0;
+    hk.shaft = Shaft::Keyway;
+    CHECK(kernel->volume(solid(hk)) > 0.9 * cut);
+    // A rack with four counterbored holes.
+    rack.width = 20.0;
+    const double before = areaOf(outline(rack, 0.0005)) * 20.0;
+    const auto screw = *screwFor(6.0);
+    const double drilled = 4.0 * (kPi * std::pow(screw.clearance / 2.0, 2) * (20.0 - screw.counterboreDepth) +
+                                  kPi * std::pow(screw.counterbore / 2.0, 2) * screw.counterboreDepth);
+    CHECK(kernel->volume(solid(rack)) == Approx(before - drilled).epsilon(3e-4));
 }

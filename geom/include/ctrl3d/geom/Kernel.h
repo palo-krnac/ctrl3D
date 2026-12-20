@@ -152,6 +152,11 @@ public:
     // Boolean union and difference (a minus b). Null shape on failure.
     virtual Shape fuse(const Shape& a, const Shape& b) = 0;
     virtual Shape cut(const Shape& a, const Shape& b) = 0;
+    // What the two have in common. Null shape on failure.
+    virtual Shape common(const Shape& a, const Shape& b) {
+        const Shape outside = cut(a, b);
+        return outside.isNull() ? Shape() : cut(a, outside);
+    }
     // The same with many tools at once: 'body' minus all of them, or united
     // with all of them. One operation instead of one per tool, which is what
     // makes a pattern of a hundred holes quick. Null shape on failure.
@@ -162,6 +167,17 @@ public:
         }
         return result;
     }
+    // 'count' copies of a slice of something round (a gear's tooth down to the axis) turned about
+    // the Z axis by 2 pi / count each, joined into one solid by sewing their faces together without
+    // the slice's two side faces: those lying where the angle about Z is 'side' or 'side' + 2 pi /
+    // count, turned by 'twist' radians per millimetre above 'z0' (a helical gear's slice). Quicker
+    // than a union where the slice carries curved sides; null where the kernel cannot.
+    virtual Shape ringOfCopies(const Shape& /*slice*/, int /*count*/, double /*side*/, double /*twist*/, double /*z0*/) {
+        return {};
+    }
+    // A union of shapes that only touch the body (along faces lying in each other): quicker than
+    // fuseAll where the kernel can glue them.
+    virtual Shape fuseTouching(const Shape& body, const std::vector<Shape>& tools) { return fuseAll(body, tools); }
     virtual Shape fuseAll(const Shape& body, const std::vector<Shape>& tools) {
         Shape result = body;
         for (const Shape& tool : tools) {
