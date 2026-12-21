@@ -3533,7 +3533,6 @@
  "α (Figure 6.11) %1; the compression flange Fc,Rd %2 kN": "α (Bild 6.11) %1; Druckgurt Fc,Rd %2 kN",
  "Row %1: h %2 mm, alone %3 kN, carries %4 kN (%5)": "Reihe %1: h %2 mm, allein %3 kN, trägt %4 kN (%5)",
  "Mj,Rd %1 kN·m, Vj,Rd %2 kN": "Mj,Rd %1 kN·m, Vj,Rd %2 kN",
- "Use: moment %1, shear %2": "Ausnutzung: Moment %1, Querkraft %2",
  "No room for the bolts: the gauge, the plate or the distances do not fit the beam.": "Kein Platz für die Schrauben: Lochabstand, Platte oder Abstände passen nicht zum Träger.",
  "Bolts %1, bearing on the plate %2 / on the web %3 kN": "Schrauben %1, Lochleibung Blech %2 / Steg %3 kN",
  "not needed": "nicht nötig",
@@ -3566,5 +3565,11 @@
  "Beam span / frame:": "Trägerspannweite / Rahmen:",
  "Stiffness Sj,ini %1 kN·m/rad (zeq %2 mm), at the moment Sj %3 kN·m/rad": "Steifigkeit Sj,ini %1 kN·m/rad (zeq %2 mm), beim Moment Sj %3 kN·m/rad",
  "By stiffness %1 (rigid over %2, pinned under %3 kN·m/rad)": "Nach Steifigkeit %1 (starr über %2, gelenkig unter %3 kN·m/rad)",
- "By strength %1 (Mpl,Rd %2 kN·m)": "Nach Tragfähigkeit %1 (Mpl,Rd %2 kN·m)"
+ "By strength %1 (Mpl,Rd %2 kN·m)": "Nach Tragfähigkeit %1 (Mpl,Rd %2 kN·m)",
+ " (full strength)": " (volltragfähig)",
+ "Flange welds: %1 kN across, %2 kN at the moment, %3 kN at Mj,Rd%4": "Gurtnähte: %1 kN quer, %2 kN beim Moment, %3 kN bei Mj,Rd%4",
+ "Stiffener welds' throat:": "Nahtdicke der Steifen:",
+ "Stiffener welds: %1 kN, at the moment %2 kN, at Mj,Rd %3 kN": "Steifennähte: %1 kN, beim Moment %2 kN, bei Mj,Rd %3 kN",
+ "Use: moment %1, shear %2, welds %3 (at Mj,Rd %4)": "Ausnutzung: Moment %1, Querkraft %2, Nähte %3 (bei Mj,Rd %4)",
+ "Web welds: %1 N/mm² at the moment, %2 at Mj,Rd, limit %3 N/mm²": "Stegnähte: %1 N/mm² beim Moment, %2 bei Mj,Rd, Grenze %3 N/mm²"
 }

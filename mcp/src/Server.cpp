@@ -3241,13 +3241,14 @@ struct Server::Impl {
             "'moment' kN·m and 'shear' kN; a 'column' (its 'column_kind', 'column_size', 'column_grade', unstiffened; "
             "'beta' 1 a beam on one side, 0 balanced; 'sigma_com' N/mm² in its web) adds its flange in bending, its "
             "web in tension and compression and its panel in shear (6.2.6.1-4), else the support is rigid; 'stiffeners' "
-            "level with the beam's flanges ('ts' thick, 0: as the flange) and a 'web_plate'; 'beam_length' mm and "
+            "level with the beam's flanges ('ts' thick, 0: as the flange; 'as' their welds' throat) and a 'web_plate'; 'beam_length' mm and "
             "'braced' for the classification. Answers each row's lever arm, resistance alone, share and stiffness, with what "
             "limits it (T-stub modes, groups, the web in tension, the compression flange, 6.2.7.2(9)), Mj,Rd, "
             "Vj,Rd, the stiffness Sj,ini and Sj at the moment (kN·m/rad, 6.3) with k1, k2, zeq, keq, the classes by "
-            "stiffness and strength (5.2), the uses, 'carries' and notes.",
+            "stiffness and strength (5.2), the welds of the flange, the web and the stiffeners at the moment and at Mj,Rd "
+            "(4.5.3.2, 6.2.3(4)), the uses, 'carries' and notes.",
             objectSchema({{"kind", {{"type", "string"}}}, {"size", {{"type", "string"}}}, {"beam_grade", {{"type", "string"}}},
-                          {"stiffeners", {{"type", "boolean"}}}, {"ts", {{"type", "number"}}}, {"web_plate", {{"type", "boolean"}}},
+                          {"stiffeners", {{"type", "boolean"}}}, {"ts", {{"type", "number"}}}, {"as", {{"type", "number"}}}, {"web_plate", {{"type", "boolean"}}},
                           {"beam_length", {{"type", "number"}}}, {"braced", {{"type", "boolean"}}},
                           {"tp", {{"type", "number"}}}, {"bp", {{"type", "number"}}}, {"plate_grade", {{"type", "string"}}},
                           {"bolt", {{"type", "string"}}}, {"class", {{"type", "string"}}}, {"w", {{"type", "number"}}},
@@ -3297,6 +3298,7 @@ struct Server::Impl {
                 j.sigmaCom = args.value("sigma_com", 0.0);
                 j.stiffeners = args.value("stiffeners", false);
                 j.ts = args.value("ts", 0.0);
+                j.as = args.value("as", j.as);
                 j.webPlate = args.value("web_plate", false);
                 j.beamLength = args.value("beam_length", 0.0);
                 j.braced = args.value("braced", false);
@@ -3311,6 +3313,14 @@ struct Server::Impl {
                             {"Sj_ini", c->SjIni}, {"Sj", c->Sj}, {"k1", c->k1}, {"k2", c->k2}, {"z_eq", c->zeq},
                             {"k_eq", c->keq}, {"rigid_limit", c->rigidLimit}, {"pinned_limit", c->pinnedLimit},
                             {"stiffness_class", c->stiffnessClass}, {"Mpl_Rd", c->MplRd}, {"strength_class", c->strengthClass},
+                            {"welds", {{"limit", c->welds.fuw}, {"flange", {{"length", c->welds.flangeLength}, {"Fw_Rd", c->welds.flangeRd},
+                                                   {"F_Ed", c->welds.flangeEd}, {"F_at_Mj", c->welds.flangeAtMj},
+                                                   {"full_strength", c->welds.flangeFullStrength}}},
+                                       {"web", {{"length", c->welds.webLength}, {"zone", c->welds.webZone},
+                                                {"stress", c->welds.webStress}, {"stress_at_Mj", c->welds.webStressAtMj}}},
+                                       {"stiffeners", {{"length", c->welds.stiffenerLength}, {"F_Rd", c->welds.stiffenerRd},
+                                                       {"F_Ed", c->welds.stiffenerForce}, {"F_at_Mj", c->welds.stiffenerForceAtMj}}},
+                                       {"use", c->welds.use}, {"use_at_Mj", c->welds.useAtMj}}},
                             {"V_Rd", c->VRd}, {"use", {{"moment", c->useMoment}, {"shear", c->useShear}}},
                             {"worst", c->worst}, {"carries", c->worst <= 1.0}, {"notes", c->notes}};
             });

@@ -3533,7 +3533,6 @@
  "α (Figure 6.11) %1; the compression flange Fc,Rd %2 kN": "α (figura 6.11) %1; ala comprimida Fc,Rd %2 kN",
  "Row %1: h %2 mm, alone %3 kN, carries %4 kN (%5)": "Fila %1: h %2 mm, sola %3 kN, resiste %4 kN (%5)",
  "Mj,Rd %1 kN·m, Vj,Rd %2 kN": "Mj,Rd %1 kN·m, Vj,Rd %2 kN",
- "Use: moment %1, shear %2": "Aprovechamiento: momento %1, cortante %2",
  "No room for the bolts: the gauge, the plate or the distances do not fit the beam.": "No hay sitio para los tornillos: el gramil, la chapa o las distancias no encajan con la viga.",
  "Bolts %1, bearing on the plate %2 / on the web %3 kN": "Tornillos %1, aplastamiento en la chapa %2 / en el alma %3 kN",
  "not needed": "no necesario",
@@ -3566,5 +3565,11 @@
  "Beam span / frame:": "Luz de la viga / pórtico:",
  "Stiffness Sj,ini %1 kN·m/rad (zeq %2 mm), at the moment Sj %3 kN·m/rad": "Rigidez Sj,ini %1 kN·m/rad (zeq %2 mm), con el momento Sj %3 kN·m/rad",
  "By stiffness %1 (rigid over %2, pinned under %3 kN·m/rad)": "Por rigidez %1 (rígida sobre %2, articulada bajo %3 kN·m/rad)",
- "By strength %1 (Mpl,Rd %2 kN·m)": "Por resistencia %1 (Mpl,Rd %2 kN·m)"
+ "By strength %1 (Mpl,Rd %2 kN·m)": "Por resistencia %1 (Mpl,Rd %2 kN·m)",
+ " (full strength)": " (resistencia total)",
+ "Flange welds: %1 kN across, %2 kN at the moment, %3 kN at Mj,Rd%4": "Soldaduras del ala: %1 kN transversal, %2 kN con el momento, %3 kN con Mj,Rd%4",
+ "Stiffener welds' throat:": "Garganta de las soldaduras de los rigidizadores:",
+ "Stiffener welds: %1 kN, at the moment %2 kN, at Mj,Rd %3 kN": "Soldaduras de rigidizadores: %1 kN, con el momento %2 kN, con Mj,Rd %3 kN",
+ "Use: moment %1, shear %2, welds %3 (at Mj,Rd %4)": "Aprovechamiento: momento %1, cortante %2, soldaduras %3 (con Mj,Rd %4)",
+ "Web welds: %1 N/mm² at the moment, %2 at Mj,Rd, limit %3 N/mm²": "Soldaduras del alma: %1 N/mm² con el momento, %2 con Mj,Rd, límite %3 N/mm²"
 }

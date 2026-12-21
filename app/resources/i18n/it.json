@@ -3533,7 +3533,6 @@
  "α (Figure 6.11) %1; the compression flange Fc,Rd %2 kN": "α (figura 6.11) %1; ala compressa Fc,Rd %2 kN",
  "Row %1: h %2 mm, alone %3 kN, carries %4 kN (%5)": "Fila %1: h %2 mm, da sola %3 kN, porta %4 kN (%5)",
  "Mj,Rd %1 kN·m, Vj,Rd %2 kN": "Mj,Rd %1 kN·m, Vj,Rd %2 kN",
- "Use: moment %1, shear %2": "Utilizzo: momento %1, taglio %2",
  "No room for the bolts: the gauge, the plate or the distances do not fit the beam.": "Non c'è spazio per i bulloni: interasse, piastra o distanze non si adattano alla trave.",
  "Bolts %1, bearing on the plate %2 / on the web %3 kN": "Bulloni %1, rifollamento piastra %2 / anima %3 kN",
  "not needed": "non necessario",
@@ -3566,5 +3565,11 @@
  "Beam span / frame:": "Luce della trave / telaio:",
  "Stiffness Sj,ini %1 kN·m/rad (zeq %2 mm), at the moment Sj %3 kN·m/rad": "Rigidezza Sj,ini %1 kN·m/rad (zeq %2 mm), al momento Sj %3 kN·m/rad",
  "By stiffness %1 (rigid over %2, pinned under %3 kN·m/rad)": "Per rigidezza %1 (rigido sopra %2, a cerniera sotto %3 kN·m/rad)",
- "By strength %1 (Mpl,Rd %2 kN·m)": "Per resistenza %1 (Mpl,Rd %2 kN·m)"
+ "By strength %1 (Mpl,Rd %2 kN·m)": "Per resistenza %1 (Mpl,Rd %2 kN·m)",
+ " (full strength)": " (completo ripristino)",
+ "Flange welds: %1 kN across, %2 kN at the moment, %3 kN at Mj,Rd%4": "Saldature dell'ala: %1 kN trasversale, %2 kN al momento, %3 kN a Mj,Rd%4",
+ "Stiffener welds' throat:": "Gola delle saldature degli irrigidimenti:",
+ "Stiffener welds: %1 kN, at the moment %2 kN, at Mj,Rd %3 kN": "Saldature degli irrigidimenti: %1 kN, al momento %2 kN, a Mj,Rd %3 kN",
+ "Use: moment %1, shear %2, welds %3 (at Mj,Rd %4)": "Utilizzo: momento %1, taglio %2, saldature %3 (a Mj,Rd %4)",
+ "Web welds: %1 N/mm² at the moment, %2 at Mj,Rd, limit %3 N/mm²": "Saldature d'anima: %1 N/mm² al momento, %2 a Mj,Rd, limite %3 N/mm²"
 }
