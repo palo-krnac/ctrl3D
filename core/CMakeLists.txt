@@ -14,6 +14,7 @@ add_library(ctrl3d_core STATIC
   src/Weldment.cpp
   src/DriveSizing.cpp
   src/Toolbox.cpp
+  src/SteelJoint.cpp
   src/Piping.cpp
   src/PipingFlanges.cpp
   src/PipeRoute.cpp

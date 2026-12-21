@@ -270,6 +270,7 @@ private:
     bool sheetShownFlat() const;
     void addStructuralMember();
     void showCutList();
+    void showJointCheck();  // bolts and fillet welds by EN 1993-1-8
     bool askMember(std::map<std::string, double>& params);
     // Asks for the sizes of a sheet; 'bent' also for its bends and depth.
     bool askFlange(std::map<std::string, double>& params, bool bent);

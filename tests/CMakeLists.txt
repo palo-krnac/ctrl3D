@@ -30,6 +30,7 @@ add_executable(ctrl3d_tests
   test_solver.cpp
   test_drive.cpp
   test_toolbox.cpp
+  test_steeljoint.cpp
   test_sensor.cpp
   test_motion_time.cpp
   test_motion_study.cpp

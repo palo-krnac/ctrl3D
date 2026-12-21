@@ -32,6 +32,7 @@
 #include "ctrl3d/core/VirtualDrive.h"
 #include "ctrl3d/geom/Commissioning.h"
 #include "ctrl3d/core/Piping.h"
+#include "ctrl3d/core/SteelJoint.h"
 #include "ctrl3d/core/Toolbox.h"
 #include "ctrl3d/geom/AssemblyModel.h"
 #include "ctrl3d/geom/CellCollisions.h"
@@ -3163,6 +3164,71 @@ struct Server::Impl {
                             {"Wel_y", v->Wely}, {"Wel_z", v->Welz}, {"Wpl_y", v->Wply}, {"Wpl_z", v->Wplz},
                             {"iy", v->iy}, {"iz", v->iz}, {"It", v->It}, {"Wt", v->Wt}, {"Iw", v->Iw}, {"Avz", v->Avz},
                             {"centroid", {v->cy, v->cz}}, {"Iyz", v->Iyz}, {"Iv", v->Iv}, {"iv", v->iv}};
+            });
+
+        add("bolt_check",
+            "Checks a bolted lap or splice by EN 1993-1-8 (γM2 1.25): 'size' M12...M36, 'class' 4.6...10.9, the "
+            "plate 'grade' (S235...S460) and the thinner plate 't' mm bearing one way; 'rows' along the force, "
+            "'columns' across; 'e1', 'p1' along and 'e2', 'p2' across mm; 'shear_planes', 'threads_in_shear' "
+            "(default true); 'width' of the plate for its net section (0: not checked); 'shear' and 'tension' kN "
+            "on the whole group. Answers Fv,Rd, Fb,Rd (first row and the others), Ft,Rd, Bp,Rd per bolt, what the "
+            "group carries (3.7), the plate's resistances, the uses, 'carries' and notes (Table 3.3 spacings, "
+            "long joints).",
+            objectSchema({{"size", {{"type", "string"}}}, {"class", {{"type", "string"}}}, {"grade", {{"type", "string"}}},
+                          {"t", {{"type", "number"}}}, {"rows", {{"type", "integer"}}}, {"columns", {{"type", "integer"}}},
+                          {"e1", {{"type", "number"}}}, {"e2", {{"type", "number"}}}, {"p1", {{"type", "number"}}},
+                          {"p2", {{"type", "number"}}}, {"shear_planes", {{"type", "integer"}}},
+                          {"threads_in_shear", {{"type", "boolean"}}}, {"width", {{"type", "number"}}},
+                          {"shear", {{"type", "number"}}}, {"tension", {{"type", "number"}}}}),
+            [](const json& args) {
+                core::BoltedJoint j;
+                j.size = args.value("size", j.size);
+                j.boltClass = args.value("class", j.boltClass);
+                j.grade = args.value("grade", j.grade);
+                j.t = args.value("t", j.t);
+                j.rows = args.value("rows", j.rows);
+                j.columns = args.value("columns", j.columns);
+                j.e1 = args.value("e1", j.e1);
+                j.e2 = args.value("e2", j.e2);
+                j.p1 = args.value("p1", j.p1);
+                j.p2 = args.value("p2", j.p2);
+                j.shearPlanes = args.value("shear_planes", j.shearPlanes);
+                j.threadsInShear = args.value("threads_in_shear", true);
+                j.width = args.value("width", 0.0);
+                j.shear = args.value("shear", 0.0);
+                j.tension = args.value("tension", 0.0);
+                const auto c = core::checkBolts(j);
+                if (!c) throw ParamError("Unknown 'size', 'class' or 'grade', or a count or thickness under one");
+                return json{{"d0", c->d0}, {"Fv_Rd", c->FvRd}, {"Fb_Rd_end", c->FbRdEnd}, {"Fb_Rd_inner", c->FbRdInner},
+                            {"Ft_Rd", c->FtRd}, {"Bp_Rd", c->BpRd}, {"group_shear", c->groupShear},
+                            {"Npl_Rd", c->NplRd}, {"Nu_Rd", c->NnetRd},
+                            {"use", {{"shear", c->useShear}, {"tension", c->useTension}, {"together", c->useTogether},
+                                     {"plate", c->usePlate}}},
+                            {"worst", c->worst}, {"carries", c->worst <= 1.0}, {"notes", c->notes}};
+            });
+
+        add("weld_check",
+            "Checks fillet welds by EN 1993-1-8: the weaker steel 'grade' joined (S235...S460), the throat 'a' "
+            "and the 'length' of each of the 'welds' mm, 'ends_returned' (full size round the ends: the whole "
+            "length counts, else 2a less), the 'force' kN on all of them, 'across' the welds (the directional "
+            "method 4.5.3.2) or along them (4.5.3.3). Answers fvw,d, the effective length, what the welds carry, "
+            "σ⊥ = τ⊥ across, the use, 'carries' and notes.",
+            objectSchema({{"grade", {{"type", "string"}}}, {"a", {{"type", "number"}}}, {"length", {{"type", "number"}}},
+                          {"welds", {{"type", "integer"}}}, {"ends_returned", {{"type", "boolean"}}},
+                          {"force", {{"type", "number"}}}, {"across", {{"type", "boolean"}}}}),
+            [](const json& args) {
+                core::FilletWeld w;
+                w.grade = args.value("grade", w.grade);
+                w.a = args.value("a", w.a);
+                w.length = args.value("length", w.length);
+                w.welds = args.value("welds", w.welds);
+                w.endsReturned = args.value("ends_returned", false);
+                w.force = args.value("force", 0.0);
+                w.across = args.value("across", false);
+                const auto c = core::checkWeld(w);
+                if (!c) throw ParamError("Unknown 'grade', or a throat, length or count under one");
+                return json{{"fvw_d", c->fvwd}, {"effective_length", c->effectiveLength}, {"Fw_Rd", c->FwRd},
+                            {"sigma", c->sigma}, {"use", c->use}, {"carries", c->use <= 1.0}, {"notes", c->notes}};
             });
 
         add("steel_check",
