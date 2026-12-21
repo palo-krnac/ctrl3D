@@ -704,4 +704,137 @@ std::optional<FinPlateCheck> checkFinPlate(const FinPlateJoint& j) {
     return c;
 }
 
+std::optional<BeamSpliceCheck> checkBeamSplice(const BeamSplice& j) {
+    const BoltSize* size = findBoltSize(j.size);
+    const BoltClass* cls = findBoltClass(j.boltClass);
+    const SteelGrade* plateSteel = findSteelGrade(j.plateGrade);
+    const SteelGrade* beamSteel = findSteelGrade(j.beamGrade);
+    if (size == nullptr || cls == nullptr || plateSteel == nullptr || beamSteel == nullptr || !isIorH(j.beamKind)) return std::nullopt;
+    const auto dims = rolledDimensions(j.beamKind, j.beamSize);
+    const auto section = toolboxSection(j.beamKind, j.beamSize);
+    if (!dims || !section || j.flangeRows < 1 || j.webRows < 1 || j.webColumns < 1 || j.tfo <= 0.0 || j.twp <= 0.0) return std::nullopt;
+    BeamSpliceCheck c;
+    const double h = dims->h, b = dims->b, tw = dims->tw, tf = dims->tf, r = dims->r;
+    const double d0 = size->d0, d = size->d;
+    const double fyb = yieldOf(*beamSteel, tf), fub = beamSteel->fu;
+    // The moment shared as the second moments: the web's tw (h − 2tf)³/12 of Iy; the axial force as
+    // the areas (the flanges b tf each).
+    const double hw = h - 2.0 * tf;
+    const double Iw = tw * hw * hw * hw / 12.0;
+    const double share = std::clamp(Iw / section->Iy, 0.0, 1.0);
+    c.Mw = j.moment * share;
+    c.Mf = j.moment - c.Mw;
+    const double Af = b * tf, A = section->area;
+    const double Fm = std::fabs(c.Mf) * 1000.0 / (h - tf);
+    const double Fn = j.axial * Af / A;
+    c.Ff = std::max(std::fabs(Fm + Fn), std::fabs(-Fm + Fn));
+    c.Nw = j.axial * std::max(A - 2.0 * Af, 0.0) / A;
+    c.Vw = j.shear;
+    // The flanges: the bolts of one side, in single or double shear, bearing on the thinner of
+    // the flange and its plates (the weaker steel).
+    const double plates = j.tfo + (j.innerPlates ? j.tfi : 0.0);
+    BoltedJoint fl;
+    fl.size = j.size;
+    fl.boltClass = j.boltClass;
+    fl.threadsInShear = j.threadsInShear;
+    fl.rows = j.flangeRows;
+    fl.columns = 2;
+    fl.shearPlanes = j.innerPlates ? 2 : 1;
+    const bool flangeThinner = tf * fub <= plates * plateSteel->fu;
+    fl.t = flangeThinner ? tf : plates;
+    fl.grade = flangeThinner ? j.beamGrade : j.plateGrade;
+    fl.e1 = j.fe1;
+    fl.p1 = j.fp1;
+    fl.e2 = (b - j.wf) / 2.0;
+    fl.p2 = j.wf;
+    fl.shear = c.Ff;
+    const auto flange = checkBolts(fl);
+    if (!flange || fl.e2 <= 0.0) return std::nullopt;
+    c.FvRd = flange->FvRd;
+    c.flangeBolts = flange->groupShear;
+    for (const std::string& note : flange->notes) c.notes.push_back("flange: " + note);
+    // Its plates: gross and net (two holes in the outer plate, one in each inner one).
+    const double fyp = yieldOf(*plateSteel, std::max(j.tfo, j.tfi));
+    const double bo = j.bfo > 0.0 ? j.bfo : b;
+    const double bi = (b - tw - 2.0 * r) / 2.0;
+    double gross = bo * j.tfo, net = (bo - 2.0 * d0) * j.tfo;
+    if (j.innerPlates) {
+        gross += 2.0 * bi * j.tfi;
+        net += 2.0 * (bi - d0) * j.tfi;
+        if (j.wf / 2.0 - d0 / 2.0 < tw / 2.0 + r || j.wf / 2.0 + d0 / 2.0 > b / 2.0) c.notes.push_back("the inner plates: the bolts do not fall on them beside the web");
+    }
+    c.flangePlates = std::min(gross * fyp / kGammaM0, 0.9 * net * plateSteel->fu / kGammaM2) / 1000.0;
+    // The beam's flange in tension with its two holes: 0.9 Anet fu / γM2, not over Af fy / γM0 (6.2.5(4)).
+    c.flangeNet = std::min(Af * fyb / kGammaM0, 0.9 * (b - 2.0 * d0) * tf * fub / kGammaM2) / 1000.0;
+    if (0.9 * (b - 2.0 * d0) * tf * fub / kGammaM2 < Af * fyb / kGammaM0)
+        c.notes.push_back("the holes in the tension flange count: 0.9 Af,net fu/γM2 under Af fy/γM0 (6.2.5(4))");
+    // The web: two plates, the bolts in double shear; the group's centroid ecc from the joint.
+    const int n = j.webRows * j.webColumns;
+    c.ecc = j.gap / 2.0 + j.we2 + (j.webColumns - 1) * j.wp2 / 2.0;
+    const double Mg = std::fabs(c.Mw) * 1000.0 + std::fabs(c.Vw) * c.ecc;  // kN·mm
+    double Ip = 0.0;
+    std::vector<std::pair<double, double>> at;  // x across (along the beam), y up, from the centroid
+    for (int row = 0; row < j.webRows; ++row) {
+        for (int column = 0; column < j.webColumns; ++column) {
+            const double x = (column - (j.webColumns - 1) / 2.0) * j.wp2;
+            const double y = (row - (j.webRows - 1) / 2.0) * j.wp1;
+            at.push_back({x, y});
+            Ip += x * x + y * y;
+        }
+    }
+    for (const auto& [x, y] : at) {
+        const double fx = std::fabs(c.Nw) / n + (Ip > 0.0 ? Mg * std::fabs(y) / Ip : 0.0);
+        const double fy = std::fabs(c.Vw) / n + (Ip > 0.0 ? Mg * std::fabs(x) / Ip : 0.0);
+        c.webBoltForce = std::max(c.webBoltForce, std::hypot(fx, fy));
+    }
+    // Per bolt: double shear, bearing on the web and on the two plates; the force turns any way,
+    // so the least edges and pitches both ways (on the safe side).
+    BoltedJoint wb;
+    wb.size = j.size;
+    wb.boltClass = j.boltClass;
+    wb.threadsInShear = j.threadsInShear;
+    wb.shearPlanes = 2;
+    const double eMin = std::min(j.we1, j.we2);
+    double pMin = 1e9;
+    if (j.webRows > 1) pMin = std::min(pMin, j.wp1);
+    if (j.webColumns > 1) pMin = std::min(pMin, j.wp2);
+    wb.rows = pMin < 1e9 ? 2 : 1;
+    wb.columns = pMin < 1e9 ? 2 : 1;
+    wb.e1 = eMin;
+    wb.e2 = eMin;
+    wb.p1 = pMin < 1e9 ? pMin : 3.0 * d0;
+    wb.p2 = wb.p1;
+    const bool webThinner = tw * fub <= 2.0 * j.twp * plateSteel->fu;
+    wb.t = webThinner ? tw : 2.0 * j.twp;
+    wb.grade = webThinner ? j.beamGrade : j.plateGrade;
+    const auto web = checkBolts(wb);
+    if (!web) return std::nullopt;
+    const double bearing = wb.rows > 1 ? std::min(web->FbRdEnd, web->FbRdInner) : web->FbRdEnd;
+    c.webBoltRd = std::min(web->FvRd, bearing);
+    // The web plates: the section through the bolt column by the joint, net of its holes.
+    c.webPlateHeight = j.hwp > 0.0 ? j.hwp : 2.0 * j.we1 + (j.webRows - 1) * j.wp1;
+    const double hp = c.webPlateHeight;
+    if (hp > h - 2.0 * (tf + r)) c.notes.push_back("the web plates are taller than the web between the root radii");
+    double Inet = 2.0 * j.twp * hp * hp * hp / 12.0;
+    for (const auto& [x, y] : at)
+        if (x == at.front().first) Inet -= 2.0 * j.twp * (d0 * y * y + d0 * d0 * d0 / 12.0);
+    const double Anet = 2.0 * j.twp * (hp - j.webRows * d0);
+    const double Mp = std::fabs(c.Mw) * 1000.0 + std::fabs(c.Vw) * (j.gap / 2.0 + j.we2);  // kN·mm at that section
+    const double sigma = (Mp * 1000.0 * (hp / 2.0) / Inet + std::fabs(c.Nw) * 1000.0 / Anet);
+    const double tau = std::fabs(c.Vw) * 1000.0 / (2.0 * j.twp * hp);
+    c.webPlateStress = std::sqrt(sigma * sigma + 3.0 * tau * tau);
+    c.webPlateLimit = fyp / kGammaM0;
+    c.webPlateShear = std::min(2.0 * j.twp * hp * fyp / (std::sqrt(3.0) * kGammaM0),
+                               Anet * plateSteel->fu / (std::sqrt(3.0) * kGammaM2)) / 1000.0;
+    // The uses.
+    const double flangeLeast = std::min({c.flangeBolts, c.flangePlates, c.flangeNet});
+    c.useFlange = flangeLeast > 0.0 ? c.Ff / flangeLeast : 99.0;
+    c.useWeb = std::max({c.webBoltRd > 0.0 ? c.webBoltForce / c.webBoltRd : 99.0, c.webPlateStress / c.webPlateLimit,
+                         c.webPlateShear > 0.0 ? std::fabs(c.Vw) / c.webPlateShear : 99.0});
+    c.worst = std::max(c.useFlange, c.useWeb);
+    if (j.webRows * j.wp1 < 0.5 * hw) c.notes.push_back("the web plates cover under half the web: the web may not take its share");
+    if (Fn != 0.0 && j.axial < 0.0) c.notes.push_back("the plates in compression: p1 and the free edges taken as Table 3.3 allows");
+    return c;
+}
+
 }  // namespace ctrl3d::core

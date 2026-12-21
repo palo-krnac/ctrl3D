@@ -3571,5 +3571,20 @@
  "Stiffener welds' throat:": "Gola delle saldature degli irrigidimenti:",
  "Stiffener welds: %1 kN, at the moment %2 kN, at Mj,Rd %3 kN": "Saldature degli irrigidimenti: %1 kN, al momento %2 kN, a Mj,Rd %3 kN",
  "Use: moment %1, shear %2, welds %3 (at Mj,Rd %4)": "Utilizzo: momento %1, taglio %2, saldature %3 (a Mj,Rd %4)",
- "Web welds: %1 N/mm² at the moment, %2 at Mj,Rd, limit %3 N/mm²": "Saldature d'anima: %1 N/mm² al momento, %2 a Mj,Rd, limite %3 N/mm²"
+ "Web welds: %1 N/mm² at the moment, %2 at Mj,Rd, limit %3 N/mm²": "Saldature d'anima: %1 N/mm² al momento, %2 a Mj,Rd, limite %3 N/mm²",
+ "Inner flange plates (double shear)": "Coprigiunti interni dell'ala (doppio taglio)",
+ "Flange: rows of two each side / gauge:": "Ala: file di due per lato / interasse:",
+ "Flange: pitch / end distance:": "Ala: passo / distanza dall'estremità:",
+ "Outer plate / inner plates:": "Coprigiunto esterno / interni:",
+ "Web: rows / columns each side:": "Anima: file / colonne per lato:",
+ "Web: pitch up / along:": "Anima: passo verticale / longitudinale:",
+ "Web: plate edge / end distance:": "Anima: bordo del coprigiunto / distanza dall'estremità:",
+ "Web plates / gap between the beams:": "Coprigiunti d'anima / distanza tra le travi:",
+ "Axial force (+ tension):": "Forza assiale (+ trazione):",
+ "Beam splice": "Giunto di trave",
+ "Moment to the flanges %1, to the web %2 kN·m; flange force %3 kN": "Momento alle ali %1, all'anima %2 kN·m; forza nell'ala %3 kN",
+ "Flange: bolts %1, plates %2, the beam's flange net %3 kN": "Ala: bulloni %1, coprigiunti %2, ala netta della trave %3 kN",
+ "Web: the worst bolt %1 of %2 kN (eccentricity %3 mm)": "Anima: il bullone più caricato %1 su %2 kN (eccentricità %3 mm)",
+ "Web plates %1 mm high: %2 of %3 N/mm², shear %4 kN": "Coprigiunti d'anima alti %1 mm: %2 su %3 N/mm², taglio %4 kN",
+ "Use: flange %1, web %2": "Utilizzo: ala %1, anima %2"
 }

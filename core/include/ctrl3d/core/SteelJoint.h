@@ -217,4 +217,46 @@ struct FinPlateCheck {
 };
 std::optional<FinPlateCheck> checkFinPlate(const FinPlateJoint& joint);
 
+// A bolted splice of an I or H beam with cover plates, bearing type (category A): on each flange
+// an outer plate (and two inner ones beside the web, in double shear), 'flangeRows' rows of two
+// bolts each side of the joint; on the web two plates in double shear, 'webRows' by 'webColumns'
+// bolts each side. The moment shared by the flanges and the web as their second moments, the axial
+// force as their areas; the web's bolts take the shear at their eccentricity from the joint and
+// the web's moment by the polar method. Checks the bolts (shear, bearing, 3.7), the plates (gross,
+// net, the web plates' combined stress) and the beam's flange net in tension (6.2.5(4)).
+struct BeamSplice {
+    ToolboxKind beamKind = ToolboxKind::IBeam;
+    std::string beamSize = "300", beamGrade = "S235", plateGrade = "S235";
+    std::string size = "M20", boltClass = "8.8";
+    bool threadsInShear = true;
+    int flangeRows = 3;
+    double fp1 = 70.0, fe1 = 40.0;   // along the beam: the pitch, the ends of the plate and the beam
+    double wf = 90.0;                // the gauge of the two bolts across a flange
+    double tfo = 12.0, bfo = 0.0;    // the outer plate: thickness, width (0: the flange's)
+    bool innerPlates = false;
+    double tfi = 10.0;               // the inner plates' thickness (each (b − tw − 2r)/2 wide)
+    int webRows = 3, webColumns = 1;
+    double wp1 = 70.0, wp2 = 60.0;   // the web's bolts: vertical pitch, horizontal pitch
+    double we1 = 40.0, we2 = 40.0;   // the web plates' top and bottom edge; the bolts' end distance
+    double twp = 8.0, hwp = 0.0;     // the web plates' thickness and height (0: as the bolts need)
+    double gap = 10.0;               // between the beams' ends
+    double moment = 0.0, shear = 0.0, axial = 0.0;  // kN·m, kN, kN (+ tension)
+};
+struct BeamSpliceCheck {
+    double Mf = 0.0, Mw = 0.0;               // kN·m, the flanges' and the web's share
+    double Ff = 0.0;                         // kN, the larger flange force
+    double Nw = 0.0, Vw = 0.0, ecc = 0.0;    // the web: kN, kN, mm from the joint to its bolt group
+    double flangeBolts = 0.0;                // kN, one side's bolts of a flange (3.7)
+    double flangePlates = 0.0;               // kN, its plates, gross or net
+    double flangeNet = 0.0;                  // kN, the beam's flange with its holes (tension)
+    double FvRd = 0.0;                       // kN per bolt, all its shear planes
+    double webBoltForce = 0.0, webBoltRd = 0.0;  // kN on the worst web bolt and what it carries
+    double webPlateHeight = 0.0;
+    double webPlateStress = 0.0, webPlateLimit = 0.0;  // N/mm² √(σ² + 3τ²) on the net section
+    double webPlateShear = 0.0;              // kN, gross and net in shear
+    double useFlange = 0.0, useWeb = 0.0, worst = 0.0;
+    std::vector<std::string> notes;
+};
+std::optional<BeamSpliceCheck> checkBeamSplice(const BeamSplice& splice);
+
 }  // namespace ctrl3d::core

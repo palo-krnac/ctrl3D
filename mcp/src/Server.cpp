@@ -3325,6 +3325,70 @@ struct Server::Impl {
                             {"worst", c->worst}, {"carries", c->worst <= 1.0}, {"notes", c->notes}};
             });
 
+        add("beam_splice_check",
+            "Checks a bolted cover-plate splice of an I or H beam by EN 1993-1-8 (bearing type): the beam "
+            "'kind', 'size', 'beam_grade', 'plate_grade'; 'bolt', 'class', 'threads_in_shear'; each flange "
+            "'flange_rows' rows of two (gauge 'wf') each side, pitch 'fp1', ends 'fe1', an outer plate 'tfo' "
+            "('bfo' wide, 0: the flange's) and 'inner_plates' 'tfi' (double shear); the web 'web_rows' by "
+            "'web_columns' each side ('wp1' up, 'wp2' along, edges 'we1' and 'we2') in two plates 'twp' "
+            "('hwp' high, 0: as needed); the 'gap'; the 'moment' kN·m, 'shear' kN, 'axial' kN (+ tension). "
+            "Answers the shares, the flange force and what carries it, the worst web bolt, the web plates' "
+            "stress, the uses, 'carries' and notes.",
+            objectSchema({{"kind", {{"type", "string"}}}, {"size", {{"type", "string"}}}, {"beam_grade", {{"type", "string"}}},
+                          {"plate_grade", {{"type", "string"}}}, {"bolt", {{"type", "string"}}}, {"class", {{"type", "string"}}},
+                          {"threads_in_shear", {{"type", "boolean"}}}, {"flange_rows", {{"type", "integer"}}},
+                          {"fp1", {{"type", "number"}}}, {"fe1", {{"type", "number"}}}, {"wf", {{"type", "number"}}},
+                          {"tfo", {{"type", "number"}}}, {"bfo", {{"type", "number"}}}, {"inner_plates", {{"type", "boolean"}}},
+                          {"tfi", {{"type", "number"}}}, {"web_rows", {{"type", "integer"}}}, {"web_columns", {{"type", "integer"}}},
+                          {"wp1", {{"type", "number"}}}, {"wp2", {{"type", "number"}}}, {"we1", {{"type", "number"}}},
+                          {"we2", {{"type", "number"}}}, {"twp", {{"type", "number"}}}, {"hwp", {{"type", "number"}}},
+                          {"gap", {{"type", "number"}}}, {"moment", {{"type", "number"}}}, {"shear", {{"type", "number"}}},
+                          {"axial", {{"type", "number"}}}}),
+            [](const json& args) {
+                core::BeamSplice j;
+                if (args.contains("kind")) {
+                    const core::ToolboxEntry* entry = core::findToolboxKind(args.value("kind", std::string()));
+                    if (entry == nullptr) throw ParamError("Unknown 'kind'; toolbox_list names them");
+                    j.beamKind = entry->kind;
+                }
+                j.beamSize = args.value("size", j.beamSize);
+                j.beamGrade = args.value("beam_grade", j.beamGrade);
+                j.plateGrade = args.value("plate_grade", j.plateGrade);
+                j.size = args.value("bolt", j.size);
+                j.boltClass = args.value("class", j.boltClass);
+                j.threadsInShear = args.value("threads_in_shear", j.threadsInShear);
+                j.flangeRows = args.value("flange_rows", j.flangeRows);
+                j.fp1 = args.value("fp1", j.fp1);
+                j.fe1 = args.value("fe1", j.fe1);
+                j.wf = args.value("wf", j.wf);
+                j.tfo = args.value("tfo", j.tfo);
+                j.bfo = args.value("bfo", j.bfo);
+                j.innerPlates = args.value("inner_plates", j.innerPlates);
+                j.tfi = args.value("tfi", j.tfi);
+                j.webRows = args.value("web_rows", j.webRows);
+                j.webColumns = args.value("web_columns", j.webColumns);
+                j.wp1 = args.value("wp1", j.wp1);
+                j.wp2 = args.value("wp2", j.wp2);
+                j.we1 = args.value("we1", j.we1);
+                j.we2 = args.value("we2", j.we2);
+                j.twp = args.value("twp", j.twp);
+                j.hwp = args.value("hwp", j.hwp);
+                j.gap = args.value("gap", j.gap);
+                j.moment = args.value("moment", 0.0);
+                j.shear = args.value("shear", 0.0);
+                j.axial = args.value("axial", 0.0);
+                const auto c = core::checkBeamSplice(j);
+                if (!c) throw ParamError("Not an I or H beam of the toolbox, an unknown bolt, class or grade, or a gauge wider than the flange");
+                return json{{"Mf", c->Mf}, {"Mw", c->Mw}, {"F_flange", c->Ff}, {"N_web", c->Nw}, {"V_web", c->Vw},
+                            {"eccentricity", c->ecc}, {"Fv_Rd", c->FvRd}, {"flange_bolts", c->flangeBolts},
+                            {"flange_plates", c->flangePlates}, {"flange_net", c->flangeNet},
+                            {"web_bolt_force", c->webBoltForce}, {"web_bolt_Rd", c->webBoltRd},
+                            {"web_plate_height", c->webPlateHeight}, {"web_plate_stress", c->webPlateStress},
+                            {"web_plate_limit", c->webPlateLimit}, {"web_plate_shear", c->webPlateShear},
+                            {"use", {{"flange", c->useFlange}, {"web", c->useWeb}}}, {"worst", c->worst},
+                            {"carries", c->worst <= 1.0}, {"notes", c->notes}};
+            });
+
         add("fin_plate_check",
             "Checks a fin plate (a plate welded to the support, one line of bolts through the beam's web: a "
             "pinned joint) by EN 1993-1-8: 'bolt' and 'class', 'bolts' in the line at 'p1', the plate's 'tp', "

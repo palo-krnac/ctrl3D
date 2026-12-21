@@ -3571,5 +3571,20 @@
  "Stiffener welds' throat:": "Gorge des soudures des raidisseurs :",
  "Stiffener welds: %1 kN, at the moment %2 kN, at Mj,Rd %3 kN": "Soudures des raidisseurs : %1 kN, sous le moment %2 kN, à Mj,Rd %3 kN",
  "Use: moment %1, shear %2, welds %3 (at Mj,Rd %4)": "Taux : moment %1, tranchant %2, soudures %3 (à Mj,Rd %4)",
- "Web welds: %1 N/mm² at the moment, %2 at Mj,Rd, limit %3 N/mm²": "Soudures d'âme : %1 N/mm² sous le moment, %2 à Mj,Rd, limite %3 N/mm²"
+ "Web welds: %1 N/mm² at the moment, %2 at Mj,Rd, limit %3 N/mm²": "Soudures d'âme : %1 N/mm² sous le moment, %2 à Mj,Rd, limite %3 N/mm²",
+ "Inner flange plates (double shear)": "Couvre-joints intérieurs de semelle (double cisaillement)",
+ "Flange: rows of two each side / gauge:": "Semelle : rangées de deux de chaque côté / entraxe :",
+ "Flange: pitch / end distance:": "Semelle : pas / pince longitudinale :",
+ "Outer plate / inner plates:": "Couvre-joint extérieur / intérieurs :",
+ "Web: rows / columns each side:": "Âme : rangées / colonnes de chaque côté :",
+ "Web: pitch up / along:": "Âme : pas vertical / longitudinal :",
+ "Web: plate edge / end distance:": "Âme : bord du couvre-joint / pince :",
+ "Web plates / gap between the beams:": "Couvre-joints d'âme / jeu entre les poutres :",
+ "Axial force (+ tension):": "Effort normal (+ traction) :",
+ "Beam splice": "Éclissage de poutre",
+ "Moment to the flanges %1, to the web %2 kN·m; flange force %3 kN": "Moment aux semelles %1, à l'âme %2 kN·m ; effort de semelle %3 kN",
+ "Flange: bolts %1, plates %2, the beam's flange net %3 kN": "Semelle : boulons %1, couvre-joints %2, semelle nette de la poutre %3 kN",
+ "Web: the worst bolt %1 of %2 kN (eccentricity %3 mm)": "Âme : le boulon le plus chargé %1 sur %2 kN (excentricité %3 mm)",
+ "Web plates %1 mm high: %2 of %3 N/mm², shear %4 kN": "Couvre-joints d'âme de %1 mm : %2 sur %3 N/mm², cisaillement %4 kN",
+ "Use: flange %1, web %2": "Taux : semelle %1, âme %2"
 }
