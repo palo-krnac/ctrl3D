@@ -404,6 +404,12 @@ void MainWindow::styleRibbonBar(QToolBar* bar) {
     const int labels = std::clamp(m_settings.ribbonLabels, 0, 2);
     bar->setIconSize(labels == 2 ? QSize(26, 26) : QSize(22, 22));
     bar->setToolButtonStyle(labels == 0 ? Qt::ToolButtonIconOnly : labels == 1 ? Qt::ToolButtonTextBesideIcon : Qt::ToolButtonTextUnderIcon);
+    // Buttons with a menu of their own are widgets on the bar: they do not follow it by themselves.
+    for (QToolButton* button : bar->findChildren<QToolButton*>()) {
+        if (button->menu() == nullptr) continue;
+        button->setIconSize(bar->iconSize());
+        button->setToolButtonStyle(bar->toolButtonStyle());
+    }
 }
 
 void MainWindow::styleRibbon() {

@@ -223,6 +223,19 @@ void weldSection(Document& part, const RolledDimensions& s, double af, double aw
     }
 }
 
+WeldSide fillet(double a) { return {WeldKind::Fillet, "a" + text(a), {}, WeldContour::None}; }
+
+// "8x M20 x 60 - 8.8" of the bolts of a model.
+std::string boltsText(const JointModel& model) {
+    std::string out;
+    for (const JointPart& each : model.parts) {
+        const std::string head = "Hex bolt ISO 4014 - ";
+        if (each.name.rfind(head, 0) != 0) continue;
+        out += (out.empty() ? "" : "\n") + std::to_string(each.places.size()) + "\xC3\x97 " + each.name.substr(head.size());
+    }
+    return out;
+}
+
 double stubOf(double stub, double h) { return stub > 0.0 ? stub : std::max(500.0, 2.5 * h); }
 
 std::string beamName(ToolboxKind kind, const std::string& size) { return toolboxDesignation(Standard::Iso, kind, size, 0.0); }
@@ -261,8 +274,25 @@ std::optional<JointModel> endPlateModel(const EndPlateJoint& j, double stub, std
     extrude(beam.part, std::move(plate), j.tp, "End plate");
     weldSection(beam.part, *s, j.af, j.aw, j.beamKind != ToolboxKind::IBeamN);
     model.parts.push_back(std::move(beam));
+    // The drawing: the elevation from the side, the plate from the beam's side.
+    JointView side{"right", false, {}, {}, {}}, face{"front", false, {}, {}, {}};
+    const double gripBack = -j.tp;
+    side.dimensions.push_back({false, {{0, top, gripBack}, {0, top, 0}}, 0, false});
+    side.welds.push_back({{0, half + leg / 2.0, leg / 2.0}, fillet(j.af), fillet(j.af), false, {-16.0, 14.0}});
+    side.welds.push_back({{0, 0, 0}, fillet(j.aw), fillet(j.aw), false, {-22.0, -6.0}});
+    {
+        std::vector<Vec3d> up = {{j.bp / 2.0, top, 0}};
+        for (const double y : rows) up.push_back({j.w / 2.0, y, 0});
+        up.push_back({j.bp / 2.0, bottom, 0});
+        face.dimensions.push_back({true, up, 0, false});
+        face.dimensions.push_back({true, {{j.bp / 2.0, top, 0}, {j.bp / 2.0, bottom, 0}}, 1, false});
+        face.dimensions.push_back({true, {{-s->b / 2.0, half, 0}, {-s->b / 2.0, -half, 0}}, 0, true});
+        face.dimensions.push_back({false, {{-j.w / 2.0, rows.front(), 0}, {j.w / 2.0, rows.front(), 0}}, 0, false});
+        face.dimensions.push_back({false, {{-j.bp / 2.0, top, 0}, {j.bp / 2.0, top, 0}}, 1, false});
+    }
     if (!j.column) {
         model.notes.push_back("the support is not known: the beam and its plate alone, without bolts");
+        model.views = {side, face, {"isometric", false, {}, {}, {}}};
         return model;
     }
     // The column behind the plate, its flange on the plate's back.
@@ -305,6 +335,16 @@ std::optional<JointModel> endPlateModel(const EndPlateJoint& j, double stub, std
     for (const double y : rows)
         for (const double x : {-j.w / 2.0, j.w / 2.0}) bolts.add({x, y, 0.0}, {0, 0, 1}, j.tp + col->tf);
     bolts.moveTo(model);
+    side.dimensions.front().points.push_back({0, reach, -j.tp - col->h});
+    // Its texts clear of the column.
+    const double past = 14.0 + col->h / 10.0;
+    if (j.stiffeners) {
+        side.welds.push_back({{col->b / 2.0, -half + s->tf / 2.0, middle}, fillet(j.as), fillet(j.as), true, {past, -14.0}});
+        const double ts = j.ts > 0.0 ? j.ts : s->tf;
+        side.callouts.push_back({{col->b / 2.0, half - s->tf / 2.0, middle}, "4\xC3\x97 t" + text(ts), {past, 14.0}});
+    }
+    face.callouts.push_back({{-j.w / 2.0, rows.back(), 0}, boltsText(model), {-24.0, -22.0}});
+    model.views = {side, face, {"isometric", false, {}, {}, {}}};
     return model;
 }
 
@@ -344,10 +384,29 @@ std::optional<JointModel> finPlateModel(const FinPlateJoint& j, double stub, std
     }
     if (leg > j.z - j.e2b) model.notes.push_back("the weld on the beam's side is larger than the gap before the beam's end: shown smaller");
     plate.part.setName(plate.name);
+    plate.plateFrom = "right";
+    plate.grade = j.plateGrade;
     model.parts.push_back(std::move(plate));
     BoltSet bolts(j.size, j.boltClass);
     for (int i = 0; i < j.bolts; ++i) bolts.add({s->tw / 2.0 + j.tp, y(i), j.z}, {1, 0, 0}, j.tp + s->tw);
     bolts.moveTo(model);
+    {
+        const double x = s->tw / 2.0 + j.tp;
+        JointView side{"right", false, {}, {}, {}};
+        std::vector<Vec3d> up = {{x, height / 2.0, 0}};
+        for (int i = 0; i < j.bolts; ++i) up.push_back({x, y(i), j.z});
+        up.push_back({x, -height / 2.0, 0});
+        side.dimensions.push_back({true, up, 0, false});
+        side.dimensions.push_back({true, {{x, height / 2.0, 0}, {x, -height / 2.0, 0}}, 1, false});
+        side.dimensions.push_back({false, {{x, height / 2.0, 0}, {x, y(0), j.z}, {x, height / 2.0, j.z + j.e2}}, 0, false});
+        side.dimensions.push_back({false, {{x, -height / 2.0, 0}, {x, -s->h / 2.0, j.z - j.e2b}}, 0, true});
+        side.callouts.push_back({{x, y(j.bolts - 1), j.z}, boltsText(model), {-28.0, -20.0}});
+        JointView end{"back", false, {}, {}, {}};
+        end.dimensions.push_back({false, {{s->tw / 2.0, height / 2.0, 0}, {x, height / 2.0, 0}}, 0, false});
+        end.dimensions.push_back({true, {{-s->b / 2.0, s->h / 2.0, 0}, {-s->b / 2.0, -s->h / 2.0, 0}}, 0, false});
+        end.welds.push_back({{x, 0, 0}, fillet(j.a), fillet(j.a), false, {-14.0, 10.0}});
+        model.views = {side, end, {"isometric", false, {}, {}, {}}};
+    }
     model.notes.push_back("the support is not known: the plate's welded edge lies on the plane z = 0");
     return model;
 }
@@ -399,6 +458,8 @@ std::optional<JointModel> beamSpliceModel(const BeamSplice& j, double stub, std:
         rectangle(body, -length / 2.0, x0, length / 2.0, x1);
         for (const Point2& each : holes) body.circles.push_back({each, bolt->d0 / 2.0});
         extrude(out.part, std::move(body), thick, "Plate");
+        out.plateFrom = "top";
+        out.grade = j.plateGrade;
         return out;
     };
     std::vector<Point2> outer, inner;
@@ -440,6 +501,42 @@ std::optional<JointModel> beamSpliceModel(const BeamSplice& j, double stub, std:
     }
     for (const Point2& each : web) bolts.add({s->tw / 2.0 + j.twp, each.y, each.x}, {1, 0, 0}, s->tw + 2.0 * j.twp);
     bolts.moveTo(model);
+    {
+        // One side's half is dimensioned, the other is its mirror; the whole lengths outside.
+        const double x = s->tw / 2.0 + j.twp, y = half + j.tfo;
+        const double endWeb = webLength / 2.0, endFlange = flangeLength / 2.0;
+        JointView side{"right", false, {}, {}, {}}, plan{"top", false, {}, {}, {}}, end{"front", false, {}, {}, {}};
+        std::vector<Vec3d> up = {{x, hp / 2.0, endWeb}};
+        for (int row = 0; row < j.webRows; ++row) up.push_back({x, webAt(row), endWeb});
+        up.push_back({x, -hp / 2.0, endWeb});
+        side.dimensions.push_back({true, up, 0, true, true});
+        std::vector<Vec3d> on = {{x, -hp / 2.0, endWeb}};
+        for (int column = j.webColumns - 1; column >= 0; --column) on.push_back({x, -hp / 2.0, gap + j.we2 + column * j.wp2});
+        for (int column = 0; column < j.webColumns; ++column) on.push_back({x, -hp / 2.0, -gap - j.we2 - column * j.wp2});
+        on.push_back({x, -hp / 2.0, -endWeb});
+        side.dimensions.push_back({false, on, 0, true});
+        side.dimensions.push_back({false, {on.front(), on.back()}, 1, true});
+        // The flanges' bolts and the web's, by their own count and length.
+        std::vector<std::string> bolts;
+        for (const JointPart& each : model.parts)
+            if (const std::string head = "Hex bolt ISO 4014 - "; each.name.rfind(head, 0) == 0) bolts.push_back(each.name.substr(head.size()));
+        if (!bolts.empty()) {
+            side.callouts.push_back({{j.wf / 2.0, y + 12.0, -gap - j.fe1 - (j.flangeRows - 1) * j.fp1},
+                                     std::to_string(8 * j.flangeRows) + "\xC3\x97 " + bolts.front(), {14.0, 12.0}});
+            side.callouts.push_back({{x, webAt(j.webRows - 1), -gap - j.we2 - (j.webColumns - 1) * j.wp2},
+                                     std::to_string(2 * j.webRows * j.webColumns) + "\xC3\x97 " + bolts.back(), {22.0, 6.0}});
+        }
+        std::vector<Vec3d> over = {{bo / 2.0, y, endFlange}};
+        for (int i = j.flangeRows - 1; i >= 0; --i) over.push_back({bo / 2.0, y, gap + j.fe1 + i * j.fp1});
+        for (int i = 0; i < j.flangeRows; ++i) over.push_back({bo / 2.0, y, -gap - j.fe1 - i * j.fp1});
+        over.push_back({bo / 2.0, y, -endFlange});
+        plan.dimensions.push_back({false, over, 0, true});
+        plan.dimensions.push_back({false, {over.front(), over.back()}, 1, true});
+        plan.dimensions.push_back({true, {{-bo / 2.0, y, -endFlange}, {-j.wf / 2.0, y, -endFlange}, {j.wf / 2.0, y, -endFlange}, {bo / 2.0, y, -endFlange}}, 0, false, true});
+        end.dimensions.push_back({true, {{bo / 2.0, y, 0}, {bo / 2.0, half, 0}, {bo / 2.0, -half, 0}, {bo / 2.0, -y, 0}}, 0, false});
+        end.dimensions.push_back({false, {{-x, -y, 0}, {x, -y, 0}}, 0, true});
+        model.views = {side, plan, end, {"isometric", false, {}, {}, {}}};
+    }
     if (j.beamKind == ToolboxKind::IBeamN) model.notes.push_back("the IPN's flanges slope 14 %: taper washers are not in the model");
     return model;
 }
@@ -510,16 +607,45 @@ std::optional<JointModel> columnBaseModel(const ColumnBase& j, double stub, std:
     model.parts.push_back(std::move(nuts));
     model.parts.push_back(std::move(washers));
 
+    {
+        const double under = -j.tp - j.grout, leg = j.af * std::sqrt(2.0);
+        const bool founded = j.cx > 0.0 && j.cy > 0.0 && j.foundation > 0.0;
+        const double edgeX = founded ? j.wa / 2.0 + j.cy : j.bp / 2.0, edgeZ = founded ? zT + j.cx : j.lp / 2.0;
+        // Looked at along x the web is seen flat and the plate's length lies along the paper.
+        JointView side{"right", true, {}, {}, {}}, plan{"top", false, {}, {}, {}};
+        side.dimensions.push_back({true, {{j.bp / 2.0, 0, -j.lp / 2.0}, {j.bp / 2.0, -j.tp, -j.lp / 2.0}}, 0, false});
+        side.dimensions.push_back({true, {{edgeX, under, -edgeZ}, {j.wa / 2.0, under - j.hef, -zT - headAcross / 2.0}}, 0, false});
+        if (j.grout > 0.0) side.dimensions.push_back({true, {{j.bp / 2.0, -j.tp, j.lp / 2.0}, {j.bp / 2.0, under, j.lp / 2.0}}, 0, true});
+        if (founded) side.dimensions.push_back({true, {{edgeX, under, -edgeZ}, {edgeX, under - j.foundation, -edgeZ}}, 1, false});
+        side.welds.push_back({{0, leg / 2.0, half + leg / 2.0}, fillet(j.af), fillet(j.af), false, {-16.0, 16.0}});
+        side.welds.push_back({{s->tw / 2.0, 0, 0}, fillet(j.aw), fillet(j.aw), false, {26.0, 26.0}});
+        side.callouts.push_back({{j.wa / 2.0, under - j.hef * 0.6, zT}, "4\xC3\x97 " + j.anchor + " - " + j.anchorClass, {-24.0, -10.0}});
+        plan.dimensions.push_back({false, {{j.bp / 2.0, 0, -j.lp / 2.0}, {j.wa / 2.0, 0, -zT}, {j.wa / 2.0, 0, zT}, {j.bp / 2.0, 0, j.lp / 2.0}}, 0, true});
+        plan.dimensions.push_back({false, {{j.bp / 2.0, 0, -j.lp / 2.0}, {j.bp / 2.0, 0, j.lp / 2.0}}, 1, true});
+        plan.dimensions.push_back({true, {{-j.bp / 2.0, 0, -j.lp / 2.0}, {-j.wa / 2.0, 0, -zT}, {j.wa / 2.0, 0, -zT}, {j.bp / 2.0, 0, -j.lp / 2.0}}, 0, false});
+        plan.dimensions.push_back({true, {{-j.bp / 2.0, 0, -j.lp / 2.0}, {j.bp / 2.0, 0, -j.lp / 2.0}}, 1, false});
+        if (founded) {
+            plan.dimensions.push_back({true, {{-edgeX, under, edgeZ}, {edgeX, under, edgeZ}}, 0, true});
+            plan.dimensions.push_back({false, {{-edgeX, under, -edgeZ}, {-edgeX, under, edgeZ}}, 0, false});
+        }
+        model.views = {side, plan, {"isometric", false, {}, {}, {}}};
+    }
+
     if (j.cx > 0.0 && j.cy > 0.0 && j.foundation > 0.0) {
         const double embedded = j.hef + headThick;
         if (j.foundation <= embedded) return refuse<JointModel>(error, "the foundation is not as deep as the anchors");
         const double x = j.wa / 2.0 + j.cy, y = zT + j.cx, surface = -j.tp - j.grout;
         if (x < j.bp / 2.0 || y < j.lp / 2.0) return refuse<JointModel>(error, "the base plate reaches past the foundation's edges");
-        // Round the anchors in three layers: the rods, the heads, and solid below them.
+        // One block with the room of the rods and, under it, of their heads.
         JointPart block{"Foundation", concretePart("Foundation"), {stand}};
-        extrude(block.part, slab(surface - j.foundation, x, y, 0.0), j.foundation - embedded, "Concrete below the anchors");
-        extrude(block.part, slab(surface - embedded, x, y, headAcross), headThick, "Concrete at the heads");
-        extrude(block.part, slab(surface - j.hef, x, y, bolt->d), j.hef, "Concrete round the rods");
+        extrude(block.part, slab(surface - j.foundation, x, y, 0.0), j.foundation, "Concrete");
+        const auto room = [&](double top, double across, double depth, const std::string& name) {
+            Sketch sketch = at({0, 0, top}, {1, 0, 0}, {0, 1, 0});
+            for (const auto& [cx, cy] : corners) sketch.circles.push_back({{cx, cy}, across / 2.0});
+            feature(block.part, FeatureType::Cut, std::move(sketch), depth, name);
+        };
+        room(surface, bolt->d, j.hef, "Anchor rods");
+        room(surface - j.hef, headAcross, headThick, "Anchor heads");
         model.parts.push_back(std::move(block));
     } else {
         model.notes.push_back("the foundation is left out: give its edges both ways and its depth to have it");
