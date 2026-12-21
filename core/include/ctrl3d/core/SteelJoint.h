@@ -259,4 +259,51 @@ struct BeamSpliceCheck {
 };
 std::optional<BeamSpliceCheck> checkBeamSplice(const BeamSplice& splice);
 
+// A column base by EN 1993-1-8 (6.2.5, 6.2.6.9–12, 6.2.8, 6.3.4) with EN 1992-1-1 6.7: an I or H
+// column welded to a base plate on grout and concrete, held down by two anchors each side, outside
+// the flanges or between them. Compression under a flange: the T-stub of 6.2.5 (c = tp √(fy /
+// (3 fjd γM0)), fjd = βj α fcd), capped by the column's flange and web (6.2.6.7); tension at the
+// anchors: the plate's T-stub (Table 6.6), with no prying where the anchors are long (Lb > Lb*,
+// 6.2.4.1(2)); the moment from the lever arms of Table 6.7 for the axial force at hand; shear by
+// friction and the anchors (6.2.2); the stiffness of 6.3.4 with its eccentricity.
+const std::vector<std::pair<std::string, double>>& concreteClasses();  // "C25/30", fck
+struct ColumnBase {
+    ToolboxKind columnKind = ToolboxKind::WideBeamB;
+    std::string columnSize = "200", columnGrade = "S235", plateGrade = "S235";
+    double lp = 400.0, bp = 300.0, tp = 25.0;   // the plate: along the web, across, thick
+    std::string concrete = "C25/30";
+    double alpha = 1.5;                          // EN 1992-1-1 6.7: √(Ac1 / Ac0), 1 to 3
+    double grout = 30.0;                         // mm
+    std::string anchor = "M20", anchorClass = "5.6";
+    bool outside = true;                         // the anchors beyond the flanges (else between them)
+    double ea = 50.0;                            // the anchors from the flange's face (outer or inner)
+    double wa = 200.0;                           // the gauge of the two anchors across
+    double af = 8.0, aw = 5.0;                   // the throats of the column's welds to the plate
+    double axial = 0.0, moment = 0.0, shear = 0.0;  // kN (+ compression), kN·m, kN
+    double columnLength = 0.0;                   // mm, for the stiffness class (0: not classified)
+};
+struct ColumnBaseCheck {
+    double fjd = 0.0, c = 0.0;                   // N/mm², mm
+    double beff = 0.0, leff = 0.0;               // mm, the compression T-stub under a flange
+    double FcRd = 0.0;                           // kN under a flange (the column flange caps it)
+    double NjRd = 0.0;                           // kN, the plate in compression alone (flanges and web)
+    double m = 0.0, leffT = 0.0;                 // the tension T-stub
+    double Lb = 0.0, LbStar = 0.0;
+    bool prying = true;
+    double FtRd = 0.0;                           // kN at the anchors of one side
+    int mode = 0;                                // 1, 2, 3, or 12 (no prying)
+    double zT = 0.0, zC = 0.0;                   // mm from the column's axis
+    double Ft = 0.0, Fc = 0.0;                   // kN on the tension side and the compression side
+    std::string state;                           // "one side in tension", "both in compression", "both in tension"
+    double MjRd = 0.0;                           // kN·m at this axial force
+    double VRd = 0.0, friction = 0.0, anchorsShear = 0.0;  // kN
+    double weldRd = 0.0;                         // kN, the tension flange's welds across
+    double SjIni = 0.0;                          // kN·m/rad
+    double rigidLimit = 0.0;                     // kN·m/rad, 30 E Ic / Lc (0: no length)
+    std::string stiffnessClass;
+    double useTension = 0.0, useCompression = 0.0, useShear = 0.0, useWeld = 0.0, worst = 0.0;
+    std::vector<std::string> notes;
+};
+std::optional<ColumnBaseCheck> checkColumnBase(const ColumnBase& base);
+
 }  // namespace ctrl3d::core

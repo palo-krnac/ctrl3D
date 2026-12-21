@@ -367,3 +367,70 @@ TEST_CASE("A cover-plate splice of a beam", "[joint]") {
     j.beamKind = ToolboxKind::Channel;
     CHECK_FALSE(checkBeamSplice(j));
 }
+
+TEST_CASE("A column base on concrete", "[joint]") {
+    // HEB 200 S235 on a plate 400 x 300 x 25 S235, C25/30 with α 1.5 and 30 mm of grout, 2 + 2
+    // anchors M20 5.6 50 mm outside the flanges at a 200 mm gauge, flange welds a 8. By hand:
+    // fjd = 2/3·1.5·25/1.5 = 16.667; c = 25 √(235/(3·16.667)) = 54.20; under a flange
+    // 123.40 x 300 -> 617.0 kN (the column's own 816 kN); in compression alone
+    // (2·123.4·300 + 61.6·117.4)·16.667 = 1354.5 kN. The anchors' T-stub: m = 50 − 9.05 = 40.95,
+    // leff 0.5 bp = 150; Lb = 8·20 + 30 + 25 + 3 + 8 = 226 > Lb* 126.3: no prying, 2 Mpl/m = 269.0
+    // against the anchors 2·0.9·500·245/1.25 = 176.4 kN. N 200 kN, M 40 kN·m: zT 150, zC 92.5,
+    // FT = (40000 − 200·92.5)/242.5 = 88.66, FC = 288.66, Mj,Rd = 176.4·242.5 + 200·92.5 = 61.28;
+    // shear 0.2·200 + 4·0.35·500·245/1.25 = 177.2; Sj,ini = 210000·242.5²/(1/1.886 + 1/22.62) ·
+    // (−200)/(−200 + 73.84) = 34083 kN·m/rad, under 30 E Ic / 4 m = 89715: semi-rigid.
+    ColumnBase j;
+    j.axial = 200.0;
+    j.moment = 40.0;
+    j.shear = 30.0;
+    j.columnLength = 4000.0;
+    const auto c = checkColumnBase(j);
+    REQUIRE(c);
+    CHECK(c->fjd == Approx(16.6667).epsilon(1e-5));
+    CHECK(c->c == Approx(54.199).epsilon(0.0005));
+    CHECK(c->FcRd == Approx(616.99).epsilon(0.0005));
+    CHECK(c->NjRd == Approx(1354.5).epsilon(0.0005));
+    CHECK(c->m == Approx(40.949).epsilon(0.0005));
+    CHECK(c->leffT == Approx(150.0));
+    CHECK(c->Lb == Approx(226.0));
+    CHECK(c->LbStar == Approx(126.33).epsilon(0.0005));
+    CHECK_FALSE(c->prying);
+    CHECK(c->FtRd == Approx(176.4).epsilon(1e-6));
+    CHECK(c->mode == 3);
+    CHECK(c->state == "one side in tension");
+    CHECK(c->Ft == Approx(88.660).epsilon(0.0005));
+    CHECK(c->Fc == Approx(288.660).epsilon(0.0005));
+    CHECK(c->MjRd == Approx(61.277).epsilon(0.0005));
+    CHECK(c->VRd == Approx(177.2).epsilon(0.0005));
+    CHECK(c->weldRd == Approx(722.95).epsilon(0.0005));
+    CHECK(c->SjIni == Approx(34083.0).epsilon(0.001));
+    CHECK(c->rigidLimit == Approx(89714.9).epsilon(0.0005));
+    CHECK(c->stiffnessClass == "semi-rigid");
+    CHECK(c->worst == Approx(88.660 / 176.4).epsilon(0.0005));
+    // Little moment: both flanges in compression, Mj,Rd = (617.0 − 100)·185 = 95.64 kN·m.
+    j.moment = 5.0;
+    const auto both = checkColumnBase(j);
+    CHECK(both->state == "both in compression");
+    CHECK(both->Fc == Approx(127.03).epsilon(0.0005));
+    CHECK(both->MjRd == Approx(95.643).epsilon(0.0005));
+    // Uplift alone: both sides' anchors, 25 kN each side.
+    j.axial = -50.0;
+    j.moment = 0.0;
+    const auto up = checkColumnBase(j);
+    CHECK(up->state == "both in tension");
+    CHECK(up->Ft == Approx(25.0));
+    CHECK(up->friction == 0.0);
+    // Anchors between the flanges: a shorter lever, α of Figure 6.11.
+    j.axial = 0.0;
+    j.moment = 10.0;
+    j.outside = false;
+    j.ea = 40.0;
+    j.wa = 100.0;
+    const auto inner = checkColumnBase(j);
+    REQUIRE(inner);
+    CHECK(inner->zT == Approx(45.0));
+    CHECK(inner->MjRd < c->MjRd);
+    // A plate smaller than the column is no base.
+    j.lp = 150.0;
+    CHECK_FALSE(checkColumnBase(j));
+}
