@@ -1,0 +1,520 @@
+#include "ctrl3d/geom/JointDrawing.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+
+namespace ctrl3d::geom {
+
+namespace {
+
+namespace fs = std::filesystem;
+fs::path pathOf(const std::string& utf8) { return fs::path(std::u8string(utf8.begin(), utf8.end())); }
+std::string utf8Of(const fs::path& path) {
+    const std::u8string text = path.u8string();
+    return std::string(text.begin(), text.end());
+}
+
+core::Point2 seenAt(const core::ViewOrientation& view, const core::Vec3d& p) {
+    const core::Vec3d up = view.up();
+    return {p[0] * view.right[0] + p[1] * view.right[1] + p[2] * view.right[2], p[0] * up[0] + p[1] * up[1] + p[2] * up[2]};
+}
+
+// Puts a joint's dimensions, weld symbols and callouts on its views, laid out for the scale and
+// place the views have now.
+void annotate(DrawingBuilder& builder, core::Drawing& drawing, std::size_t index, const std::vector<core::JointView>& views) {
+    core::Sheet& sheet = drawing.sheets[index];
+    sheet.annotations.clear();
+    const SheetPicture picture = builder.draw(drawing, index);
+    const core::DrawingStyle style = core::styleOf(sheet.standard);
+    const double height = sheet.textHeight > 0.0 ? sheet.textHeight : style.textHeight;
+    const double arrow = sheet.arrowLength > 0.0 ? sheet.arrowLength : style.arrowLength;
+    std::vector<core::Annotation> made;
+    for (std::size_t i = 0; i < views.size() && i < sheet.views.size(); ++i) {
+        const core::DrawingView& view = sheet.views[i];
+        const auto frame = picture.frames.find(view.id);
+        const auto box = picture.views.find(view.id);
+        if (frame == picture.frames.end() || box == picture.views.end()) continue;
+        const double k = frame->second.scale;
+        const core::ViewOrientation orientation = drawing.viewOrientation(view);
+        const core::Point2 low = frame->second.fromPaper(box->second[0], box->second[1]);
+        const core::Point2 high = frame->second.fromPaper(box->second[2], box->second[3]);
+        const auto put = [&](core::Annotation annotation) {
+            annotation.id = drawing.nextAnnotationId++;
+            annotation.view = view.id;
+            made.push_back(std::move(annotation));
+        };
+        for (const core::JointDimension& dimension : views[i].dimensions) {
+            std::vector<core::Point2> points;
+            for (const core::Vec3d& p : dimension.points) points.push_back(seenAt(orientation, p));
+            const double out = (8.0 + 8.0 * dimension.row) / k;  // mm on the paper
+            core::Point2 from = low, to = high;
+            if (dimension.near) {
+                from = to = points.front();
+                for (const core::Point2& p : points) {
+                    from = {std::min(from.x, p.x), std::min(from.y, p.y)};
+                    to = {std::max(to.x, p.x), std::max(to.y, p.y)};
+                }
+            }
+            const core::Point2 place = {dimension.before ? from.x - out : to.x + out, dimension.before ? from.y - out : to.y + out};
+            auto chain = core::dimensionSet(true, dimension.vertical, points, place, 8.0 / k);
+            for (std::size_t n = 0; n < chain.size(); ++n) {
+                // A value wider than its span goes outside the chain when it is at an end of it.
+                const auto along = [&](const core::Point2& p) { return dimension.vertical ? p.y : p.x; };
+                const double a = along(chain[n].points[0]), b = along(chain[n].points[1]);
+                const double width = textWidthOf(core::dimensionText(chain[n], sheet.numbers()), height);
+                if ((b - a) * k < width + 1.0 && (n == 0 || n + 1 == chain.size())) {
+                    const double beyond = (arrow + 3.0 + width / 2.0) / k;
+                    (dimension.vertical ? chain[n].place.y : chain[n].place.x) = n + 1 == chain.size() ? b + beyond : a - beyond;
+                }
+                put(std::move(chain[n]));
+            }
+        }
+        for (const core::JointWeld& weld : views[i].welds) {
+            core::Annotation symbol;
+            symbol.kind = core::AnnotationKind::Weld;
+            symbol.points = {seenAt(orientation, weld.at)};
+            symbol.place = {symbol.points[0].x + weld.lean.x / k, symbol.points[0].y + weld.lean.y / k};
+            symbol.weldArrow = weld.arrow;
+            symbol.weldOther = weld.other;
+            symbol.allAround = weld.allAround;
+            put(std::move(symbol));
+        }
+        for (const core::JointCallout& callout : views[i].callouts) {
+            core::Annotation note;
+            note.kind = core::AnnotationKind::Note;
+            note.points = {seenAt(orientation, callout.at)};
+            note.place = {note.points[0].x + callout.lean.x / k, note.points[0].y + callout.lean.y / k};
+            note.text = callout.text;
+            put(std::move(note));
+        }
+    }
+    sheet.annotations = std::move(made);
+}
+
+// Puts the views projected from another just clear of it, their dimensions between them.
+void spread(DrawingBuilder& builder, core::Drawing& drawing, std::size_t index) {
+    core::Sheet& sheet = drawing.sheets[index];
+    if (std::none_of(sheet.views.begin(), sheet.views.end(), [](const core::DrawingView& v) { return v.projected(); })) return;
+    const SheetPicture picture = builder.draw(drawing, index);
+    const auto boxOf = [&](core::ViewId id) {
+        std::array<double, 4> box{1e300, 1e300, -1e300, -1e300};
+        const auto take = [&](const std::array<double, 4>& b) {
+            box = {std::min(box[0], b[0]), std::min(box[1], b[1]), std::max(box[2], b[2]), std::max(box[3], b[3])};
+        };
+        if (const auto own = picture.views.find(id); own != picture.views.end()) take(own->second);
+        for (const core::Annotation& a : sheet.annotations) {
+            const auto at = picture.annotations.find(a.id);
+            if (a.view == id && at != picture.annotations.end()) take(at->second);
+        }
+        return box;
+    };
+    const double gap = 12.0;
+    for (core::DrawingView& view : sheet.views) {
+        if (!view.projected()) continue;
+        const auto mine = boxOf(view.id), lead = boxOf(view.parent);
+        if (mine[0] > mine[2] || lead[0] > lead[2]) continue;
+        switch (view.side) {
+            case core::ViewSide::Right: view.offset += lead[2] + gap - mine[0]; break;
+            case core::ViewSide::Left:  view.offset += mine[2] + gap - lead[0]; break;
+            case core::ViewSide::Above: view.offset += lead[3] + gap - mine[1]; break;
+            case core::ViewSide::Below: view.offset += mine[3] + gap - lead[1]; break;
+        }
+    }
+}
+
+}  // namespace
+
+core::Document jointDrawing(DrawingBuilder& builder, const core::JointModel& model, const std::string& assembly,
+                            const core::Sheet& fresh) {
+    core::Drawing drawing;
+    core::Sheet blank = fresh;
+    blank.views.clear();
+    blank.annotations.clear();
+    blank.tables.clear();
+    blank.landscape = true;
+    blank.partsList = false;
+    struct Paper {
+        core::SheetFormat format;
+        double denominator;
+    };
+    // The first paper and scale everything fits on. The dimensions keep their distance on the
+    // paper, so a scale is tried with the dimensions laid out for it.
+    const auto fit = [&](std::size_t index, const std::vector<Paper>& papers, const std::function<void()>& notes) {
+        for (const Paper& paper : papers) {
+            core::Sheet& sheet = drawing.sheets[index];
+            sheet.format = paper.format;
+            sheet.scaleNumerator = 1.0;
+            sheet.scaleDenominator = paper.denominator;
+            for (core::DrawingView& view : sheet.views) {
+                if (view.name == "isometric") view.scale = 0.5 / paper.denominator;
+            }
+            // Projected views as near each other as their dimensions leave them.
+            notes();
+            spread(builder, drawing, index);
+            notes();
+            arrangeViews(builder, drawing, index);
+            if (drawing.sheets[index].scale() >= 1.0 / paper.denominator - 1e-9) {
+                drawing.sheets[index].scaleNumerator = 1.0;
+                drawing.sheets[index].scaleDenominator = paper.denominator;
+                spread(builder, drawing, index);
+                notes();
+                return;
+            }
+        }
+        notes();
+    };
+
+    drawing.sheets[0] = blank;
+    core::Sheet& first = drawing.sheets[0];
+    first.name = "Joint";
+    first.titleBlock.fields["title"] = model.name;
+    first.partsList = true;
+    std::vector<std::pair<std::string, core::DrawingView>> wanted;
+    for (const core::JointView& each : model.views) {
+        core::DrawingView view;
+        view.name = each.from;
+        view.source = assembly;
+        view.hiddenLines = each.hiddenLines;
+        view.tangentLines = false;
+        wanted.push_back({each.from, view});
+    }
+    // The first view leads; what is seen square to it lies projected beside it, the rest free.
+    for (const auto& [from, given] : wanted) {
+        core::DrawingView view = given;
+        view.id = drawing.nextViewId++;
+        view.orientation = core::namedOrientation(from).value_or(core::ViewOrientation{});
+        view.position = {150.0, 150.0};
+        if (!first.views.empty()) {
+            const core::DrawingView& lead = first.views.front();
+            for (const core::ViewSide side : {core::ViewSide::Right, core::ViewSide::Below, core::ViewSide::Left, core::ViewSide::Above}) {
+                const core::Vec3d eye = core::projectedOrientation(lead.orientation, side, first.projection).eye;
+                if (std::fabs(eye[0] - view.orientation.eye[0]) + std::fabs(eye[1] - view.orientation.eye[1]) +
+                        std::fabs(eye[2] - view.orientation.eye[2]) < 1e-6) {
+                    view.parent = lead.id;
+                    view.side = side;
+                    view.offset = 100.0;
+                    break;
+                }
+            }
+        }
+        first.views.push_back(std::move(view));
+    }
+    using core::SheetFormat;
+    fit(0, {{SheetFormat::A3, 5.0}, {SheetFormat::A2, 5.0}, {SheetFormat::A3, 10.0}, {SheetFormat::A2, 10.0}, {SheetFormat::A1, 10.0}}, [&] {
+        annotate(builder, drawing, 0, model.views);
+        core::Sheet& sheet = drawing.sheets[0];
+        for (std::size_t i = 0; i < model.views.size() && i < sheet.views.size(); ++i) {
+            if (model.views[i].from != "isometric") continue;
+            const SheetPicture seen = builder.draw(drawing, 0);
+            int moved = 0;
+            for (core::Annotation balloon : builder.autoBalloons(drawing, sheet.views[i].id)) {
+                balloon.id = drawing.nextAnnotationId++;
+                // Under the view its scale is written: a balloon from there goes to its right.
+                if (const auto box = seen.views.find(sheet.views[i].id); box != seen.views.end()) {
+                    const ViewFrame& frame = seen.frames.at(sheet.views[i].id);
+                    if (frame.toPaper(balloon.place)[1] < box->second[1]) {
+                        balloon.place = frame.fromPaper(box->second[2] + 12.0, box->second[1] + 10.0 + 18.0 * moved++);
+                    }
+                }
+                sheet.annotations.push_back(std::move(balloon));
+            }
+        }
+    });
+
+    wanted.clear();
+    std::vector<std::string> labels;
+    for (const core::JointPart& part : model.parts) {
+        if (part.plateFrom.empty()) continue;
+        core::DrawingView view;
+        view.name = part.name;
+        view.source = utf8Of(pathOf(assembly).parent_path() / pathOf(part.name + ".ctrl3d"));
+        labels.push_back(part.name + " - " + part.grade + " - " + std::to_string(part.places.size()) + "\xC3\x97");
+        wanted.push_back({part.plateFrom, view});
+    }
+    if (!wanted.empty()) {
+        core::Sheet plates = blank;
+        plates.name = "Plates";
+        plates.titleBlock.fields["title"] = model.name + " - plates";
+        if (wanted.size() > 1) plates.titleBlock.fields["mass"] = "-";  // several parts: no one mass
+        drawing.sheets.push_back(plates);
+        for (const auto& [from, given] : wanted) {
+            core::DrawingView view = given;
+            view.id = drawing.nextViewId++;
+            view.orientation = core::namedOrientation(from).value_or(core::ViewOrientation{});
+            view.position = {150.0, 150.0};
+            drawing.sheets[1].views.push_back(std::move(view));
+        }
+        fit(1, {{SheetFormat::A3, 1.0}, {SheetFormat::A3, 2.0}, {SheetFormat::A3, 5.0}, {SheetFormat::A2, 5.0}, {SheetFormat::A2, 10.0}}, [&] {
+            core::Sheet& sheet = drawing.sheets[1];
+            sheet.annotations.clear();
+            const SheetPicture picture = builder.draw(drawing, 1);
+            for (const core::DrawingView& view : sheet.views) {
+                const ProjectedView* seen = builder.viewProjection(drawing, view);
+                const auto frame = picture.frames.find(view.id);
+                if (seen == nullptr || frame == picture.frames.end()) continue;
+                // The holes' size and number, everything else from the corner.
+                std::vector<core::Annotation> made;
+                for (core::Annotation& each : autoDimensions(*seen, frame->second, view.id)) {
+                    if (each.kind == core::AnnotationKind::Diameter || each.kind == core::AnnotationKind::Radius) made.push_back(std::move(each));
+                }
+                const auto box = picture.views.at(view.id);
+                core::Annotation name;
+                name.kind = core::AnnotationKind::Note;
+                name.view = view.id;
+                name.text = labels[static_cast<std::size_t>(&view - sheet.views.data())];
+                name.place = frame->second.fromPaper(box[0], box[3] + 9.0);
+                made.push_back(std::move(name));
+                for (core::Annotation& each : autoOrdinates(*seen, frame->second, view.id)) made.push_back(std::move(each));
+                for (core::Annotation& each : made) {
+                    each.id = drawing.nextAnnotationId++;
+                    sheet.annotations.push_back(std::move(each));
+                }
+            }
+        });
+    }
+    builder.anchorAnnotations(drawing);
+    core::Document out(core::DocumentType::Drawing, model.name);
+    out.setDrawing(std::move(drawing));
+    return out;
+}
+
+namespace {
+
+// Pages of text, filled from the top.
+class Pages {
+public:
+    static constexpr double kWidth = 210.0, kHeight = 297.0, kLeft = 20.0, kRight = 195.0, kTop = 280.0, kBottom = 20.0;
+    explicit Pages(std::function<void(Pages&)> head) : m_head(std::move(head)) { next(); }
+
+    std::vector<SheetPicture> pages;
+    double y = kTop;
+
+    void next() {
+        SheetPicture page;
+        page.width = kWidth;
+        page.height = kHeight;
+        page.style = core::styleOf(core::DrawingStandard::ISO);
+        pages.push_back(std::move(page));
+        y = kTop;
+        m_head(*this);
+    }
+    // Room for this much, on a new page if need be.
+    bool need(double height) {
+        if (y - height >= kBottom) return false;
+        next();
+        return true;
+    }
+    void text(double x, const std::string& what, double height = 2.4, int align = 0, int colour = -1) {
+        DrawingItem item;
+        item.kind = DrawingItem::Kind::Text;
+        item.pen = DrawingItem::Pen::Text;
+        item.points = {{x, y}};
+        item.text = what;
+        item.height = height;
+        item.align = align;
+        item.colour = colour;
+        pages.back().items.push_back(std::move(item));
+    }
+    void line(double x0, double x1, double at, double width = 0.13) {
+        DrawingItem item;
+        item.pen = DrawingItem::Pen::Thin;
+        item.points = {{x0, at}, {x1, at}};
+        item.width = width;
+        pages.back().items.push_back(std::move(item));
+    }
+    void box(double x0, double y0, double x1, double y1, int colour) {
+        DrawingItem item;
+        item.kind = DrawingItem::Kind::Polyline;
+        item.pen = DrawingItem::Pen::Thin;
+        item.points = {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}, {x0, y0}};
+        item.filled = true;
+        item.colour = colour;
+        pages.back().items.push_back(std::move(item));
+    }
+
+private:
+    std::function<void(Pages&)> m_head;
+};
+
+// A text in lines no wider than 'room'.
+std::vector<std::string> wrapped(const std::string& text, double height, double room) {
+    std::vector<std::string> lines{""};
+    std::size_t at = 0;
+    while (at < text.size()) {
+        const std::size_t space = std::min(text.find(' ', at), text.size());
+        const std::string word = text.substr(at, space - at);
+        const std::string longer = lines.back().empty() ? word : lines.back() + " " + word;
+        if (!lines.back().empty() && textWidthOf(longer, height) > room) {
+            lines.push_back(word);
+        } else {
+            lines.back() = longer;
+        }
+        at = space + 1;
+    }
+    return lines;
+}
+
+std::string percentText(double use) {
+    if (use >= 98.99) return "> 9900 %";
+    char out[32];
+    std::snprintf(out, sizeof out, "%.0f %%", std::fabs(std::ceil(use * 100.0 - 1e-6)));
+    return out;
+}
+
+// The joint's views and what belongs to them, moved into a box of the page.
+void putPicture(Pages& out, const core::Drawing& drawing, DrawingBuilder& builder) {
+    if (drawing.sheets.empty()) return;
+    const SheetPicture picture = builder.draw(drawing, 0);
+    std::vector<core::ViewId> wanted;
+    for (const core::DrawingView& view : drawing.sheets[0].views)
+        if (view.projected() || core::orientationName(view.orientation) != "isometric") wanted.push_back(view.id);
+    const auto isWanted = [&](core::ViewId id) { return std::find(wanted.begin(), wanted.end(), id) != wanted.end(); };
+    std::array<double, 4> box{1e300, 1e300, -1e300, -1e300};
+    const auto take = [&](const std::array<double, 4>& b) {
+        box = {std::min(box[0], b[0]), std::min(box[1], b[1]), std::max(box[2], b[2]), std::max(box[3], b[3])};
+    };
+    for (const auto& [id, b] : picture.views)
+        if (isWanted(id)) take(b);
+    std::vector<core::AnnotationId> notes;
+    for (const core::Annotation& each : drawing.sheets[0].annotations) {
+        const auto b = picture.annotations.find(each.id);
+        if (!isWanted(each.view) || b == picture.annotations.end()) continue;
+        take(b->second);
+        notes.push_back(each.id);
+    }
+    if (box[0] > box[2]) return;
+    const double roomX = Pages::kRight - Pages::kLeft, roomY = 95.0;
+    const double k = std::min({roomX / (box[2] - box[0]), roomY / (box[3] - box[1]), 1.0});
+    const double wide = (box[2] - box[0]) * k, high = (box[3] - box[1]) * k;
+    out.need(high + 4.0);
+    const double x0 = Pages::kLeft + (roomX - wide) / 2.0, y0 = out.y - high;
+    for (DrawingItem item : picture.items) {
+        const bool mine = item.annotation != 0 ? std::find(notes.begin(), notes.end(), item.annotation) != notes.end() : isWanted(item.view);
+        if (!mine) continue;
+        const auto move = [&](std::array<double, 2>& p) { p = {x0 + (p[0] - box[0]) * k, y0 + (p[1] - box[1]) * k}; };
+        for (auto& p : item.points) move(p);
+        move(item.centre);
+        item.radius *= k;
+        item.height *= k;
+        if (item.width <= 0.0) item.width = item.pen == DrawingItem::Pen::Visible ? 0.3 : 0.12;
+        item.view = 0;
+        item.annotation = 0;
+        out.pages.back().items.push_back(std::move(item));
+    }
+    out.y = y0 - 8.0;
+}
+
+}  // namespace
+
+std::vector<SheetPicture> jointReportPages(const core::JointReport& report, const ReportHeader& header,
+                                           const core::Drawing* drawing, DrawingBuilder* builder) {
+    constexpr double kText = 2.3, kPitch = 4.6;
+    constexpr int kGrey = 0x555555, kGood = 0x1b7a2e, kBad = 0xb00020;
+    const double symbolAt = 98.0, valueAt = 150.0, unitAt = 151.5, clauseAt = 169.0;
+    Pages out([&](Pages& page) {
+        page.y = 284.0;
+        page.text(Pages::kLeft, report.title + " - " + report.subtitle, 2.2, 0, kGrey);
+        page.text(Pages::kRight, header.project, 2.2, 2, kGrey);
+        page.line(Pages::kLeft, Pages::kRight, 281.5);
+        page.y = 275.0;
+    });
+    out.y = 272.0;
+    out.text(Pages::kLeft, report.subtitle, 5.0);
+    out.y -= 6.0;
+    std::string who;
+    for (const std::string& each : {header.company, header.author, header.date})
+        if (!each.empty()) who += (who.empty() ? "" : "  |  ") + each;
+    out.text(Pages::kLeft, report.title + " - EN 1993-1-8" + (who.empty() ? "" : "  |  " + who), 2.4, 0, kGrey);
+    out.y -= 7.0;
+    // The answer first.
+    const bool good = report.worst <= 1.0;
+    out.box(Pages::kLeft, out.y - 2.6, Pages::kRight, out.y + 5.0, good ? 0xe4f2e7 : 0xf9e3e6);
+    out.text(Pages::kLeft + 3.0, report.verdict, 3.0, 0, good ? kGood : kBad);
+    out.text(Pages::kRight - 3.0, report.useHeading + " " + percentText(report.worst), 3.0, 2, good ? kGood : kBad);
+    out.y -= 8.0;
+    if (drawing != nullptr && builder != nullptr) putPicture(out, *drawing, *builder);
+
+    const auto heading = [&](const std::string& text) {
+        out.need(kPitch * 3.0 + 4.0);
+        out.y -= 3.0;
+        out.text(Pages::kLeft, text, 3.0);
+        out.line(Pages::kLeft, Pages::kRight, out.y - 1.6, 0.25);
+        out.y -= 6.2;
+    };
+    for (const core::ReportSection& section : report.sections) {
+        heading(section.heading);
+        for (const core::ReportLine& line : section.lines) {
+            // A value too wide for its column begins further left; a text wraps before the symbol.
+            const double valueLeft = valueAt - textWidthOf(line.value, kText);
+            const double symbolLeft = std::min(symbolAt, valueLeft - textWidthOf(line.symbol, kText) - 3.0);
+            const auto words = wrapped(line.text, kText, (line.symbol.empty() ? std::max(valueLeft - 3.0, 60.0) : symbolLeft - 2.0) - Pages::kLeft);
+            out.need(kPitch * static_cast<double>(words.size()));
+            out.text(symbolLeft, line.symbol, kText);
+            out.text(valueAt, line.value, kText, 2);
+            out.text(unitAt, line.unit, kText);
+            out.text(clauseAt, line.clause, std::min(kText, kText * (Pages::kRight - clauseAt) / std::max(textWidthOf(line.clause, kText), 1.0)), 0, kGrey);
+            for (const std::string& word : words) {
+                out.text(Pages::kLeft, word, kText);
+                out.y -= kPitch;
+            }
+        }
+    }
+
+    const double actingAt = 106.0, resistanceAt = 128.0, checkUnitAt = 130.0, useAt = 156.0;
+    const auto checksHead = [&] {
+        heading(report.checksHeading);
+        out.text(actingAt, report.actingHeading, 2.0, 2, kGrey);
+        out.text(resistanceAt, report.resistanceHeading, 2.0, 2, kGrey);
+        out.text(useAt, report.useHeading, 2.0, 2, kGrey);
+        out.text(clauseAt - 9.0, report.clauseHeading, 2.0, 0, kGrey);
+        out.y -= kPitch;
+    };
+    checksHead();
+    for (const core::ReportCheck& check : report.checks) {
+        const auto words = wrapped(check.text, kText, actingAt - 16.0 - Pages::kLeft);
+        out.need(kPitch * static_cast<double>(words.size()));
+        const int colour = check.use <= 1.0 ? kGood : kBad;
+        out.text(actingAt, check.acting, kText, 2);
+        out.text(resistanceAt, check.resistance, kText, 2);
+        out.text(checkUnitAt, check.unit, kText);
+        out.text(useAt, percentText(check.use), kText, 2, colour);
+        const double room = Pages::kRight - clauseAt + 9.0;
+        out.text(clauseAt - 9.0, check.clause, std::min(kText, kText * room / std::max(textWidthOf(check.clause, kText), 1.0)), 0, kGrey);
+        for (const std::string& word : words) {
+            out.text(Pages::kLeft, word, kText);
+            out.y -= kPitch;
+        }
+    }
+    if (!report.notes.empty()) {
+        heading(report.notesHeading);
+        for (const std::string& note : report.notes) {
+            const auto words = wrapped(note, kText, Pages::kRight - Pages::kLeft - 4.0);
+            out.need(kPitch * static_cast<double>(words.size()));
+            out.text(Pages::kLeft, "-", kText);
+            for (const std::string& word : words) {
+                out.text(Pages::kLeft + 4.0, word, kText);
+                out.y -= kPitch;
+            }
+        }
+    }
+    for (std::size_t i = 0; i < out.pages.size(); ++i) {
+        DrawingItem foot;
+        foot.kind = DrawingItem::Kind::Text;
+        foot.pen = DrawingItem::Pen::Text;
+        foot.points = {{Pages::kRight, 11.0}};
+        foot.text = report.page + " " + std::to_string(i + 1) + " / " + std::to_string(out.pages.size());
+        foot.height = 2.2;
+        foot.align = 2;
+        foot.colour = kGrey;
+        out.pages[i].items.push_back(foot);
+        foot.points = {{Pages::kLeft, 11.0}};
+        foot.align = 0;
+        foot.text = "ctrl3D";
+        out.pages[i].items.push_back(std::move(foot));
+    }
+    return std::move(out.pages);
+}
+
+}  // namespace ctrl3d::geom

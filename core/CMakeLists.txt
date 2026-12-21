@@ -16,6 +16,7 @@ add_library(ctrl3d_core STATIC
   src/Toolbox.cpp
   src/SteelJoint.cpp
   src/SteelJointModel.cpp
+  src/JointReport.cpp
   src/Piping.cpp
   src/PipingFlanges.cpp
   src/PipeRoute.cpp

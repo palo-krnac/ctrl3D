@@ -5,16 +5,22 @@
 #include "Icons.h"
 
 #include <algorithm>
+#include <optional>
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDate>
+#include <QDesktopServices>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QDir>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLocale>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSettings>
@@ -22,10 +28,16 @@
 #include <QStandardPaths>
 #include <QStatusBar>
 #include <QTabWidget>
+#include <QTemporaryDir>
+#include <QUrl>
 #include <QVBoxLayout>
 
+#include "ctrl3d/core/JointReport.h"
 #include "ctrl3d/core/SteelJoint.h"
 #include "ctrl3d/core/SteelJointModel.h"
+#include "ctrl3d/geom/DrawingExport.h"
+#include "ctrl3d/geom/JointDrawing.h"
+#include "ctrl3d/io/DocumentFile.h"
 #include "ctrl3d/io/JointFiles.h"
 #include "ctrl3d/core/Toolbox.h"
 
@@ -112,10 +124,12 @@ QString percent(double use) {
     return QStringLiteral("%1 %").arg(use * 100.0, 0, 'f', 0);
 }
 
+std::string inWindow(const char* text) { return MainWindow::tr(text).toStdString(); }
+
 QString verdictOf(double worst, const std::vector<std::string>& notes) {
     QString text = worst <= 1.0 ? QStringLiteral("<b style=\"color:#1b7a2e\">%1</b>").arg(MainWindow::tr("It carries it."))
                                 : QStringLiteral("<b style=\"color:#b00020\">%1</b>").arg(MainWindow::tr("It does not carry it."));
-    for (const std::string& note : notes) text += QStringLiteral("<br><i>%1</i>").arg(QString::fromStdString(note).toHtmlEscaped());
+    for (const std::string& note : notes) text += QStringLiteral("<br><i>%1</i>").arg(QString::fromStdString(core::jointNote(note, inWindow)).toHtmlEscaped());
     return text;
 }
 
@@ -497,12 +511,16 @@ void MainWindow::showJointCheck() {
     tabs->addTab(base, tr("Column base"));
 
     // What the tabs hold, for the 3D model.
+    core::BoltedJoint lastBolts;
+    core::FilletWeld lastWeld;
     core::EndPlateJoint lastEnd;
     core::FinPlateJoint lastFin;
     core::BeamSplice lastSplice;
     core::ColumnBase lastBase;
-    auto* model = new QPushButton(Icons::get("cube"), tr("Create 3D Model..."), &dialog);
-    model->setToolTip(tr("Writes the plates with their holes, the beams, the bolts and the welds as parts and an assembly"));
+    auto* model = new QPushButton(Icons::get("cube"), tr("Create 3D Model and Drawing..."), &dialog);
+    model->setToolTip(tr("Writes the plates with their holes, the beams, the bolts and the welds as parts and an assembly, and their drawing"));
+    auto* report = new QPushButton(Icons::get("file-export"), tr("Calculation (PDF)..."), &dialog);
+    report->setToolTip(tr("Writes what was given, worked out and checked, with the clauses, as a PDF"));
     const auto recheck = [&] {
         core::BoltedJoint joint;
         joint.size = size->currentText().toStdString();
@@ -756,6 +774,8 @@ void MainWindow::showJointCheck() {
         } else {
             cbResult->setText(tr("No room: the plate smaller than the column, or the anchors off the plate or on the column."));
         }
+        lastBolts = joint;
+        lastWeld = weld;
         lastEnd = ep;
         lastFin = fp;
         lastSplice = bs;
@@ -763,6 +783,7 @@ void MainWindow::showJointCheck() {
         QWidget* shown = tabs->currentWidget();
         model->setEnabled((shown == endPlate && core::checkEndPlate(ep)) || (shown == finPlate && core::checkFinPlate(fp)) ||
                           (shown == splice && core::checkBeamSplice(bs)) || (shown == base && core::checkColumnBase(cb)));
+        report->setEnabled(model->isEnabled() || (shown == bolts && core::checkBolts(joint)) || (shown == welds && core::checkWeld(weld)));
         // Each result as tall as its wrapped text.
         for (QLabel* label : {boltResult, weldResult, epResult, fpResult, bsResult, cbResult}) {
             label->setMinimumHeight(label->heightForWidth(std::max(label->width(), label->minimumWidth())));
@@ -787,15 +808,73 @@ void MainWindow::showJointCheck() {
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     buttons->addButton(model, QDialogButtonBox::ActionRole);
     model->setAutoDefault(false);  // Enter in a field must not write files
-    QString made;
+    buttons->addButton(report, QDialogButtonBox::ActionRole);
+    report->setAutoDefault(false);
+    // The sheet a new drawing starts from: the settings' standard and title block.
+    const auto drawingOf = [&](const core::JointModel& joint, const std::string& path) {
+        if (!m_drawingBuilder) refreshDrawingBuilder();
+        core::Document made = ctrl3d::geom::jointDrawing(*m_drawingBuilder, joint, path,
+                                                         freshDrawing(QString::fromStdString(path)).sheets.front());
+        core::Drawing named = made.drawing();
+        named.sheets[0].name = tr("Steel joint").toStdString();
+        nameDrawingViews(named);
+        if (named.sheets.size() > 1) named.sheets[1].name = tr("Plates").toStdString();
+        made.setDrawing(std::move(named));
+        return made;
+    };
+    const auto jointOf = [&](std::string* error) {
+        QWidget* shown = tabs->currentWidget();
+        return shown == endPlate   ? core::endPlateModel(lastEnd, 0.0, error)
+               : shown == finPlate ? core::finPlateModel(lastFin, 0.0, error)
+               : shown == splice   ? core::beamSpliceModel(lastSplice, 0.0, error)
+                                   : core::columnBaseModel(lastBase, 0.0, error);
+    };
+    connect(report, &QPushButton::clicked, &dialog, [&] {
+        QWidget* shown = tabs->currentWidget();
+        const auto written = shown == bolts      ? core::jointReport(lastBolts, inWindow)
+                             : shown == welds    ? core::jointReport(lastWeld, inWindow)
+                             : shown == endPlate ? core::jointReport(lastEnd, inWindow)
+                             : shown == finPlate ? core::jointReport(lastFin, inWindow)
+                             : shown == splice   ? core::jointReport(lastSplice, inWindow)
+                                                 : core::jointReport(lastBase, inWindow);
+        if (!written) return;
+        QSettings settings;
+        const QString start = settings.value(QStringLiteral("joint/modelFolder"),
+                                             QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)).toString();
+        QString name = QString::fromStdString(written->subtitle + ".pdf");
+        name.replace(QLatin1Char('/'), QLatin1Char('-'));
+        QString file = QFileDialog::getSaveFileName(&dialog, tr("Calculation"), QDir(start).filePath(name), QStringLiteral("PDF (*.pdf)"));
+        if (file.isEmpty()) return;
+        if (!file.endsWith(QStringLiteral(".pdf"), Qt::CaseInsensitive)) file += QStringLiteral(".pdf");
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        // The joint's picture comes from its model, written where it does not stay.
+        std::string error;
+        std::optional<ctrl3d::core::Document> drawing;
+        QTemporaryDir passing;
+        if (shown != bolts && shown != welds && passing.isValid()) {
+            if (const auto joint = jointOf(&error)) {
+                const std::string path = ctrl3d::io::writeJointModel(*joint, passing.path().toStdString(), error);
+                if (!path.empty()) drawing = drawingOf(*joint, path);
+            }
+        }
+        ctrl3d::geom::ReportHeader header;
+        header.company = m_settings.drawingCompany.toStdString();
+        header.author = m_settings.drawingAuthor.toStdString();
+        header.date = QLocale().toString(QDate::currentDate(), QLocale::ShortFormat).toStdString();
+        const auto pages = ctrl3d::geom::jointReportPages(*written, header, drawing ? &drawing->drawing() : nullptr, m_drawingBuilder.get());
+        const bool ok = ctrl3d::geom::writeDrawing(pages, file.toStdString(), error);
+        QApplication::restoreOverrideCursor();
+        if (!ok) {
+            QMessageBox::warning(&dialog, tr("Calculation"), tr("The file could not be saved:\n%1").arg(QString::fromStdString(error)));
+            return;
+        }
+        QDesktopServices::openUrl(QUrl::fromLocalFile(file));
+    });
+    QString made, madeDrawing;
     QStringList madeNotes;
     connect(model, &QPushButton::clicked, &dialog, [&] {
-        QWidget* shown = tabs->currentWidget();
         std::string error;
-        const auto joint = shown == endPlate   ? core::endPlateModel(lastEnd, 0.0, &error)
-                           : shown == finPlate ? core::finPlateModel(lastFin, 0.0, &error)
-                           : shown == splice   ? core::beamSpliceModel(lastSplice, 0.0, &error)
-                                               : core::columnBaseModel(lastBase, 0.0, &error);
+        const auto joint = jointOf(&error);
         if (!joint) {
             QMessageBox::warning(&dialog, tr("Create 3D Model"), tr("The joint cannot be modelled: %1").arg(QString::fromStdString(error)));
             return;
@@ -812,7 +891,15 @@ void MainWindow::showJointCheck() {
             return;
         }
         made = QString::fromStdString(path);
-        for (const std::string& note : joint->notes) madeNotes << QString::fromStdString(note);
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        const auto drawing = drawingOf(*joint, path);
+        QApplication::restoreOverrideCursor();
+        madeDrawing = made.left(made.size() - static_cast<int>(qstrlen("ctrl3dasm"))) + QStringLiteral("ctrl3ddrw");
+        if (!ctrl3d::io::save(drawing, madeDrawing.toStdString(), error)) {
+            QMessageBox::warning(&dialog, tr("Create 3D Model"), tr("The file could not be saved:\n%1").arg(QString::fromStdString(error)));
+            madeDrawing.clear();
+        }
+        for (const std::string& note : joint->notes) madeNotes << QString::fromStdString(core::jointNote(note, inWindow));
         dialog.accept();
     });
     layout->addWidget(buttons);
@@ -822,6 +909,7 @@ void MainWindow::showJointCheck() {
     if (isAssembly()) {
         insertComponentFiles({made});
     } else {
+        if (!madeDrawing.isEmpty()) openFile(madeDrawing);
         openFile(made);
     }
     statusBar()->showMessage(tr("The joint is written to %1").arg(made) +

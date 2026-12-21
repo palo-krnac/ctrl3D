@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <algorithm>
 #include <fstream>
+#include <chrono>
 #include <filesystem>
 #include <array>
 #include <functional>
@@ -42,6 +43,7 @@
 #include "ctrl3d/geom/Collision.h"
 #include "ctrl3d/geom/CurveFollow.h"
 #include "ctrl3d/geom/DrawingExport.h"
+#include "ctrl3d/geom/JointDrawing.h"
 #include "ctrl3d/geom/DrawingModel.h"
 #include "ctrl3d/geom/DxfImport.h"
 #include "ctrl3d/geom/Nesting.h"
@@ -3174,14 +3176,15 @@ struct Server::Impl {
             "(default true); 'width' of the plate for its net section (0: not checked); 'shear' and 'tension' kN "
             "on the whole group. Answers Fv,Rd, Fb,Rd (first row and the others), Ft,Rd, Bp,Rd per bolt, what the "
             "group carries (3.7), the plate's resistances, the uses, 'carries' and notes (Table 3.3 spacings, "
-            "long joints).",
+            "long joints). 'report' writes the calculation as a PDF there, for a 'project' by an 'author'.",
             objectSchema({{"size", {{"type", "string"}}}, {"class", {{"type", "string"}}}, {"grade", {{"type", "string"}}},
                           {"t", {{"type", "number"}}}, {"rows", {{"type", "integer"}}}, {"columns", {{"type", "integer"}}},
                           {"e1", {{"type", "number"}}}, {"e2", {{"type", "number"}}}, {"p1", {{"type", "number"}}},
                           {"p2", {{"type", "number"}}}, {"shear_planes", {{"type", "integer"}}},
                           {"threads_in_shear", {{"type", "boolean"}}}, {"width", {{"type", "number"}}},
-                          {"shear", {{"type", "number"}}}, {"tension", {{"type", "number"}}}}),
-            [](const json& args) {
+                          {"shear", {{"type", "number"}}}, {"tension", {{"type", "number"}}}, {"report", {{"type", "string"}}},
+                          {"project", {{"type", "string"}}}, {"author", {{"type", "string"}}}}),
+            [this](const json& args) {
                 core::BoltedJoint j;
                 j.size = args.value("size", j.size);
                 j.boltClass = args.value("class", j.boltClass);
@@ -3200,12 +3203,14 @@ struct Server::Impl {
                 j.tension = args.value("tension", 0.0);
                 const auto c = core::checkBolts(j);
                 if (!c) throw ParamError("Unknown 'size', 'class' or 'grade', or a count or thickness under one");
-                return json{{"d0", c->d0}, {"Fv_Rd", c->FvRd}, {"Fb_Rd_end", c->FbRdEnd}, {"Fb_Rd_inner", c->FbRdInner},
+                json out = {{"d0", c->d0}, {"Fv_Rd", c->FvRd}, {"Fb_Rd_end", c->FbRdEnd}, {"Fb_Rd_inner", c->FbRdInner},
                             {"Ft_Rd", c->FtRd}, {"Bp_Rd", c->BpRd}, {"group_shear", c->groupShear},
                             {"Npl_Rd", c->NplRd}, {"Nu_Rd", c->NnetRd},
                             {"use", {{"shear", c->useShear}, {"tension", c->useTension}, {"together", c->useTogether},
                                      {"plate", c->usePlate}}},
                             {"worst", c->worst}, {"carries", c->worst <= 1.0}, {"notes", c->notes}};
+                withJointModel(out, args, core::jointReport(j));
+                return out;
             });
 
         add("weld_check",
@@ -3213,11 +3218,13 @@ struct Server::Impl {
             "and the 'length' of each of the 'welds' mm, 'ends_returned' (full size round the ends: the whole "
             "length counts, else 2a less), the 'force' kN on all of them, 'across' the welds (the directional "
             "method 4.5.3.2) or along them (4.5.3.3). Answers fvw,d, the effective length, what the welds carry, "
-            "σ⊥ = τ⊥ across, the use, 'carries' and notes.",
+            "σ⊥ = τ⊥ across, the use, 'carries' and notes. 'report' writes "
+            "the calculation as a PDF there, for a 'project' by an 'author'.",
             objectSchema({{"grade", {{"type", "string"}}}, {"a", {{"type", "number"}}}, {"length", {{"type", "number"}}},
                           {"welds", {{"type", "integer"}}}, {"ends_returned", {{"type", "boolean"}}},
-                          {"force", {{"type", "number"}}}, {"across", {{"type", "boolean"}}}}),
-            [](const json& args) {
+                          {"force", {{"type", "number"}}}, {"across", {{"type", "boolean"}}}, {"report", {{"type", "string"}}},
+                          {"project", {{"type", "string"}}}, {"author", {{"type", "string"}}}}),
+            [this](const json& args) {
                 core::FilletWeld w;
                 w.grade = args.value("grade", w.grade);
                 w.a = args.value("a", w.a);
@@ -3228,8 +3235,10 @@ struct Server::Impl {
                 w.across = args.value("across", false);
                 const auto c = core::checkWeld(w);
                 if (!c) throw ParamError("Unknown 'grade', or a throat, length or count under one");
-                return json{{"fvw_d", c->fvwd}, {"effective_length", c->effectiveLength}, {"Fw_Rd", c->FwRd},
+                json out = {{"fvw_d", c->fvwd}, {"effective_length", c->effectiveLength}, {"Fw_Rd", c->FwRd},
                             {"sigma", c->sigma}, {"use", c->use}, {"carries", c->use <= 1.0}, {"notes", c->notes}};
+                withJointModel(out, args, core::jointReport(w));
+                return out;
             });
 
         add("end_plate_check",
@@ -3249,8 +3258,12 @@ struct Server::Impl {
             "stiffness and strength (5.2), the welds of the flange, the web and the stiffeners at the moment and at Mj,Rd "
             "(4.5.3.2, 6.2.3(4)), the uses, 'carries' and notes. With 'model_folder' the joint is also "
             "written there as solid parts and an assembly in a new folder ('stub' mm of each member shown); "
-            "'model' is its path for open_document.",
-            objectSchema({{"model_folder", {{"type", "string"}}}, {"stub", {{"type", "number"}}},
+            "'model' is its path for open_document. "
+            "'drawing' (true) adds its drawing beside it (views, dimensions, weld symbols, parts list, the plates) "
+            "and the calculation as a PDF; 'report' is a PDF path for the calculation alone or elsewhere, for "
+            "a 'project' by an 'author'.",
+            objectSchema({{"model_folder", {{"type", "string"}}}, {"drawing", {{"type", "boolean"}}}, {"report", {{"type", "string"}}},
+                          {"project", {{"type", "string"}}}, {"author", {{"type", "string"}}}, {"stub", {{"type", "number"}}},
                           {"kind", {{"type", "string"}}}, {"size", {{"type", "string"}}}, {"beam_grade", {{"type", "string"}}},
                           {"stiffeners", {{"type", "boolean"}}}, {"ts", {{"type", "number"}}}, {"as", {{"type", "number"}}}, {"web_plate", {{"type", "boolean"}}},
                           {"beam_length", {{"type", "number"}}}, {"braced", {{"type", "boolean"}}},
@@ -3263,7 +3276,7 @@ struct Server::Impl {
                           {"column", {{"type", "boolean"}}}, {"column_kind", {{"type", "string"}}},
                           {"column_size", {{"type", "string"}}}, {"column_grade", {{"type", "string"}}},
                           {"beta", {{"type", "number"}}}, {"sigma_com", {{"type", "number"}}}}),
-            [](const json& args) {
+            [this](const json& args) {
                 core::EndPlateJoint j;
                 if (args.contains("kind")) {
                     const core::ToolboxEntry* entry = core::findToolboxKind(args.value("kind", std::string()));
@@ -3327,7 +3340,7 @@ struct Server::Impl {
                                        {"use", c->welds.use}, {"use_at_Mj", c->welds.useAtMj}}},
                             {"V_Rd", c->VRd}, {"use", {{"moment", c->useMoment}, {"shear", c->useShear}}},
                             {"worst", c->worst}, {"carries", c->worst <= 1.0}, {"notes", c->notes}};
-                withJointModel(out, args, [&](double stub, std::string* why) { return core::endPlateModel(j, stub, why); });
+                withJointModel(out, args, core::jointReport(j), [&](double stub, std::string* why) { return core::endPlateModel(j, stub, why); });
                 return out;
             });
 
@@ -3341,8 +3354,12 @@ struct Server::Impl {
             "Answers the shares, the flange force and what carries it, the worst web bolt, the web plates' "
             "stress, the uses, 'carries' and notes. With 'model_folder' the joint is also "
             "written there as solid parts and an assembly in a new folder ('stub' mm of each member shown); "
-            "'model' is its path for open_document.",
-            objectSchema({{"model_folder", {{"type", "string"}}}, {"stub", {{"type", "number"}}},
+            "'model' is its path for open_document. "
+            "'drawing' (true) adds its drawing beside it (views, dimensions, weld symbols, parts list, the plates) "
+            "and the calculation as a PDF; 'report' is a PDF path for the calculation alone or elsewhere, for "
+            "a 'project' by an 'author'.",
+            objectSchema({{"model_folder", {{"type", "string"}}}, {"drawing", {{"type", "boolean"}}}, {"report", {{"type", "string"}}},
+                          {"project", {{"type", "string"}}}, {"author", {{"type", "string"}}}, {"stub", {{"type", "number"}}},
                           {"kind", {{"type", "string"}}}, {"size", {{"type", "string"}}}, {"beam_grade", {{"type", "string"}}},
                           {"plate_grade", {{"type", "string"}}}, {"bolt", {{"type", "string"}}}, {"class", {{"type", "string"}}},
                           {"threads_in_shear", {{"type", "boolean"}}}, {"flange_rows", {{"type", "integer"}}},
@@ -3353,7 +3370,7 @@ struct Server::Impl {
                           {"we2", {{"type", "number"}}}, {"twp", {{"type", "number"}}}, {"hwp", {{"type", "number"}}},
                           {"gap", {{"type", "number"}}}, {"moment", {{"type", "number"}}}, {"shear", {{"type", "number"}}},
                           {"axial", {{"type", "number"}}}}),
-            [](const json& args) {
+            [this](const json& args) {
                 core::BeamSplice j;
                 if (args.contains("kind")) {
                     const core::ToolboxEntry* entry = core::findToolboxKind(args.value("kind", std::string()));
@@ -3396,7 +3413,7 @@ struct Server::Impl {
                             {"web_plate_limit", c->webPlateLimit}, {"web_plate_shear", c->webPlateShear},
                             {"use", {{"flange", c->useFlange}, {"web", c->useWeb}}}, {"worst", c->worst},
                             {"carries", c->worst <= 1.0}, {"notes", c->notes}};
-                withJointModel(out, args, [&](double stub, std::string* why) { return core::beamSpliceModel(j, stub, why); });
+                withJointModel(out, args, core::jointReport(j), [&](double stub, std::string* why) { return core::beamSpliceModel(j, stub, why); });
                 return out;
             });
 
@@ -3413,8 +3430,12 @@ struct Server::Impl {
             "welds, Sj,ini and its class, the weak axis and the two moments together, the anchors' "
             "resistances, loads and interactions by EN 1992-4, the uses, 'carries' and notes. With 'model_folder' the joint is also "
             "written there as solid parts and an assembly in a new folder ('stub' mm of each member shown); "
-            "'model' is its path for open_document.",
-            objectSchema({{"model_folder", {{"type", "string"}}}, {"stub", {{"type", "number"}}},
+            "'model' is its path for open_document. "
+            "'drawing' (true) adds its drawing beside it (views, dimensions, weld symbols, parts list, the plates) "
+            "and the calculation as a PDF; 'report' is a PDF path for the calculation alone or elsewhere, for "
+            "a 'project' by an 'author'.",
+            objectSchema({{"model_folder", {{"type", "string"}}}, {"drawing", {{"type", "boolean"}}}, {"report", {{"type", "string"}}},
+                          {"project", {{"type", "string"}}}, {"author", {{"type", "string"}}}, {"stub", {{"type", "number"}}},
                           {"kind", {{"type", "string"}}}, {"size", {{"type", "string"}}}, {"column_grade", {{"type", "string"}}},
                           {"moment_z", {{"type", "number"}}}, {"hef", {{"type", "number"}}}, {"dh", {{"type", "number"}}},
                           {"cracked", {{"type", "boolean"}}}, {"cx", {{"type", "number"}}}, {"cy", {{"type", "number"}}},
@@ -3425,7 +3446,7 @@ struct Server::Impl {
                           {"outside", {{"type", "boolean"}}}, {"ea", {{"type", "number"}}}, {"wa", {{"type", "number"}}},
                           {"af", {{"type", "number"}}}, {"aw", {{"type", "number"}}}, {"axial", {{"type", "number"}}},
                           {"moment", {{"type", "number"}}}, {"shear", {{"type", "number"}}}, {"column_length", {{"type", "number"}}}}),
-            [](const json& args) {
+            [this](const json& args) {
                 core::ColumnBase j;
                 if (args.contains("kind")) {
                     const core::ToolboxEntry* entry = core::findToolboxKind(args.value("kind", std::string()));
@@ -3481,7 +3502,7 @@ struct Server::Impl {
                             {"use", {{"tension", c->useTension}, {"compression", c->useCompression}, {"shear", c->useShear},
                                      {"weld", c->useWeld}}},
                             {"worst", c->worst}, {"carries", c->worst <= 1.0}, {"notes", c->notes}};
-                withJointModel(out, args, [&](double stub, std::string* why) { return core::columnBaseModel(j, stub, why); });
+                withJointModel(out, args, core::jointReport(j), [&](double stub, std::string* why) { return core::columnBaseModel(j, stub, why); });
                 return out;
             });
 
@@ -3494,14 +3515,18 @@ struct Server::Impl {
             "web, the plate in shear, block tearing, bending, the web in shear, the welds, V_Rd, what governs, "
             "the use, 'carries' and notes. With 'model_folder' the joint is also "
             "written there as solid parts and an assembly in a new folder ('stub' mm of each member shown); "
-            "'model' is its path for open_document.",
-            objectSchema({{"model_folder", {{"type", "string"}}}, {"stub", {{"type", "number"}}},
+            "'model' is its path for open_document. "
+            "'drawing' (true) adds its drawing beside it (views, dimensions, weld symbols, parts list, the plates) "
+            "and the calculation as a PDF; 'report' is a PDF path for the calculation alone or elsewhere, for "
+            "a 'project' by an 'author'.",
+            objectSchema({{"model_folder", {{"type", "string"}}}, {"drawing", {{"type", "boolean"}}}, {"report", {{"type", "string"}}},
+                          {"project", {{"type", "string"}}}, {"author", {{"type", "string"}}}, {"stub", {{"type", "number"}}},
                           {"bolt", {{"type", "string"}}}, {"class", {{"type", "string"}}}, {"bolts", {{"type", "integer"}}},
                           {"p1", {{"type", "number"}}}, {"e1", {{"type", "number"}}}, {"e2", {{"type", "number"}}},
                           {"tp", {{"type", "number"}}}, {"plate_grade", {{"type", "string"}}}, {"z", {{"type", "number"}}},
                           {"kind", {{"type", "string"}}}, {"size", {{"type", "string"}}}, {"beam_grade", {{"type", "string"}}},
                           {"e2b", {{"type", "number"}}}, {"a", {{"type", "number"}}}, {"shear", {{"type", "number"}}}}),
-            [](const json& args) {
+            [this](const json& args) {
                 core::FinPlateJoint j;
                 if (args.contains("kind")) {
                     const core::ToolboxEntry* entry = core::findToolboxKind(args.value("kind", std::string()));
@@ -3529,7 +3554,7 @@ struct Server::Impl {
                             {"block_tearing", c->blockTearing}, {"plate_bending", c->plateBending},
                             {"web_shear", c->webShear}, {"welds", c->welds}, {"V_Rd", c->VRd}, {"governs", c->governs},
                             {"use", c->use}, {"carries", c->use <= 1.0}, {"notes", c->notes}};
-                withJointModel(out, args, [&](double stub, std::string* why) { return core::finPlateModel(j, stub, why); });
+                withJointModel(out, args, core::jointReport(j), [&](double stub, std::string* why) { return core::finPlateModel(j, stub, why); });
                 return out;
             });
 
@@ -3627,18 +3652,58 @@ struct Server::Impl {
 
     // ---- Piping ---------------------------------------------------------------------------
 
-    // Writes a checked joint as solids where 'model_folder' asks for it, and puts the path in 'out'.
-    static void withJointModel(json& out, const json& args,
-                               const std::function<std::optional<core::JointModel>(double, std::string*)>& make) {
-        const std::string folder = args.value("model_folder", std::string());
-        if (folder.empty()) return;
-        std::string error;
-        const auto model = make(args.value("stub", 0.0), &error);
-        if (!model) throw ToolError("The joint cannot be modelled: " + error);
-        const std::string path = io::writeJointModel(*model, folder, error);
-        if (path.empty()) throw ToolError("Writing the model failed: " + error);
-        out["model"] = path;
-        out["model_notes"] = model->notes;
+    // Writes a checked joint as solids where 'model_folder' asks for it, with its drawing and its
+    // calculation beside it, and the calculation alone where 'report' does; the paths go in 'out'.
+    void withJointModel(json& out, const json& args, const std::optional<core::JointReport>& report,
+                        const std::function<std::optional<core::JointModel>(double, std::string*)>& make = {}) {
+        const std::string folder = make ? args.value("model_folder", std::string()) : std::string();
+        std::string file = args.value("report", std::string());
+        if (folder.empty() && file.empty()) return;
+        std::string error, path;
+        std::optional<core::JointModel> model;
+        std::optional<Document> drawing;
+        std::filesystem::path scratch;
+        if (make) {
+            model = make(args.value("stub", 0.0), &error);
+            if (!model && !folder.empty()) throw ToolError("The joint cannot be modelled: " + error);
+        }
+        if (model) {
+            // The calculation shows the joint: without a folder to keep them its files are passing.
+            std::string where = folder;
+            if (where.empty()) {
+                std::error_code ignored;
+                scratch = std::filesystem::temp_directory_path(ignored) /
+                          ("ctrl3d-joint-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+                std::filesystem::create_directories(scratch, ignored);
+                const std::u8string text = scratch.u8string();
+                where = std::string(text.begin(), text.end());
+            }
+            path = io::writeJointModel(*model, where, error);
+            if (path.empty()) throw ToolError("Writing the model failed: " + error);
+            if (args.value("drawing", true) || !file.empty()) drawing = geom::jointDrawing(drawingBuilder, *model, path);
+        }
+        if (!folder.empty()) {
+            const std::string stem = path.substr(0, path.size() - std::string(".ctrl3dasm").size());
+            out["model"] = path;
+            out["model_notes"] = model->notes;
+            if (args.value("drawing", true)) {
+                if (!io::save(*drawing, stem + ".ctrl3ddrw", error)) throw ToolError("Writing the drawing failed: " + error);
+                out["drawing"] = stem + ".ctrl3ddrw";
+                if (file.empty()) file = stem + " - calculation.pdf";
+            }
+        }
+        if (report && !file.empty()) {
+            geom::ReportHeader header;
+            header.project = args.value("project", std::string());
+            header.author = args.value("author", std::string());
+            const auto pages = geom::jointReportPages(*report, header, drawing ? &drawing->drawing() : nullptr, &drawingBuilder);
+            if (!geom::writeDrawing(pages, file, error)) throw ToolError("Writing the calculation failed: " + error);
+            out["report"] = file;
+        }
+        if (!scratch.empty()) {
+            std::error_code ignored;
+            std::filesystem::remove_all(scratch, ignored);
+        }
     }
 
     static core::piping::PipingChoice choiceFrom(const json& args) {

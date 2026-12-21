@@ -18,11 +18,42 @@ struct JointPart {
     std::string name;               // also a file name
     Document part;
     std::vector<Transform> places;  // one for every piece
+    // A loose plate is drawn by itself for the workshop: seen from here (a named orientation), of
+    // this steel. Empty: not one.
+    std::string plateFrom, grade;
+};
+
+// What a drawing of the joint shows besides its outlines, in the assembly's own coordinates.
+struct JointDimension {
+    bool vertical = false;      // on the paper; else horizontal
+    std::vector<Vec3d> points;  // one after another along it: a chain
+    int row = 0;                // how many dimension lines out from the view's outline
+    bool before = false;        // under the view or left of it; else above or right of it
+    bool near = false;          // beside its own points, not outside the whole view
+};
+struct JointWeld {
+    Vec3d at{};
+    WeldSide arrow, other;
+    bool allAround = false;
+    Point2 lean{15.0, 12.0};    // from the arrow to the reference line, mm on the paper
+};
+struct JointCallout {
+    Vec3d at{};
+    std::string text;
+    Point2 lean{15.0, 12.0};
+};
+struct JointView {
+    std::string from;           // a named orientation; all but the first lie projected from it
+    bool hiddenLines = false;
+    std::vector<JointDimension> dimensions;
+    std::vector<JointWeld> welds;
+    std::vector<JointCallout> callouts;
 };
 
 struct JointModel {
     std::string name;
     std::vector<JointPart> parts;
+    std::vector<JointView> views;
     // What the model leaves open, for the user to know.
     std::vector<std::string> notes;
 };

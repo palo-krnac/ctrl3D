@@ -3,12 +3,18 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <filesystem>
+#include <optional>
+#include <set>
 
+#include "ctrl3d/core/JointReport.h"
 #include "ctrl3d/core/SteelJoint.h"
 #include "ctrl3d/core/SteelJointModel.h"
 #include "ctrl3d/geom/AssemblyModel.h"
 #include "ctrl3d/geom/Collision.h"
+#include "ctrl3d/geom/DrawingExport.h"
+#include "ctrl3d/geom/JointDrawing.h"
 #include "ctrl3d/io/DocumentFile.h"
 #include "ctrl3d/io/JointFiles.h"
 
@@ -521,7 +527,7 @@ TEST_CASE("A column base about both axes and its anchors in the concrete", "[joi
 namespace {
 // The assembly of a joint built from its files: nothing fails, nothing runs into anything else;
 // and it is noticed when a nut is pushed into the plates.
-void checkModel(const JointModel& model, std::size_t pieces) {
+void checkModel(const JointModel& model, std::size_t pieces, const std::vector<std::string>& values = {}) {
     namespace fs = std::filesystem;
     const auto kernel = ctrl3d::geom::createKernel();
     const fs::path folder = fs::temp_directory_path() / "ctrl3d_joint_models";
@@ -553,6 +559,39 @@ void checkModel(const JointModel& model, std::size_t pieces) {
         CHECK(pairs() > 0);
         break;
     }
+    // Its drawing: everything on the paper and drawn, each dimension at its model's edges.
+    ctrl3d::geom::DrawingBuilder drawer(*kernel, [](const std::string& file, Document& part, std::string& why) {
+        return ctrl3d::io::load(file, part, why);
+    });
+    const Document sheets = ctrl3d::geom::jointDrawing(drawer, model, path);
+    const Drawing& drawing = sheets.drawing();
+    const bool plates = std::any_of(model.parts.begin(), model.parts.end(), [](const JointPart& p) { return !p.plateFrom.empty(); });
+    CHECK(drawing.sheets.size() == (plates ? 2u : 1u));
+    std::set<std::string> shown;
+    for (std::size_t i = 0; i < drawing.sheets.size(); ++i) {
+        const Sheet& sheet = drawing.sheets[i];
+        const auto picture = drawer.draw(drawing, i);
+        CHECK(picture.warnings.empty());
+        CHECK(picture.views.size() == sheet.views.size());
+        CHECK(picture.annotations.size() == sheet.annotations.size());
+        const auto inside = [&](const std::array<double, 4>& b) {
+            return b[0] > 0.0 && b[1] > 0.0 && b[2] < sheet.size()[0] && b[3] < sheet.size()[1];
+        };
+        for (const auto& [id, box] : picture.views) CHECK(inside(box));
+        for (const auto& [id, box] : picture.annotations) CHECK(inside(box));
+        for (const auto& lost : drawer.lostAnnotations(drawing, i)) {
+            INFO("lost dimension " << dimensionText(*drawing.findAnnotation(lost.id), sheet.numbers()));
+            CHECK(false);
+        }
+        for (const Annotation& each : sheet.annotations) {
+            if (each.kind == AnnotationKind::Horizontal || each.kind == AnnotationKind::Vertical) shown.insert(dimensionText(each, sheet.numbers()));
+            if (each.kind == AnnotationKind::Weld) shown.insert(each.weldArrow.size);
+        }
+    }
+    for (const std::string& value : values) {
+        INFO(value);
+        CHECK(shown.count(value) == 1);
+    }
     fs::remove_all(folder);
 }
 }  // namespace
@@ -573,7 +612,7 @@ TEST_CASE("The joints as solid models", "[joint]") {
     end.webPlate = true;
     const auto onColumn = endPlateModel(end, 0.0, &error);
     REQUIRE(onColumn);
-    checkModel(*onColumn, 2 + 3 * 8);
+    checkModel(*onColumn, 2 + 3 * 8, {"15", "200", "90", "150", "400", "300", "a7", "a4", "a5"});
     // Grip 15 + 15, washer 3, nut 18, two pitches 5: 56 -> M20 x 60.
     CHECK(onColumn->parts[2].name == "Hex bolt ISO 4014 - M20 x 60 - 8.8");
     // Four rows below the flange run into the shear row.
@@ -583,7 +622,7 @@ TEST_CASE("The joints as solid models", "[joint]") {
 
     const auto fin = finPlateModel({}, 0.0, &error);
     REQUIRE(fin);
-    checkModel(*fin, 2 + 3 * 3);
+    checkModel(*fin, 2 + 3 * 3, {"40", "70", "220", "50", "10", "300", "a5"});
     FinPlateJoint close;
     close.z = 30.0;
     CHECK_FALSE(finPlateModel(close, 0.0, &error));
@@ -592,7 +631,7 @@ TEST_CASE("The joints as solid models", "[joint]") {
     splice.webColumns = 2;
     const auto plain = beamSpliceModel(splice, 0.0, &error);
     REQUIRE(plain);
-    checkModel(*plain, 2 + 2 + 2 + 3 * (24 + 12));
+    checkModel(*plain, 2 + 2 + 2 + 3 * (24 + 12), {"450", "290", "70", "90", "30", "12"});
     splice.beamSize = "400";
     splice.wf = 100.0;
     splice.innerPlates = true;
@@ -610,7 +649,93 @@ TEST_CASE("The joints as solid models", "[joint]") {
     base.foundation = 500.0;
     const auto founded = columnBaseModel(base, 0.0, &error);
     REQUIRE(founded);
-    checkModel(*founded, 3 + 3 * 4);
+    checkModel(*founded, 3 + 3 * 4, {"25", "30", "200", "500", "300", "400", "800", "600", "50", "a8", "a5"});
     base.foundation = 200.0;  // shallower than the anchors
     CHECK_FALSE(columnBaseModel(base, 0.0, &error));
 }
+
+TEST_CASE("The calculation of a joint: its checks are the check's own, translated when asked", "[joint]") {
+    const auto worstOf = [](const JointReport& report) {
+        double worst = 0.0;
+        for (const ReportCheck& check : report.checks) worst = std::max(worst, check.use);
+        return worst;
+    };
+    BoltedJoint bolts;
+    bolts.shear = 60.0;
+    bolts.tension = 40.0;
+    bolts.width = 60.0;
+    FilletWeld weld;
+    weld.force = 70.0;
+    EndPlateJoint end;
+    end.column = end.stiffeners = true;
+    end.columnSize = "200";
+    end.innerRows = 2;
+    end.moment = 60.0;
+    end.shear = 80.0;
+    FinPlateJoint fin;
+    fin.shear = 100.0;
+    BeamSplice splice;
+    splice.moment = 60.0;
+    splice.shear = 90.0;
+    ColumnBase base;
+    base.axial = 200.0;
+    base.moment = 40.0;
+    base.momentZ = 10.0;
+    base.shear = 60.0;
+    base.cx = 250.0;
+    base.cy = 200.0;
+    base.foundation = 600.0;
+    const std::vector<std::pair<std::optional<JointReport>, double>> all = {
+        {jointReport(bolts), checkBolts(bolts)->worst},       {jointReport(weld), checkWeld(weld)->use},
+        {jointReport(end), checkEndPlate(end)->worst},        {jointReport(fin), checkFinPlate(fin)->use},
+        {jointReport(splice), checkBeamSplice(splice)->worst}, {jointReport(base), checkColumnBase(base)->worst}};
+    for (const auto& [report, worst] : all) {
+        REQUIRE(report);
+        INFO(report->subtitle);
+        // The worst of the checks shown is the answer given.
+        CHECK(worstOf(*report) == Catch::Approx(worst).epsilon(1e-9));
+        CHECK(report->worst == Catch::Approx(worst));
+        CHECK(report->sections.size() >= 3);
+        for (const ReportSection& section : report->sections)
+            for (const ReportLine& line : section.lines) CHECK_FALSE(line.value.empty());
+    }
+    // Without shear the anchors' interaction does not count twice what pulls them.
+    base.shear = 0.0;
+    base.momentZ = 0.0;
+    const auto still = checkColumnBase(base);
+    CHECK(still->anchorage.concrete == 0.0);
+    CHECK(still->anchorage.use == Catch::Approx(std::max({still->anchorage.betaNs, still->anchorage.betaNp, still->anchorage.betaNc})));
+
+    // As a PDF: pages, no text past the paper's edges.
+    for (const auto& [report, worst] : all) {
+        const auto pages = ctrl3d::geom::jointReportPages(*report, {"A hall", "", "P. K.", "21.12.2026"});
+        CHECK((pages.size() >= 1 && pages.size() <= 3));
+        for (const auto& page : pages)
+            for (const auto& item : page.items) {
+                if (item.kind != ctrl3d::geom::DrawingItem::Kind::Text) continue;
+                const double wide = ctrl3d::geom::textWidthOf(item.text, item.height);
+                const double x = item.points[0][0] - (item.align == 2 ? wide : 0.0);
+                INFO(item.text);
+                CHECK((x >= 19.0 && x + wide <= 200.0 && item.points[0][1] > 5.0));
+            }
+        CHECK(ctrl3d::geom::drawingPdf(pages).rfind("%PDF", 0) == 0);
+    }
+
+    const Translate loud = [](const char* text) { return "<" + std::string(text) + ">"; };
+    CHECK(jointNote("e1 under 1.2 d0 = 26.4 mm (Table 3.3)", loud) == "<e1 under 1.2 d0 = 26.4 mm (Table 3.3)>");
+    CHECK(jointNote("flange: a throat under 3 mm (4.5.2)", loud) == "<flange: <a throat under 3 mm (4.5.2)>>");
+    CHECK(jointNote("not a note", loud) == "not a note");
+    // Every note a check gives is known to the translations.
+    const auto known = [&](const std::vector<std::string>& notes) {
+        for (const std::string& note : notes) {
+            INFO(note);
+            CHECK(jointNote(note, loud) != note);
+        }
+    };
+    known(checkBolts(bolts)->notes);
+    known(checkEndPlate(end)->notes);
+    known(checkFinPlate(fin)->notes);
+    known(checkBeamSplice(splice)->notes);
+    known(checkColumnBase(base)->notes);
+}
+

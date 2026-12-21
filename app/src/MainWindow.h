@@ -109,6 +109,8 @@ private:
     void buildDrawingTab();
     void drawingTreeSelectionChanged();
     void refreshDrawingBuilder();
+    void nameDrawingViews(ctrl3d::core::Drawing& drawing) const;
+    ctrl3d::core::Drawing freshDrawing(const QString& source);
     std::optional<std::array<double, 2>> halfSizeOnSheet(ctrl3d::core::DrawingView view);
     void refreshDrawing();
     void refreshDrawingTree();

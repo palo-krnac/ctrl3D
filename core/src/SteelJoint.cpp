@@ -1135,9 +1135,11 @@ std::optional<ColumnBaseCheck> checkColumnBase(const ColumnBase& j) {
         a.betaVs = a.VEd1 / a.VRds;
         a.betaVcp = a.VEdg / a.VRdcp;
         a.betaVc = a.VRdc > 0.0 ? a.VEdg / a.VRdc : 0.0;  // the front pair takes it all
-        a.steel = a.betaNs * a.betaNs + a.betaVs * a.betaVs;
         const double bN = std::max(a.betaNp, a.betaNc), bV = std::max(a.betaVcp, a.betaVc);
-        a.concrete = std::pow(bN, 1.5) + std::pow(bV, 1.5);
+        if (a.NEdg > 0.0 && a.VEdg > 0.0) {  // one alone is judged by its own checks
+            a.steel = a.betaNs * a.betaNs + a.betaVs * a.betaVs;
+            a.concrete = std::pow(bN, 1.5) + std::pow(bV, 1.5);
+        }
         const std::vector<std::pair<double, const char*>> all = {
             {a.betaNs, "anchor steel in tension"}, {a.betaNp, "pull-out"}, {a.betaNc, "concrete cone"},
             {a.betaVs, "anchor steel in shear"}, {a.betaVcp, "pry-out"}, {a.betaVc, "concrete edge"},
