@@ -1277,6 +1277,16 @@ void MainWindow::insertToolboxPart(int kindIndex) {
         return row;
     }());
     checkForm->addRow(tr("Shear Vz:"), shear);
+    // Lateral torsional buckling: the length between the holds of the compressed flange, the moment's shape.
+    auto* lcrLT = loadSpin(QStringLiteral(" mm"), 0.0, 100000.0);
+    lcrLT->setSpecialValueText(tr("held all along"));
+    auto* shape = new QComboBox(check);
+    shape->addItem(tr("Uniform moment (C1 1.0)"), 1.0);
+    shape->addItem(tr("Uniform load (C1 1.13)"), 1.13);
+    shape->addItem(tr("Load at the middle (C1 1.35)"), 1.35);
+    shape->addItem(tr("Moment falling to nothing (C1 1.77)"), 1.77);
+    checkForm->addRow(tr("Lateral hold spacing Lcr,LT:"), lcrLT);
+    checkForm->addRow(tr("Moment shape:"), shape);
     auto* verdict = new QLabel(check);
     verdict->setWordWrap(true);
     verdict->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -1299,6 +1309,8 @@ void MainWindow::insertToolboxPart(int kindIndex) {
         loads.Vz = shear->value();
         loads.LcrY = lcrY->value();
         loads.LcrZ = lcrZ->value();
+        loads.LcrLT = lcrLT->value();
+        loads.C1 = shape->currentData().toDouble();
         const auto c = checkMember(kind, size->currentText().toStdString(), grade->currentText().toStdString(), loads);
         if (!c) {
             verdict->clear();
@@ -1313,8 +1325,14 @@ void MainWindow::insertToolboxPart(int kindIndex) {
                      .arg(c->NbRdZ, 0, 'f', 0).arg(c->chiZ, 0, 'f', 3)
                      .arg(c->curveZ == '0' ? QStringLiteral("a0") : QString(QChar(c->curveZ)));
         lines << tr("Mc,y,Rd %1 kN·m, Mc,z,Rd %2 kN·m, Vpl,Rd %3 kN").arg(c->McRdY, 0, 'f', 1).arg(c->McRdZ, 0, 'f', 1).arg(c->VplRd, 0, 'f', 0);
+        if (c->McrLT > 0.0) {
+            lines << tr("Mcr %1 kN·m, λLT %2, χLT %3 (curve %4), Mb,Rd %5 kN·m")
+                         .arg(c->McrLT, 0, 'f', 1).arg(c->lambdaLT, 0, 'f', 3).arg(c->chiLT, 0, 'f', 3)
+                         .arg(QString(QChar(c->curveLT))).arg(c->MbRd, 0, 'f', 1);
+        }
         lines << tr("Use: axial %1, bending y %2, bending z %3, shear %4, together %5")
                      .arg(pct(c->useAxial), pct(c->useBendingY), pct(c->useBendingZ), pct(c->useShear), pct(c->useTogether));
+        if (c->McrLT > 0.0) lines << tr("Use in lateral torsional buckling %1").arg(pct(c->useLTB));
         QString text = lines.join(QStringLiteral("<br>"));
         text += c->worst <= 1.0 ? QStringLiteral("<br><b style=\"color:#1b7a2e\">%1</b>").arg(tr("It carries it."))
                                 : QStringLiteral("<br><b style=\"color:#b00020\">%1</b>").arg(tr("It does not carry it."));
@@ -1326,7 +1344,8 @@ void MainWindow::insertToolboxPart(int kindIndex) {
     };
     connect(check, &QGroupBox::toggled, &dialog, recheck);
     connect(grade, &QComboBox::currentIndexChanged, &dialog, recheck);
-    for (QDoubleSpinBox* spin : {lcrY, lcrZ, axial, bendY, bendZ, shear}) {
+    connect(shape, &QComboBox::currentIndexChanged, &dialog, recheck);
+    for (QDoubleSpinBox* spin : {lcrY, lcrZ, axial, bendY, bendZ, shear, lcrLT}) {
         connect(spin, &QDoubleSpinBox::valueChanged, &dialog, recheck);
     }
     // A drive says what it can do, for choosing one by the load.

@@ -622,6 +622,9 @@ TEST_CASE("the toolbox through the server: list, part, standard") {
     CHECK(checked["curve_z"] == "b");
     CHECK(checked["Nb_Rd_z"].get<double>() == Catch::Approx(248.0).epsilon(0.01));
     CHECK(checked["carries"].get<bool>());
+    const json beam = call(server, "steel_check", {{"kind", "i_beam"}, {"size", "200"}, {"grade", "S235"},
+                                                   {"My", 30}, {"lcr_lt", 3000}});
+    CHECK(beam["Mb_Rd"].get<double>() == Catch::Approx(36.7).epsilon(0.015));
 }
 
 // --- Sheet metal, the cases a wide sweep of generated parts turned up (tools/checks/sheet_sweep.py) ---

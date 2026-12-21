@@ -3445,5 +3445,14 @@
  "Shear Vz:": "Ścinanie Vz:",
  "Square hollow section, hot finished": "Kształtownik zamknięty kwadratowy, gorącowalcowany",
  "Steel:": "Stal:",
- "Use: axial %1, bending y %2, bending z %3, shear %4, together %5": "Wykorzystanie: siła osiowa %1, zginanie y %2, zginanie z %3, ścinanie %4, łącznie %5"
+ "Use: axial %1, bending y %2, bending z %3, shear %4, together %5": "Wykorzystanie: siła osiowa %1, zginanie y %2, zginanie z %3, ścinanie %4, łącznie %5",
+ "held all along": "zabezpieczone na całej długości",
+ "Uniform moment (C1 1.0)": "Stały moment (C1 1,0)",
+ "Uniform load (C1 1.13)": "Obciążenie równomierne (C1 1,13)",
+ "Load at the middle (C1 1.35)": "Siła w środku (C1 1,35)",
+ "Moment falling to nothing (C1 1.77)": "Moment malejący do zera (C1 1,77)",
+ "Lateral hold spacing Lcr,LT:": "Rozstaw stężeń bocznych Lcr,LT:",
+ "Moment shape:": "Przebieg momentu:",
+ "Mcr %1 kN·m, λLT %2, χLT %3 (curve %4), Mb,Rd %5 kN·m": "Mcr %1 kN·m, λLT %2, χLT %3 (krzywa %4), Mb,Rd %5 kN·m",
+ "Use in lateral torsional buckling %1": "Wykorzystanie przy zwichrzeniu %1"
 }

@@ -3445,5 +3445,14 @@
  "Shear Vz:": "Effort tranchant Vz :",
  "Square hollow section, hot finished": "Profil creux carré, finition à chaud",
  "Steel:": "Acier :",
- "Use: axial %1, bending y %2, bending z %3, shear %4, together %5": "Taux : effort normal %1, flexion y %2, flexion z %3, tranchant %4, ensemble %5"
+ "Use: axial %1, bending y %2, bending z %3, shear %4, together %5": "Taux : effort normal %1, flexion y %2, flexion z %3, tranchant %4, ensemble %5",
+ "held all along": "maintenu sur toute la longueur",
+ "Uniform moment (C1 1.0)": "Moment constant (C1 1,0)",
+ "Uniform load (C1 1.13)": "Charge uniforme (C1 1,13)",
+ "Load at the middle (C1 1.35)": "Charge au milieu (C1 1,35)",
+ "Moment falling to nothing (C1 1.77)": "Moment décroissant jusqu'à zéro (C1 1,77)",
+ "Lateral hold spacing Lcr,LT:": "Entraxe des maintiens latéraux Lcr,LT :",
+ "Moment shape:": "Forme du moment :",
+ "Mcr %1 kN·m, λLT %2, χLT %3 (curve %4), Mb,Rd %5 kN·m": "Mcr %1 kN·m, λLT %2, χLT %3 (courbe %4), Mb,Rd %5 kN·m",
+ "Use in lateral torsional buckling %1": "Taux au déversement %1"
 }

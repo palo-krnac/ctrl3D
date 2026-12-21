@@ -3445,5 +3445,14 @@
  "Shear Vz:": "Taglio Vz:",
  "Square hollow section, hot finished": "Profilo cavo quadrato, finito a caldo",
  "Steel:": "Acciaio:",
- "Use: axial %1, bending y %2, bending z %3, shear %4, together %5": "Utilizzo: sforzo normale %1, flessione y %2, flessione z %3, taglio %4, insieme %5"
+ "Use: axial %1, bending y %2, bending z %3, shear %4, together %5": "Utilizzo: sforzo normale %1, flessione y %2, flessione z %3, taglio %4, insieme %5",
+ "held all along": "vincolato per tutta la lunghezza",
+ "Uniform moment (C1 1.0)": "Momento costante (C1 1,0)",
+ "Uniform load (C1 1.13)": "Carico uniforme (C1 1,13)",
+ "Load at the middle (C1 1.35)": "Carico in mezzeria (C1 1,35)",
+ "Moment falling to nothing (C1 1.77)": "Momento che si annulla (C1 1,77)",
+ "Lateral hold spacing Lcr,LT:": "Interasse dei ritegni laterali Lcr,LT:",
+ "Moment shape:": "Andamento del momento:",
+ "Mcr %1 kN·m, λLT %2, χLT %3 (curve %4), Mb,Rd %5 kN·m": "Mcr %1 kN·m, λLT %2, χLT %3 (curva %4), Mb,Rd %5 kN·m",
+ "Use in lateral torsional buckling %1": "Utilizzo a svergolamento %1"
 }

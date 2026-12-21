@@ -407,4 +407,28 @@ TEST_CASE("A profile is checked by EN 1993-1-1", "[toolbox]") {
     CHECK(checkMember(ToolboxKind::HotSquareTube, "100 x 100 x 5", "S355", loads)->curveY == 'a');
     CHECK(checkMember(ToolboxKind::SquareTube, "100 x 100 x 5", "S355", loads)->curveY == 'c');
     CHECK_FALSE(checkMember(ToolboxKind::IBeam, "200", "S999", loads));
+    // Lateral torsional buckling, IPE 200 S235 held every 3 m, a uniform moment: by hand
+    // Mcr = π²EIz/L² sqrt(Iw/Iz + L²GIt/(π²EIz)) = 53.1 kN·m, λLT 0.988, curve b (h/b 2),
+    // φ 0.966, χLT 0.707, Mb,Rd 36.7 kN·m.
+    MemberLoads beam;
+    beam.My = 30.0;
+    beam.LcrLT = 3000.0;
+    const auto lt = checkMember(ToolboxKind::IBeam, "200", "S235", beam);
+    REQUIRE(lt);
+    CHECK(lt->McrLT == Approx(53.1).epsilon(0.01));
+    CHECK(lt->lambdaLT == Approx(0.988).epsilon(0.01));
+    CHECK(lt->curveLT == 'b');
+    CHECK(lt->chiLT == Approx(0.707).epsilon(0.01));
+    CHECK(lt->MbRd == Approx(36.7).epsilon(0.015));
+    CHECK(lt->useLTB == Approx(30.0 / lt->MbRd));
+    CHECK(lt->worst < 1.0);
+    // A uniform load (C1 1.13) carries more; held all along, the full Mc,Rd.
+    beam.C1 = 1.13;
+    CHECK(checkMember(ToolboxKind::IBeam, "200", "S235", beam)->MbRd > lt->MbRd);
+    beam.LcrLT = 0.0;
+    CHECK(checkMember(ToolboxKind::IBeam, "200", "S235", beam)->MbRd == Approx(lt->McRdY));
+    // Over 5 m the same moment does not hold.
+    beam.C1 = 1.0;
+    beam.LcrLT = 6000.0;
+    CHECK(checkMember(ToolboxKind::IBeam, "200", "S235", beam)->worst > 1.0);
 }

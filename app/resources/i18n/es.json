@@ -3445,5 +3445,14 @@
  "Shear Vz:": "Cortante Vz:",
  "Square hollow section, hot finished": "Perfil hueco cuadrado, conformado en caliente",
  "Steel:": "Acero:",
- "Use: axial %1, bending y %2, bending z %3, shear %4, together %5": "Aprovechamiento: axil %1, flexión y %2, flexión z %3, cortante %4, conjunto %5"
+ "Use: axial %1, bending y %2, bending z %3, shear %4, together %5": "Aprovechamiento: axil %1, flexión y %2, flexión z %3, cortante %4, conjunto %5",
+ "held all along": "arriostrado en toda la longitud",
+ "Uniform moment (C1 1.0)": "Momento constante (C1 1,0)",
+ "Uniform load (C1 1.13)": "Carga uniforme (C1 1,13)",
+ "Load at the middle (C1 1.35)": "Carga en el centro (C1 1,35)",
+ "Moment falling to nothing (C1 1.77)": "Momento que cae a cero (C1 1,77)",
+ "Lateral hold spacing Lcr,LT:": "Separación de arriostramientos Lcr,LT:",
+ "Moment shape:": "Forma del momento:",
+ "Mcr %1 kN·m, λLT %2, χLT %3 (curve %4), Mb,Rd %5 kN·m": "Mcr %1 kN·m, λLT %2, χLT %3 (curva %4), Mb,Rd %5 kN·m",
+ "Use in lateral torsional buckling %1": "Aprovechamiento a pandeo lateral %1"
 }
