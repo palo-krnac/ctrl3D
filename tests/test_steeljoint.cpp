@@ -322,3 +322,48 @@ TEST_CASE("The end plate's welds", "[joint]") {
     CHECK(st->welds.stiffenerLength == Approx(104.0));
     CHECK(st->welds.stiffenerRd == Approx(432.32).epsilon(0.0005));
 }
+
+TEST_CASE("A cover-plate splice of a beam", "[joint]") {
+    // IPE 300 S235, M20 8.8, flanges: 3 rows of 2 (p1 70, e1 40, gauge 90), outer plate 150 x 12;
+    // web: 3 bolts (p 70, e 40) in two plates 8 mm, gap 10. M 100 kN·m, V 150 kN. By hand: the web's
+    // tw hw³/12 = 12.795e6 of Iy 83.56e6 -> Mw 15.31, Mf 84.69 kN·m, Ff = 84688.6/289.3 = 292.74 kN;
+    // flange bolts single shear 94.08 > bearing (k1 2.118, αb 0.606) 79.1 -> 6·79.1 = 474.72;
+    // plates min(423.0, 0.9·106·12·360/1.25 = 329.70); flange net 0.9·106·10.7·360/1.25 = 293.98
+    // (< 377.1); the web's bolts: Mg = 15311 + 150·45 = 22061 kN·mm over Ip 9800 -> 157.6 across,
+    // 50 down: 165.32 kN on 61.96 (bearing on the 7.1 mm web); the plates' net section
+    // σ = 22061e3·110/10.705e6 = 226.7, τ = 42.6 -> 238.4 N/mm² over 235.
+    BeamSplice j;
+    j.moment = 100.0;
+    j.shear = 150.0;
+    const auto c = checkBeamSplice(j);
+    REQUIRE(c);
+    CHECK(c->Mw == Approx(15.311).epsilon(0.0005));
+    CHECK(c->Ff == Approx(292.74).epsilon(0.0005));
+    CHECK(c->flangeBolts == Approx(474.72).epsilon(0.0005));
+    CHECK(c->flangePlates == Approx(329.70).epsilon(0.0005));
+    CHECK(c->flangeNet == Approx(293.98).epsilon(0.0005));
+    CHECK(c->useFlange == Approx(292.74 / 293.98).epsilon(0.0005));
+    CHECK(c->webBoltForce == Approx(165.32).epsilon(0.0005));
+    CHECK(c->webBoltRd == Approx(61.96).epsilon(0.0005));
+    CHECK(c->webPlateStress == Approx(238.40).epsilon(0.0005));
+    CHECK(c->webPlateLimit == Approx(235.0));
+    CHECK(c->worst > 1.0);
+    // Two columns of web bolts (60 apart), 60 kN·m, 150 kN and 100 kN of tension: Ff 205.47,
+    // Nw 40.35, the worst web bolt 80.88 kN (bearing 52.50 with p2 60), the plates 194.67 N/mm².
+    j.moment = 60.0;
+    j.axial = 100.0;
+    j.webColumns = 2;
+    const auto two = checkBeamSplice(j);
+    CHECK(two->Ff == Approx(205.468).epsilon(0.0005));
+    CHECK(two->Nw == Approx(40.348).epsilon(0.0005));
+    CHECK(two->ecc == Approx(75.0));
+    CHECK(two->webBoltForce == Approx(80.882).epsilon(0.0005));
+    CHECK(two->webBoltRd == Approx(52.500).epsilon(0.0005));
+    CHECK(two->webPlateStress == Approx(194.668).epsilon(0.0005));
+    // Inner plates put the flange bolts in double shear.
+    j.innerPlates = true;
+    CHECK(checkBeamSplice(j)->FvRd == Approx(2.0 * 94.08).epsilon(1e-6));
+    CHECK(checkBeamSplice(j)->flangeBolts > two->flangeBolts);
+    j.beamKind = ToolboxKind::Channel;
+    CHECK_FALSE(checkBeamSplice(j));
+}

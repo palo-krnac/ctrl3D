@@ -643,6 +643,9 @@ TEST_CASE("the toolbox through the server: list, part, standard") {
     CHECK(classified["Sj_ini"].get<double>() == Catch::Approx(26142.4).epsilon(0.0005));
     CHECK(classified["stiffness_class"] == "semi-rigid");
     CHECK(classified["welds"]["flange"]["Fw_Rd"].get<double>() == Catch::Approx(468.46).epsilon(0.0005));
+    const json splice = call(server, "beam_splice_check", {{"moment", 100}, {"shear", 150}});
+    CHECK(splice["F_flange"].get<double>() == Catch::Approx(292.74).epsilon(0.0005));
+    CHECK_FALSE(splice["carries"].get<bool>());
     const json fin = call(server, "fin_plate_check", {{"shear", 120}});
     CHECK(fin["V_Rd"].get<double>() == Catch::Approx(142.28).epsilon(0.001));
     CHECK(fin["governs"] == "bearing on the web");

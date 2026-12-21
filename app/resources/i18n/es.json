@@ -3571,5 +3571,20 @@
  "Stiffener welds' throat:": "Garganta de las soldaduras de los rigidizadores:",
  "Stiffener welds: %1 kN, at the moment %2 kN, at Mj,Rd %3 kN": "Soldaduras de rigidizadores: %1 kN, con el momento %2 kN, con Mj,Rd %3 kN",
  "Use: moment %1, shear %2, welds %3 (at Mj,Rd %4)": "Aprovechamiento: momento %1, cortante %2, soldaduras %3 (con Mj,Rd %4)",
- "Web welds: %1 N/mm² at the moment, %2 at Mj,Rd, limit %3 N/mm²": "Soldaduras del alma: %1 N/mm² con el momento, %2 con Mj,Rd, límite %3 N/mm²"
+ "Web welds: %1 N/mm² at the moment, %2 at Mj,Rd, limit %3 N/mm²": "Soldaduras del alma: %1 N/mm² con el momento, %2 con Mj,Rd, límite %3 N/mm²",
+ "Inner flange plates (double shear)": "Cubrejuntas interiores del ala (doble cortadura)",
+ "Flange: rows of two each side / gauge:": "Ala: filas de dos por lado / gramil:",
+ "Flange: pitch / end distance:": "Ala: paso / distancia al extremo:",
+ "Outer plate / inner plates:": "Cubrejunta exterior / interiores:",
+ "Web: rows / columns each side:": "Alma: filas / columnas por lado:",
+ "Web: pitch up / along:": "Alma: paso vertical / longitudinal:",
+ "Web: plate edge / end distance:": "Alma: borde de la cubrejunta / distancia al extremo:",
+ "Web plates / gap between the beams:": "Cubrejuntas del alma / separación entre vigas:",
+ "Axial force (+ tension):": "Axil (+ tracción):",
+ "Beam splice": "Empalme de viga",
+ "Moment to the flanges %1, to the web %2 kN·m; flange force %3 kN": "Momento a las alas %1, al alma %2 kN·m; fuerza en el ala %3 kN",
+ "Flange: bolts %1, plates %2, the beam's flange net %3 kN": "Ala: tornillos %1, cubrejuntas %2, ala neta de la viga %3 kN",
+ "Web: the worst bolt %1 of %2 kN (eccentricity %3 mm)": "Alma: el tornillo más cargado %1 de %2 kN (excentricidad %3 mm)",
+ "Web plates %1 mm high: %2 of %3 N/mm², shear %4 kN": "Cubrejuntas del alma de %1 mm: %2 de %3 N/mm², cortante %4 kN",
+ "Use: flange %1, web %2": "Aprovechamiento: ala %1, alma %2"
 }

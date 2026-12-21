@@ -3571,5 +3571,20 @@
  "Stiffener welds' throat:": "Tloušťka svarů výztuh:",
  "Stiffener welds: %1 kN, at the moment %2 kN, at Mj,Rd %3 kN": "Svary výztuh: %1 kN, při momentu %2 kN, při Mj,Rd %3 kN",
  "Use: moment %1, shear %2, welds %3 (at Mj,Rd %4)": "Využití: moment %1, smyk %2, svary %3 (při Mj,Rd %4)",
- "Web welds: %1 N/mm² at the moment, %2 at Mj,Rd, limit %3 N/mm²": "Svary stojiny: %1 N/mm² při momentu, %2 při Mj,Rd, limit %3 N/mm²"
+ "Web welds: %1 N/mm² at the moment, %2 at Mj,Rd, limit %3 N/mm²": "Svary stojiny: %1 N/mm² při momentu, %2 při Mj,Rd, limit %3 N/mm²",
+ "Inner flange plates (double shear)": "Vnitřní příložky pásnice (dvojstřižné)",
+ "Flange: rows of two each side / gauge:": "Pásnice: řady po dvou na každé straně / rozteč:",
+ "Flange: pitch / end distance:": "Pásnice: rozteč / vzdálenost od konce:",
+ "Outer plate / inner plates:": "Vnější příložka / vnitřní příložky:",
+ "Web: rows / columns each side:": "Stojina: řady / sloupce na každé straně:",
+ "Web: pitch up / along:": "Stojina: rozteč svisle / podél:",
+ "Web: plate edge / end distance:": "Stojina: okraj příložky / vzdálenost od konce:",
+ "Web plates / gap between the beams:": "Příložky stojiny / mezera mezi nosníky:",
+ "Axial force (+ tension):": "Osová síla (+ tah):",
+ "Beam splice": "Styk nosníku",
+ "Moment to the flanges %1, to the web %2 kN·m; flange force %3 kN": "Moment do pásnic %1, do stojiny %2 kN·m; síla v pásnici %3 kN",
+ "Flange: bolts %1, plates %2, the beam's flange net %3 kN": "Pásnice: šrouby %1, příložky %2, oslabená pásnice nosníku %3 kN",
+ "Web: the worst bolt %1 of %2 kN (eccentricity %3 mm)": "Stojina: nejvíce zatížený šroub %1 z %2 kN (excentricita %3 mm)",
+ "Web plates %1 mm high: %2 of %3 N/mm², shear %4 kN": "Příložky stojiny výšky %1 mm: %2 z %3 N/mm², smyk %4 kN",
+ "Use: flange %1, web %2": "Využití: pásnice %1, stojina %2"
 }

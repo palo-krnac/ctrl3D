@@ -357,6 +357,55 @@ void MainWindow::showJointCheck() {
     fpForm->addRow(fpResult);
     tabs->addTab(finPlate, tr("Fin plate"));
 
+    // Beam splice.
+    auto* splice = new QWidget(tabs);
+    auto* bsForm = new QFormLayout(splice);
+    const BeamPick bsBeam = beamPick(splice);
+    auto* bsBeamGrade = grades(splice);
+    auto* bsPlateGrade = grades(splice);
+    auto* bsBolt = boltSizeBox(splice, QStringLiteral("M20"));
+    auto* bsClass = boltClassBox(splice);
+    auto* bsFlangeRows = new QSpinBox(splice);
+    bsFlangeRows->setRange(1, 12);
+    bsFlangeRows->setValue(3);
+    auto* bsFp1 = spin(splice, 10.0, 500.0, 70.0, QStringLiteral(" mm"));
+    auto* bsFe1 = spin(splice, 5.0, 500.0, 40.0, QStringLiteral(" mm"));
+    auto* bsWf = spin(splice, 20.0, 1000.0, 90.0, QStringLiteral(" mm"));
+    auto* bsTfo = spin(splice, 3.0, 100.0, 12.0, QStringLiteral(" mm"));
+    auto* bsInner = new QCheckBox(tr("Inner flange plates (double shear)"), splice);
+    auto* bsTfi = spin(splice, 3.0, 100.0, 10.0, QStringLiteral(" mm"));
+    auto* bsWebRows = new QSpinBox(splice);
+    bsWebRows->setRange(1, 20);
+    bsWebRows->setValue(3);
+    auto* bsWebColumns = new QSpinBox(splice);
+    bsWebColumns->setRange(1, 4);
+    bsWebColumns->setValue(2);
+    auto* bsWp1 = spin(splice, 10.0, 500.0, 70.0, QStringLiteral(" mm"));
+    auto* bsWp2 = spin(splice, 10.0, 500.0, 60.0, QStringLiteral(" mm"));
+    auto* bsWe1 = spin(splice, 5.0, 500.0, 40.0, QStringLiteral(" mm"));
+    auto* bsWe2 = spin(splice, 5.0, 500.0, 40.0, QStringLiteral(" mm"));
+    auto* bsTwp = spin(splice, 3.0, 100.0, 8.0, QStringLiteral(" mm"));
+    auto* bsGap = spin(splice, 0.0, 100.0, 10.0, QStringLiteral(" mm"));
+    auto* bsMoment = spin(splice, 0.0, 100000.0, 0.0, QStringLiteral(" kN·m"));
+    auto* bsShear = spin(splice, 0.0, 100000.0, 0.0, QStringLiteral(" kN"));
+    auto* bsAxial = spin(splice, -100000.0, 100000.0, 0.0, QStringLiteral(" kN"));
+    auto* bsResult = resultLabel(splice);
+    bsForm->addRow(tr("Beam:"), pair(splice, bsBeam.kind, bsBeam.size));
+    bsForm->addRow(tr("Beam steel / plate steel:"), pair(splice, bsBeamGrade, bsPlateGrade));
+    bsForm->addRow(tr("Bolt and class:"), pair(splice, bsBolt, bsClass));
+    bsForm->addRow(tr("Flange: rows of two each side / gauge:"), pair(splice, bsFlangeRows, bsWf));
+    bsForm->addRow(tr("Flange: pitch / end distance:"), pair(splice, bsFp1, bsFe1));
+    bsForm->addRow(tr("Outer plate / inner plates:"), pair(splice, bsTfo, bsTfi));
+    bsForm->addRow(QString(), bsInner);
+    bsForm->addRow(tr("Web: rows / columns each side:"), pair(splice, bsWebRows, bsWebColumns));
+    bsForm->addRow(tr("Web: pitch up / along:"), pair(splice, bsWp1, bsWp2));
+    bsForm->addRow(tr("Web: plate edge / end distance:"), pair(splice, bsWe1, bsWe2));
+    bsForm->addRow(tr("Web plates / gap between the beams:"), pair(splice, bsTwp, bsGap));
+    bsForm->addRow(tr("Moment / shear:"), pair(splice, bsMoment, bsShear));
+    bsForm->addRow(tr("Axial force (+ tension):"), bsAxial);
+    bsForm->addRow(bsResult);
+    tabs->addTab(splice, tr("Beam splice"));
+
     const auto recheck = [&] {
         core::BoltedJoint joint;
         joint.size = size->currentText().toStdString();
@@ -507,23 +556,67 @@ void MainWindow::showJointCheck() {
             lines << tr("Use %1").arg(percent(c->use));
             fpResult->setText(lines.join(QStringLiteral("<br>")) + QStringLiteral("<br>") + verdictOf(c->use, c->notes));
         }
+        core::BeamSplice bs;
+        bs.beamKind = static_cast<core::ToolboxKind>(bsBeam.kind->currentData().toInt());
+        bs.beamSize = bsBeam.size->currentText().toStdString();
+        bs.beamGrade = bsBeamGrade->currentText().toStdString();
+        bs.plateGrade = bsPlateGrade->currentText().toStdString();
+        bs.size = bsBolt->currentText().toStdString();
+        bs.boltClass = bsClass->currentText().toStdString();
+        bs.flangeRows = bsFlangeRows->value();
+        bs.fp1 = bsFp1->value();
+        bs.fe1 = bsFe1->value();
+        bs.wf = bsWf->value();
+        bs.tfo = bsTfo->value();
+        bs.innerPlates = bsInner->isChecked();
+        bs.tfi = bsTfi->value();
+        bs.webRows = bsWebRows->value();
+        bs.webColumns = bsWebColumns->value();
+        bs.wp1 = bsWp1->value();
+        bs.wp2 = bsWp2->value();
+        bs.we1 = bsWe1->value();
+        bs.we2 = bsWe2->value();
+        bs.twp = bsTwp->value();
+        bs.gap = bsGap->value();
+        bs.moment = bsMoment->value();
+        bs.shear = bsShear->value();
+        bs.axial = bsAxial->value();
+        bsTfi->setEnabled(bs.innerPlates);
+        bsWp2->setEnabled(bs.webColumns > 1);
+        if (const auto c = core::checkBeamSplice(bs)) {
+            QStringList lines;
+            lines << tr("Moment to the flanges %1, to the web %2 kN·m; flange force %3 kN")
+                         .arg(c->Mf, 0, 'f', 1).arg(c->Mw, 0, 'f', 1).arg(c->Ff, 0, 'f', 1);
+            lines << tr("Flange: bolts %1, plates %2, the beam's flange net %3 kN")
+                         .arg(c->flangeBolts, 0, 'f', 1).arg(c->flangePlates, 0, 'f', 1).arg(c->flangeNet, 0, 'f', 1);
+            lines << tr("Web: the worst bolt %1 of %2 kN (eccentricity %3 mm)")
+                         .arg(c->webBoltForce, 0, 'f', 1).arg(c->webBoltRd, 0, 'f', 1).arg(c->ecc, 0, 'f', 0);
+            lines << tr("Web plates %1 mm high: %2 of %3 N/mm², shear %4 kN")
+                         .arg(c->webPlateHeight, 0, 'f', 0).arg(c->webPlateStress, 0, 'f', 0).arg(c->webPlateLimit, 0, 'f', 0)
+                         .arg(c->webPlateShear, 0, 'f', 1);
+            lines << tr("Use: flange %1, web %2").arg(percent(c->useFlange), percent(c->useWeb));
+            bsResult->setText(lines.join(QStringLiteral("<br>")) + QStringLiteral("<br>") + verdictOf(c->worst, c->notes));
+        } else {
+            bsResult->setText(tr("No room for the bolts: the gauge, the plate or the distances do not fit the beam."));
+        }
         // Each result as tall as its wrapped text.
-        for (QLabel* label : {boltResult, weldResult, epResult, fpResult}) {
+        for (QLabel* label : {boltResult, weldResult, epResult, fpResult, bsResult}) {
             label->setMinimumHeight(label->heightForWidth(std::max(label->width(), label->minimumWidth())));
         }
         dialog.adjustSize();
     };
-    for (QComboBox* box : {size, cls, boltGrade, weldGrade, direction, epBeam.kind, epBeam.size, epBeamGrade, epPlateGrade, epBolt,
+    for (QComboBox* box : {size, cls, boltGrade, weldGrade, direction, bsBeam.kind, bsBeam.size, bsBeamGrade, bsPlateGrade, bsBolt, bsClass, epBeam.kind, epBeam.size, epBeamGrade, epPlateGrade, epBolt,
                            epClass, epCol.kind, epCol.size, epColGrade, epBeta, fpBeam.kind, fpBeam.size, fpBeamGrade, fpPlateGrade, fpBolt, fpClass})
         connect(box, &QComboBox::currentIndexChanged, &dialog, recheck);
-    for (QSpinBox* box : {rows, columns, planes, count, epInner, epShearRows, fpCount}) connect(box, &QSpinBox::valueChanged, &dialog, recheck);
+    for (QSpinBox* box : {rows, columns, planes, count, epInner, epShearRows, fpCount, bsFlangeRows, bsWebRows, bsWebColumns}) connect(box, &QSpinBox::valueChanged, &dialog, recheck);
     for (QDoubleSpinBox* box : {t, e1, e2, p1, p2, width, shear, tension, throat, length, force, epT, epB, epW, epAf, epAw, epX,
-                                epEx, epD1, epP, epSigma, epMoment, epShear, epAs, fpP1, fpE1, fpE2, fpT, fpZ, fpE2b, fpA, fpShear}) {
+                                epEx, epD1, epP, epSigma, epMoment, epShear, epAs, bsFp1, bsFe1, bsWf, bsTfo, bsTfi, bsWp1, bsWp2, bsWe1, bsWe2, bsTwp, bsGap,
+                                bsMoment, bsShear, bsAxial, fpP1, fpE1, fpE2, fpT, fpZ, fpE2b, fpA, fpShear}) {
         connect(box, &QDoubleSpinBox::valueChanged, &dialog, recheck);
     }
     connect(epFrame, &QComboBox::currentIndexChanged, &dialog, recheck);
     connect(epLength, &QDoubleSpinBox::valueChanged, &dialog, recheck);
-    for (QCheckBox* box : {thread, returned, epExtended, epColumn, epStiffeners, epWebPlate}) connect(box, &QCheckBox::toggled, &dialog, recheck);
+    for (QCheckBox* box : {thread, returned, epExtended, epColumn, epStiffeners, epWebPlate, bsInner}) connect(box, &QCheckBox::toggled, &dialog, recheck);
     connect(tabs, &QTabWidget::currentChanged, &dialog, recheck);
     recheck();
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);

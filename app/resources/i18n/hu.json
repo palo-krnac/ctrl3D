@@ -3571,5 +3571,20 @@
  "Stiffener welds' throat:": "Merevítővarratok vastagsága:",
  "Stiffener welds: %1 kN, at the moment %2 kN, at Mj,Rd %3 kN": "Merevítővarratok: %1 kN, a nyomatéknál %2 kN, Mj,Rd-nél %3 kN",
  "Use: moment %1, shear %2, welds %3 (at Mj,Rd %4)": "Kihasználtság: nyomaték %1, nyírás %2, varratok %3 (Mj,Rd-nél %4)",
- "Web welds: %1 N/mm² at the moment, %2 at Mj,Rd, limit %3 N/mm²": "Gerincvarratok: %1 N/mm² a nyomatéknál, %2 Mj,Rd-nél, határ %3 N/mm²"
+ "Web welds: %1 N/mm² at the moment, %2 at Mj,Rd, limit %3 N/mm²": "Gerincvarratok: %1 N/mm² a nyomatéknál, %2 Mj,Rd-nél, határ %3 N/mm²",
+ "Inner flange plates (double shear)": "Belső övhevederek (kétnyírású)",
+ "Flange: rows of two each side / gauge:": "Öv: kettes sorok oldalanként / csavartávolság:",
+ "Flange: pitch / end distance:": "Öv: osztás / végtávolság:",
+ "Outer plate / inner plates:": "Külső heveder / belső hevederek:",
+ "Web: rows / columns each side:": "Gerinc: sorok / oszlopok oldalanként:",
+ "Web: pitch up / along:": "Gerinc: osztás függőlegesen / hosszirányban:",
+ "Web: plate edge / end distance:": "Gerinc: hevederszél / végtávolság:",
+ "Web plates / gap between the beams:": "Gerinchevederek / hézag a gerendák között:",
+ "Axial force (+ tension):": "Normálerő (+ húzás):",
+ "Beam splice": "Gerendatoldás",
+ "Moment to the flanges %1, to the web %2 kN·m; flange force %3 kN": "Nyomaték az övekre %1, a gerincre %2 kN·m; övérő %3 kN",
+ "Flange: bolts %1, plates %2, the beam's flange net %3 kN": "Öv: csavarok %1, hevederek %2, a gerenda nettó öve %3 kN",
+ "Web: the worst bolt %1 of %2 kN (eccentricity %3 mm)": "Gerinc: a legjobban terhelt csavar %1 / %2 kN (külpontosság %3 mm)",
+ "Web plates %1 mm high: %2 of %3 N/mm², shear %4 kN": "%1 mm magas gerinchevederek: %2 / %3 N/mm², nyírás %4 kN",
+ "Use: flange %1, web %2": "Kihasználtság: öv %1, gerinc %2"
 }

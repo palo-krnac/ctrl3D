@@ -3571,5 +3571,20 @@
  "Stiffener welds' throat:": "Grubość spoin żeber:",
  "Stiffener welds: %1 kN, at the moment %2 kN, at Mj,Rd %3 kN": "Spoiny żeber: %1 kN, przy momencie %2 kN, przy Mj,Rd %3 kN",
  "Use: moment %1, shear %2, welds %3 (at Mj,Rd %4)": "Wykorzystanie: moment %1, ścinanie %2, spoiny %3 (przy Mj,Rd %4)",
- "Web welds: %1 N/mm² at the moment, %2 at Mj,Rd, limit %3 N/mm²": "Spoiny środnika: %1 N/mm² przy momencie, %2 przy Mj,Rd, granica %3 N/mm²"
+ "Web welds: %1 N/mm² at the moment, %2 at Mj,Rd, limit %3 N/mm²": "Spoiny środnika: %1 N/mm² przy momencie, %2 przy Mj,Rd, granica %3 N/mm²",
+ "Inner flange plates (double shear)": "Nakładki wewnętrzne pasa (dwucięte)",
+ "Flange: rows of two each side / gauge:": "Pas: rzędy po dwie z każdej strony / rozstaw:",
+ "Flange: pitch / end distance:": "Pas: rozstaw / odległość od czoła:",
+ "Outer plate / inner plates:": "Nakładka zewnętrzna / wewnętrzne:",
+ "Web: rows / columns each side:": "Środnik: rzędy / kolumny z każdej strony:",
+ "Web: pitch up / along:": "Środnik: rozstaw pionowo / wzdłuż:",
+ "Web: plate edge / end distance:": "Środnik: krawędź nakładki / odległość od czoła:",
+ "Web plates / gap between the beams:": "Nakładki środnika / szczelina między belkami:",
+ "Axial force (+ tension):": "Siła osiowa (+ rozciąganie):",
+ "Beam splice": "Styk belki",
+ "Moment to the flanges %1, to the web %2 kN·m; flange force %3 kN": "Moment na pasy %1, na środnik %2 kN·m; siła w pasie %3 kN",
+ "Flange: bolts %1, plates %2, the beam's flange net %3 kN": "Pas: śruby %1, nakładki %2, pas belki netto %3 kN",
+ "Web: the worst bolt %1 of %2 kN (eccentricity %3 mm)": "Środnik: najbardziej obciążona śruba %1 z %2 kN (mimośród %3 mm)",
+ "Web plates %1 mm high: %2 of %3 N/mm², shear %4 kN": "Nakładki środnika wysokości %1 mm: %2 z %3 N/mm², ścinanie %4 kN",
+ "Use: flange %1, web %2": "Wykorzystanie: pas %1, środnik %2"
 }
