@@ -138,6 +138,13 @@ QString classText(const std::string& name) {
     return QString::fromStdString(name);
 }
 
+QString baseState(const std::string& state) {
+    if (state == "one side in tension") return MainWindow::tr("One side in tension");
+    if (state == "both in compression") return MainWindow::tr("Both flanges in compression");
+    if (state == "both in tension") return MainWindow::tr("Both sides' anchors in tension");
+    return QString::fromStdString(state);
+}
+
 QString finGoverns(const std::string& what) {
     static const std::vector<std::pair<const char*, const char*>> names = {
         {"bolts in shear", QT_TRANSLATE_NOOP("MainWindow", "bolts in shear")},
@@ -406,6 +413,52 @@ void MainWindow::showJointCheck() {
     bsForm->addRow(bsResult);
     tabs->addTab(splice, tr("Beam splice"));
 
+    // Column base.
+    auto* base = new QWidget(tabs);
+    auto* cbForm = new QFormLayout(base);
+    BeamPick cbCol = beamPick(base);
+    cbCol.kind->setCurrentIndex(2);  // HEB
+    cbCol.size->setCurrentText(QStringLiteral("200"));
+    auto* cbColGrade = grades(base);
+    auto* cbPlateGrade = grades(base);
+    auto* cbLp = spin(base, 50.0, 3000.0, 400.0, QStringLiteral(" mm"));
+    auto* cbBp = spin(base, 50.0, 3000.0, 300.0, QStringLiteral(" mm"));
+    auto* cbTp = spin(base, 5.0, 150.0, 25.0, QStringLiteral(" mm"));
+    auto* cbConcrete = new QComboBox(base);
+    for (const auto& [name, fck] : core::concreteClasses()) cbConcrete->addItem(QString::fromStdString(name));
+    cbConcrete->setCurrentText(QStringLiteral("C25/30"));
+    auto* cbAlpha = spin(base, 1.0, 3.0, 1.5, QString(), 2);
+    auto* cbGrout = spin(base, 0.0, 200.0, 30.0, QStringLiteral(" mm"));
+    auto* cbAnchor = boltSizeBox(base, QStringLiteral("M20"));
+    auto* cbAnchorClass = boltClassBox(base);
+    cbAnchorClass->setCurrentText(QStringLiteral("5.6"));
+    auto* cbWhere = new QComboBox(base);
+    cbWhere->addItem(tr("Outside the flanges"));
+    cbWhere->addItem(tr("Between the flanges"));
+    auto* cbEa = spin(base, 10.0, 500.0, 50.0, QStringLiteral(" mm"));
+    auto* cbWa = spin(base, 20.0, 3000.0, 200.0, QStringLiteral(" mm"));
+    auto* cbAf = spin(base, 2.0, 40.0, 8.0, QStringLiteral(" mm"));
+    auto* cbAw = spin(base, 2.0, 40.0, 5.0, QStringLiteral(" mm"));
+    auto* cbAxial = spin(base, -100000.0, 100000.0, 0.0, QStringLiteral(" kN"));
+    auto* cbMoment = spin(base, 0.0, 100000.0, 0.0, QStringLiteral(" kN·m"));
+    auto* cbShear = spin(base, 0.0, 100000.0, 0.0, QStringLiteral(" kN"));
+    auto* cbLength = spin(base, 0.0, 100000.0, 4000.0, QStringLiteral(" mm"), 0);
+    cbLength->setSpecialValueText(tr("not classified"));
+    auto* cbResult = resultLabel(base);
+    cbForm->addRow(tr("Column / steel:"), pair(base, pair(base, cbCol.kind, cbCol.size), cbColGrade));
+    cbForm->addRow(tr("Base plate along the web / across:"), pair(base, cbLp, cbBp));
+    cbForm->addRow(tr("Plate thickness / steel:"), pair(base, cbTp, cbPlateGrade));
+    cbForm->addRow(tr("Concrete / α (EN 1992-1-1 6.7):"), pair(base, cbConcrete, cbAlpha));
+    cbForm->addRow(tr("Grout:"), cbGrout);
+    cbForm->addRow(tr("Anchors (two a side) and class:"), pair(base, cbAnchor, cbAnchorClass));
+    cbForm->addRow(tr("Anchors:"), cbWhere);
+    cbForm->addRow(tr("From the flange's face / gauge across:"), pair(base, cbEa, cbWa));
+    cbForm->addRow(tr("Weld throats, flange / web:"), pair(base, cbAf, cbAw));
+    cbForm->addRow(tr("Axial force (+ compression) / moment:"), pair(base, cbAxial, cbMoment));
+    cbForm->addRow(tr("Shear / column length:"), pair(base, cbShear, cbLength));
+    cbForm->addRow(cbResult);
+    tabs->addTab(base, tr("Column base"));
+
     const auto recheck = [&] {
         core::BoltedJoint joint;
         joint.size = size->currentText().toStdString();
@@ -599,19 +652,63 @@ void MainWindow::showJointCheck() {
         } else {
             bsResult->setText(tr("No room for the bolts: the gauge, the plate or the distances do not fit the beam."));
         }
+        core::ColumnBase cb;
+        cb.columnKind = static_cast<core::ToolboxKind>(cbCol.kind->currentData().toInt());
+        cb.columnSize = cbCol.size->currentText().toStdString();
+        cb.columnGrade = cbColGrade->currentText().toStdString();
+        cb.plateGrade = cbPlateGrade->currentText().toStdString();
+        cb.lp = cbLp->value();
+        cb.bp = cbBp->value();
+        cb.tp = cbTp->value();
+        cb.concrete = cbConcrete->currentText().toStdString();
+        cb.alpha = cbAlpha->value();
+        cb.grout = cbGrout->value();
+        cb.anchor = cbAnchor->currentText().toStdString();
+        cb.anchorClass = cbAnchorClass->currentText().toStdString();
+        cb.outside = cbWhere->currentIndex() == 0;
+        cb.ea = cbEa->value();
+        cb.wa = cbWa->value();
+        cb.af = cbAf->value();
+        cb.aw = cbAw->value();
+        cb.axial = cbAxial->value();
+        cb.moment = cbMoment->value();
+        cb.shear = cbShear->value();
+        cb.columnLength = cbLength->value();
+        if (const auto c = core::checkColumnBase(cb)) {
+            QStringList lines;
+            lines << tr("fjd %1 N/mm², c %2 mm; under a flange %3 x %4 mm: FC,Rd %5 kN; in compression alone %6 kN")
+                         .arg(c->fjd, 0, 'f', 2).arg(c->c, 0, 'f', 1).arg(c->beff, 0, 'f', 0).arg(c->leff, 0, 'f', 0)
+                         .arg(c->FcRd, 0, 'f', 1).arg(c->NjRd, 0, 'f', 1);
+            lines << tr("Anchors' side: m %1, leff %2 mm, Lb %3 / Lb* %4 mm (%5): FT,Rd %6 kN")
+                         .arg(c->m, 0, 'f', 1).arg(c->leffT, 0, 'f', 0).arg(c->Lb, 0, 'f', 0).arg(c->LbStar, 0, 'f', 0)
+                         .arg(c->prying ? tr("prying") : tr("no prying")).arg(c->FtRd, 0, 'f', 1);
+            lines << tr("%1: tension %2 kN, compression %3 kN; Mj,Rd %4 kN·m at this axial force")
+                         .arg(baseState(c->state)).arg(c->Ft, 0, 'f', 1).arg(c->Fc, 0, 'f', 1).arg(c->MjRd, 0, 'f', 1);
+            lines << tr("Shear: friction %1 + anchors %2 = %3 kN; flange welds %4 kN")
+                         .arg(c->friction, 0, 'f', 1).arg(c->anchorsShear, 0, 'f', 1).arg(c->VRd, 0, 'f', 1).arg(c->weldRd, 0, 'f', 1);
+            QString stiffness = tr("Stiffness Sj,ini %1 kN·m/rad").arg(c->SjIni, 0, 'f', 0);
+            if (!c->stiffnessClass.empty())
+                stiffness += tr(": %1 (rigid over %2)").arg(classText(c->stiffnessClass)).arg(c->rigidLimit, 0, 'f', 0);
+            lines << stiffness;
+            lines << tr("Use: tension %1, compression %2, shear %3, welds %4")
+                         .arg(percent(c->useTension), percent(c->useCompression), percent(c->useShear), percent(c->useWeld));
+            cbResult->setText(lines.join(QStringLiteral("<br>")) + QStringLiteral("<br>") + verdictOf(c->worst, c->notes));
+        } else {
+            cbResult->setText(tr("No room: the plate smaller than the column, or the anchors off the plate or on the column."));
+        }
         // Each result as tall as its wrapped text.
-        for (QLabel* label : {boltResult, weldResult, epResult, fpResult, bsResult}) {
+        for (QLabel* label : {boltResult, weldResult, epResult, fpResult, bsResult, cbResult}) {
             label->setMinimumHeight(label->heightForWidth(std::max(label->width(), label->minimumWidth())));
         }
         dialog.adjustSize();
     };
-    for (QComboBox* box : {size, cls, boltGrade, weldGrade, direction, bsBeam.kind, bsBeam.size, bsBeamGrade, bsPlateGrade, bsBolt, bsClass, epBeam.kind, epBeam.size, epBeamGrade, epPlateGrade, epBolt,
+    for (QComboBox* box : {size, cls, boltGrade, weldGrade, direction, cbCol.kind, cbCol.size, cbColGrade, cbPlateGrade, cbConcrete, cbAnchor, cbAnchorClass, cbWhere, bsBeam.kind, bsBeam.size, bsBeamGrade, bsPlateGrade, bsBolt, bsClass, epBeam.kind, epBeam.size, epBeamGrade, epPlateGrade, epBolt,
                            epClass, epCol.kind, epCol.size, epColGrade, epBeta, fpBeam.kind, fpBeam.size, fpBeamGrade, fpPlateGrade, fpBolt, fpClass})
         connect(box, &QComboBox::currentIndexChanged, &dialog, recheck);
     for (QSpinBox* box : {rows, columns, planes, count, epInner, epShearRows, fpCount, bsFlangeRows, bsWebRows, bsWebColumns}) connect(box, &QSpinBox::valueChanged, &dialog, recheck);
     for (QDoubleSpinBox* box : {t, e1, e2, p1, p2, width, shear, tension, throat, length, force, epT, epB, epW, epAf, epAw, epX,
                                 epEx, epD1, epP, epSigma, epMoment, epShear, epAs, bsFp1, bsFe1, bsWf, bsTfo, bsTfi, bsWp1, bsWp2, bsWe1, bsWe2, bsTwp, bsGap,
-                                bsMoment, bsShear, bsAxial, fpP1, fpE1, fpE2, fpT, fpZ, fpE2b, fpA, fpShear}) {
+                                bsMoment, bsShear, bsAxial, cbLp, cbBp, cbTp, cbAlpha, cbGrout, cbEa, cbWa, cbAf, cbAw, cbAxial, cbMoment, cbShear, cbLength, fpP1, fpE1, fpE2, fpT, fpZ, fpE2b, fpA, fpShear}) {
         connect(box, &QDoubleSpinBox::valueChanged, &dialog, recheck);
     }
     connect(epFrame, &QComboBox::currentIndexChanged, &dialog, recheck);

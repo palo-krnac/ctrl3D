@@ -3389,6 +3389,63 @@ struct Server::Impl {
                             {"carries", c->worst <= 1.0}, {"notes", c->notes}};
             });
 
+        add("column_base_check",
+            "Checks a column base by EN 1993-1-8 (6.2.5, 6.2.6.9-12, 6.2.8, 6.3.4) with EN 1992-1-1 6.7: the "
+            "column 'kind', 'size', 'column_grade'; the plate 'lp' (along the web) x 'bp' x 'tp', 'plate_grade'; "
+            "the 'concrete' (C12/15..C50/60), 'alpha' (√(Ac1/Ac0), 1-3), 'grout' mm; two 'anchor's a side, "
+            "'anchor_class', 'outside' the flanges or between them, 'ea' from the flange's face, gauge 'wa'; the "
+            "welds 'af', 'aw'; 'axial' kN (+ compression), 'moment' kN·m, 'shear' kN; 'column_length' mm for "
+            "the stiffness class. Answers fjd, c, the compression T-stub and FC,Rd, Nj,Rd, the anchors' T-stub "
+            "(prying or not) and FT,Rd, the state, the forces, Mj,Rd at this axial force, the shear, the "
+            "welds, Sj,ini and its class, the uses, 'carries' and notes.",
+            objectSchema({{"kind", {{"type", "string"}}}, {"size", {{"type", "string"}}}, {"column_grade", {{"type", "string"}}},
+                          {"lp", {{"type", "number"}}}, {"bp", {{"type", "number"}}}, {"tp", {{"type", "number"}}},
+                          {"plate_grade", {{"type", "string"}}}, {"concrete", {{"type", "string"}}}, {"alpha", {{"type", "number"}}},
+                          {"grout", {{"type", "number"}}}, {"anchor", {{"type", "string"}}}, {"anchor_class", {{"type", "string"}}},
+                          {"outside", {{"type", "boolean"}}}, {"ea", {{"type", "number"}}}, {"wa", {{"type", "number"}}},
+                          {"af", {{"type", "number"}}}, {"aw", {{"type", "number"}}}, {"axial", {{"type", "number"}}},
+                          {"moment", {{"type", "number"}}}, {"shear", {{"type", "number"}}}, {"column_length", {{"type", "number"}}}}),
+            [](const json& args) {
+                core::ColumnBase j;
+                if (args.contains("kind")) {
+                    const core::ToolboxEntry* entry = core::findToolboxKind(args.value("kind", std::string()));
+                    if (entry == nullptr) throw ParamError("Unknown 'kind'; toolbox_list names them");
+                    j.columnKind = entry->kind;
+                }
+                j.columnSize = args.value("size", j.columnSize);
+                j.columnGrade = args.value("column_grade", j.columnGrade);
+                j.lp = args.value("lp", j.lp);
+                j.bp = args.value("bp", j.bp);
+                j.tp = args.value("tp", j.tp);
+                j.plateGrade = args.value("plate_grade", j.plateGrade);
+                j.concrete = args.value("concrete", j.concrete);
+                j.alpha = args.value("alpha", j.alpha);
+                j.grout = args.value("grout", j.grout);
+                j.anchor = args.value("anchor", j.anchor);
+                j.anchorClass = args.value("anchor_class", j.anchorClass);
+                j.outside = args.value("outside", j.outside);
+                j.ea = args.value("ea", j.ea);
+                j.wa = args.value("wa", j.wa);
+                j.af = args.value("af", j.af);
+                j.aw = args.value("aw", j.aw);
+                j.axial = args.value("axial", 0.0);
+                j.moment = args.value("moment", 0.0);
+                j.shear = args.value("shear", 0.0);
+                j.columnLength = args.value("column_length", 0.0);
+                const auto c = core::checkColumnBase(j);
+                if (!c) throw ParamError("Not an I or H column of the toolbox, an unknown anchor, class, grade or concrete, a plate smaller than the column or anchors with no room");
+                return json{{"fjd", c->fjd}, {"c", c->c}, {"b_eff", c->beff}, {"l_eff", c->leff}, {"Fc_Rd", c->FcRd},
+                            {"Nj_Rd", c->NjRd}, {"m", c->m}, {"l_eff_tension", c->leffT}, {"Lb", c->Lb}, {"Lb_star", c->LbStar},
+                            {"prying", c->prying}, {"Ft_Rd", c->FtRd}, {"mode", c->mode}, {"z_T", c->zT}, {"z_C", c->zC},
+                            {"F_tension", c->Ft}, {"F_compression", c->Fc}, {"state", c->state}, {"Mj_Rd", c->MjRd},
+                            {"V_Rd", c->VRd}, {"friction", c->friction}, {"anchors_shear", c->anchorsShear},
+                            {"weld_Rd", c->weldRd}, {"Sj_ini", c->SjIni}, {"rigid_limit", c->rigidLimit},
+                            {"stiffness_class", c->stiffnessClass},
+                            {"use", {{"tension", c->useTension}, {"compression", c->useCompression}, {"shear", c->useShear},
+                                     {"weld", c->useWeld}}},
+                            {"worst", c->worst}, {"carries", c->worst <= 1.0}, {"notes", c->notes}};
+            });
+
         add("fin_plate_check",
             "Checks a fin plate (a plate welded to the support, one line of bolts through the beam's web: a "
             "pinned joint) by EN 1993-1-8: 'bolt' and 'class', 'bolts' in the line at 'p1', the plate's 'tp', "

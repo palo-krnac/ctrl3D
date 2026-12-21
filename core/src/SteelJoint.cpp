@@ -837,4 +837,164 @@ std::optional<BeamSpliceCheck> checkBeamSplice(const BeamSplice& j) {
     return c;
 }
 
+const std::vector<std::pair<std::string, double>>& concreteClasses() {
+    static const std::vector<std::pair<std::string, double>> classes = {
+        {"C12/15", 12}, {"C16/20", 16}, {"C20/25", 20}, {"C25/30", 25}, {"C30/37", 30},
+        {"C35/45", 35}, {"C40/50", 40}, {"C45/55", 45}, {"C50/60", 50}};
+    return classes;
+}
+
+std::optional<ColumnBaseCheck> checkColumnBase(const ColumnBase& j) {
+    const BoltSize* size = findBoltSize(j.anchor);
+    const BoltClass* cls = findBoltClass(j.anchorClass);
+    const SteelGrade* plateSteel = findSteelGrade(j.plateGrade);
+    const SteelGrade* colSteel = findSteelGrade(j.columnGrade);
+    const auto concrete = std::find_if(concreteClasses().begin(), concreteClasses().end(), [&](const auto& c) { return c.first == j.concrete; });
+    if (size == nullptr || cls == nullptr || plateSteel == nullptr || colSteel == nullptr || concrete == concreteClasses().end() ||
+        !isIorH(j.columnKind))
+        return std::nullopt;
+    const auto dims = rolledDimensions(j.columnKind, j.columnSize);
+    const auto section = toolboxSection(j.columnKind, j.columnSize);
+    if (!dims || !section || j.tp <= 0.0 || j.lp < dims->h || j.bp < dims->b) return std::nullopt;
+    ColumnBaseCheck c;
+    const double h = dims->h, b = dims->b, tw = dims->tw, tf = dims->tf, r = dims->r;
+    const double fyp = yieldOf(*plateSteel, j.tp), fyc = yieldOf(*colSteel, tf);
+    const double sqrt2 = std::sqrt(2.0), d = size->d;
+    const double fck = concrete->second;
+    // fjd = βj α fcd (6.2.5(7), EN 1992-1-1 6.7): βj 2/3 for grout under 0.2 of the plate's width
+    // and no weaker than the concrete, fcd = αcc fck / γc with αcc 1, γc 1.5.
+    const double alpha = std::clamp(j.alpha, 1.0, 3.0);
+    c.fjd = 2.0 / 3.0 * alpha * fck / 1.5;
+    // 6.2.5(4): the strip c round the column's outline.
+    c.c = j.tp * std::sqrt(fyp / (3.0 * c.fjd * kGammaM0));
+    const double over = (j.lp - h) / 2.0, side = (j.bp - b) / 2.0;
+    c.beff = tf + std::min(c.c, over) + std::min(c.c, (h - 2.0 * tf) / 2.0);
+    c.leff = b + 2.0 * std::min(c.c, side);
+    const double underFlange = c.fjd * c.beff * c.leff / 1000.0;
+    const double flange = section->Wply * fyc / kGammaM0 / 1000.0 / (h - tf);  // 6.2.6.7
+    c.FcRd = std::min(underFlange, flange);
+    if (flange < underFlange) c.notes.push_back("the column's flange and web in compression limit the compression side (6.2.6.7)");
+    const double webStrip = std::max(h - 2.0 * tf - 2.0 * c.c, 0.0) * (tw + 2.0 * c.c);
+    c.NjRd = (2.0 * c.beff * c.leff + webStrip) * c.fjd / 1000.0;
+    // The tension side: the plate's T-stub at the anchors, two of them; each anchor 0.9 fub As/γM2
+    // (6.2.6.12; their bond in the concrete is EN 1992-4's).
+    const double Ft = 0.9 * cls->fub * size->As / kGammaM2 / 1000.0;
+    double e = (j.bp - j.wa) / 2.0, leff1 = 0.0, leff2 = 0.0, webTension = 1e18;
+    if (j.outside) {
+        c.m = j.ea - 0.8 * j.af * sqrt2;
+        const double ex = over - j.ea;
+        if (c.m <= 0.0 || ex <= 0.0 || e <= 0.0) return std::nullopt;
+        const double cp = std::min({2.0 * kPi * c.m, kPi * c.m + j.wa, kPi * c.m + 2.0 * e});
+        const double nc = std::min({4.0 * c.m + 1.25 * ex, e + 2.0 * c.m + 0.625 * ex, 0.5 * j.bp, 0.5 * j.wa + 2.0 * c.m + 0.625 * ex});
+        leff1 = std::min(cp, nc);
+        leff2 = nc;
+        e = std::min(e, ex);  // the T-stub's n is the nearer of the plate's edges
+        c.zT = h / 2.0 + j.ea;
+    } else {
+        c.m = (j.wa - tw) / 2.0 - 0.8 * j.aw * sqrt2;
+        const double m2 = j.ea - 0.8 * j.af * sqrt2;
+        if (c.m <= 0.0 || m2 <= 0.0 || e <= 0.0 || j.ea * 2.0 > h - 2.0 * tf) return std::nullopt;
+        const double a = alphaFigure611(c.m / (c.m + e), m2 / (c.m + e));
+        leff1 = std::min(2.0 * kPi * c.m, a * c.m);
+        leff2 = a * c.m;
+        webTension = leff1 * tw * fyc / kGammaM0 / 1000.0;  // 6.2.6.3 for the web between the flanges
+        c.zT = h / 2.0 - tf - j.ea;
+    }
+    c.leffT = leff1;
+    // 6.2.4.1(2), Table 6.2: no prying when Lb > Lb* = 8.8 m³ As nb / (Σleff,1 tp³); then the plate
+    // yields at 2 Mpl,1 / m (modes 1 and 2 as one) or the anchors break.
+    c.Lb = 8.0 * d + j.grout + j.tp + 0.15 * d + 0.4 * d;
+    c.LbStar = 8.8 * std::pow(c.m, 3.0) * size->As * 2.0 / (leff1 * std::pow(j.tp, 3.0));
+    c.prying = c.Lb <= c.LbStar;
+    if (c.prying) {
+        const TStubResistance t = tStub({leff1, leff2, c.m, e, j.tp, fyp, 2, Ft});
+        c.FtRd = t.FTRd;
+        c.mode = t.mode;
+    } else {
+        const double mpl1 = 0.25 * leff1 * j.tp * j.tp * fyp / kGammaM0 / 1000.0;
+        const double FT12 = 2.0 * mpl1 / c.m, FT3 = 2.0 * Ft;
+        c.FtRd = std::min(FT12, FT3);
+        c.mode = FT12 <= FT3 ? 12 : 3;
+    }
+    if (webTension < c.FtRd) {
+        c.FtRd = webTension;
+        c.notes.push_back("the column's web in tension limits the anchors (6.2.6.3)");
+    }
+    // Table 6.7: the compression at the flange's centre, the tension at the anchors.
+    c.zC = h / 2.0 - tf / 2.0;
+    const double N = -j.axial;          // EN 1993-1-8 counts tension positive
+    const double M = std::fabs(j.moment) * 1000.0;  // kN·mm
+    const double z = c.zT + c.zC;
+    // One side in tension, the other in compression.
+    double FT = (M + N * c.zC) / z, FC = (M - N * c.zT) / z;
+    if (FT >= 0.0 && FC >= 0.0) {
+        c.state = "one side in tension";
+        c.Ft = FT;
+        c.Fc = FC;
+        c.MjRd = std::min(c.FtRd * z - N * c.zC, c.FcRd * z + N * c.zT) / 1000.0;
+    } else if (FT < 0.0) {
+        // Both flanges in compression.
+        c.state = "both in compression";
+        c.Fc = -N / 2.0 + M / (2.0 * c.zC);
+        c.Ft = 0.0;
+        c.MjRd = std::max((c.FcRd + N / 2.0) * 2.0 * c.zC, 0.0) / 1000.0;
+    } else {
+        // Both sides' anchors in tension.
+        c.state = "both in tension";
+        c.Ft = N / 2.0 + M / (2.0 * c.zT);
+        c.Fc = 0.0;
+        c.MjRd = std::max((c.FtRd - N / 2.0) * 2.0 * c.zT, 0.0) / 1000.0;
+    }
+    c.useTension = c.FtRd > 0.0 ? c.Ft / c.FtRd : 0.0;
+    c.useCompression = c.FcRd > 0.0 ? c.Fc / c.FcRd : 0.0;
+    if (M == 0.0 && j.axial > 0.0) c.useCompression = j.axial / c.NjRd;
+    // Shear (6.2.2(6)–(8)): friction 0.2 of the compression, and the anchors' αbc fub As / γM2.
+    c.friction = 0.2 * std::max(j.axial, 0.0);
+    const double abc = 0.44 - 0.0003 * cls->fyb;
+    c.anchorsShear = 4.0 * abc * cls->fub * size->As / kGammaM2 / 1000.0;
+    c.VRd = c.friction + c.anchorsShear;
+    c.useShear = c.VRd > 0.0 ? std::fabs(j.shear) / c.VRd : 0.0;
+    if (c.Ft > 0.0 && j.shear != 0.0) c.notes.push_back("anchors in tension and shear: their interaction is EN 1992-4's");
+    // The tension flange's welds to the plate, across (4.5.3.2).
+    const bool plateWeaker = plateSteel->fu <= colSteel->fu;
+    const double fuw = (plateWeaker ? plateSteel->fu : colSteel->fu) / (betaW(plateWeaker ? j.plateGrade : j.columnGrade) * kGammaM2);
+    c.weldRd = fuw * j.af * (b + b - tw - 2.0 * r) / sqrt2 / 1000.0;
+    c.useWeld = c.weldRd > 0.0 ? c.Ft / c.weldRd : 0.0;
+    c.worst = std::max({c.useTension, c.useCompression, c.useShear, c.useWeld});
+    // 6.3.4: the stiffness, Table 6.11: the concrete k13 = Ec √(beff leff) / (1.275 E), the plate in
+    // tension k15 = 0.85 (0.425 without prying) leff tp³ / m³, the anchors k16 = 1.6 (2.0) As / Lb.
+    {
+        constexpr double E = 210000.0;
+        const double Ecm = 22000.0 * std::pow((fck + 8.0) / 10.0, 0.3);
+        const double k13 = Ecm * std::sqrt(c.beff * c.leff) / (1.275 * E);
+        const double k15 = (c.prying ? 0.85 : 0.425) * leff1 * std::pow(j.tp, 3.0) / std::pow(c.m, 3.0);
+        const double k16 = (c.prying ? 1.6 : 2.0) * size->As / c.Lb;
+        const double kT = 1.0 / (1.0 / k15 + 1.0 / k16), kC = k13;
+        // Table 6.12: the lever arm and the springs of the state at hand; ek = (zC kC − zT kT) /
+        // (kT + kC) moves the rotation's centre with the eccentricity e = M / N (N tension +).
+        if (c.state == "both in compression") {
+            c.SjIni = E * 4.0 * c.zC * c.zC / (2.0 / kC) / 1e6;
+        } else if (c.state == "both in tension") {
+            c.SjIni = E * 4.0 * c.zT * c.zT / (2.0 / kT) / 1e6;
+        } else {
+            double factor = 1.0;
+            if (std::fabs(N) > 1e-9 && M > 0.0) {
+                const double ecc = M / N;
+                const double ek = (c.zC * kC - c.zT * kT) / (kT + kC);
+                if (std::fabs(ecc + ek) > 1e-9 && ecc / (ecc + ek) > 0.0) factor = ecc / (ecc + ek);
+            }
+            c.SjIni = E * z * z / (1.0 / kT + 1.0 / kC) / 1e6 * factor;
+        }
+        if (j.columnLength > 0.0) {
+            c.rigidLimit = 30.0 * E * section->Iy / j.columnLength / 1e6;
+            c.stiffnessClass = c.SjIni >= c.rigidLimit ? "rigid" : "semi-rigid";
+        }
+    }
+    // Notes.
+    if (alpha > 1.0) c.notes.push_back("α over 1 needs the foundation larger than the plate (EN 1992-1-1 6.7)");
+    if (j.grout > 0.2 * std::min(j.bp, j.lp)) c.notes.push_back("grout over 0.2 of the plate: βj 2/3 is not justified (6.2.5(7))");
+    c.notes.push_back("the anchors' bond and the concrete cone are EN 1992-4's, not in this check");
+    return c;
+}
+
 }  // namespace ctrl3d::core
