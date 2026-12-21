@@ -281,6 +281,14 @@ struct ColumnBase {
     double af = 8.0, aw = 5.0;                   // the throats of the column's welds to the plate
     double axial = 0.0, moment = 0.0, shear = 0.0;  // kN (+ compression), kN·m, kN
     double columnLength = 0.0;                   // mm, for the stiffness class (0: not classified)
+    // About the weak axis: its moment (kN·m), checked with the strong axis's by a linear interaction.
+    double momentZ = 0.0;
+    // The anchors in the concrete by EN 1992-4 (headed, cast in): the embedment hef, the head's
+    // diameter (0: 1.7 d), cracked concrete or not; the foundation's edges from the anchors' axes
+    // along the web and across it (0: far), its depth.
+    double hef = 200.0, dh = 0.0;
+    bool cracked = true;
+    double cx = 0.0, cy = 0.0, foundation = 0.0;
 };
 struct ColumnBaseCheck {
     double fjd = 0.0, c = 0.0;                   // N/mm², mm
@@ -302,6 +310,26 @@ struct ColumnBaseCheck {
     double rigidLimit = 0.0;                     // kN·m/rad, 30 E Ic / Lc (0: no length)
     std::string stiffnessClass;
     double useTension = 0.0, useCompression = 0.0, useShear = 0.0, useWeld = 0.0, worst = 0.0;
+    // The weak axis (the column's z): the compression under the two flanges' tips, the tension at
+    // the anchors of one side across; its state, forces and Mj,Rd,z at this axial force; the two
+    // moments together My/Mj,Rd,y + Mz/Mj,Rd,z ≤ 1 (a safe, linear interaction).
+    double zTz = 0.0, zCz = 0.0, FtRdZ = 0.0, FcRdZ = 0.0, FtZ = 0.0, FcZ = 0.0, MjRdZ = 0.0;
+    std::string stateZ;
+    double useBiaxial = 0.0;
+    // EN 1992-4 (γMc 1.5 for cast-in anchors): per anchor the steel NRd,s and pull-out NRd,p, the
+    // tension anchors' concrete cone NRd,c (with Ac,N / A0c,N, ψs,N, ψre,N); in shear the steel
+    // VRd,s per anchor, the pry-out VRd,cp of the four and the front anchors' concrete edge VRd,c
+    // (towards cx; 0: far); the loads on them and the interactions (7.2.3).
+    struct Anchorage {
+        double NRds = 0.0, NRdp = 0.0, NRdc = 0.0;
+        double AcN = 0.0, A0cN = 0.0, psiS = 1.0, psiRe = 1.0;
+        double VRds = 0.0, VRdcp = 0.0, VRdc = 0.0;
+        double NEd1 = 0.0, NEdg = 0.0, VEd1 = 0.0, VEdg = 0.0;  // kN: the worst anchor, the group
+        double betaNs = 0.0, betaNp = 0.0, betaNc = 0.0, betaVs = 0.0, betaVcp = 0.0, betaVc = 0.0;
+        double steel = 0.0, concrete = 0.0;  // βN,s² + βV,s², βN^1.5 + βV^1.5
+        double use = 0.0;
+        std::string governs;
+    } anchorage;
     std::vector<std::string> notes;
 };
 std::optional<ColumnBaseCheck> checkColumnBase(const ColumnBase& base);

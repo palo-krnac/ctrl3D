@@ -954,7 +954,6 @@ std::optional<ColumnBaseCheck> checkColumnBase(const ColumnBase& j) {
     c.anchorsShear = 4.0 * abc * cls->fub * size->As / kGammaM2 / 1000.0;
     c.VRd = c.friction + c.anchorsShear;
     c.useShear = c.VRd > 0.0 ? std::fabs(j.shear) / c.VRd : 0.0;
-    if (c.Ft > 0.0 && j.shear != 0.0) c.notes.push_back("anchors in tension and shear: their interaction is EN 1992-4's");
     // The tension flange's welds to the plate, across (4.5.3.2).
     const bool plateWeaker = plateSteel->fu <= colSteel->fu;
     const double fuw = (plateWeaker ? plateSteel->fu : colSteel->fu) / (betaW(plateWeaker ? j.plateGrade : j.columnGrade) * kGammaM2);
@@ -990,10 +989,126 @@ std::optional<ColumnBaseCheck> checkColumnBase(const ColumnBase& j) {
             c.stiffnessClass = c.SjIni >= c.rigidLimit ? "rigid" : "semi-rigid";
         }
     }
+    // The weak axis: the compression under the two flanges' tips (each beff along the web as for
+    // the strong axis, across from the tip inwards and outwards by c, as far as the plate and the
+    // half flange let it), capped by the two half flanges yielding; the tension at one side's two
+    // anchors, each a T-stub from the flange's tip (or the anchors alone where they sit inside the
+    // flanges' width: the plate taken as stiff there).
+    {
+        const double inward = std::min(c.c, (b - tw) / 2.0), outward = std::min(c.c, side);
+        c.zCz = b / 2.0 + (outward - inward) / 2.0;
+        c.FcRdZ = std::min(2.0 * c.fjd * c.beff * (inward + outward), 2.0 * (b / 2.0) * tf * fyc / kGammaM0) / 1000.0;
+        c.zTz = j.wa / 2.0;
+        const double mz = j.wa / 2.0 - b / 2.0 - 0.8 * j.af * sqrt2;
+        if (mz > 0.0) {
+            const double ez = (j.bp - j.wa) / 2.0;
+            if (ez <= 0.0) return std::nullopt;
+            const double nc = 4.0 * mz + 1.25 * ez, cp = 2.0 * kPi * mz;
+            const TStubResistance t = tStub({std::min(cp, nc), nc, mz, ez, j.tp, fyp, 1, Ft});
+            c.FtRdZ = 2.0 * t.FTRd;
+        } else {
+            c.FtRdZ = 2.0 * Ft;
+            if (std::fabs(j.momentZ) > 0.0) c.notes.push_back("weak axis: the anchors sit within the flanges' width, the plate is taken as stiff there");
+        }
+        const double Mz = std::fabs(j.momentZ) * 1000.0, zz = c.zTz + c.zCz;
+        const double FT = (Mz + N * c.zCz) / zz, FC = (Mz - N * c.zTz) / zz;
+        if (FT >= 0.0 && FC >= 0.0) {
+            c.stateZ = "one side in tension";
+            c.FtZ = FT;
+            c.FcZ = FC;
+            c.MjRdZ = std::min(c.FtRdZ * zz - N * c.zCz, c.FcRdZ * zz + N * c.zTz) / 1000.0;
+        } else if (FT < 0.0) {
+            c.stateZ = "both in compression";
+            c.FcZ = -N / 2.0 + Mz / (2.0 * c.zCz);
+            c.MjRdZ = std::max((c.FcRdZ + N / 2.0) * 2.0 * c.zCz, 0.0) / 1000.0;
+        } else {
+            c.stateZ = "both in tension";
+            c.FtZ = N / 2.0 + Mz / (2.0 * c.zTz);
+            c.MjRdZ = std::max((c.FtRdZ - N / 2.0) * 2.0 * c.zTz, 0.0) / 1000.0;
+        }
+        if (Mz > 0.0) {
+            const double my = c.MjRd > 0.0 ? M / 1000.0 / c.MjRd : (M > 0.0 ? 99.0 : 0.0);
+            const double mzUse = c.MjRdZ > 0.0 ? Mz / 1000.0 / c.MjRdZ : 99.0;
+            c.useBiaxial = my + mzUse;
+            c.notes.push_back("two moments: My/Mj,Rd,y + Mz/Mj,Rd,z, each at the whole axial force (on the safe side)");
+        }
+    }
+    // EN 1992-4: the anchors in the concrete. Tension: each of the two on the tension side carries
+    // half of each axis's anchor force (the worst corner both), the group their sum.
+    {
+        auto& a = c.anchorage;
+        const double fuk = cls->fub, fyk = cls->fyb;
+        const double gMs = std::max(1.2 / (fyk / fuk), 1.4);
+        a.NRds = size->As * fuk / gMs / 1000.0;
+        const double dh = j.dh > 0.0 ? j.dh : 1.7 * d;
+        const double Ah = kPi / 4.0 * (dh * dh - d * d);
+        const double gMc = 1.5;
+        a.NRdp = (j.cracked ? 7.5 : 10.5) * Ah * fck / gMc / 1000.0;
+        // The cone (7.2.1.4): N0 = k1 √fck hef^1.5, k1 8.9 cracked / 12.7 not, scr = 3 hef.
+        const double hef = j.hef, ccr = 1.5 * hef, scr = 3.0 * hef;
+        const double far = 1e9;
+        const double cxx = j.cx > 0.0 ? j.cx : far, cyy = j.cy > 0.0 ? j.cy : far;
+        const double N0 = (j.cracked ? 8.9 : 12.7) * std::sqrt(fck) * std::pow(hef, 1.5) / 1000.0;
+        a.A0cN = scr * scr;
+        // The two tension anchors, wa apart across: towards the edge cx, inwards ccr.
+        const double sy = std::min(j.wa, scr);
+        a.AcN = (std::min(cxx, ccr) + ccr) * (std::min(cyy, ccr) + sy + std::min(cyy, ccr));
+        const double cmin = std::min(cxx, cyy);
+        a.psiS = std::min(0.7 + 0.3 * cmin / ccr, 1.0);
+        a.psiRe = hef >= 100.0 ? 1.0 : 0.5 + hef / 200.0;
+        a.NRdc = N0 * a.AcN / a.A0cN * a.psiS * a.psiRe / gMc;
+        a.NEdg = c.Ft + c.FtZ;
+        a.NEd1 = c.Ft / 2.0 + c.FtZ / 2.0;
+        // Shear: what friction leaves, shared by the four; steel without a lever arm (7.2.2.3),
+        // pry-out 2 NRk,c of the four, the front pair's concrete edge towards cx (7.2.2.5).
+        const double gMsV = (fuk <= 800.0 && fyk / fuk <= 0.8) ? std::max(1.0 / (fyk / fuk), 1.25) : 1.5;
+        a.VRds = (fuk <= 500.0 ? 0.6 : 0.5) * size->As * fuk / gMsV / 1000.0;
+        const double sx = 2.0 * c.zT;  // the two rows apart along the web
+        const double AcN4 = (std::min(cxx, ccr) + std::min(sx, scr) + std::min(cxx, ccr)) * (std::min(cyy, ccr) + sy + std::min(cyy, ccr));
+        a.VRdcp = 2.0 * N0 * AcN4 / a.A0cN * a.psiS * a.psiRe / gMc;
+        a.VEdg = std::max(std::fabs(j.shear) - c.friction, 0.0);
+        a.VEd1 = a.VEdg / 4.0;
+        if (j.cx > 0.0) {
+            const double c1 = j.cx, hf = j.foundation > 0.0 ? j.foundation : far;
+            const double lf = std::min(hef, 12.0 * d);
+            const double alphaV = 0.1 * std::sqrt(lf / c1), betaV = 0.1 * std::pow(d / c1, 0.2);
+            const double V0 = (j.cracked ? 1.7 : 2.4) * std::pow(d, alphaV) * std::pow(lf, betaV) * std::sqrt(fck) * std::pow(c1, 1.5) / 1000.0;
+            const double A0cV = 4.5 * c1 * c1;
+            const double c2 = cyy;
+            const double AcV = (std::min(c2, 1.5 * c1) + std::min(j.wa, 3.0 * c1) + std::min(c2, 1.5 * c1)) * std::min(1.5 * c1, hf);
+            const double psiSV = std::min(0.7 + 0.3 * c2 / (1.5 * c1), 1.0);
+            const double psiHV = std::max(std::sqrt(1.5 * c1 / hf), 1.0);
+            a.VRdc = V0 * AcV / A0cV * psiSV * psiHV / gMc;
+        }
+        // The uses and the interactions (7.2.3): steel squared, concrete to the power 1.5.
+        a.betaNs = a.NEd1 / a.NRds;
+        a.betaNp = a.NEd1 / a.NRdp;
+        a.betaNc = a.NEdg / a.NRdc;
+        a.betaVs = a.VEd1 / a.VRds;
+        a.betaVcp = a.VEdg / a.VRdcp;
+        a.betaVc = a.VRdc > 0.0 ? a.VEdg / a.VRdc : 0.0;  // the front pair takes it all
+        a.steel = a.betaNs * a.betaNs + a.betaVs * a.betaVs;
+        const double bN = std::max(a.betaNp, a.betaNc), bV = std::max(a.betaVcp, a.betaVc);
+        a.concrete = std::pow(bN, 1.5) + std::pow(bV, 1.5);
+        const std::vector<std::pair<double, const char*>> all = {
+            {a.betaNs, "anchor steel in tension"}, {a.betaNp, "pull-out"}, {a.betaNc, "concrete cone"},
+            {a.betaVs, "anchor steel in shear"}, {a.betaVcp, "pry-out"}, {a.betaVc, "concrete edge"},
+            {a.steel, "steel, tension and shear"}, {a.concrete, "concrete, tension and shear"}};
+        for (const auto& [value, name] : all) {
+            if (value > a.use) {
+                a.use = value;
+                a.governs = name;
+            }
+        }
+        if (j.foundation > 0.0 && j.foundation < hef + 2.0 * d + 30.0)
+            c.notes.push_back("the foundation thinner than hef + the head + cover: the anchors do not fit (EN 1992-4)");
+        if (j.cx > 0.0 && j.cx < 0.5 * hef) c.notes.push_back("an anchor nearer the edge than 0.5 hef: check blow-out (EN 1992-4 7.2.1.8)");
+        c.notes.push_back("EN 1992-4: splitting is taken as prevented by the reinforcement; no supplementary reinforcement counted");
+    }
+    c.worst = std::max({c.worst, c.useBiaxial, c.anchorage.use});
     // Notes.
     if (alpha > 1.0) c.notes.push_back("α over 1 needs the foundation larger than the plate (EN 1992-1-1 6.7)");
     if (j.grout > 0.2 * std::min(j.bp, j.lp)) c.notes.push_back("grout over 0.2 of the plate: βj 2/3 is not justified (6.2.5(7))");
-    c.notes.push_back("the anchors' bond and the concrete cone are EN 1992-4's, not in this check");
     return c;
 }
 

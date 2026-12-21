@@ -650,6 +650,9 @@ TEST_CASE("the toolbox through the server: list, part, standard") {
     CHECK(base["Mj_Rd"].get<double>() == Catch::Approx(61.277).epsilon(0.0005));
     CHECK(base["state"] == "one side in tension");
     CHECK(base["carries"].get<bool>());
+    CHECK(base["anchorage"]["governs"] == "concrete cone");
+    const json biaxial = call(server, "column_base_check", {{"axial", 200}, {"moment", 40}, {"moment_z", 10}, {"wa", 240}, {"bp", 340}});
+    CHECK(biaxial["weak_axis"]["Mj_Rd"].get<double>() == Catch::Approx(69.173).epsilon(0.0005));
     const json fin = call(server, "fin_plate_check", {{"shear", 120}});
     CHECK(fin["V_Rd"].get<double>() == Catch::Approx(142.28).epsilon(0.001));
     CHECK(fin["governs"] == "bearing on the web");
