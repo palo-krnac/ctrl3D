@@ -257,7 +257,8 @@ const std::vector<Section>& sections(ToolboxKind kind) {
     static const std::vector<Section> angles = {
         {"20 x 3", 20, 20, 3, 3, 3.5},   {"25 x 3", 25, 25, 3, 3, 3.5},   {"30 x 3", 30, 30, 3, 3, 5},
         {"40 x 4", 40, 40, 4, 4, 6},     {"50 x 5", 50, 50, 5, 5, 7},     {"60 x 6", 60, 60, 6, 6, 8},
-        {"70 x 7", 70, 70, 7, 7, 9},     {"80 x 8", 80, 80, 8, 8, 10},    {"100 x 10", 100, 100, 10, 10, 12}};
+        {"70 x 7", 70, 70, 7, 7, 9},     {"80 x 8", 80, 80, 8, 8, 10},    {"90 x 9", 90, 90, 9, 9, 11},     {"100 x 10", 100, 100, 10, 10, 12},
+        {"120 x 12", 120, 120, 12, 12, 13}, {"150 x 15", 150, 150, 15, 15, 16}};
     switch (kind) {
         case ToolboxKind::IBeam:     return ipe;
         case ToolboxKind::WideBeamA: return hea;

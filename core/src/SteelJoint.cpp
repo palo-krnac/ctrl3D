@@ -628,6 +628,36 @@ std::optional<EndPlateCheck> checkEndPlate(const EndPlateJoint& j) {
     return c;
 }
 
+namespace {
+
+// One line of n bolts at the pitch p1 along the load, twisted by the load off its line: the outer
+// bolt takes V/n down and beta V across, beta = 6 z / (n (n + 1) p1).
+struct BoltLine {
+    int n = 1;
+    double p1 = 0.0, d = 0.0, d0 = 0.0, fub = 0.0, beta = 0.0;
+};
+
+// What such a line bears on a plate t thick, kN: down (the load's direction: e1 and p1, across e2)
+// and across (e2 as the end, e1 and p1 square to it), each with its own k1 and αb, combined the
+// same way.
+double lineBearing(const BoltLine& line, double t, double fu, double endDown, double endAcross, double edgeDown) {
+    const double ratio = std::min(line.fub / fu, 1.0), d0 = line.d0;
+    // Down: the end is e1 (the plate's or none for a web), the pitch p1, the edge across e2.
+    const double k1v = std::clamp(2.8 * endAcross / d0 - 1.7, 0.0, 2.5);
+    const double abv = line.n > 1 ? std::min({endDown / (3.0 * d0), line.p1 / (3.0 * d0) - 0.25, ratio}) : std::min(endDown / (3.0 * d0), ratio);
+    const double ver = k1v * std::max(abv, 0.0) * fu * line.d * t / kGammaM2 / 1000.0;
+    // Across: the end is e2, the edges e1 and p1 (in the others' place).
+    double k1h = 2.8 * edgeDown / d0 - 1.7;
+    if (line.n > 1) k1h = std::min(k1h, 1.4 * line.p1 / d0 - 1.7);
+    k1h = std::clamp(k1h, 0.0, 2.5);
+    const double abh = std::min(endAcross / (3.0 * d0), ratio);
+    const double hor = k1h * abh * fu * line.d * t / kGammaM2 / 1000.0;
+    if (ver <= 0.0 || hor <= 0.0) return 0.0;
+    return line.n / std::sqrt(std::pow(1.0 / ver, 2.0) + std::pow(line.beta * line.n / hor, 2.0));
+}
+
+}  // namespace
+
 std::optional<FinPlateCheck> checkFinPlate(const FinPlateJoint& j) {
     const BoltSize* size = findBoltSize(j.size);
     const BoltClass* cls = findBoltClass(j.boltClass);
@@ -651,22 +681,8 @@ std::optional<FinPlateCheck> checkFinPlate(const FinPlateJoint& j) {
     const double twist = n > 1 ? std::sqrt(1.0 + (beta * n) * (beta * n)) : 1.0;
     if (n == 1) c.notes.push_back("one bolt cannot take the moment V z: give two at least");
     c.boltGroup = n * c.FvRd / twist;
-    // Bearing, down (the load's direction: e1 and p1, across e2) and across (e2 as the end, e1 and
-    // p1 square to it), each with its own k1 and αb, combined the same way.
     const auto bearing = [&](double t, double fu, double endDown, double endAcross, double edgeDown) {
-        const double ratio = std::min(fub / fu, 1.0);
-        // Down: the end is e1 (the plate's or none for the web), the pitch p1, the edge across e2.
-        const double k1v = std::clamp(2.8 * endAcross / d0 - 1.7, 0.0, 2.5);
-        const double abv = n > 1 ? std::min({endDown / (3.0 * d0), j.p1 / (3.0 * d0) - 0.25, ratio}) : std::min(endDown / (3.0 * d0), ratio);
-        const double ver = k1v * std::max(abv, 0.0) * fu * d * t / kGammaM2 / 1000.0;
-        // Across: the end is e2, the edges e1 and p1 (in the others' place).
-        double k1h = 2.8 * edgeDown / d0 - 1.7;
-        if (n > 1) k1h = std::min(k1h, 1.4 * j.p1 / d0 - 1.7);
-        k1h = std::clamp(k1h, 0.0, 2.5);
-        const double abh = std::min(endAcross / (3.0 * d0), ratio);
-        const double hor = k1h * abh * fu * d * t / kGammaM2 / 1000.0;
-        if (ver <= 0.0 || hor <= 0.0) return 0.0;
-        return n / std::sqrt(std::pow(1.0 / ver, 2.0) + std::pow(beta * n / hor, 2.0));
+        return lineBearing({n, j.p1, d, d0, fub, beta}, t, fu, endDown, endAcross, edgeDown);
     };
     c.plateBearing = bearing(j.tp, fup, j.e1, j.e2, j.e1);
     // The web: no end down (the bolts sit far from the beam's flanges), e2b across.
@@ -700,6 +716,85 @@ std::optional<FinPlateCheck> checkFinPlate(const FinPlateJoint& j) {
     if (hp < 0.6 * dims->h) c.notes.push_back("the plate under 0.6 h of the beam: the beam may twist at its end");
     if (j.e1 < 1.2 * d0 || j.e2 < 1.2 * d0 || j.e2b < 1.2 * d0) c.notes.push_back("an edge under 1.2 d0 (Table 3.3)");
     if (n > 1 && j.p1 < 2.2 * d0) c.notes.push_back("p1 under 2.2 d0 (Table 3.3)");
+    c.use = c.VRd > 0.0 ? std::fabs(j.shear) / c.VRd : 99.0;
+    return c;
+}
+
+std::optional<CleatCheck> checkCleats(const CleatJoint& j) {
+    const BoltSize* size = findBoltSize(j.size);
+    const BoltClass* cls = findBoltClass(j.boltClass);
+    const SteelGrade* angleSteel = findSteelGrade(j.angleGrade);
+    const SteelGrade* beamSteel = findSteelGrade(j.beamGrade);
+    const SteelGrade* columnSteel = findSteelGrade(j.columnGrade);
+    if (size == nullptr || cls == nullptr || angleSteel == nullptr || beamSteel == nullptr || !isIorH(j.beamKind)) return std::nullopt;
+    if (j.angleKind != ToolboxKind::EqualAngle && j.angleKind != ToolboxKind::UnequalAngle) return std::nullopt;
+    const auto dims = rolledDimensions(j.beamKind, j.beamSize);
+    const auto section = toolboxSection(j.beamKind, j.beamSize);
+    const auto angle = rolledDimensions(j.angleKind, j.angleSize);
+    if (!dims || !section || !angle || j.bolts < 1 || j.p1 < 0.0 || j.e1 <= 0.0) return std::nullopt;
+    const int n = j.bolts;
+    const double d = size->d, d0 = size->d0, fub = cls->fub;
+    const double ta = angle->tw, onBeam = j.longOnBeam ? angle->h : angle->b, onSupport = j.longOnBeam ? angle->b : angle->h;
+    const double e2w = onBeam - j.z, e2s = onSupport - j.g, e2b = j.z - j.gap;  // the legs' edges, the beam's end
+    if (e2w <= d0 / 2.0 || e2s <= d0 / 2.0 || e2b <= d0 / 2.0 || j.gap < 0.0) return std::nullopt;
+    if (j.z < ta + d0 / 2.0 || j.g < ta + d0 / 2.0) return std::nullopt;
+    CleatCheck c;
+    const double hp = 2.0 * j.e1 + (n - 1) * j.p1;
+    c.length = hp;
+    const double fya = yieldOf(*angleSteel, ta), fua = angleSteel->fu;
+    const double tw = dims->tw, fyb = yieldOf(*beamSteel, dims->tf), fuBeam = beamSteel->fu;
+    const bool lowDuctility = cls->name == "4.8" || cls->name == "5.8" || cls->name == "6.8" || cls->name == "10.9";
+    c.FvRd = (lowDuctility ? 0.5 : 0.6) * fub * size->As / kGammaM2 / 1000.0;  // the thread in the plane
+    const auto betaOf = [&](double off) { return n > 1 ? 6.0 * off / (n * (n + 1.0) * j.p1) : 0.0; };
+    const auto twist = [&](double off) { return std::sqrt(1.0 + std::pow(betaOf(off) * n, 2.0)); };
+    if (n == 1) c.notes.push_back("one bolt cannot take the moment V z: give two at least");
+    // The bolts: the web's in two planes; the support's in one, two lines, half the shear each.
+    c.webBolts = 2.0 * n * c.FvRd / twist(j.z);
+    c.supportBolts = 2.0 * n * c.FvRd / twist(j.g);
+    // Bearing. The beam's web and the column's flange have no end near, down the load.
+    const BoltLine atWeb{n, j.p1, d, d0, fub, betaOf(j.z)}, atSupport{n, j.p1, d, d0, fub, betaOf(j.g)};
+    const double farAway = 30.0 * d0;
+    c.webBearing = lineBearing(atWeb, tw, fuBeam, farAway, e2b, farAway);
+    c.angleBearingWeb = lineBearing(atWeb, 2.0 * ta, fua, j.e1, e2w, j.e1);
+    c.angleBearingSupport = 2.0 * lineBearing(atSupport, ta, fua, j.e1, e2s, j.e1);
+    if (j.column) {
+        const auto col = rolledDimensions(j.columnKind, j.columnSize);
+        if (!col || !isIorH(j.columnKind) || columnSteel == nullptr) return std::nullopt;
+        const double edge = col->b / 2.0 - tw / 2.0 - j.g;
+        if (edge <= d0 / 2.0) return std::nullopt;
+        c.columnBearing = 2.0 * lineBearing(atSupport, col->tf, columnSteel->fu, farAway, edge, farAway);
+        if (tw / 2.0 + onSupport > col->b / 2.0 + 0.5) c.notes.push_back("the angles stand past the column flange's edges");
+        if (edge < 1.2 * d0) c.notes.push_back("the bolts under 1.2 d0 from the column flange's edge (Table 3.3)");
+    }
+    // The two angles in shear (gross with 1.27 for the moment, net), the block torn out of the leg
+    // with the smaller edge (3.10.2, eq. 3.10), bending at the bolts further off when they are short.
+    const double gross = hp * ta / 1.27 * fya / (std::sqrt(3.0) * kGammaM0) / 1000.0;
+    const double net = (hp - n * d0) * ta * fua / (std::sqrt(3.0) * kGammaM2) / 1000.0;
+    c.angleShear = 2.0 * std::min(gross, net);
+    const double Ant = ta * (std::min(e2w, e2s) - d0 / 2.0), Anv = ta * (hp - j.e1 - (n - 0.5) * d0);
+    c.blockTearing = 2.0 * (0.5 * fua * Ant / kGammaM2 + fya * Anv / (std::sqrt(3.0) * kGammaM0)) / 1000.0;
+    const double off = std::max(j.z, j.g);
+    if (hp < 2.73 * off) c.angleBending = 2.0 * ta * hp * hp / 6.0 * fya / kGammaM0 / off / 1000.0;
+    // The beam's web, gross and with its holes.
+    c.webShear = std::min(section->Avz * fyb / (std::sqrt(3.0) * kGammaM0),
+                          (section->Avz - n * d0 * tw) * fuBeam / (std::sqrt(3.0) * kGammaM2)) / 1000.0;
+    const std::vector<std::pair<double, std::string>> all = {
+        {c.webBolts, "the web's bolts in shear"}, {c.supportBolts, "the support's bolts in shear"},
+        {c.webBearing, "bearing on the web"}, {c.angleBearingWeb, "bearing on the angles at the web"},
+        {c.angleBearingSupport, "bearing on the angles at the support"},
+        {j.column ? c.columnBearing : 1e18, "bearing on the column's flange"}, {c.angleShear, "the angles in shear"},
+        {c.blockTearing, "block tearing of the angles"}, {c.angleBending > 0.0 ? c.angleBending : 1e18, "the angles in bending"},
+        {c.webShear, "the web in shear"}};
+    c.VRd = 1e18;
+    for (const auto& [value, name] : all) {
+        if (value < c.VRd) { c.VRd = value; c.governs = name; }
+    }
+    if (const std::string clash = cleatClash(j); !clash.empty()) c.notes.push_back(clash);
+    if (hp < 0.6 * dims->h) c.notes.push_back("the angles under 0.6 h of the beam: the beam may twist at its end");
+    if (j.e1 < 1.2 * d0 || e2w < 1.2 * d0 || e2s < 1.2 * d0 || e2b < 1.2 * d0) c.notes.push_back("an edge under 1.2 d0 (Table 3.3)");
+    if (n > 1 && j.p1 < 2.2 * d0) c.notes.push_back("p1 under 2.2 d0 (Table 3.3)");
+    if (!j.column) c.notes.push_back("the support itself is not in this check");
+    c.notes.push_back("the support's bolts are checked in shear: a pull along the beam (tying) is not in this check");
     c.use = c.VRd > 0.0 ? std::fabs(j.shear) / c.VRd : 99.0;
     return c;
 }

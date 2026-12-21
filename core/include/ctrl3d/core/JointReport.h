@@ -46,12 +46,16 @@ std::optional<JointReport> jointReport(const BoltedJoint& joint, const Translate
 std::optional<JointReport> jointReport(const FilletWeld& weld, const Translate& translate = {});
 std::optional<JointReport> jointReport(const EndPlateJoint& joint, const Translate& translate = {});
 std::optional<JointReport> jointReport(const FinPlateJoint& joint, const Translate& translate = {});
+std::optional<JointReport> jointReport(const CleatJoint& joint, const Translate& translate = {});
 std::optional<JointReport> jointReport(const BeamSplice& splice, const Translate& translate = {});
 std::optional<JointReport> jointReport(const ColumnBase& base, const Translate& translate = {});
 
 // A note of a check in another language, its numbers kept; as it is when it is not known.
 std::string jointNote(const std::string& note, const Translate& translate);
-// The English texts of the notes, a number as %1.
+// Gives a joint's model, its parts and their features their names in another language.
+struct JointModel;
+void nameJoint(JointModel& model, const Translate& translate);
+// The English texts of the notes, numbers as %1, %2.
 const std::vector<const char*>& jointNoteTexts();
 
 }  // namespace ctrl3d::core

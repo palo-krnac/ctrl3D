@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <utility>
 
+#include "ctrl3d/core/SteelJointModel.h"
 #include "ctrl3d/core/Toolbox.h"
 
 // tools/i18n.py finds the texts by this and by the calls of the Writers.
@@ -180,7 +181,120 @@ const char* const kNotes[] = {
     QT_TRANSLATE_NOOP("Joint", "the support is not known: the plate's welded edge lies on the plane z = 0"),
     QT_TRANSLATE_NOOP("Joint", "the IPN's flanges slope 14 %: taper washers are not in the model"),
     QT_TRANSLATE_NOOP("Joint", "the foundation is left out: give its edges both ways and its depth to have it"),
+    QT_TRANSLATE_NOOP("Joint", "the bolts under 1.2 d0 from the column flange's edge (Table 3.3)"),
+    QT_TRANSLATE_NOOP("Joint", "the angles under 0.6 h of the beam: the beam may twist at its end"),
+    QT_TRANSLATE_NOOP("Joint", "the support itself is not in this check"),
+    QT_TRANSLATE_NOOP("Joint", "the support's bolts are checked in shear: a pull along the beam (tying) is not in this check"),
+    QT_TRANSLATE_NOOP("Joint", "the angles stand past the column flange's edges"),
+    QT_TRANSLATE_NOOP("Joint", "the angles are taller than the beam's web between the root radii"),
+    QT_TRANSLATE_NOOP("Joint", "a bolt's head or washer sits on the angle's root radius"),
+    QT_TRANSLATE_NOOP("Joint", "the web's bolts run into the heads of the support's bolts: a larger z"),
+    QT_TRANSLATE_NOOP("Joint", "the washers sit on the column's root radius: a larger gauge"),
+    QT_TRANSLATE_NOOP("Joint", "the support is not known: the angles' backs lie on the plane z = 0, without bolts to it"),
+    // Why a joint cannot be modelled.
+    QT_TRANSLATE_NOOP("Joint", "the angles do not fit the beam or the column, or a size is unknown"),
+    QT_TRANSLATE_NOOP("Joint", "the angle is unknown"),
+    QT_TRANSLATE_NOOP("Joint", "the anchors run into each other between the flanges"),
+    QT_TRANSLATE_NOOP("Joint", "the base does not fit the column, or a size is unknown"),
+    QT_TRANSLATE_NOOP("Joint", "the base plate reaches past the foundation's edges"),
+    QT_TRANSLATE_NOOP("Joint", "the beam is unknown"),
+    QT_TRANSLATE_NOOP("Joint", "the beam or the bolt is unknown"),
+    QT_TRANSLATE_NOOP("Joint", "the beam's end would run into the support: z is less than e2b"),
+    QT_TRANSLATE_NOOP("Joint", "the bolt rows run into each other: %1 mm apart, 2.2 d0 is %2 mm"),
+    QT_TRANSLATE_NOOP("Joint", "the bolts are nearer each other than 2.2 d0"),
+    QT_TRANSLATE_NOOP("Joint", "the column is unknown"),
+    QT_TRANSLATE_NOOP("Joint", "the column or the anchor is unknown"),
+    QT_TRANSLATE_NOOP("Joint", "the end plate does not fit the beam, or a size is unknown"),
+    QT_TRANSLATE_NOOP("Joint", "the fin plate does not fit the beam, or a size is unknown"),
+    QT_TRANSLATE_NOOP("Joint", "the foundation is not as deep as the anchors"),
+    QT_TRANSLATE_NOOP("Joint", "the inner flange plates run into the root radii or the web plates"),
+    QT_TRANSLATE_NOOP("Joint", "the plate is taller than the beam's web between the root radii"),
+    QT_TRANSLATE_NOOP("Joint", "the splice does not fit the beam, or a size is unknown"),
 };
+
+// What a joint's parts and their features are called; the longer texts before those they contain.
+const char* const kNames[] = {
+    QT_TRANSLATE_NOOP("Joint", "End plate %1 on %2"),
+    QT_TRANSLATE_NOOP("Joint", "End plate %1"),
+    QT_TRANSLATE_NOOP("Joint", "Fin plate %1"),
+    QT_TRANSLATE_NOOP("Joint", "Web angles %1 on %2"),
+    QT_TRANSLATE_NOOP("Joint", "Web angles %1"),
+    QT_TRANSLATE_NOOP("Joint", "Splice %1"),
+    QT_TRANSLATE_NOOP("Joint", "Column base %1"),
+    QT_TRANSLATE_NOOP("Joint", "%1 with end plate"),
+    QT_TRANSLATE_NOOP("Joint", "%1 with base plate"),
+    QT_TRANSLATE_NOOP("Joint", "%1 column"),
+    QT_TRANSLATE_NOOP("Joint", "%1 beam"),
+    QT_TRANSLATE_NOOP("Joint", "Hex nut ISO 4032 - %1"),
+    QT_TRANSLATE_NOOP("Joint", "Washer ISO 7089 - %1"),
+    QT_TRANSLATE_NOOP("Joint", "Hex bolt ISO 4014 - %1"),
+    QT_TRANSLATE_NOOP("Joint", "Anchor %1"),
+    QT_TRANSLATE_NOOP("Joint", "Outer flange plate %1"),
+    QT_TRANSLATE_NOOP("Joint", "Inner flange plate %1"),
+    QT_TRANSLATE_NOOP("Joint", "Web plate %1"),
+    QT_TRANSLATE_NOOP("Joint", "Angle %1"),
+    QT_TRANSLATE_NOOP("Joint", "Grout"),
+    QT_TRANSLATE_NOOP("Joint", "Foundation"),
+    QT_TRANSLATE_NOOP("Joint", "plates"),
+    QT_TRANSLATE_NOOP("Joint", "angles"),
+    QT_TRANSLATE_NOOP("Joint", "Nut"),
+    QT_TRANSLATE_NOOP("Joint", "Washer"),
+    QT_TRANSLATE_NOOP("Joint", "Head"),
+    QT_TRANSLATE_NOOP("Joint", "Shank"),
+    QT_TRANSLATE_NOOP("Joint", "Flange weld"),
+    QT_TRANSLATE_NOOP("Joint", "Web weld"),
+    QT_TRANSLATE_NOOP("Joint", "Beam"),
+    QT_TRANSLATE_NOOP("Joint", "End plate"),
+    QT_TRANSLATE_NOOP("Joint", "Column"),
+    QT_TRANSLATE_NOOP("Joint", "Bolt holes"),
+    QT_TRANSLATE_NOOP("Joint", "Web plate"),
+    QT_TRANSLATE_NOOP("Joint", "Stiffener"),
+    QT_TRANSLATE_NOOP("Joint", "Loose plate"),
+    QT_TRANSLATE_NOOP("Joint", "Weld"),
+    QT_TRANSLATE_NOOP("Joint", "Flange holes"),
+    QT_TRANSLATE_NOOP("Joint", "Web holes"),
+    QT_TRANSLATE_NOOP("Joint", "Base plate"),
+    QT_TRANSLATE_NOOP("Joint", "Anchor rod"),
+    QT_TRANSLATE_NOOP("Joint", "Concrete"),
+    QT_TRANSLATE_NOOP("Joint", "Anchor rods"),
+    QT_TRANSLATE_NOOP("Joint", "Anchor heads"),
+    QT_TRANSLATE_NOOP("Joint", "Angle bar"),
+};
+
+// What stands in the places of %1, %2... when 'text' is 'pattern'.
+std::optional<std::vector<std::string>> placesIn(const std::string& pattern, const std::string& text) {
+    std::vector<std::string> found;
+    std::size_t at = 0, from = 0;
+    for (int number = 1;; ++number) {
+        const std::size_t mark = pattern.find("%" + std::to_string(number), from);
+        const std::string piece = pattern.substr(from, mark == std::string::npos ? std::string::npos : mark - from);
+        if (number == 1) {
+            if (text.compare(0, piece.size(), piece) != 0) return std::nullopt;
+            at = piece.size();
+        } else {
+            // The last piece ends the text; one between two places is where it is first met.
+            const std::size_t next = mark == std::string::npos
+                                         ? (text.size() >= at + piece.size() && text.compare(text.size() - piece.size(), piece.size(), piece) == 0
+                                                ? text.size() - piece.size() : std::string::npos)
+                                         : text.find(piece, at);
+            if (next == std::string::npos || next == at) return std::nullopt;
+            found.push_back(text.substr(at, next - at));
+            at = next + piece.size();
+        }
+        if (mark == std::string::npos) break;
+        from = mark + 2;
+    }
+    if (at != text.size()) return std::nullopt;
+    return found;
+}
+
+std::string nameIn(const std::string& name, const Translate& translate) {
+    for (const char* text : kNames)
+        if (name == text) return translate(text);
+    for (const char* text : kNames)
+        if (const auto places = placesIn(text, name)) return fill(translate(text), *places);
+    return name;
+}
 
 }  // namespace
 
@@ -192,22 +306,28 @@ const std::vector<const char*>& jointNoteTexts() {
 std::string jointNote(const std::string& note, const Translate& translate) {
     if (!translate) return note;
     for (const char* text : kNotes) {
-        // The text with at most one number in it: what stands before and after the mark.
-        const std::string whole = text;
-        const auto mark = whole.find("%1");
-        if (mark == std::string::npos) {
-            if (note == whole) return translate(text);
-            continue;
-        }
-        const std::string before = whole.substr(0, mark), after = whole.substr(mark + 2);
-        if (note.size() <= before.size() + after.size() || note.compare(0, before.size(), before) != 0 ||
-            note.compare(note.size() - after.size(), after.size(), after) != 0) {
-            continue;
-        }
-        const std::string inside = note.substr(before.size(), note.size() - before.size() - after.size());
-        return fill(translate(text), {jointNote(inside, translate)});
+        auto places = placesIn(text, note);
+        if (!places) continue;
+        for (std::string& each : *places) each = jointNote(each, translate);
+        return fill(translate(text), *places);
     }
     return note;
+}
+
+void nameJoint(JointModel& model, const Translate& translate) {
+    if (!translate) return;
+    model.name = nameIn(model.name, translate);
+    model.plates = nameIn(model.plates, translate);
+    for (JointPart& each : model.parts) {
+        each.name = nameIn(each.name, translate);
+        each.part.setName(each.name);
+        std::vector<std::pair<FeatureId, std::string>> named;
+        for (const Feature& feature : each.part.features()) {
+            const std::string name = nameIn(feature.name, translate);
+            if (name != feature.name) named.push_back({feature.id, name});
+        }
+        for (auto& [id, name] : named) each.part.rename(id, std::move(name));
+    }
 }
 
 std::optional<JointReport> jointReport(const BoltedJoint& j, const Translate& translate) {
@@ -271,7 +391,7 @@ std::optional<JointReport> jointReport(const EndPlateJoint& j, const Translate& 
     JointReport out = start(tr, tr("End plate") + " " + beam + (j.column ? " - " + column : std::string()));
     ReportSection in{tr("Given"), {}};
     in.lines.push_back({tr("Beam"), "", beam + " - " + j.beamGrade, "", ""});
-    in.lines.push_back({tr("Support"), "", j.column ? column + " - " + j.columnGrade : tr("rigid"), "", ""});
+    in.lines.push_back({tr("Beam's support"), "", j.column ? column + " - " + j.columnGrade : tr("rigid"), "", ""});
     in.lines.push_back({tr("Plate thickness / width"), "tp / bp", given(j.tp) + " / " + given(j.bp), "mm", ""});
     in.lines.push_back({tr("Plate steel"), "", j.plateGrade, "", ""});
     in.lines.push_back({tr("Bolt and class"), "", j.size + " - " + j.boltClass, "", ""});
@@ -333,7 +453,7 @@ std::optional<JointReport> jointReport(const FinPlateJoint& j, const Translate& 
     in.lines.push_back({tr("Bolts in the line"), "", std::to_string(j.bolts) + "× " + j.size + " - " + j.boltClass, "", ""});
     in.lines.push_back({tr("Plate thickness"), "tp", given(j.tp), "mm", ""});
     in.lines.push_back({tr("Plate steel"), "", j.plateGrade, "", ""});
-    in.lines.push_back({tr("Pitch"), "p1", given(j.p1), "mm", ""});
+    in.lines.push_back({tr("Bolt pitch"), "p1", given(j.p1), "mm", ""});
     in.lines.push_back({tr("End and edge distance"), "e1 / e2", given(j.e1) + " / " + given(j.e2), "mm", ""});
     in.lines.push_back({tr("Welds to the bolts / beam end from the bolts"), "z / e2b", given(j.z) + " / " + given(j.e2b), "mm", ""});
     in.lines.push_back({tr("Throat"), "a", given(j.a), "mm", ""});
@@ -354,6 +474,49 @@ std::optional<JointReport> jointReport(const FinPlateJoint& j, const Translate& 
     check(tr("the plate in bending"), c->plateBending, "EN 1993-1-1 6.2.5");
     check(tr("the web in shear"), c->webShear, "EN 1993-1-1 6.2.6");
     check(tr("the welds"), c->welds, "4.5.3");
+    finish(out, tr, translate, c->use, c->notes);
+    return out;
+}
+
+std::optional<JointReport> jointReport(const CleatJoint& j, const Translate& translate) {
+    const auto c = checkCleats(j);
+    if (!c) return std::nullopt;
+    const Writer tr(translate);
+    const std::string beam = nameOf(j.beamKind, j.beamSize), column = nameOf(j.columnKind, j.columnSize);
+    JointReport out = start(tr, tr("Web angles") + " " + beam + (j.column ? " - " + column : std::string()));
+    ReportSection in{tr("Given"), {}};
+    in.lines.push_back({tr("Beam"), "", beam + " - " + j.beamGrade, "", ""});
+    in.lines.push_back({tr("Beam's support"), "", j.column ? column + " - " + j.columnGrade : tr("not known"), "", ""});
+    in.lines.push_back({tr("Angles"), "", "2× " + nameOf(j.angleKind, j.angleSize) + " - " + j.angleGrade, "", ""});
+    in.lines.push_back({tr("Length of the angles"), "", given(c->length), "mm", ""});
+    if (j.angleKind == ToolboxKind::UnequalAngle) in.lines.push_back({tr("The longer leg"), "", j.longOnBeam ? tr("on the beam's web") : tr("on the support"), "", ""});
+    in.lines.push_back({tr("Bolts on the web"), "", std::to_string(j.bolts) + "× " + j.size + " - " + j.boltClass, "", ""});
+    in.lines.push_back({tr("Bolts on the support"), "", std::to_string(2 * j.bolts) + "× " + j.size + " - " + j.boltClass, "", ""});
+    in.lines.push_back({tr("Bolt pitch"), "p1", given(j.p1), "mm", ""});
+    in.lines.push_back({tr("End distance"), "e1", given(j.e1), "mm", ""});
+    in.lines.push_back({tr("Support to the web's bolts / web to the support's bolts"), "z / g", given(j.z) + " / " + given(j.g), "mm", ""});
+    in.lines.push_back({tr("Gap at the beam's end"), "", given(j.gap), "mm", ""});
+    in.lines.push_back({tr("Shear"), "VEd", given(j.shear), "kN", ""});
+    ReportSection work{tr("Worked out"), {}};
+    work.lines.push_back({tr("Bolt in shear, one plane"), "Fv,Rd", num(c->FvRd), "kN", "Tab. 3.4"});
+    work.lines.push_back({tr("Moment on the web's bolts"), "VEd z", num(std::fabs(j.shear) * j.z / 1000.0), "kN·m", ""});
+    work.lines.push_back({tr("Moment on the bolts of one angle to the support"), "VEd g / 2", num(std::fabs(j.shear) * j.g / 2000.0), "kN·m", ""});
+    work.lines.push_back({tr("The joint in shear"), "VRd", num(c->VRd), "kN", ""});
+    out.sections = {in, factors(tr, false), work};
+    const double V = std::fabs(j.shear);
+    const auto check = [&](const std::string& name, double resistance, const char* clause) {
+        if (resistance > 0.0) out.checks.push_back({name, num(V), num(resistance), "kN", V / resistance, clause});
+    };
+    check(tr("the web's bolts in shear"), c->webBolts, "Tab. 3.4");
+    check(tr("the support's bolts in shear"), c->supportBolts, "Tab. 3.4");
+    check(tr("bearing on the web"), c->webBearing, "Tab. 3.4");
+    check(tr("bearing on the angles at the web"), c->angleBearingWeb, "Tab. 3.4");
+    check(tr("bearing on the angles at the support"), c->angleBearingSupport, "Tab. 3.4");
+    check(tr("bearing on the column's flange"), c->columnBearing, "Tab. 3.4");
+    check(tr("the angles in shear"), c->angleShear, "EN 1993-1-1 6.2.6");
+    check(tr("block tearing of the angles"), c->blockTearing, "3.10.2");
+    check(tr("the angles in bending"), c->angleBending, "EN 1993-1-1 6.2.5");
+    check(tr("the web in shear"), c->webShear, "EN 1993-1-1 6.2.6");
     finish(out, tr, translate, c->use, c->notes);
     return out;
 }

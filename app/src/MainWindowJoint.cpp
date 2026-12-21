@@ -27,6 +27,7 @@
 #include <QSpinBox>
 #include <QStandardPaths>
 #include <QStatusBar>
+#include <QTabBar>
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QUrl>
@@ -95,6 +96,24 @@ BeamPick beamPick(QWidget* parent) {
     QObject::connect(pick.kind, &QComboBox::currentIndexChanged, pick.size, fill);
     fill();
     pick.size->setCurrentText(QStringLiteral("300"));
+    return pick;
+}
+
+// Two boxes for an angle: equal or unequal legs, and its size.
+BeamPick anglePick(QWidget* parent) {
+    BeamPick pick{new QComboBox(parent), new QComboBox(parent)};
+    pick.kind->addItem(MainWindow::tr("L equal"), static_cast<int>(core::ToolboxKind::EqualAngle));
+    pick.kind->addItem(MainWindow::tr("L unequal"), static_cast<int>(core::ToolboxKind::UnequalAngle));
+    const auto fill = [pick] {
+        const auto kind = static_cast<core::ToolboxKind>(pick.kind->currentData().toInt());
+        pick.size->blockSignals(true);
+        pick.size->clear();
+        for (const std::string& each : core::toolboxSizes(kind)) pick.size->addItem(QString::fromStdString(each));
+        pick.size->setCurrentText(kind == core::ToolboxKind::EqualAngle ? QStringLiteral("90 x 9") : QStringLiteral("150 x 100 x 10"));
+        pick.size->blockSignals(false);
+    };
+    QObject::connect(pick.kind, &QComboBox::currentIndexChanged, pick.size, fill);
+    fill();
     return pick;
 }
 
@@ -192,7 +211,15 @@ QString finGoverns(const std::string& what) {
         {"block tearing of the plate", QT_TRANSLATE_NOOP("MainWindow", "block tearing of the plate")},
         {"the plate in bending", QT_TRANSLATE_NOOP("MainWindow", "the plate in bending")},
         {"the web in shear", QT_TRANSLATE_NOOP("MainWindow", "the web in shear")},
-        {"the welds", QT_TRANSLATE_NOOP("MainWindow", "the welds")}};
+        {"the welds", QT_TRANSLATE_NOOP("MainWindow", "the welds")},
+        {"the web's bolts in shear", QT_TRANSLATE_NOOP("MainWindow", "the web's bolts in shear")},
+        {"the support's bolts in shear", QT_TRANSLATE_NOOP("MainWindow", "the support's bolts in shear")},
+        {"bearing on the angles at the web", QT_TRANSLATE_NOOP("MainWindow", "bearing on the angles at the web")},
+        {"bearing on the angles at the support", QT_TRANSLATE_NOOP("MainWindow", "bearing on the angles at the support")},
+        {"bearing on the column's flange", QT_TRANSLATE_NOOP("MainWindow", "bearing on the column's flange")},
+        {"the angles in shear", QT_TRANSLATE_NOOP("MainWindow", "the angles in shear")},
+        {"block tearing of the angles", QT_TRANSLATE_NOOP("MainWindow", "block tearing of the angles")},
+        {"the angles in bending", QT_TRANSLATE_NOOP("MainWindow", "the angles in bending")}};
     for (const auto& [key, text] : names)
         if (what == key) return MainWindow::tr(text);
     return QString::fromStdString(what);
@@ -402,6 +429,47 @@ void MainWindow::showJointCheck() {
     fpForm->addRow(fpResult);
     tabs->addTab(finPlate, tr("Fin plate"));
 
+    // Web angles.
+    auto* cleats = new QWidget(tabs);
+    auto* waForm = new QFormLayout(cleats);
+    const BeamPick waBeam = beamPick(cleats);
+    auto* waBeamGrade = grades(cleats);
+    const BeamPick waAngle = anglePick(cleats);
+    auto* waAngleGrade = grades(cleats);
+    auto* waLong = new QCheckBox(tr("The longer leg on the beam's web"), cleats);
+    waLong->setChecked(true);
+    auto* waBolt = boltSizeBox(cleats, QStringLiteral("M20"));
+    auto* waClass = boltClassBox(cleats);
+    auto* waCount = new QSpinBox(cleats);
+    waCount->setRange(1, 12);
+    waCount->setValue(3);
+    auto* waP1 = spin(cleats, 10.0, 500.0, 70.0, QStringLiteral(" mm"));
+    auto* waE1 = spin(cleats, 5.0, 500.0, 40.0, QStringLiteral(" mm"));
+    auto* waZ = spin(cleats, 5.0, 500.0, 55.0, QStringLiteral(" mm"));
+    auto* waG = spin(cleats, 5.0, 500.0, 50.0, QStringLiteral(" mm"));
+    auto* waGap = spin(cleats, 0.0, 100.0, 10.0, QStringLiteral(" mm"));
+    auto* waColumn = new QCheckBox(tr("On a column; else an unknown support"), cleats);
+    waColumn->setChecked(true);
+    const BeamPick waCol = beamPick(cleats);
+    waCol.kind->setCurrentIndex(2);  // HEB
+    waCol.size->setCurrentText(QStringLiteral("200"));
+    auto* waColGrade = grades(cleats);
+    auto* waShear = spin(cleats, 0.0, 100000.0, 0.0, QStringLiteral(" kN"));
+    auto* waResult = resultLabel(cleats);
+    waForm->addRow(tr("Beam:"), pair(cleats, pair(cleats, waBeam.kind, waBeam.size), waBeamGrade));
+    waForm->addRow(tr("Angles / steel:"), pair(cleats, pair(cleats, waAngle.kind, waAngle.size), waAngleGrade));
+    waForm->addRow(QString(), waLong);
+    waForm->addRow(tr("Bolt and class:"), pair(cleats, waBolt, waClass));
+    waForm->addRow(tr("Bolt rows / pitch p1:"), pair(cleats, waCount, waP1));
+    waForm->addRow(tr("End distance e1 / gap at the beam:"), pair(cleats, waE1, waGap));
+    waForm->addRow(tr("Support to the web's bolts z:"), waZ);
+    waForm->addRow(tr("Web to the support's bolts g:"), waG);
+    waForm->addRow(QString(), waColumn);
+    waForm->addRow(tr("Column / steel:"), pair(cleats, pair(cleats, waCol.kind, waCol.size), waColGrade));
+    waForm->addRow(tr("Shear:"), waShear);
+    waForm->addRow(waResult);
+    tabs->addTab(cleats, tr("Web angles"));
+
     // Beam splice.
     auto* splice = new QWidget(tabs);
     auto* bsForm = new QFormLayout(splice);
@@ -509,12 +577,14 @@ void MainWindow::showJointCheck() {
     cbForm->addRow(tr("Foundation's edges along / across / depth:"), pair(base, pair(base, cbCx, cbCy), cbDepth));
     cbForm->addRow(cbResult);
     tabs->addTab(base, tr("Column base"));
+    tabs->setMinimumWidth(tabs->tabBar()->sizeHint().width() + 12);  // every tab in sight, in any language
 
     // What the tabs hold, for the 3D model.
     core::BoltedJoint lastBolts;
     core::FilletWeld lastWeld;
     core::EndPlateJoint lastEnd;
     core::FinPlateJoint lastFin;
+    core::CleatJoint lastCleats;
     core::BeamSplice lastSplice;
     core::ColumnBase lastBase;
     auto* model = new QPushButton(Icons::get("cube"), tr("Create 3D Model and Drawing..."), &dialog);
@@ -671,6 +741,47 @@ void MainWindow::showJointCheck() {
             lines << tr("Use %1").arg(percent(c->use));
             fpResult->setText(lines.join(QStringLiteral("<br>")) + QStringLiteral("<br>") + verdictOf(c->use, c->notes));
         }
+        core::CleatJoint wa;
+        wa.beamKind = static_cast<core::ToolboxKind>(waBeam.kind->currentData().toInt());
+        wa.beamSize = waBeam.size->currentText().toStdString();
+        wa.beamGrade = waBeamGrade->currentText().toStdString();
+        wa.angleKind = static_cast<core::ToolboxKind>(waAngle.kind->currentData().toInt());
+        wa.angleSize = waAngle.size->currentText().toStdString();
+        wa.angleGrade = waAngleGrade->currentText().toStdString();
+        wa.longOnBeam = waLong->isChecked();
+        wa.size = waBolt->currentText().toStdString();
+        wa.boltClass = waClass->currentText().toStdString();
+        wa.bolts = waCount->value();
+        wa.p1 = waP1->value();
+        wa.e1 = waE1->value();
+        wa.z = waZ->value();
+        wa.g = waG->value();
+        wa.gap = waGap->value();
+        wa.column = waColumn->isChecked();
+        wa.columnKind = static_cast<core::ToolboxKind>(waCol.kind->currentData().toInt());
+        wa.columnSize = waCol.size->currentText().toStdString();
+        wa.columnGrade = waColGrade->currentText().toStdString();
+        wa.shear = waShear->value();
+        waLong->setEnabled(wa.angleKind == core::ToolboxKind::UnequalAngle);
+        waP1->setEnabled(wa.bolts > 1);
+        for (QWidget* field : {waCol.kind, waCol.size, waColGrade}) field->setEnabled(wa.column);
+        if (const auto c = core::checkCleats(wa)) {
+            QStringList lines;
+            lines << tr("Angles %1 mm long; bolts on the web %2 kN, on the support %3 kN")
+                         .arg(c->length, 0, 'f', 0).arg(c->webBolts, 0, 'f', 1).arg(c->supportBolts, 0, 'f', 1);
+            lines << tr("Bearing: web %1, angles at the web %2 / at the support %3, column %4 kN")
+                         .arg(c->webBearing, 0, 'f', 1).arg(c->angleBearingWeb, 0, 'f', 1).arg(c->angleBearingSupport, 0, 'f', 1)
+                         .arg(wa.column ? QString::number(c->columnBearing, 'f', 1) : QStringLiteral("-"));
+            lines << tr("Angles: shear %1 kN, block tearing %2 kN, bending %3")
+                         .arg(c->angleShear, 0, 'f', 1).arg(c->blockTearing, 0, 'f', 1)
+                         .arg(c->angleBending > 0.0 ? QString::number(c->angleBending, 'f', 1) + QStringLiteral(" kN") : tr("not needed"));
+            lines << tr("Web in shear %1 kN").arg(c->webShear, 0, 'f', 1);
+            lines << tr("VRd %1 kN: %2").arg(c->VRd, 0, 'f', 1).arg(finGoverns(c->governs));
+            lines << tr("Use %1").arg(percent(c->use));
+            waResult->setText(lines.join(QStringLiteral("<br>")) + QStringLiteral("<br>") + verdictOf(c->use, c->notes));
+        } else {
+            waResult->setText(tr("No room for the bolts: they are off a leg of the angle, the beam's end or the column's flange."));
+        }
         core::BeamSplice bs;
         bs.beamKind = static_cast<core::ToolboxKind>(bsBeam.kind->currentData().toInt());
         bs.beamSize = bsBeam.size->currentText().toStdString();
@@ -778,30 +889,31 @@ void MainWindow::showJointCheck() {
         lastWeld = weld;
         lastEnd = ep;
         lastFin = fp;
+        lastCleats = wa;
         lastSplice = bs;
         lastBase = cb;
         QWidget* shown = tabs->currentWidget();
-        model->setEnabled((shown == endPlate && core::checkEndPlate(ep)) || (shown == finPlate && core::checkFinPlate(fp)) ||
+        model->setEnabled((shown == endPlate && core::checkEndPlate(ep)) || (shown == finPlate && core::checkFinPlate(fp)) || (shown == cleats && core::checkCleats(wa)) ||
                           (shown == splice && core::checkBeamSplice(bs)) || (shown == base && core::checkColumnBase(cb)));
         report->setEnabled(model->isEnabled() || (shown == bolts && core::checkBolts(joint)) || (shown == welds && core::checkWeld(weld)));
         // Each result as tall as its wrapped text.
-        for (QLabel* label : {boltResult, weldResult, epResult, fpResult, bsResult, cbResult}) {
+        for (QLabel* label : {boltResult, weldResult, epResult, fpResult, waResult, bsResult, cbResult}) {
             label->setMinimumHeight(label->heightForWidth(std::max(label->width(), label->minimumWidth())));
         }
         dialog.adjustSize();
     };
     for (QComboBox* box : {size, cls, boltGrade, weldGrade, direction, cbCol.kind, cbCol.size, cbColGrade, cbPlateGrade, cbConcrete, cbAnchor, cbAnchorClass, cbWhere, bsBeam.kind, bsBeam.size, bsBeamGrade, bsPlateGrade, bsBolt, bsClass, epBeam.kind, epBeam.size, epBeamGrade, epPlateGrade, epBolt,
-                           epClass, epCol.kind, epCol.size, epColGrade, epBeta, fpBeam.kind, fpBeam.size, fpBeamGrade, fpPlateGrade, fpBolt, fpClass})
+                           epClass, epCol.kind, epCol.size, epColGrade, epBeta, fpBeam.kind, fpBeam.size, fpBeamGrade, fpPlateGrade, fpBolt, fpClass, waBeam.kind, waBeam.size, waBeamGrade, waAngle.kind, waAngle.size, waAngleGrade, waBolt, waClass, waCol.kind, waCol.size, waColGrade})
         connect(box, &QComboBox::currentIndexChanged, &dialog, recheck);
-    for (QSpinBox* box : {rows, columns, planes, count, epInner, epShearRows, fpCount, bsFlangeRows, bsWebRows, bsWebColumns}) connect(box, &QSpinBox::valueChanged, &dialog, recheck);
+    for (QSpinBox* box : {rows, columns, planes, count, epInner, epShearRows, fpCount, waCount, bsFlangeRows, bsWebRows, bsWebColumns}) connect(box, &QSpinBox::valueChanged, &dialog, recheck);
     for (QDoubleSpinBox* box : {t, e1, e2, p1, p2, width, shear, tension, throat, length, force, epT, epB, epW, epAf, epAw, epX,
                                 epEx, epD1, epP, epSigma, epMoment, epShear, epAs, bsFp1, bsFe1, bsWf, bsTfo, bsTfi, bsWp1, bsWp2, bsWe1, bsWe2, bsTwp, bsGap,
-                                bsMoment, bsShear, bsAxial, cbLp, cbBp, cbTp, cbAlpha, cbGrout, cbEa, cbWa, cbAf, cbAw, cbAxial, cbMoment, cbShear, cbLength, cbMomentZ, cbHef, cbCx, cbCy, cbDepth, fpP1, fpE1, fpE2, fpT, fpZ, fpE2b, fpA, fpShear}) {
+                                bsMoment, bsShear, bsAxial, cbLp, cbBp, cbTp, cbAlpha, cbGrout, cbEa, cbWa, cbAf, cbAw, cbAxial, cbMoment, cbShear, cbLength, cbMomentZ, cbHef, cbCx, cbCy, cbDepth, fpP1, fpE1, fpE2, fpT, fpZ, fpE2b, fpA, fpShear, waP1, waE1, waZ, waG, waGap, waShear}) {
         connect(box, &QDoubleSpinBox::valueChanged, &dialog, recheck);
     }
     connect(epFrame, &QComboBox::currentIndexChanged, &dialog, recheck);
     connect(epLength, &QDoubleSpinBox::valueChanged, &dialog, recheck);
-    for (QCheckBox* box : {thread, returned, epExtended, epColumn, epStiffeners, epWebPlate, bsInner, cbCracked}) connect(box, &QCheckBox::toggled, &dialog, recheck);
+    for (QCheckBox* box : {thread, returned, epExtended, epColumn, epStiffeners, epWebPlate, waLong, waColumn, bsInner, cbCracked}) connect(box, &QCheckBox::toggled, &dialog, recheck);
     connect(tabs, &QTabWidget::currentChanged, &dialog, recheck);
     recheck();
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
@@ -818,16 +930,23 @@ void MainWindow::showJointCheck() {
         core::Drawing named = made.drawing();
         named.sheets[0].name = tr("Steel joint").toStdString();
         nameDrawingViews(named);
-        if (named.sheets.size() > 1) named.sheets[1].name = tr("Plates").toStdString();
+        if (named.sheets.size() > 1 && !joint.plates.empty()) {
+            QString plates = QString::fromStdString(joint.plates);
+            plates[0] = plates[0].toUpper();
+            named.sheets[1].name = plates.toStdString();
+        }
         made.setDrawing(std::move(named));
         return made;
     };
     const auto jointOf = [&](std::string* error) {
         QWidget* shown = tabs->currentWidget();
-        return shown == endPlate   ? core::endPlateModel(lastEnd, 0.0, error)
-               : shown == finPlate ? core::finPlateModel(lastFin, 0.0, error)
-               : shown == splice   ? core::beamSpliceModel(lastSplice, 0.0, error)
-                                   : core::columnBaseModel(lastBase, 0.0, error);
+        auto model = shown == endPlate   ? core::endPlateModel(lastEnd, 0.0, error)
+                     : shown == finPlate ? core::finPlateModel(lastFin, 0.0, error)
+                     : shown == cleats   ? core::cleatModel(lastCleats, 0.0, error)
+                     : shown == splice   ? core::beamSpliceModel(lastSplice, 0.0, error)
+                                         : core::columnBaseModel(lastBase, 0.0, error);
+        if (model) core::nameJoint(*model, inWindow);
+        return model;
     };
     connect(report, &QPushButton::clicked, &dialog, [&] {
         QWidget* shown = tabs->currentWidget();
@@ -835,6 +954,7 @@ void MainWindow::showJointCheck() {
                              : shown == welds    ? core::jointReport(lastWeld, inWindow)
                              : shown == endPlate ? core::jointReport(lastEnd, inWindow)
                              : shown == finPlate ? core::jointReport(lastFin, inWindow)
+                             : shown == cleats   ? core::jointReport(lastCleats, inWindow)
                              : shown == splice   ? core::jointReport(lastSplice, inWindow)
                                                  : core::jointReport(lastBase, inWindow);
         if (!written) return;
@@ -876,7 +996,7 @@ void MainWindow::showJointCheck() {
         std::string error;
         const auto joint = jointOf(&error);
         if (!joint) {
-            QMessageBox::warning(&dialog, tr("Create 3D Model"), tr("The joint cannot be modelled: %1").arg(QString::fromStdString(error)));
+            QMessageBox::warning(&dialog, tr("Create 3D Model"), tr("The joint cannot be modelled: %1").arg(QString::fromStdString(core::jointNote(error, inWindow))));
             return;
         }
         QSettings settings;

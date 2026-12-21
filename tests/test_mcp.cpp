@@ -656,6 +656,12 @@ TEST_CASE("the toolbox through the server: list, part, standard") {
     const json fin = call(server, "fin_plate_check", {{"shear", 120}});
     CHECK(fin["V_Rd"].get<double>() == Catch::Approx(142.28).epsilon(0.001));
     CHECK(fin["governs"] == "bearing on the web");
+    const json angles = call(server, "web_angle_check", {{"angle", "100 x 10"}, {"z", 60}, {"g", 55}, {"shear", 160}});
+    CHECK(angles["V_Rd"].get<double>() == Catch::Approx(146.19).epsilon(0.001));
+    CHECK(angles["governs"] == "bearing on the web");
+    CHECK_FALSE(angles["carries"].get<bool>());
+    CHECK(call(server, "web_angle_check", {{"angle", "150 x 100 x 10"}, {"z", 80}})["length"].get<double>() == 220.0);
+    CHECK(rpc(server, "tools/call", {{"name", "web_angle_check"}, {"arguments", {{"angle", "7 x 7"}}}})["error"]["code"] == -32602);
     CHECK(rpc(server, "tools/call", {{"name", "end_plate_check"}, {"arguments", {{"kind", "channel"}}}})["error"]["code"] == -32602);
 }
 

@@ -596,6 +596,56 @@ void checkModel(const JointModel& model, std::size_t pieces, const std::vector<s
 }
 }  // namespace
 
+TEST_CASE("Web angles are checked by EN 1993-1-8", "[joint]") {
+    // IPE 300 on HEB 200, L 100 x 10, 3 M20 8.8 at 70, e1 40, z 60, g 55. By hand: Fv,Rd 94.08 kN a
+    // plane; the web's bolts, V and V z on Σy² 9800: 2·94.08 / √((1/3)² + (60·70/9800)²) = 346.6 kN;
+    // the web's bearing 146.2 kN: the least; the angles 2·220·10/1.27·235/√3 = 470.1 kN.
+    CleatJoint j;
+    j.angleSize = "100 x 10";
+    j.z = 60.0;
+    j.g = 55.0;
+    j.shear = 100.0;
+    const auto c = checkCleats(j);
+    REQUIRE(c);
+    CHECK(c->length == 220.0);
+    CHECK(c->FvRd == Approx(94.08));
+    CHECK(c->webBolts == Approx(346.56).epsilon(0.0002));
+    CHECK(c->supportBolts == Approx(365.21).epsilon(0.0002));
+    CHECK(c->webBearing == Approx(146.19).epsilon(0.0002));
+    CHECK(c->angleBearingWeb == Approx(321.48).epsilon(0.0002));
+    CHECK(c->angleBearingSupport == Approx(361.56).epsilon(0.0002));
+    CHECK(c->columnBearing == Approx(577.08).epsilon(0.0002));
+    CHECK(c->angleShear == Approx(470.06).epsilon(0.0002));
+    CHECK(c->blockTearing == Approx(422.71).epsilon(0.0002));
+    CHECK(c->angleBending == 0.0);
+    CHECK(c->webShear == Approx(348.42).epsilon(0.0005));
+    CHECK(c->VRd == c->webBearing);
+    CHECK(c->governs == "bearing on the web");
+    CHECK(c->use == Approx(100.0 / 146.19).epsilon(0.0005));
+    // Two bolts, short angles: bending at the bolts counts, 2·10·120²/6·235/50 = 225.6 kN.
+    j.bolts = 2;
+    j.p1 = 60.0;
+    j.e1 = 30.0;
+    j.z = j.g = 50.0;
+    const auto low = checkCleats(j);
+    REQUIRE(low);
+    CHECK(low->angleBending == Approx(225.6));
+    CHECK(low->webBearing == Approx(57.07).epsilon(0.0005));
+    CHECK(low->webBolts == Approx(193.62).epsilon(0.0002));
+    // A bolt off its leg, off the beam's end, off the column's flange; not an angle.
+    j.z = 95.0;
+    CHECK_FALSE(checkCleats(j));
+    j.z = 20.0;
+    CHECK_FALSE(checkCleats(j));
+    j = {};
+    j.columnSize = "100";
+    CHECK_FALSE(checkCleats(j));
+    j = {};
+    j.angleKind = ToolboxKind::IBeam;
+    j.angleSize = "200";
+    CHECK_FALSE(checkCleats(j));
+}
+
 TEST_CASE("The joints as solid models", "[joint]") {
     std::string error;
     EndPlateJoint end;
@@ -626,6 +676,35 @@ TEST_CASE("The joints as solid models", "[joint]") {
     FinPlateJoint close;
     close.z = 30.0;
     CHECK_FALSE(finPlateModel(close, 0.0, &error));
+
+    // Web angles: L 90 x 9 on both sides of the web, 3 bolts through it and 2 x 3 to the HEB 200.
+    CleatJoint cleats;
+    const auto angles = cleatModel(cleats, 0.0, &error);
+    REQUIRE(angles);
+    checkModel(*angles, 2 + 2 + 3 * 9, {"40", "70", "220", "55", "35", "10", "300", "107,1", "187,1"});
+    // The longer leg on the web, then on the support; onto a support not known.
+    cleats.angleKind = ToolboxKind::UnequalAngle;
+    cleats.angleSize = "150 x 100 x 10";
+    cleats.z = 80.0;
+    const auto longWeb = cleatModel(cleats, 0.0, &error);
+    REQUIRE(longWeb);
+    checkModel(*longWeb, 2 + 2 + 3 * 9, {"80", "70", "207,1"});
+    cleats.longOnBeam = false;
+    cleats.z = 60.0;
+    cleats.column = false;
+    const auto longSupport = cleatModel(cleats, 0.0, &error);
+    REQUIRE(longSupport);
+    CHECK(longSupport->notes.size() == 1);
+    checkModel(*longSupport, 1 + 2 + 3 * 3, {"60", "307,1"});
+    // The web's washers on the angle's root: refused, and told by the check.
+    cleats = {};
+    cleats.angleSize = "120 x 12";
+    cleats.g = 60.0;
+    cleats.z = 43.0;
+    CHECK_FALSE(cleatModel(cleats, 0.0, &error));
+    CHECK(cleatClash(cleats) == error);
+    const auto told = checkCleats(cleats)->notes;
+    CHECK(std::find(told.begin(), told.end(), error) != told.end());
 
     BeamSplice splice;
     splice.webColumns = 2;
@@ -674,6 +753,8 @@ TEST_CASE("The calculation of a joint: its checks are the check's own, translate
     end.shear = 80.0;
     FinPlateJoint fin;
     fin.shear = 100.0;
+    CleatJoint cleats;
+    cleats.shear = 100.0;
     BeamSplice splice;
     splice.moment = 60.0;
     splice.shear = 90.0;
@@ -688,6 +769,7 @@ TEST_CASE("The calculation of a joint: its checks are the check's own, translate
     const std::vector<std::pair<std::optional<JointReport>, double>> all = {
         {jointReport(bolts), checkBolts(bolts)->worst},       {jointReport(weld), checkWeld(weld)->use},
         {jointReport(end), checkEndPlate(end)->worst},        {jointReport(fin), checkFinPlate(fin)->use},
+        {jointReport(cleats), checkCleats(cleats)->use},
         {jointReport(splice), checkBeamSplice(splice)->worst}, {jointReport(base), checkColumnBase(base)->worst}};
     for (const auto& [report, worst] : all) {
         REQUIRE(report);
@@ -735,7 +817,35 @@ TEST_CASE("The calculation of a joint: its checks are the check's own, translate
     known(checkBolts(bolts)->notes);
     known(checkEndPlate(end)->notes);
     known(checkFinPlate(fin)->notes);
+    known(checkCleats(cleats)->notes);
     known(checkBeamSplice(splice)->notes);
     known(checkColumnBase(base)->notes);
-}
 
+    // The parts' names and their features': all of them known, their numbers kept.
+    std::string error;
+    base.foundation = 600.0;
+    splice.innerPlates = true;
+    splice.beamSize = "400";
+    splice.wf = 100.0;
+    end.webPlate = true;
+    for (auto model : {endPlateModel(end), finPlateModel(fin), cleatModel(cleats), beamSpliceModel(splice), columnBaseModel(base)}) {
+        REQUIRE(model);
+        nameJoint(*model, loud);
+        CHECK(model->name.find('<') != std::string::npos);
+        for (const JointPart& part : model->parts) {
+            INFO(part.name);
+            CHECK(part.name.find('<') != std::string::npos);
+            CHECK(part.part.name() == part.name);
+            for (const Feature& feature : part.part.features()) {
+                INFO(feature.name);
+                if (feature.type == FeatureType::Extrude || feature.type == FeatureType::Cut) CHECK(feature.name.find('<') != std::string::npos);
+            }
+        }
+    }
+    const Translate turned = [](const char* text) { return std::string(text) == "End plate %1 on %2" ? "%2: %1" : std::string(text); };
+    auto model = endPlateModel(end);
+    nameJoint(*model, turned);
+    CHECK(model->name == "HEB 200: IPE 300");
+    CHECK(jointNote("the bolt rows run into each other: 41.4 mm apart, 2.2 d0 is 48.4 mm", loud) ==
+          "<the bolt rows run into each other: 41.4 mm apart, 2.2 d0 is 48.4 mm>");
+}
