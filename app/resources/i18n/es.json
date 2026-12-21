@@ -3454,5 +3454,10 @@
  "Lateral hold spacing Lcr,LT:": "Separación de arriostramientos Lcr,LT:",
  "Moment shape:": "Forma del momento:",
  "Mcr %1 kN·m, λLT %2, χLT %3 (curve %4), Mb,Rd %5 kN·m": "Mcr %1 kN·m, λLT %2, χLT %3 (curva %4), Mb,Rd %5 kN·m",
- "Use in lateral torsional buckling %1": "Aprovechamiento a pandeo lateral %1"
+ "Use in lateral torsional buckling %1": "Aprovechamiento a pandeo lateral %1",
+ "At the shear centre": "En el centro de esfuerzos cortantes",
+ "On the top flange": "Sobre el ala superior",
+ "Hanging from the bottom flange": "Colgada del ala inferior",
+ "Load acts:": "La carga actúa:",
+ "Annex B: kyy %1, kyz %2, kzy %3, kzz %4; (6.61) %5, (6.62) %6": "Anejo B: kyy %1, kyz %2, kzy %3, kzz %4; (6.61) %5, (6.62) %6"
 }

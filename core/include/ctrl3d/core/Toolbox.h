@@ -123,12 +123,15 @@ struct MemberLoads {
     // the compressed flange mm (0: held all along) and C1 of the moment's shape (1.0 a uniform
     // moment, 1.13 a uniform load, 1.35 a load at the middle, 1.77 a moment falling to nothing).
     double LcrLT = 0.0, C1 = 1.0;
+    // Where a transverse load acts: 0 at the shear centre, +1 on the top (compressed) flange, which
+    // lowers Mcr, -1 hanging from the bottom one, which raises it.
+    int loadLevel = 0;
 };
 // The check of a toolbox profile: its class (Table 5.2), the resistances (γM0 = γM1 = 1.0), the
 // flexural buckling reduction by the curves of Table 6.2, lateral torsional buckling of rolled I, H
 // and channels (6.3.2.3, Mcr of a doubly symmetric beam with its load at the shear centre), the use
-// of each and of them together (N/Nb,Rd + My/Mb,Rd + Mz/Mc,z,Rd, on the safe side of 6.3.3), and what
-// it leaves out.
+// of each and of them together (6.61 and 6.62 with the factors of Annex B under compression, the
+// plain sum otherwise), and what it leaves out.
 struct MemberCheck {
     int sectionClass = 0;              // 1 to 4
     double fy = 0.0;                   // N/mm²
@@ -142,6 +145,10 @@ struct MemberCheck {
     char curveLT = 'b';
     double MbRd = 0.0;                 // kN·m: the bending resistance with lateral torsional buckling
     double useLTB = 0.0;
+    // With compression and bending, Annex B (method 2): the interaction factors and the uses by
+    // (6.61) and (6.62); the moments' shape factor Cm from C1.
+    double Cm = 1.0, kyy = 0.0, kyz = 0.0, kzy = 0.0, kzz = 0.0;
+    double use661 = 0.0, use662 = 0.0;
     double useAxial = 0.0, useBendingY = 0.0, useBendingZ = 0.0, useShear = 0.0, useTogether = 0.0;  // useTogether with Mb,Rd
     double worst = 0.0;                // the largest use; over 1: it does not carry it
     std::vector<std::string> notes;

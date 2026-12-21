@@ -427,6 +427,30 @@ TEST_CASE("A profile is checked by EN 1993-1-1", "[toolbox]") {
     CHECK(checkMember(ToolboxKind::IBeam, "200", "S235", beam)->MbRd > lt->MbRd);
     beam.LcrLT = 0.0;
     CHECK(checkMember(ToolboxKind::IBeam, "200", "S235", beam)->MbRd == Approx(lt->McRdY));
+    // A load on the top flange lowers Mcr (C2 0.454 for a uniform load), one hanging below raises it.
+    MemberLoads top;
+    top.My = 20.0;
+    top.LcrLT = 3000.0;
+    top.C1 = 1.13;
+    const double centre = checkMember(ToolboxKind::IBeam, "200", "S235", top)->McrLT;
+    top.loadLevel = 1;
+    CHECK(checkMember(ToolboxKind::IBeam, "200", "S235", top)->McrLT < centre);
+    top.loadLevel = -1;
+    CHECK(checkMember(ToolboxKind::IBeam, "200", "S235", top)->McrLT > centre);
+    // Compression and bending, Annex B by hand (N 100 kN, My 15 kN·m, 3 m every way, uniform moment):
+    // χy 0.956 -> nY 0.156, kyy 1.029; χz 0.371 -> nZ 0.403, λz 1.43, kzy max(0.923, 0.946) = 0.946;
+    // (6.61) 0.156 + 1.029·15/36.65 = 0.578, (6.62) 0.403 + 0.946·15/36.65 = 0.791.
+    MemberLoads both;
+    both.N = 100.0;
+    both.My = 15.0;
+    both.LcrY = both.LcrZ = both.LcrLT = 3000.0;
+    const auto b2 = checkMember(ToolboxKind::IBeam, "200", "S235", both);
+    REQUIRE(b2);
+    CHECK(b2->kyy == Approx(1.029).epsilon(0.005));
+    CHECK(b2->kzy == Approx(0.946).epsilon(0.005));
+    CHECK(b2->use661 == Approx(0.578).epsilon(0.01));
+    CHECK(b2->use662 == Approx(0.791).epsilon(0.01));
+    CHECK(b2->useTogether == Approx(b2->use662));
     // Over 5 m the same moment does not hold.
     beam.C1 = 1.0;
     beam.LcrLT = 6000.0;

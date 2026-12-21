@@ -3454,5 +3454,10 @@
  "Lateral hold spacing Lcr,LT:": "Abstand der seitlichen Halterungen Lcr,LT:",
  "Moment shape:": "Momentenverlauf:",
  "Mcr %1 kN·m, λLT %2, χLT %3 (curve %4), Mb,Rd %5 kN·m": "Mcr %1 kN·m, λLT %2, χLT %3 (Kurve %4), Mb,Rd %5 kN·m",
- "Use in lateral torsional buckling %1": "Ausnutzung Biegedrillknicken %1"
+ "Use in lateral torsional buckling %1": "Ausnutzung Biegedrillknicken %1",
+ "At the shear centre": "Im Schubmittelpunkt",
+ "On the top flange": "Auf dem Obergurt",
+ "Hanging from the bottom flange": "Am Untergurt hängend",
+ "Load acts:": "Last greift an:",
+ "Annex B: kyy %1, kyz %2, kzy %3, kzz %4; (6.61) %5, (6.62) %6": "Anhang B: kyy %1, kyz %2, kzy %3, kzz %4; (6.61) %5, (6.62) %6"
 }

@@ -1287,6 +1287,11 @@ void MainWindow::insertToolboxPart(int kindIndex) {
     shape->addItem(tr("Moment falling to nothing (C1 1.77)"), 1.77);
     checkForm->addRow(tr("Lateral hold spacing Lcr,LT:"), lcrLT);
     checkForm->addRow(tr("Moment shape:"), shape);
+    auto* level = new QComboBox(check);
+    level->addItem(tr("At the shear centre"), 0);
+    level->addItem(tr("On the top flange"), 1);
+    level->addItem(tr("Hanging from the bottom flange"), -1);
+    checkForm->addRow(tr("Load acts:"), level);
     auto* verdict = new QLabel(check);
     verdict->setWordWrap(true);
     verdict->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -1311,6 +1316,7 @@ void MainWindow::insertToolboxPart(int kindIndex) {
         loads.LcrZ = lcrZ->value();
         loads.LcrLT = lcrLT->value();
         loads.C1 = shape->currentData().toDouble();
+        loads.loadLevel = level->currentData().toInt();
         const auto c = checkMember(kind, size->currentText().toStdString(), grade->currentText().toStdString(), loads);
         if (!c) {
             verdict->clear();
@@ -1333,6 +1339,11 @@ void MainWindow::insertToolboxPart(int kindIndex) {
         lines << tr("Use: axial %1, bending y %2, bending z %3, shear %4, together %5")
                      .arg(pct(c->useAxial), pct(c->useBendingY), pct(c->useBendingZ), pct(c->useShear), pct(c->useTogether));
         if (c->McrLT > 0.0) lines << tr("Use in lateral torsional buckling %1").arg(pct(c->useLTB));
+        if (c->use661 > 0.0 || c->use662 > 0.0) {
+            lines << tr("Annex B: kyy %1, kyz %2, kzy %3, kzz %4; (6.61) %5, (6.62) %6")
+                         .arg(c->kyy, 0, 'f', 3).arg(c->kyz, 0, 'f', 3).arg(c->kzy, 0, 'f', 3).arg(c->kzz, 0, 'f', 3)
+                         .arg(pct(c->use661), pct(c->use662));
+        }
         QString text = lines.join(QStringLiteral("<br>"));
         text += c->worst <= 1.0 ? QStringLiteral("<br><b style=\"color:#1b7a2e\">%1</b>").arg(tr("It carries it."))
                                 : QStringLiteral("<br><b style=\"color:#b00020\">%1</b>").arg(tr("It does not carry it."));
@@ -1345,6 +1356,7 @@ void MainWindow::insertToolboxPart(int kindIndex) {
     connect(check, &QGroupBox::toggled, &dialog, recheck);
     connect(grade, &QComboBox::currentIndexChanged, &dialog, recheck);
     connect(shape, &QComboBox::currentIndexChanged, &dialog, recheck);
+    connect(level, &QComboBox::currentIndexChanged, &dialog, recheck);
     for (QDoubleSpinBox* spin : {lcrY, lcrZ, axial, bendY, bendZ, shear, lcrLT}) {
         connect(spin, &QDoubleSpinBox::valueChanged, &dialog, recheck);
     }

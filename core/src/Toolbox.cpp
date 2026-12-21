@@ -1969,7 +1969,12 @@ std::optional<MemberCheck> checkMember(ToolboxKind kind, const std::string& size
         constexpr double E = 210000.0, G = 81000.0;
         const double L = loads.LcrLT, C1 = std::max(loads.C1, 1.0);
         const double euler = kPi * kPi * E * v->Iz / (L * L);
-        c.McrLT = C1 * euler * std::sqrt(v->Iw / v->Iz + L * L * G * v->It / (kPi * kPi * E * v->Iz)) / 1e6;
+        // C2 zg: a load on the compressed flange helps it twist (C2 0.454 uniform, 0.553 at the middle;
+        // nothing for end moments).
+        const double C2 = C1 > 1.3 && C1 < 1.5 ? 0.553 : C1 > 1.05 && C1 < 1.2 ? 0.454 : 0.0;
+        const double zg = loads.loadLevel * h / 2.0, c2zg = C2 * zg;
+        c.McrLT = C1 * euler *
+                  (std::sqrt(v->Iw / v->Iz + L * L * G * v->It / (kPi * kPi * E * v->Iz) + c2zg * c2zg) - c2zg) / 1e6;
         const double wy = plastic ? v->Wply : v->Wely;
         c.lambdaLT = std::sqrt(wy * fy / (c.McrLT * 1e6));
         if (iShape) {
@@ -2001,6 +2006,37 @@ std::optional<MemberCheck> checkMember(ToolboxKind kind, const std::string& size
         c.notes.push_back("an angle's lateral torsional buckling is not checked");
     }
     c.useTogether = c.useAxial + std::fabs(loads.My) / c.MbRd + c.useBendingZ;
+    if (compressed && (std::fabs(loads.My) > 0.0 || std::fabs(loads.Mz) > 0.0)) {
+        // Annex B, method 2. Cm by the moment's shape (Table B.3: 1.0 uniform, 0.95 a uniform load,
+        // 0.90 a load at the middle, 0.6 a moment falling to nothing).
+        const double C1 = loads.C1;
+        c.Cm = C1 < 1.05 ? 1.0 : C1 < 1.2 ? 0.95 : C1 < 1.5 ? 0.90 : 0.6;
+        const double nY = loads.N / c.NbRdY, nZ = loads.N / c.NbRdZ;
+        const double ly = c.lambdaY, lz = c.lambdaZ, cm = c.Cm;
+        const bool twisting = (iShape || channel) && loads.LcrLT > 0.0;  // susceptible to torsional deformation
+        if (plastic) {
+            c.kyy = cm * std::min(1.0 + (ly - 0.2) * nY, 1.0 + 0.8 * nY);
+            c.kzz = iShape || channel ? cm * std::min(1.0 + (2.0 * lz - 0.6) * nZ, 1.0 + 1.4 * nZ)
+                                      : cm * std::min(1.0 + (lz - 0.2) * nZ, 1.0 + 0.8 * nZ);
+            c.kyz = 0.6 * c.kzz;
+            if (!twisting) {
+                c.kzy = 0.6 * c.kyy;
+            } else if (lz < 0.4) {
+                c.kzy = std::min(0.6 + lz, 1.0 - 0.1 * lz * nZ / (cm - 0.25));
+            } else {
+                c.kzy = std::max(1.0 - 0.1 * lz * nZ / (cm - 0.25), 1.0 - 0.1 * nZ / (cm - 0.25));
+            }
+        } else {
+            c.kyy = cm * std::min(1.0 + 0.6 * ly * nY, 1.0 + 0.6 * nY);
+            c.kzz = cm * std::min(1.0 + 0.6 * lz * nZ, 1.0 + 0.6 * nZ);
+            c.kyz = c.kzz;
+            c.kzy = twisting ? std::max(1.0 - 0.05 * lz * nZ / (cm - 0.25), 1.0 - 0.05 * nZ / (cm - 0.25)) : 0.8 * c.kyy;
+        }
+        const double my = std::fabs(loads.My) / c.MbRd, mz = c.McRdZ > 0.0 ? std::fabs(loads.Mz) / c.McRdZ : 0.0;
+        c.use661 = loads.N / c.NbRdY + c.kyy * my + c.kyz * mz;
+        c.use662 = loads.N / c.NbRdZ + c.kzy * my + c.kzz * mz;
+        c.useTogether = std::max(c.use661, c.use662);
+    }
     if (c.useShear > 0.5) c.notes.push_back("the shear is over half the shear resistance: the bending resistance is to be reduced (6.2.8)");
     c.worst = std::max({c.useAxial, c.useBendingY, c.useBendingZ, c.useShear, c.useLTB, c.useTogether});
     return c;
