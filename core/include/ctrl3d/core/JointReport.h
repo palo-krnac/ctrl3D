@@ -47,6 +47,7 @@ std::optional<JointReport> jointReport(const FilletWeld& weld, const Translate& 
 std::optional<JointReport> jointReport(const EndPlateJoint& joint, const Translate& translate = {});
 std::optional<JointReport> jointReport(const FinPlateJoint& joint, const Translate& translate = {});
 std::optional<JointReport> jointReport(const CleatJoint& joint, const Translate& translate = {});
+std::optional<JointReport> jointReport(const BraceJoint& joint, const Translate& translate = {});
 std::optional<JointReport> jointReport(const BeamSplice& splice, const Translate& translate = {});
 std::optional<JointReport> jointReport(const ColumnBase& base, const Translate& translate = {});
 

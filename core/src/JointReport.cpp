@@ -191,7 +191,21 @@ const char* const kNotes[] = {
     QT_TRANSLATE_NOOP("Joint", "the web's bolts run into the heads of the support's bolts: a larger z"),
     QT_TRANSLATE_NOOP("Joint", "the washers sit on the column's root radius: a larger gauge"),
     QT_TRANSLATE_NOOP("Joint", "the support is not known: the angles' backs lie on the plane z = 0, without bolts to it"),
+    QT_TRANSLATE_NOOP("Joint", "a lap with one row of bolts: washers under both the head and the nut (3.6.1(10))"),
+    QT_TRANSLATE_NOOP("Joint", "the shear lag at the tube's slot by AISC 360 Table D3.1: EN 1993 has no rule for it"),
+    QT_TRANSLATE_NOOP("Joint", "the slot's welds are shorter than the tube is high"),
+    QT_TRANSLATE_NOOP("Joint", "each of the two angles taken as one by itself (3.10.3), on the safe side"),
+    QT_TRANSLATE_NOOP("Joint", "the system line meets the corner of the column's flange and the beam: the frame carries its distance from their axes"),
+    QT_TRANSLATE_NOOP("Joint", "the joint of the beam to the column carries the brace's force on: it is not in this check"),
+    QT_TRANSLATE_NOOP("Joint", "the system line meets the column's face: the column carries its distance from the axis"),
+    QT_TRANSLATE_NOOP("Joint", "the brace's own buckling is not in this check"),
+    QT_TRANSLATE_NOOP("Joint", "a lap: its bending is taken into the buckling, in tension it is left out"),
+    QT_TRANSLATE_NOOP("Joint", "the joint of the beam to the column is not in the model"),
     // Why a joint cannot be modelled.
+    QT_TRANSLATE_NOOP("Joint", "the brace does not fit its gusset, or a size is unknown"),
+    QT_TRANSLATE_NOOP("Joint", "the brace is unknown"),
+    QT_TRANSLATE_NOOP("Joint", "the tongue plate is not wider than the tube with its welds"),
+    QT_TRANSLATE_NOOP("Joint", "the bolts run into the tube's end"),
     QT_TRANSLATE_NOOP("Joint", "the angles do not fit the beam or the column, or a size is unknown"),
     QT_TRANSLATE_NOOP("Joint", "the angle is unknown"),
     QT_TRANSLATE_NOOP("Joint", "the anchors run into each other between the flanges"),
@@ -221,6 +235,12 @@ const char* const kNames[] = {
     QT_TRANSLATE_NOOP("Joint", "Web angles %1"),
     QT_TRANSLATE_NOOP("Joint", "Splice %1"),
     QT_TRANSLATE_NOOP("Joint", "Column base %1"),
+    QT_TRANSLATE_NOOP("Joint", "Brace %1 on %2"),
+    QT_TRANSLATE_NOOP("Joint", "Brace %1"),
+    QT_TRANSLATE_NOOP("Joint", "Gusset plate %1"),
+    QT_TRANSLATE_NOOP("Joint", "Tongue plate %1"),
+    QT_TRANSLATE_NOOP("Joint", "%1 brace, mirrored"),
+    QT_TRANSLATE_NOOP("Joint", "%1 brace"),
     QT_TRANSLATE_NOOP("Joint", "%1 with end plate"),
     QT_TRANSLATE_NOOP("Joint", "%1 with base plate"),
     QT_TRANSLATE_NOOP("Joint", "%1 column"),
@@ -250,6 +270,8 @@ const char* const kNames[] = {
     QT_TRANSLATE_NOOP("Joint", "Web plate"),
     QT_TRANSLATE_NOOP("Joint", "Stiffener"),
     QT_TRANSLATE_NOOP("Joint", "Loose plate"),
+    QT_TRANSLATE_NOOP("Joint", "Brace"),
+    QT_TRANSLATE_NOOP("Joint", "Tube slot"),
     QT_TRANSLATE_NOOP("Joint", "Weld"),
     QT_TRANSLATE_NOOP("Joint", "Flange holes"),
     QT_TRANSLATE_NOOP("Joint", "Web holes"),
@@ -517,6 +539,73 @@ std::optional<JointReport> jointReport(const CleatJoint& j, const Translate& tra
     check(tr("block tearing of the angles"), c->blockTearing, "3.10.2");
     check(tr("the angles in bending"), c->angleBending, "EN 1993-1-1 6.2.5");
     check(tr("the web in shear"), c->webShear, "EN 1993-1-1 6.2.6");
+    finish(out, tr, translate, c->use, c->notes);
+    return out;
+}
+
+std::optional<JointReport> jointReport(const BraceJoint& j, const Translate& translate) {
+    const auto c = checkBrace(j);
+    if (!c) return std::nullopt;
+    const Writer tr(translate);
+    const BraceGeometry& at = c->at;
+    const bool tube = at.tube, corner = j.support == BraceSupport::Corner, both = !tube && j.two;
+    const std::string brace = nameOf(j.braceKind, j.braceSize), column = nameOf(j.columnKind, j.columnSize), beam = nameOf(j.beamKind, j.beamSize);
+    JointReport out = start(tr, tr("Brace joint") + " " + brace + (j.support == BraceSupport::Unknown ? std::string() : " - " + column));
+    ReportSection in{tr("Given"), {}};
+    in.lines.push_back({tr("Bracing member"), "", (both ? "2× " : "") + brace + " - " + j.braceGrade, "", ""});
+    in.lines.push_back({tr("Its angle from the level"), "α", given(j.angle), "°", ""});
+    in.lines.push_back({tr("Column"), "", j.support == BraceSupport::Unknown ? tr("not known") : column + " - " + j.columnGrade, "", ""});
+    if (corner) in.lines.push_back({tr("Beam"), "", beam + " - " + j.beamGrade, "", ""});
+    in.lines.push_back({tr("Gusset plate"), "tg", given(j.tg) + " mm - " + j.gussetGrade, "", ""});
+    in.lines.push_back({tr("Bolts"), "", std::to_string(j.rows * j.columns) + "× " + j.size + " - " + j.boltClass, "", ""});
+    in.lines.push_back({tr("Rows / columns"), "", std::to_string(j.rows) + " / " + std::to_string(j.columns), "", ""});
+    in.lines.push_back({tr("Bolt pitch"), j.columns > 1 ? "p1 / p2" : "p1", given(j.p1) + (j.columns > 1 ? " / " + given(j.p2) : std::string()), "mm", ""});
+    in.lines.push_back({tr("End distance / the gusset's side edge"), "e1 / e2", given(j.e1) + " / " + given(j.e2), "mm", ""});
+    if (!tube) in.lines.push_back({tr("Gauge from the angle's heel"), "g", given(at.g), "mm", ""});
+    if (!tube && j.braceKind == ToolboxKind::UnequalAngle)
+        in.lines.push_back({tr("The longer leg"), "", j.longOnGusset ? tr("on the gusset") : tr("away from the gusset"), "", ""});
+    if (tube) {
+        in.lines.push_back({tr("Tongue plate: thickness / width"), "tt / bt", given(j.tt) + " / " + given(at.tongueWidth), "mm", ""});
+        in.lines.push_back({tr("Its four welds: throat / length"), "a / l", given(j.at) + " / " + given(at.slot), "mm", ""});
+    }
+    in.lines.push_back({tr("Weld throat of the gusset"), "a", given(j.a), "mm", ""});
+    in.lines.push_back({tr("Axial force (+ tension)"), "NEd", given(j.force), "kN", ""});
+    ReportSection work{tr("Worked out"), {}};
+    work.lines.push_back({tr("Bolt in shear, all its planes"), "Fv,Rd", num(c->FvRd), "kN", "Tab. 3.4"});
+    work.lines.push_back({tr("Gusset's edge on the column"), "Lc", num(at.onColumn), "mm", ""});
+    if (corner) work.lines.push_back({tr("Gusset's edge on the beam"), "Lb", num(at.onBeam), "mm", ""});
+    work.lines.push_back({tr("Width the force spreads to (30°)"), "bw", num(at.whitmore), "mm", ""});
+    work.lines.push_back({tr("Gusset's free length behind it"), "L", num(at.strut), "mm", ""});
+    work.lines.push_back({tr("Gusset: slenderness / reduction"), "λ / χ", num(c->slenderness, 2) + " / " + num(c->chi, 2), "", "EN 1993-1-1 6.3.1"});
+    if (tube) work.lines.push_back({tr("Shear lag at the slot"), "U", num(c->lag, 2), "", "AISC 360 D3.1"});
+    if (corner) work.lines.push_back({tr("Force along the column / along the beam"), "V / H",
+        num(std::fabs(j.force) * std::sin(j.angle * 0.017453292519943295)) + " / " + num(std::fabs(j.force) * std::cos(j.angle * 0.017453292519943295)), "kN", ""});
+    work.lines.push_back({tr("The joint in tension / in compression"), "NRd", num(c->tension) + " / " + num(c->compression), "kN", ""});
+    out.sections = {in, factors(tr, false), work};
+    const double N = std::fabs(j.force);
+    const auto check = [&](const std::string& name, double resistance, const char* clause) {
+        if (resistance > 0.0) out.checks.push_back({name, num(N), num(resistance), "kN", N / resistance, clause});
+    };
+    check(tr("bolts in shear"), c->bolts, "Tab. 3.4");
+    check(tr("bearing on the gusset"), c->gussetBearing, "Tab. 3.4, 3.7");
+    check(tube ? tr("bearing on the tongue plate") : tr("bearing on the angle"), c->braceBearing, "Tab. 3.4, 3.7");
+    check(tr("the brace, gross"), c->braceGross, "EN 1993-1-1 6.2.3");
+    if (j.force >= 0.0) {
+        check(tube ? tr("the tube at its slot") : tr("the angle, net"), c->braceNet, tube ? "EN 1993-1-1 6.2.3" : "3.10.3");
+        check(tube ? tr("block tearing of the tongue plate") : tr("block tearing of the angle"), c->braceBlock, "3.10.2");
+        check(tr("the tongue plate, gross and net"), c->tongueSection, "EN 1993-1-1 6.2.3");
+        check(tr("the gusset, gross and net"), c->gussetSection, "EN 1993-1-1 6.2.3");
+        check(tr("block tearing of the gusset"), c->gussetBlock, "3.10.2");
+    } else {
+        check(tr("the gusset in buckling"), c->gussetBuckling, "EN 1993-1-1 6.3");
+        check(tr("the tongue plate in buckling"), c->tongueBuckling, "EN 1993-1-1 6.3");
+    }
+    check(tr("the welds of the tongue plate"), c->tongueWelds, "4.5.3.3");
+    check(tr("the tube's walls along the welds"), c->tubeWalls, "EN 1993-1-1 6.2.6");
+    check(corner ? tr("the gusset's welds to the column") : tr("the gusset's welds"), c->columnWelds, corner ? "4.5.3.3" : "4.5.3.2");
+    check(tr("the gusset's welds to the beam"), c->beamWelds, "4.5.3.3");
+    check(tr("the gusset along its welds"), c->gussetEdge, "EN 1993-1-1 6.2.1");
+    check(tr("the column's web behind the gusset"), c->columnWeb, j.force < 0.0 ? "6.2.6.2" : "6.2.6.3");
     finish(out, tr, translate, c->use, c->notes);
     return out;
 }

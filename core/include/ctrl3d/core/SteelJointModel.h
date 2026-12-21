@@ -5,6 +5,7 @@
 // Y is up; a beam runs along Z, a column of a base along Y. What is modelled is what the check
 // takes: the holes are the d0 of EN 1090-2, the fillet welds have the legs √2 a.
 
+#include <array>
 #include <optional>
 #include <string>
 #include <vector>
@@ -22,6 +23,7 @@ struct JointPart {
     // this steel. Empty: not one.
     std::string plateFrom, grade;
     std::string plateAlso;  // a second view, of an angle's other leg
+    bool corners = false;   // its outline slants: its corners are measured too
 };
 
 // What a drawing of the joint shows besides its outlines, in the assembly's own coordinates.
@@ -31,6 +33,14 @@ struct JointDimension {
     int row = 0;                // how many dimension lines out from the view's outline
     bool before = false;        // under the view or left of it; else above or right of it
     bool near = false;          // beside its own points, not outside the whole view
+    // Along the line of its points instead (each to the next), this far off it in the model, to
+    // its left (or, 'before', its right).
+    bool aligned = false;
+    double off = 0.0;
+};
+struct JointAngle {
+    std::array<Vec3d, 2> a, b;  // two lines
+    Vec3d at{};                 // where its arc runs
 };
 struct JointWeld {
     Vec3d at{};
@@ -49,6 +59,8 @@ struct JointView {
     std::vector<JointDimension> dimensions;
     std::vector<JointWeld> welds;
     std::vector<JointCallout> callouts;
+    std::vector<JointAngle> angles;
+    std::vector<std::array<Vec3d, 2>> axes;  // centre lines
 };
 
 struct JointModel {
@@ -70,6 +82,8 @@ std::optional<JointModel> endPlateModel(const EndPlateJoint& joint, double stub 
 std::optional<JointModel> finPlateModel(const FinPlateJoint& joint, double stub = 0.0, std::string* error = nullptr);
 // The beam and its two web angles; with a column, its flange and the bolts to it.
 std::optional<JointModel> cleatModel(const CleatJoint& joint, double stub = 0.0, std::string* error = nullptr);
+// The brace's end, its gusset and the bolts, with the column and the beam the gusset is welded to.
+std::optional<JointModel> braceModel(const BraceJoint& joint, double stub = 0.0, std::string* error = nullptr);
 // The two beams, the cover plates of the flanges and the web, the bolts.
 std::optional<JointModel> beamSpliceModel(const BeamSplice& joint, double stub = 0.0, std::string* error = nullptr);
 // The column on its plate, the grout, the anchors, and the foundation where its edges and depth are given.

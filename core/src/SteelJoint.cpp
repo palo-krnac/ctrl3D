@@ -799,6 +799,326 @@ std::optional<CleatCheck> checkCleats(const CleatJoint& j) {
     return c;
 }
 
+namespace {
+
+bool isTube(ToolboxKind kind) {
+    return kind == ToolboxKind::SquareTube || kind == ToolboxKind::RectTube || kind == ToolboxKind::HotSquareTube ||
+           kind == ToolboxKind::HotRectTube || kind == ToolboxKind::RoundTube;
+}
+
+// A tube's height, width (its diameter twice) and wall from the name of its size.
+bool tubeOf(ToolboxKind kind, const std::string& size, double& h, double& b, double& t) {
+    const auto sizes = toolboxSizes(kind);
+    if (std::find(sizes.begin(), sizes.end(), size) == sizes.end()) return false;
+    if (kind == ToolboxKind::RoundTube) {
+        if (std::sscanf(size.c_str(), "%lf x %lf", &h, &t) != 2) return false;
+        b = h;
+        return true;
+    }
+    return std::sscanf(size.c_str(), "%lf x %lf x %lf", &h, &b, &t) == 3;
+}
+
+// How far one goes from 'from' along 'way' inside a convex outline.
+double within(const std::vector<Point2>& outline, Point2 from, Point2 way) {
+    double far = 1e9;
+    for (std::size_t i = 0; i < outline.size(); ++i) {
+        const Point2 a = outline[i], b = outline[(i + 1) % outline.size()];
+        const double ex = b.x - a.x, ey = b.y - a.y, det = way.x * ey - way.y * ex;
+        if (std::fabs(det) < 1e-9) continue;
+        const double s = ((a.x - from.x) * ey - (a.y - from.y) * ex) / det;
+        const double u = ((a.x - from.x) * way.y - (a.y - from.y) * way.x) / det;
+        if (s >= -1e-9 && u >= -1e-9 && u <= 1.0 + 1e-9) far = std::min(far, std::max(s, 0.0));
+    }
+    return far < 1e9 ? far : 0.0;
+}
+
+constexpr double kE = 210000.0;
+
+// A plate b wide and t thick pushed along its length (buckling curve c) with the push 'off' its
+// middle at the ends: N / (χ Npl) + N off / (1 − N / Ncr) / Mpl = 1.
+double plateStrut(double b, double t, double fy, double length, double off, double* slenderness = nullptr, double* reduction = nullptr) {
+    const double Npl = b * t * fy, Ncr = kPi * kPi * kE * b * t * t * t / 12.0 / std::max(length * length, 1.0);
+    const double lambda = std::sqrt(Npl / Ncr);
+    const double phi = 0.5 * (1.0 + 0.49 * (lambda - 0.2) + lambda * lambda);
+    const double chi = lambda <= 0.2 ? 1.0 : std::min(1.0, 1.0 / (phi + std::sqrt(phi * phi - lambda * lambda)));
+    if (slenderness != nullptr) *slenderness = lambda;
+    if (reduction != nullptr) *reduction = chi;
+    const double Mpl = b * t * t / 4.0 * fy;
+    double lo = 0.0, hi = chi * Npl / kGammaM1;
+    if (off <= 0.0) return hi / 1000.0;
+    hi = std::min(hi, 0.999 * Ncr);
+    for (int i = 0; i < 60; ++i) {
+        const double N = (lo + hi) / 2.0;
+        (N / (chi * Npl / kGammaM1) + N * off / (1.0 - N / Ncr) / (Mpl / kGammaM0) <= 1.0 ? lo : hi) = N;
+    }
+    return lo / 1000.0;
+}
+
+}  // namespace
+
+std::optional<BraceGeometry> braceGeometry(const BraceJoint& j) {
+    const BoltSize* size = findBoltSize(j.size);
+    if (size == nullptr || j.rows < 1 || j.columns < 1 || j.columns > 2 || j.e1 <= 0.0 || j.tg <= 0.0 || j.clear < 0.0) return std::nullopt;
+    if ((j.rows > 1 && j.p1 <= size->d0) || (j.columns > 1 && j.p2 <= size->d0) || j.e1 <= size->d0 / 2.0 || j.e2 <= size->d0 / 2.0) return std::nullopt;
+    const bool corner = j.support == BraceSupport::Corner;
+    if (j.angle > 75.0 || j.angle < (corner ? 15.0 : 0.0)) return std::nullopt;
+    BraceGeometry out;
+    out.tube = isTube(j.braceKind);
+    double up = 0.0, down = 0.0;  // the brace's sides off the system line
+    if (out.tube) {
+        double b = 0.0, t = 0.0;
+        if (!tubeOf(j.braceKind, j.braceSize, out.depth, b, t) || j.tt <= 0.0 || j.at <= 0.0) return std::nullopt;
+        const double least = out.depth + 2.0 * (j.at * std::sqrt(2.0) + 4.0);
+        const double held = (j.columns - 1) * j.p2 + 2.0 * std::ceil(1.5 * size->d0 / 5.0) * 5.0;
+        out.tongueWidth = j.bt > 0.0 ? j.bt : std::ceil(std::max(least, held) / 5.0) * 5.0;
+        if ((out.tongueWidth - (j.columns - 1) * j.p2) / 2.0 <= size->d0 / 2.0) return std::nullopt;
+        up = down = out.tongueWidth / 2.0;
+    } else {
+        const auto angle = rolledDimensions(j.braceKind, j.braceSize);
+        if ((j.braceKind != ToolboxKind::EqualAngle && j.braceKind != ToolboxKind::UnequalAngle) || !angle || j.columns != 1) return std::nullopt;
+        out.leg = j.longOnGusset ? angle->h : angle->b;
+        out.g = j.g > 0.0 ? j.g : std::round(0.56 * out.leg / 5.0) * 5.0;
+        if (out.g < angle->tw + size->d0 / 2.0 || out.leg - out.g <= size->d0 / 2.0) return std::nullopt;
+        up = out.g;
+        down = out.leg - out.g;
+    }
+    const double turn = j.angle * kPi / 180.0, cosA = std::cos(turn), sinA = std::sin(turn);
+    const auto place = [&](double along, double aside) { return Point2{along * cosA - aside * sinA, along * sinA + aside * cosA}; };
+    // The brace's end clear of the column's face and, in a corner, of the beam.
+    double end = std::max((j.clear + up * sinA) / cosA, (j.clear - down * sinA) / cosA);
+    if (corner) end = std::max({end, (j.clear + down * cosA) / sinA, (j.clear - up * cosA) / sinA});
+    out.first = std::ceil((end + j.e1) / 5.0) * 5.0;
+    out.end = out.first - j.e1;
+    out.last = out.first + (j.rows - 1) * j.p1;
+    out.gussetEnd = out.last + j.e1;
+    out.gussetWidth = (j.columns - 1) * j.p2 + 2.0 * j.e2;
+    const double half = out.gussetWidth / 2.0;
+    const Point2 upper = place(out.gussetEnd, half), lower = place(out.gussetEnd, -half);
+    if (corner) {
+        out.onColumn = upper.y;
+        out.onBeam = lower.x;
+        out.snipe = std::max(20.0, j.gap + 5.0);
+        if (lower.y <= 0.0 || upper.x <= 0.0 || out.onColumn <= 2.0 * out.snipe || out.onBeam <= 2.0 * out.snipe) return std::nullopt;
+        out.gusset = {{out.snipe, 0.0}, {out.onBeam, 0.0}, lower, upper, {0.0, out.onColumn}, {0.0, out.snipe}};
+    } else {
+        // Wide enough for the strip of the outer end to run in, and a little wider.
+        const double least = 2.0 * half / cosA;
+        out.onColumn = j.hg > 0.0 ? j.hg : std::ceil((least + 0.5 * out.gussetEnd) / 10.0) * 10.0;
+        if (out.onColumn < least - 1e-6) return std::nullopt;
+        out.gusset = {{0.0, -out.onColumn / 2.0}, lower, upper, {0.0, out.onColumn / 2.0}};
+    }
+    if (out.tube) {
+        out.tubeEnd = out.gussetEnd + 10.0;
+        double h = 0.0, b = 0.0, t = 0.0;
+        tubeOf(j.braceKind, j.braceSize, h, b, t);
+        out.slot = j.slot;
+        if (out.slot <= 0.0) {
+            // The four welds as strong as the tube, and no shorter than it is high.
+            const SteelGrade* tube = findSteelGrade(j.braceGrade);
+            const SteelGrade* plate = findSteelGrade(j.gussetGrade);
+            const auto section = toolboxSection(j.braceKind, j.braceSize);
+            if (tube == nullptr || plate == nullptr || !section) return std::nullopt;
+            const SteelGrade* weaker = plate->fu < tube->fu ? plate : tube;
+            const double fvwd = weaker->fu / std::sqrt(3.0) / (betaW(weaker == plate ? j.gussetGrade : j.braceGrade) * kGammaM2);
+            const double needed = section->area * yieldOf(*tube, t) / (4.0 * j.at * fvwd) + 2.0 * j.at;
+            out.slot = std::ceil(std::max(needed, h) / 10.0) * 10.0;
+        }
+    }
+    // The width at the row nearest the support, 30 degrees either side of the group (one row: off
+    // its hole, over the end distance), as far as the gusset reaches.
+    const double tan30 = std::tan(kPi / 6.0);
+    const double spread = (j.columns - 1) * j.p2 / 2.0 + (j.rows > 1 ? (j.rows - 1) * j.p1 * tan30 : j.e1 * tan30 + size->d0 / 2.0);
+    const Point2 middle = place(out.first, 0.0), aside{-sinA, cosA};
+    const double above = std::min(spread, within(out.gusset, middle, aside));
+    const double below = std::min(spread, within(out.gusset, middle, {-aside.x, -aside.y}));
+    out.whitmore = above + below;
+    // Back along the brace to the welds, in the middle and at the two ends of that width.
+    const auto run = [&](double off) {
+        const Point2 from = place(out.first, off);
+        double length = from.x / cosA;
+        if (corner) length = std::min(length, from.y / sinA);
+        return std::max(length, 0.0);
+    };
+    out.strut = (run(0.0) + run(above) + run(-below)) / 3.0;
+    return out;
+}
+
+std::optional<BraceCheck> checkBrace(const BraceJoint& j) {
+    const auto geometry = braceGeometry(j);
+    const BoltSize* size = findBoltSize(j.size);
+    const BoltClass* cls = findBoltClass(j.boltClass);
+    const SteelGrade* braceSteel = findSteelGrade(j.braceGrade);
+    const SteelGrade* plateSteel = findSteelGrade(j.gussetGrade);
+    const auto section = toolboxSection(j.braceKind, j.braceSize);
+    if (!geometry || size == nullptr || cls == nullptr || braceSteel == nullptr || plateSteel == nullptr || !section || j.a <= 0.0) return std::nullopt;
+    BraceCheck c;
+    c.at = *geometry;
+    const BraceGeometry& at = c.at;
+    const bool tube = at.tube, corner = j.support == BraceSupport::Corner, both = !tube && j.two;
+    const double d0 = size->d0, n = j.rows * j.columns;
+    const double fyg = yieldOf(*plateSteel, j.tg), fug = plateSteel->fu;
+    double t = 0.0, h = 0.0, b = 0.0;
+    if (tube) tubeOf(j.braceKind, j.braceSize, h, b, t);
+    else t = rolledDimensions(j.braceKind, j.braceSize)->tw;
+    const double fyb = yieldOf(*braceSteel, t), fub = braceSteel->fu;
+    const double pieces = both ? 2.0 : 1.0;
+    // The bolts and the bearing of the two sides (3.7).
+    BoltedJoint group;
+    group.size = j.size;
+    group.boltClass = j.boltClass;
+    group.rows = j.rows;
+    group.columns = j.columns;
+    group.shearPlanes = both ? 2 : 1;
+    group.e1 = j.e1;
+    group.p1 = j.p1;
+    group.p2 = j.p2;
+    const auto bears = [&](double thick, const std::string& grade, double edge) {
+        group.t = thick;
+        group.grade = grade;
+        group.e2 = edge;
+        const auto checked = checkBolts(group);
+        c.FvRd = checked->FvRd;
+        double carried = checked->groupShear;
+        // 3.6.1(10): a single lap with one row of bolts.
+        if (!both && j.rows == 1) carried = std::min(carried, n * 1.5 * findSteelGrade(grade)->fu * size->d * thick / kGammaM2 / 1000.0);
+        for (const std::string& note : checked->notes)
+            if (std::find(c.notes.begin(), c.notes.end(), note) == c.notes.end()) c.notes.push_back(note);
+        return carried;
+    };
+    const double braceEdge = tube ? (at.tongueWidth - (j.columns - 1) * j.p2) / 2.0 : at.leg - at.g;
+    c.gussetBearing = bears(j.tg, j.gussetGrade, j.e2);
+    c.braceBearing = tube ? bears(j.tt, j.gussetGrade, braceEdge) : bears(pieces * t, j.braceGrade, braceEdge);
+    c.bolts = n * c.FvRd;
+    if (!both && j.rows == 1) c.notes.push_back("a lap with one row of bolts: washers under both the head and the nut (3.6.1(10))");
+    // Block tearing: one line towards the edge (an eccentric group, 3.10); two lines, the block
+    // between them or outside them (3.9).
+    const auto block = [&](double thick, double fy, double fu, double edge) {
+        const double shear = thick * (j.e1 + (j.rows - 1) * j.p1 - (j.rows - 0.5) * d0) * fy / (std::sqrt(3.0) * kGammaM0);
+        if (j.columns == 1) return (0.5 * fu * thick * (edge - d0 / 2.0) / kGammaM2 + shear) / 1000.0;
+        return (fu * thick * std::min(j.p2 - d0, 2.0 * edge - d0) / kGammaM2 + 2.0 * shear) / 1000.0;
+    };
+    // The gusset where the bolts have spread their force to: gross and net.
+    c.gussetSection = std::min(at.whitmore * j.tg * fyg / kGammaM0, 0.9 * (at.whitmore - j.columns * d0) * j.tg * fug / kGammaM2) / 1000.0;
+    c.gussetBlock = block(j.tg, fyg, fug, j.e2);
+    // Pushed: a strip as wide as that, held at one edge only it may sway (1.2 L), in a corner 0.65 L;
+    // a lap's eccentricity shared by the two plates.
+    const double thick = tube ? j.tt : t;
+    const double off = both ? 0.0 : (j.tg + thick) / 4.0;
+    c.gussetBuckling = plateStrut(at.whitmore, j.tg, fyg, (corner ? 0.65 : 1.2) * at.strut, off, &c.slenderness, &c.chi);
+    // The brace.
+    if (tube) {
+        const double fyt = yieldOf(*plateSteel, j.tt);
+        const double cut = section->area - 2.0 * (j.tt + 1.0) * t;
+        // The force gathers from the whole tube to the slot over the welds' length: AISC 360 Table D3.1.
+        const double middle = j.braceKind == ToolboxKind::RoundTube ? h / kPi : (b * b + 2.0 * b * h) / (4.0 * (b + h));
+        c.lag = std::clamp(1.0 - middle / at.slot, 0.0, 1.0);
+        c.braceGross = section->area * fyb / kGammaM0 / 1000.0;
+        c.braceNet = 0.9 * cut * c.lag * fub / kGammaM2 / 1000.0;
+        c.tongueSection = std::min(at.tongueWidth * j.tt * fyt / kGammaM0,
+                                   0.9 * (at.tongueWidth - j.columns * d0) * j.tt * fug / kGammaM2) / 1000.0;
+        c.braceBlock = block(j.tt, fyt, fug, braceEdge);
+        const bool plateWeaker = fug < fub;
+        const double fvwd = (plateWeaker ? fug : fub) / std::sqrt(3.0) / (betaW(plateWeaker ? j.gussetGrade : j.braceGrade) * kGammaM2);
+        c.tongueWelds = 4.0 * j.at * std::max(at.slot - 2.0 * j.at, 0.0) * fvwd / 1000.0;
+        c.tubeWalls = 4.0 * at.slot * t * fyb / (std::sqrt(3.0) * kGammaM0) / 1000.0;
+        c.tongueBuckling = plateStrut(at.tongueWidth, j.tt, fyt, 1.2 * (at.tubeEnd - at.last), off);
+        c.notes.push_back("the shear lag at the tube's slot by AISC 360 Table D3.1: EN 1993 has no rule for it");
+        if (at.slot < h) c.notes.push_back("the slot's welds are shorter than the tube is high");
+        if (j.at < 3.0) c.notes.push_back("a throat under 3 mm (4.5.2)");
+    } else {
+        // 3.10.3: an angle by one leg; by its smaller leg it counts as an equal one of that leg.
+        const auto angle = rolledDimensions(j.braceKind, j.braceSize);
+        double area = section->area;
+        if (at.leg < std::max(angle->h, angle->b) - 1e-9) area = std::min(area, t * (2.0 * at.leg - t));
+        const double net = area - d0 * t, ratio = std::clamp((j.p1 / d0 - 2.5) / 2.5, 0.0, 1.0);
+        double one = 0.0;
+        if (j.rows == 1) one = 2.0 * (braceEdge - 0.5 * d0) * t * fub / kGammaM2;
+        else one = (j.rows == 2 ? 0.4 + 0.3 * ratio : 0.5 + 0.2 * ratio) * net * fub / kGammaM2;
+        c.braceNet = pieces * one / 1000.0;
+        c.braceGross = pieces * section->area * fyb / kGammaM0 / 1000.0;
+        c.braceBlock = pieces * block(t, fyb, fub, braceEdge);
+        if (both) c.notes.push_back("each of the two angles taken as one by itself (3.10.3), on the safe side");
+    }
+    // The welds and the gusset along them.
+    const double turn = j.angle * kPi / 180.0, cosA = std::cos(turn), sinA = std::sin(turn);
+    const auto weldOf = [&](const SteelGrade* other, const std::string& grade) {
+        const bool weaker = other != nullptr && other->fu < fug;
+        return (weaker ? other->fu : fug) / (betaW(weaker ? grade : j.gussetGrade) * kGammaM2);
+    };
+    std::optional<RolledDimensions> column;
+    const SteelGrade* columnSteel = findSteelGrade(j.columnGrade);
+    if (j.support != BraceSupport::Unknown) {
+        column = rolledDimensions(j.columnKind, j.columnSize);
+        if (!column || !isIorH(j.columnKind) || columnSteel == nullptr) return std::nullopt;
+    }
+    const double root3 = std::sqrt(3.0);
+    if (corner) {
+        const auto beam = rolledDimensions(j.beamKind, j.beamSize);
+        const SteelGrade* beamSteel = findSteelGrade(j.beamGrade);
+        if (!beam || !isIorH(j.beamKind) || beamSteel == nullptr) return std::nullopt;
+        const double up = at.onColumn - at.snipe, level = at.onBeam - at.snipe;
+        c.columnWelds = 2.0 * j.a * std::max(up - 2.0 * j.a, 0.0) * weldOf(columnSteel, j.columnGrade) / root3 / sinA / 1000.0;
+        c.beamWelds = 2.0 * j.a * std::max(level - 2.0 * j.a, 0.0) * weldOf(beamSteel, j.beamGrade) / root3 / cosA / 1000.0;
+        c.gussetEdge = std::min(up / sinA, level / cosA) * j.tg * fyg / (root3 * kGammaM0) / 1000.0;
+        c.notes.push_back("the system line meets the corner of the column's flange and the beam: the frame carries its distance from their axes");
+        c.notes.push_back("the joint of the beam to the column carries the brace's force on: it is not in this check");
+    } else {
+        // 4.5.3.2: across the welds the level part, along them the upright one.
+        const double area = 2.0 * j.a * std::max(at.onColumn - 2.0 * j.a, 0.0);
+        const double sigma = cosA / std::sqrt(2.0), along = sinA;  // over the throats' area, for a unit force
+        const double limit = weldOf(columnSteel != nullptr && j.support == BraceSupport::Column ? columnSteel : nullptr, j.columnGrade);
+        c.columnWelds = area * limit / std::sqrt(4.0 * sigma * sigma + 3.0 * along * along) / 1000.0;
+        if (sigma > 1e-9) c.columnWelds = std::min(c.columnWelds, area * 0.9 * fug / kGammaM2 / sigma / 1000.0);
+        c.gussetEdge = at.onColumn * j.tg * fyg / kGammaM0 / std::sqrt(cosA * cosA + 3.0 * sinA * sinA) / 1000.0;
+        if (column) {
+            // 6.2.6.2 and 6.2.6.3 with the gusset's edge for the beam's flange.
+            const auto sectionOf = toolboxSection(j.columnKind, j.columnSize);
+            const double fyc = yieldOf(*columnSteel, column->tf);
+            const double beff = at.onColumn + 2.0 * std::sqrt(2.0) * j.a + 5.0 * (column->tf + column->r);
+            const double omega = 1.0 / std::sqrt(1.0 + 1.3 * std::pow(beff * column->tw / sectionOf->Avz, 2.0));
+            double rho = 1.0;
+            if (j.force < 0.0) {
+                const double lambda = 0.932 * std::sqrt(beff * (column->h - 2.0 * (column->tf + column->r)) * fyc / (kE * column->tw * column->tw));
+                if (lambda > 0.72) rho = (lambda - 0.2) / (lambda * lambda);
+            }
+            c.columnWeb = omega * rho * beff * column->tw * fyc / kGammaM0 / cosA / 1000.0;
+            c.notes.push_back("the system line meets the column's face: the column carries its distance from the axis");
+        } else {
+            c.notes.push_back("the support itself is not in this check");
+        }
+    }
+    const double inf = 1e18;
+    const auto given = [&](double value) { return value > 0.0 ? value : inf; };
+    const std::vector<std::pair<double, std::string>> always = {
+        {c.bolts, "bolts in shear"}, {c.gussetBearing, "bearing on the gusset"},
+        {c.braceBearing, tube ? "bearing on the tongue plate" : "bearing on the angle"},
+        {tube ? c.tongueWelds : inf, "the welds of the tongue plate"}, {tube ? c.tubeWalls : inf, "the tube's walls along the welds"},
+        {c.columnWelds, corner ? "the gusset's welds to the column" : "the gusset's welds"},
+        {corner ? c.beamWelds : inf, "the gusset's welds to the beam"}, {c.gussetEdge, "the gusset along its welds"},
+        {given(c.columnWeb), "the column's web behind the gusset"}, {c.braceGross, "the brace, gross"}};
+    const auto least = [](const std::vector<std::pair<double, std::string>>& all, double& value, std::string& name) {
+        value = 1e18;
+        for (const auto& [each, what] : all)
+            if (each < value) { value = each; name = what; }
+        value = std::max(value, 0.0);
+    };
+    auto pulled = always, pushed = always;
+    pulled.insert(pulled.end(), {{c.braceNet, tube ? "the tube at its slot" : "the angle, net"},
+                                 {c.braceBlock, tube ? "block tearing of the tongue plate" : "block tearing of the angle"},
+                                 {tube ? c.tongueSection : inf, "the tongue plate, gross and net"},
+                                 {c.gussetSection, "the gusset, gross and net"}, {c.gussetBlock, "block tearing of the gusset"}});
+    pushed.insert(pushed.end(), {{c.gussetBuckling, "the gusset in buckling"}, {tube ? c.tongueBuckling : inf, "the tongue plate in buckling"}});
+    least(pulled, c.tension, c.governsTension);
+    least(pushed, c.compression, c.governsCompression);
+    const double resistance = j.force < 0.0 ? c.compression : c.tension;
+    c.use = resistance > 0.0 ? std::fabs(j.force) / resistance : 99.0;
+    if (const std::string clash = braceClash(j); !clash.empty()) c.notes.push_back(clash);
+    if (j.force < 0.0) c.notes.push_back("the brace's own buckling is not in this check");
+    if (!both) c.notes.push_back("a lap: its bending is taken into the buckling, in tension it is left out");
+    if (j.a < 3.0) c.notes.push_back("a throat under 3 mm (4.5.2)");
+    return c;
+}
+
 std::optional<BeamSpliceCheck> checkBeamSplice(const BeamSplice& j) {
     const BoltSize* size = findBoltSize(j.size);
     const BoltClass* cls = findBoltClass(j.boltClass);

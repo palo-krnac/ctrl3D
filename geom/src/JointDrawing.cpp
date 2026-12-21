@@ -49,6 +49,19 @@ void annotate(DrawingBuilder& builder, core::Drawing& drawing, std::size_t index
             std::vector<core::Point2> points;
             for (const core::Vec3d& p : dimension.points) points.push_back(seenAt(orientation, p));
             const double out = (8.0 + 8.0 * dimension.row) / k;  // mm on the paper
+            if (dimension.aligned) {
+                const double dx = points.back().x - points.front().x, dy = points.back().y - points.front().y;
+                const double length = std::hypot(dx, dy), aside = (dimension.off + out) * (dimension.before ? -1.0 : 1.0);
+                for (std::size_t n = 0; n + 1 < points.size() && length > 1e-9; ++n) {
+                    core::Annotation each;
+                    each.kind = core::AnnotationKind::Aligned;
+                    each.points = {points[n], points[n + 1]};
+                    each.place = {(points[n].x + points[n + 1].x) / 2.0 - dy / length * aside,
+                                  (points[n].y + points[n + 1].y) / 2.0 + dx / length * aside};
+                    put(std::move(each));
+                }
+                continue;
+            }
             core::Point2 from = low, to = high;
             if (dimension.near) {
                 from = to = points.front();
@@ -70,6 +83,19 @@ void annotate(DrawingBuilder& builder, core::Drawing& drawing, std::size_t index
                 }
                 put(std::move(chain[n]));
             }
+        }
+        for (const core::JointAngle& angle : views[i].angles) {
+            core::Annotation arc;
+            arc.kind = core::AnnotationKind::Angle;
+            arc.points = {seenAt(orientation, angle.a[0]), seenAt(orientation, angle.a[1]), seenAt(orientation, angle.b[0]), seenAt(orientation, angle.b[1])};
+            arc.place = seenAt(orientation, angle.at);
+            put(std::move(arc));
+        }
+        for (const auto& axis : views[i].axes) {
+            core::Annotation line;
+            line.kind = core::AnnotationKind::CentreLine;
+            line.points = {seenAt(orientation, axis[0]), seenAt(orientation, axis[1])};
+            put(std::move(line));
         }
         for (const core::JointWeld& weld : views[i].welds) {
             core::Annotation symbol;
@@ -226,6 +252,7 @@ core::Document jointDrawing(DrawingBuilder& builder, const core::JointModel& mod
 
     wanted.clear();
     std::vector<std::string> labels;
+    std::vector<bool> cornered;  // measured to its outline's corners too
     int drawn = 0;  // parts
     for (const core::JointPart& part : model.parts) {
         if (part.plateFrom.empty()) continue;
@@ -235,9 +262,11 @@ core::Document jointDrawing(DrawingBuilder& builder, const core::JointModel& mod
         ++drawn;
         labels.push_back(part.name + " - " + part.grade + " - " + std::to_string(part.places.size()) + "\xC3\x97");
         wanted.push_back({part.plateFrom, view});
+        cornered.push_back(part.corners);
         if (!part.plateAlso.empty()) {
             labels.push_back({});
             wanted.push_back({part.plateAlso, view});
+            cornered.push_back(part.corners);
         }
     }
     if (!wanted.empty()) {
@@ -269,6 +298,7 @@ core::Document jointDrawing(DrawingBuilder& builder, const core::JointModel& mod
                 for (core::Annotation& each : autoDimensions(*seen, frame->second, view.id)) {
                     if (each.kind == core::AnnotationKind::Diameter || each.kind == core::AnnotationKind::Radius) made.push_back(std::move(each));
                 }
+                const bool corners = cornered[static_cast<std::size_t>(&view - sheet.views.data())];
                 const std::string& label = labels[static_cast<std::size_t>(&view - sheet.views.data())];
                 if (!label.empty()) {
                     const auto box = picture.views.at(view.id);
@@ -279,7 +309,7 @@ core::Document jointDrawing(DrawingBuilder& builder, const core::JointModel& mod
                     name.place = frame->second.fromPaper(box[0], box[3] + 9.0);
                     made.push_back(std::move(name));
                 }
-                for (core::Annotation& each : autoOrdinates(*seen, frame->second, view.id)) made.push_back(std::move(each));
+                for (core::Annotation& each : autoOrdinates(*seen, frame->second, view.id, {}, corners)) made.push_back(std::move(each));
                 for (core::Annotation& each : made) {
                     each.id = drawing.nextAnnotationId++;
                     sheet.annotations.push_back(std::move(each));

@@ -662,6 +662,14 @@ TEST_CASE("the toolbox through the server: list, part, standard") {
     CHECK_FALSE(angles["carries"].get<bool>());
     CHECK(call(server, "web_angle_check", {{"angle", "150 x 100 x 10"}, {"z", 80}})["length"].get<double>() == 220.0);
     CHECK(rpc(server, "tools/call", {{"name", "web_angle_check"}, {"arguments", {{"angle", "7 x 7"}}}})["error"]["code"] == -32602);
+    const json brace = call(server, "brace_check", {{"force", 100}});
+    CHECK(brace["governs_tension"] == "block tearing of the angle");
+    CHECK(brace["N_t_Rd"].get<double>() == Catch::Approx(141.62).epsilon(1e-4));
+    CHECK(brace["carries"] == true);
+    const json tube = call(server, "brace_check", {{"brace_kind", "square_tube"}, {"brace", "80 x 80 x 5"}, {"rows", 2}, {"columns", 2}});
+    CHECK(tube["tongue"]["width"].get<double>() == 130.0);
+    CHECK(rpc(server, "tools/call", {{"name", "brace_check"}, {"arguments", {{"angle", 5}}}})["error"]["code"] == -32602);
+    CHECK(rpc(server, "tools/call", {{"name", "brace_check"}, {"arguments", {{"support", "wall"}}}})["error"]["code"] == -32602);
     CHECK(rpc(server, "tools/call", {{"name", "end_plate_check"}, {"arguments", {{"kind", "channel"}}}})["error"]["code"] == -32602);
 }
 

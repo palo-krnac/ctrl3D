@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "ctrl3d/core/Sketch.h"
 #include "ctrl3d/core/Toolbox.h"
 
 namespace ctrl3d::core {
@@ -255,6 +256,75 @@ struct CleatCheck {
 std::optional<CleatCheck> checkCleats(const CleatJoint& joint);
 // Why the bolts of the two legs, or their nuts and washers, do not fit beside each other ("": they do).
 std::string cleatClash(const CleatJoint& joint);
+
+// The end of a brace: one or two angles, or a tube with a tongue plate welded into its slotted end,
+// bolted to a gusset plate that is welded into the corner of a column and a beam, or to a column's
+// flange (or an unknown support) alone. The bolts lie on the system line, the brace's.
+//
+// In the corner the line meets the corner of the column's flange and the beam's top flange: the
+// welds along the two carry the force's upright and level parts as shears alone, which is in
+// equilibrium with it (the lower bound theorem). On one edge the line meets the weld's middle.
+enum class BraceSupport { Corner, Column, Unknown };
+struct BraceJoint {
+    ToolboxKind braceKind = ToolboxKind::EqualAngle;  // an angle, or a square, rectangular or round tube
+    std::string braceSize = "80 x 8", braceGrade = "S235";
+    bool two = false;                        // an angle on each side of the gusset
+    bool longOnGusset = true;                // the longer leg of an unequal angle on the gusset
+    std::string size = "M20", boltClass = "8.8";
+    int rows = 3, columns = 1;               // along the brace; side by side (a tube's tongue: 1 or 2)
+    double p1 = 60.0, p2 = 60.0, e1 = 40.0;  // the pitches; the ends of the brace and the gusset
+    double e2 = 40.0;                        // the gusset's side edge at its outer end
+    double g = 0.0;                          // an angle's gauge from its heel (0: the usual one)
+    std::string gussetGrade = "S235";
+    double tg = 10.0, a = 5.0;               // the gusset and the throat of its two fillets
+    double tt = 10.0, bt = 0.0;              // a tube's tongue: thickness, width (0: the tube's and its welds)
+    double at = 4.0, slot = 0.0;             // the throat of its four fillets and their length (0: worked out)
+    double angle = 45.0;                     // the brace from the level, degrees
+    BraceSupport support = BraceSupport::Corner;
+    ToolboxKind columnKind = ToolboxKind::WideBeamB, beamKind = ToolboxKind::IBeam;
+    std::string columnSize = "200", columnGrade = "S235", beamSize = "300", beamGrade = "S235";
+    double clear = 20.0;                     // from the brace's end to the column and the beam
+    double gap = 10.0;                       // from the column to the beam's end
+    double hg = 0.0;                         // the welded edge on a column or an unknown support (0: worked out)
+    double force = 0.0;                      // kN (+ tension)
+};
+// Where it all lies, mm: 'along' the brace from the point the system line meets the support at;
+// the gusset's outline in the plane of the joint (level away from the column, up).
+struct BraceGeometry {
+    bool tube = false;
+    double g = 0.0, leg = 0.0, depth = 0.0;  // the angle's gauge and leg; the tube's height in the plane
+    double end = 0.0, first = 0.0, last = 0.0;  // the brace's (its tongue's) end, the bolts nearest and farthest
+    double gussetEnd = 0.0, gussetWidth = 0.0;
+    double tubeEnd = 0.0, slot = 0.0, tongueWidth = 0.0;
+    double onColumn = 0.0, onBeam = 0.0;     // the welded edges
+    double snipe = 0.0;                      // the gusset's cut corner
+    std::vector<Point2> gusset;
+    double whitmore = 0.0;                   // the width the bolts spread to by 30 degrees
+    double strut = 0.0;                      // the gusset's free length behind it, the mean of three
+};
+std::optional<BraceGeometry> braceGeometry(const BraceJoint& joint);
+struct BraceCheck {
+    BraceGeometry at;
+    double FvRd = 0.0;                       // kN per bolt, all its planes
+    double bolts = 0.0, braceBearing = 0.0, gussetBearing = 0.0;  // kN, the group
+    // Tension only: the brace gross and net (3.10.3; a tube at its slot), block tearing, the gusset.
+    double braceGross = 0.0, braceNet = 0.0, braceBlock = 0.0;
+    double gussetSection = 0.0, gussetBlock = 0.0;
+    double gussetBuckling = 0.0, tongueBuckling = 0.0;            // compression only
+    double tongueSection = 0.0, tongueWelds = 0.0, tubeWalls = 0.0;  // a tube's
+    double columnWelds = 0.0, beamWelds = 0.0;
+    double gussetEdge = 0.0;                 // the gusset along its welds
+    double columnWeb = 0.0;                  // the column's web behind the gusset (not in a corner)
+    double lag = 1.0;                        // a tube's shear lag factor
+    double slenderness = 0.0, chi = 1.0;     // the gusset's
+    double tension = 0.0, compression = 0.0; // kN, the joint's resistances
+    std::string governsTension, governsCompression;
+    double use = 0.0;                        // by the force's sign
+    std::vector<std::string> notes;
+};
+std::optional<BraceCheck> checkBrace(const BraceJoint& joint);
+// Why its bolts do not fit, or its tongue the tube ("": they do).
+std::string braceClash(const BraceJoint& joint);
 
 // A bolted splice of an I or H beam with cover plates, bearing type (category A): on each flange
 // an outer plate (and two inner ones beside the web, in double shear), 'flangeRows' rows of two

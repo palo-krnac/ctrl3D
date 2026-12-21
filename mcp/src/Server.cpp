@@ -3623,6 +3623,86 @@ struct Server::Impl {
                 return out;
             });
 
+        add("brace_check",
+            "Checks the end of a brace bolted to a gusset plate by EN 1993-1-8: 'brace_kind' (equal_angle, "
+            "unequal_angle, or square_tube, rect_tube, hot_square_tube, hot_rect_tube, round_tube, which gets a tongue plate welded into its slotted "
+            "end) and 'brace' its toolbox size, 'brace_grade', 'two' for an angle on each side, 'long_on_gusset' for an "
+            "unequal one; 'bolt' and 'class', 'rows' along the brace at 'p1', 'columns' (1, a tube's 1 or 2) at 'p2', "
+            "'e1' at the ends, 'e2' the gusset's side edge, 'g' the angle's gauge (0: the usual); the gusset 'tg', "
+            "'gusset_grade', 'a' its weld throat; a tube's tongue 'tt', 'bt', its weld 'at' and length 'slot' (0: worked "
+            "out); the 'angle' from the level, degrees; 'support' corner (a column and a beam), column or unknown with "
+            "'column_kind', 'column_size', 'column_grade', 'beam_kind', 'beam_size', 'beam_grade', 'hg' the welded edge "
+            "on a column alone (0: worked out), 'clear', 'gap'; the 'force' kN, tension positive. Answers every "
+            "resistance as the brace's force, N_t_Rd and N_c_Rd with what governs, the use by the force's sign, "
+            "'carries' and notes. With 'model_folder' the joint is also written there as solid parts and an "
+            "assembly in a new folder ('stub' mm of each member shown); 'model' is its path for open_document. "
+            "'drawing' (true) adds its drawing beside it (views, dimensions, parts list, the plates) "
+            "and the calculation as a PDF; 'report' is a PDF path for the calculation alone or elsewhere, for "
+            "a 'project' by an 'author'.",
+            objectSchema({{"model_folder", {{"type", "string"}}}, {"drawing", {{"type", "boolean"}}}, {"report", {{"type", "string"}}},
+                          {"project", {{"type", "string"}}}, {"author", {{"type", "string"}}}, {"stub", {{"type", "number"}}},
+                          {"brace_kind", {{"type", "string"}}}, {"brace", {{"type", "string"}}}, {"brace_grade", {{"type", "string"}}},
+                          {"two", {{"type", "boolean"}}}, {"long_on_gusset", {{"type", "boolean"}}},
+                          {"bolt", {{"type", "string"}}}, {"class", {{"type", "string"}}}, {"rows", {{"type", "integer"}}},
+                          {"columns", {{"type", "integer"}}}, {"p1", {{"type", "number"}}}, {"p2", {{"type", "number"}}},
+                          {"e1", {{"type", "number"}}}, {"e2", {{"type", "number"}}}, {"g", {{"type", "number"}}},
+                          {"tg", {{"type", "number"}}}, {"gusset_grade", {{"type", "string"}}}, {"a", {{"type", "number"}}},
+                          {"tt", {{"type", "number"}}}, {"bt", {{"type", "number"}}}, {"at", {{"type", "number"}}},
+                          {"slot", {{"type", "number"}}}, {"angle", {{"type", "number"}}},
+                          {"support", {{"type", "string"}, {"enum", {"corner", "column", "unknown"}}}},
+                          {"column_kind", {{"type", "string"}}}, {"column_size", {{"type", "string"}}}, {"column_grade", {{"type", "string"}}},
+                          {"beam_kind", {{"type", "string"}}}, {"beam_size", {{"type", "string"}}}, {"beam_grade", {{"type", "string"}}},
+                          {"hg", {{"type", "number"}}}, {"clear", {{"type", "number"}}}, {"gap", {{"type", "number"}}},
+                          {"force", {{"type", "number"}}}}),
+            [this](const json& args) {
+                core::BraceJoint j;
+                const auto kindOf = [&](const char* key, core::ToolboxKind& kind) {
+                    if (!args.contains(key)) return;
+                    const core::ToolboxEntry* entry = core::findToolboxKind(args.value(key, std::string()));
+                    if (entry == nullptr) throw ParamError(std::string("Unknown '") + key + "'; toolbox_list names them");
+                    kind = entry->kind;
+                };
+                kindOf("brace_kind", j.braceKind);
+                kindOf("column_kind", j.columnKind);
+                kindOf("beam_kind", j.beamKind);
+                const std::string support = args.value("support", std::string("corner"));
+                if (support == "column") j.support = core::BraceSupport::Column;
+                else if (support == "unknown") j.support = core::BraceSupport::Unknown;
+                else if (support != "corner") throw ParamError("'support' is corner, column or unknown");
+                for (const auto& [key, to] : std::vector<std::pair<const char*, std::string*>>{
+                         {"brace", &j.braceSize}, {"brace_grade", &j.braceGrade}, {"bolt", &j.size}, {"class", &j.boltClass},
+                         {"gusset_grade", &j.gussetGrade}, {"column_size", &j.columnSize}, {"column_grade", &j.columnGrade},
+                         {"beam_size", &j.beamSize}, {"beam_grade", &j.beamGrade}})
+                    *to = args.value(key, *to);
+                for (const auto& [key, to] : std::vector<std::pair<const char*, double*>>{
+                         {"p1", &j.p1}, {"p2", &j.p2}, {"e1", &j.e1}, {"e2", &j.e2}, {"g", &j.g}, {"tg", &j.tg}, {"a", &j.a},
+                         {"tt", &j.tt}, {"bt", &j.bt}, {"at", &j.at}, {"slot", &j.slot}, {"angle", &j.angle}, {"hg", &j.hg},
+                         {"clear", &j.clear}, {"gap", &j.gap}, {"force", &j.force}})
+                    *to = args.value(key, *to);
+                j.rows = args.value("rows", j.rows);
+                j.columns = args.value("columns", j.columns);
+                j.two = args.value("two", j.two);
+                j.longOnGusset = args.value("long_on_gusset", j.longOnGusset);
+                const auto c = core::checkBrace(j);
+                if (!c) throw ParamError("An unknown size, class or grade, an angle out of 15-75 degrees (0-75 on a column), or bolts off the brace or the gusset");
+                json out = json{{"Fv_Rd", c->FvRd}, {"bolts", c->bolts}, {"brace_bearing", c->braceBearing}, {"gusset_bearing", c->gussetBearing},
+                            {"brace_gross", c->braceGross}, {"brace_net", c->braceNet}, {"brace_block", c->braceBlock},
+                            {"gusset_section", c->gussetSection}, {"gusset_block", c->gussetBlock}, {"gusset_buckling", c->gussetBuckling},
+                            {"column_welds", c->columnWelds}, {"beam_welds", c->beamWelds}, {"gusset_edge", c->gussetEdge},
+                            {"column_web", c->columnWeb}, {"whitmore", c->at.whitmore}, {"strut", c->at.strut},
+                            {"first_bolt", c->at.first}, {"edge_on_column", c->at.onColumn}, {"edge_on_beam", c->at.onBeam},
+                            {"N_t_Rd", c->tension}, {"governs_tension", c->governsTension},
+                            {"N_c_Rd", c->compression}, {"governs_compression", c->governsCompression},
+                            {"use", c->use}, {"carries", c->use <= 1.0}, {"notes", c->notes}};
+                if (c->at.tube) {
+                    out["tongue"] = json{{"width", c->at.tongueWidth}, {"slot", c->at.slot}, {"section", c->tongueSection},
+                                         {"buckling", c->tongueBuckling}, {"welds", c->tongueWelds}, {"tube_walls", c->tubeWalls},
+                                         {"shear_lag", c->lag}};
+                }
+                withJointModel(out, args, core::jointReport(j), [&](double stub, std::string* why) { return core::braceModel(j, stub, why); });
+                return out;
+            });
+
         add("steel_check",
             "Checks a toolbox profile ('kind' and 'size' as toolbox_list gives them) by EN 1993-1-1 for what "
             "it is to carry: 'grade' S235, S275, S355 (default), S420, S460; 'N' kN (compression positive), "
