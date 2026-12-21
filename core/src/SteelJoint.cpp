@@ -255,40 +255,66 @@ std::optional<EndPlateCheck> checkEndPlate(const EndPlateJoint& j) {
         FtCol = boltIn(col->tf, colSteel->fu);
     }
     const double emin = j.column ? std::min(e, ec) : e;  // Table 6.2: n = emin, on both sides
+    // The column's shear area, with a supplementary web plate its depth times the web (6.2.6.1(6)).
+    const double dwcol = j.column ? col->h - 2.0 * (col->tf + col->r) : 0.0;
+    const double Avc = j.column ? colSection->Avz + (j.webPlate ? dwcol * col->tw : 0.0) : 0.0;
     // The column's flange as a T-stub over rows a..b (indices into 'depth'), Table 6.4 for an
     // unstiffened flange of a column that runs on: a row alone 2πm / 4m + 1.25e; in a group the
     // end rows πm + p / 2m + 0.625e + 0.5p, the inner ones 2p / p (p their pitches, halved each side).
     struct Component { double resistance = 0.0; bool web = false; int mode = 0; };
+    // The web's thickness for tension and compression, one web plate making it 1.5 twc (6.2.6.2(6)).
+    const double twEff = j.column && j.webPlate ? 1.5 * col->tw : (j.column ? col->tw : 0.0);
+
     // Table 6.3: ω of the column web, by β (0 none of the shear, 1 one side, 2 opposite moments).
     const auto omegaOf = [&](double beff) {
-        const double ratio = beff * col->tw / colSection->Avz;
+        const double ratio = beff * twEff / Avc;
         const double w1 = 1.0 / std::sqrt(1.0 + 1.3 * ratio * ratio), w2 = 1.0 / std::sqrt(1.0 + 5.2 * ratio * ratio);
         const double beta = std::clamp(j.beta, 0.0, 2.0);
         return beta <= 1.0 ? 1.0 + beta * (w1 - 1.0) : w1 + (beta - 1.0) * (w2 - w1);
     };
-    const auto columnSide = [&](int a, int b) {
-        double cp = 0.0, nc = 0.0;
+    // Stiffeners level with the tension flange part the column's flange: the rows next to them are
+    // stiffened (Table 6.5, α of Figure 6.11) and no group runs across them.
+    const double ts = j.ts > 0.0 ? j.ts : tf;
+    const bool parted = j.column && j.stiffeners;
+    const auto nextToStiffener = [&](int r) { return parted && ((j.extended && r == 0) || r == ext); };
+    const auto alphaColumn = [&](int r) {
+        const double toFace = (j.extended && r == 0 ? j.x : j.d1) + (tf - ts) / 2.0;
+        const double m2c = std::max(toFace - 0.8 * j.af * sqrt2, 1.0);
+        return alphaFigure611(mc / (mc + ec), m2c / (mc + ec));
+    };
+    const auto across = [&](int a, int b) { return parted && j.extended && a == 0 && b >= 1; };
+    // Row r as a member of the column flange's group a..b: its circular and other lengths.
+    const auto columnMember = [&](int r, int a, int b, double& cp, double& nc) {
         if (a == b) {
             cp = 2.0 * kPi * mc;
-            nc = 4.0 * mc + 1.25 * ec;
+            nc = nextToStiffener(r) ? alphaColumn(r) * mc : 4.0 * mc + 1.25 * ec;
+            return;
+        }
+        const double above = r > a ? depth[r] - depth[r - 1] : 0.0;
+        const double below = r < b ? depth[r + 1] - depth[r] : 0.0;
+        if (r == a || r == b) {
+            const double pitch = r == a ? below : above;
+            cp = kPi * mc + pitch;
+            nc = nextToStiffener(r) ? 0.5 * pitch + alphaColumn(r) * mc - (2.0 * mc + 0.625 * ec)
+                                    : 2.0 * mc + 0.625 * ec + 0.5 * pitch;
         } else {
-            for (int r = a; r <= b; ++r) {
-                const double above = r > a ? depth[r] - depth[r - 1] : 0.0;
-                const double below = r < b ? depth[r + 1] - depth[r] : 0.0;
-                if (r == a || r == b) {
-                    const double pitch = r == a ? below : above;
-                    cp += kPi * mc + pitch;
-                    nc += 2.0 * mc + 0.625 * ec + 0.5 * pitch;
-                } else {
-                    cp += above + below;
-                    nc += 0.5 * (above + below);
-                }
-            }
+            cp = above + below;
+            nc = 0.5 * (above + below);
+        }
+    };
+    const auto columnSide = [&](int a, int b) {
+        if (across(a, b)) return Component{1e18, false, 0};
+        double cp = 0.0, nc = 0.0;
+        for (int r = a; r <= b; ++r) {
+            double cpRow = 0.0, ncRow = 0.0;
+            columnMember(r, a, b, cpRow, ncRow);
+            cp += cpRow;
+            nc += ncRow;
         }
         const TStubResistance flange = tStub({std::min(cp, nc), nc, mc, emin, col->tf, fyc, 2 * (b - a + 1), FtCol});
         // 6.2.6.3: the web in tension over the same length, ω for β.
         const double beff = std::min(cp, nc);
-        const double web = omegaOf(beff) * beff * col->tw * fyc / kGammaM0 / 1000.0;
+        const double web = omegaOf(beff) * beff * twEff * fyc / kGammaM0 / 1000.0;
         return flange.FTRd <= web ? Component{flange.FTRd, false, flange.mode} : Component{web, true, 0};
     };
     // The compression: the beam's flange and web, Mc,Rd / (h − tf) (6.2.6.7); with a column also
@@ -297,7 +323,7 @@ std::optional<EndPlateCheck> checkEndPlate(const EndPlateJoint& j) {
     c.FcRd = c.FcfbRd;
     EndPlateLimit compressionLimit = EndPlateLimit::Compression;
     if (j.column) {
-        const double Avc = colSection->Avz, twc = col->tw, tfc = col->tf;
+        const double twc = twEff, tfc = col->tf;
         c.VwpRd = 0.9 * fyc * Avc / (std::sqrt(3.0) * kGammaM0) / 1000.0;
         // beff = tfb + 2√2 ab + 5 (tfc + s) + sp: s the root radius, sp the plate's spread at 45°
         // (2 tp, the plate running on below the flange by tp at least).
@@ -312,6 +338,8 @@ std::optional<EndPlateCheck> checkEndPlate(const EndPlateJoint& j) {
         c.rhoC = rho;
         c.kwc = kwc;
         c.FcwcRd = std::min(omega * kwc * beff * twc * fyc / kGammaM0, omega * kwc * rho * beff * twc * fyc / kGammaM1) / 1000.0;
+        // Stiffeners at the compression flange carry with the web (their squash load, Asfy).
+        if (j.stiffeners) c.FcwcRd += (col->b - col->tw - 2.0 * col->r) * ts * fyc / kGammaM0 / 1000.0;
         if (c.FcwcRd < c.FcRd) {
             c.FcRd = c.FcwcRd;
             compressionLimit = EndPlateLimit::ColumnCompression;
@@ -439,9 +467,82 @@ std::optional<EndPlateCheck> checkEndPlate(const EndPlateJoint& j) {
             case EndPlateLimit::ColumnGroup: row.governs = "column flange, rows " + std::to_string(row.groupFirst) + "–" + std::to_string(row.groupLast); break;
             case EndPlateLimit::ColumnGroupWeb: row.governs = "column web in tension, rows " + std::to_string(row.groupFirst) + "–" + std::to_string(row.groupLast); break;
         }
+        // Its stiffness (Table 6.11): the end plate k5, the bolts k10 and with a column its flange
+        // k4 and its web in tension k3, each over the least of the row's length alone and in the
+        // group of all the rows on its side.
+        {
+            double leffPlate = 0.0, mPlate = m;
+            if (outside) {
+                const double cp = std::min({2.0 * kPi * mx, kPi * mx + j.w, kPi * mx + 2.0 * e});
+                const double nc = std::min({4.0 * mx + 1.25 * j.ex, e + 2.0 * mx + 0.625 * j.ex, 0.5 * j.bp, 0.5 * j.w + 2.0 * mx + 0.625 * j.ex});
+                leffPlate = std::min(cp, nc);
+                mPlate = mx;
+            } else {
+                leffPlate = std::min(2.0 * kPi * m, i == 0 ? c.alpha * m : 4.0 * m + 1.25 * e);
+                if (j.innerRows > 1) leffPlate = std::min(leffPlate, std::min(plateCp[i], plateNc[i]));
+            }
+            const double d = size->d;
+            const double other = j.column ? col->tf : j.tp;  // a splice's other plate as thick
+            const double Lb = j.tp + other + 2.0 * 0.15 * d + (0.625 * d + 0.9 * d) / 2.0;
+            double flex = 1.0 / (0.9 * leffPlate * std::pow(j.tp, 3.0) / std::pow(mPlate, 3.0)) + 1.0 / (1.6 * size->As / Lb);
+            if (j.column) {
+                double cp = 0.0, nc = 0.0;
+                columnMember(r, r, r, cp, nc);
+                double leffCol = std::min(cp, nc);
+                const int first = parted && !(j.extended && r == 0) ? ext : 0;
+                const int last = parted && j.extended && r == 0 ? 0 : count - 1;
+                if (last > first) {
+                    columnMember(r, first, last, cp, nc);
+                    leffCol = std::min(leffCol, std::min(cp, nc));
+                }
+                flex += 1.0 / (0.9 * leffCol * std::pow(col->tf, 3.0) / std::pow(mc, 3.0));
+                flex += 1.0 / (0.7 * leffCol * twEff / dwcol);
+            }
+            row.k = 1.0 / flex;
+        }
         c.rows.push_back(row);
     }
     for (const EndPlateRow& row : c.rows) c.MjRd += row.Ft * row.h / 1000.0;
+    // 6.3.3.1: the rows as one spring at zeq; Sj,ini = E z² / Σ 1/k (6.27), the web panel k1 and the
+    // web in compression k2 in series (rigid when stiffened, or with no column).
+    {
+        double sumKh = 0.0, sumKh2 = 0.0;
+        for (const EndPlateRow& row : c.rows) {
+            sumKh += row.k * row.h;
+            sumKh2 += row.k * row.h * row.h;
+        }
+        c.zeq = sumKh > 0.0 ? sumKh2 / sumKh : 0.0;
+        c.keq = c.zeq > 0.0 ? sumKh / c.zeq : 0.0;
+        double flex = c.keq > 0.0 ? 1.0 / c.keq : 0.0;
+        if (j.column) {
+            if (j.beta > 0.0) {
+                c.k1 = 0.38 * Avc / (j.beta * c.zeq);
+                flex += 1.0 / c.k1;
+            }
+            if (!j.stiffeners) {
+                c.k2 = 0.7 * c.beffCwc * twEff / dwcol;
+                flex += 1.0 / c.k2;
+            }
+        }
+        constexpr double E = 210000.0;
+        c.SjIni = flex > 0.0 ? E * c.zeq * c.zeq / flex / 1e6 : 0.0;  // kN·m/rad
+        // 6.3.1(6): μ = 1 up to 2/3 Mj,Rd, then (1.5 MEd / Mj,Rd)^2.7 for an end plate.
+        const double ratio = c.MjRd > 0.0 ? std::fabs(j.moment) / c.MjRd : 0.0;
+        const double mu = ratio <= 2.0 / 3.0 ? 1.0 : std::pow(1.5 * std::min(ratio, 1.0), 2.7);
+        c.Sj = c.SjIni / mu;
+        // 5.2.2.5: rigid over kb E Ib / Lb, pinned under 0.5 E Ib / Lb.
+        if (j.beamLength > 0.0) {
+            const double EIL = E * section->Iy / j.beamLength / 1e6;
+            c.rigidLimit = (j.braced ? 8.0 : 25.0) * EIL;
+            c.pinnedLimit = 0.5 * EIL;
+            c.stiffnessClass = c.SjIni >= c.rigidLimit ? "rigid" : (c.SjIni <= c.pinnedLimit ? "nominally pinned" : "semi-rigid");
+        }
+        // 5.2.3: full strength when it carries the beam's plastic moment (and twice the column's
+        // that runs on past it), pinned under a quarter of it.
+        c.MplRd = section->Wply * fyb / kGammaM0 / 1e6;
+        if (j.column) c.MplRd = std::min(c.MplRd, 2.0 * colSection->Wply * fyc / kGammaM0 / 1e6);
+        c.strengthClass = c.MjRd >= c.MplRd ? "full strength" : (c.MjRd <= 0.25 * c.MplRd ? "nominally pinned" : "partial strength");
+    }
     // The shear: the shear rows wholly, the rows in tension 0.4/1.4 of their shear (Table 3.4),
     // bearing on the thinner of the plate and the column's flange.
     BoltedJoint plain;
@@ -467,7 +568,8 @@ std::optional<EndPlateCheck> checkEndPlate(const EndPlateJoint& j) {
         c.notes.push_back("the plate thicker than 0.36 d √(fub/fy): little rotation capacity (6.4.2)");
     if (j.af < 0.55 * tf) c.notes.push_back("flange welds under about 0.55 tf: not full strength, check them (6.2.3(4))");
     if (!j.column) c.notes.push_back("the support taken as rigid: a column's flange and web are not in this check");
-    else c.notes.push_back("an unstiffened column that runs on past the joint; stiffeners, a column end or a haunch are not in this check");
+    else if (!j.stiffeners) c.notes.push_back("an unstiffened column that runs on past the joint; a column end or a haunch are not in this check");
+    else c.notes.push_back("the stiffeners taken as welded to both flanges and the web, level with the beam's flanges; their welds are not in this check");
     c.useMoment = c.MjRd > 0.0 ? std::fabs(j.moment) / c.MjRd : 99.0;
     c.useShear = c.VRd > 0.0 ? std::fabs(j.shear) / c.VRd : 99.0;
     c.worst = std::max(c.useMoment, c.useShear);

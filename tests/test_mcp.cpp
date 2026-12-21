@@ -638,6 +638,10 @@ TEST_CASE("the toolbox through the server: list, part, standard") {
     const json onColumn = call(server, "end_plate_check", {{"inner_rows", 2}, {"column", true}, {"column_kind", "wide_beam_b"}, {"column_size", "200"}});
     CHECK(onColumn["Vwp_Rd"].get<double>() == Catch::Approx(303.22).epsilon(0.0005));
     CHECK(onColumn["Mj_Rd"].get<double>() == Catch::Approx(83.22).epsilon(0.001));
+    const json classified = call(server, "end_plate_check", {{"inner_rows", 2}, {"column", true}, {"column_size", "200"},
+                                                             {"beam_length", 6000}, {"moment", 70}});
+    CHECK(classified["Sj_ini"].get<double>() == Catch::Approx(26142.4).epsilon(0.0005));
+    CHECK(classified["stiffness_class"] == "semi-rigid");
     const json fin = call(server, "fin_plate_check", {{"shear", 120}});
     CHECK(fin["V_Rd"].get<double>() == Catch::Approx(142.28).epsilon(0.001));
     CHECK(fin["governs"] == "bearing on the web");
