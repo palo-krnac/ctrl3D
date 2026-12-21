@@ -164,8 +164,10 @@ std::vector<core::Annotation> autoDimensions(const ProjectedView& seen, const Vi
 // Ordinate dimensions for a whole view (ISO 129-1 coordinate dimensioning): from its lower left
 // corner the middles of its holes and its far edge, along x under the view and along y left of
 // it. None when the view already has ordinates.
+// 'corners': the ends of the straight edges seen count too, for a plate with slanting edges.
 std::vector<core::Annotation> autoOrdinates(const ProjectedView& seen, const ViewFrame& frame, core::ViewId view,
-                                            const std::vector<core::Annotation>& existing = {});
+                                            const std::vector<core::Annotation>& existing = {},
+                                            bool corners = false);
 
 // How wide a text of that height is written on the paper (mm), by the font's widths.
 double textWidthOf(const std::string& text, double height);

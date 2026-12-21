@@ -584,7 +584,8 @@ void checkModel(const JointModel& model, std::size_t pieces, const std::vector<s
             CHECK(false);
         }
         for (const Annotation& each : sheet.annotations) {
-            if (each.kind == AnnotationKind::Horizontal || each.kind == AnnotationKind::Vertical) shown.insert(dimensionText(each, sheet.numbers()));
+            if (each.kind == AnnotationKind::Horizontal || each.kind == AnnotationKind::Vertical ||
+                each.kind == AnnotationKind::Aligned || each.kind == AnnotationKind::Angle) shown.insert(dimensionText(each, sheet.numbers()));
             if (each.kind == AnnotationKind::Weld) shown.insert(each.weldArrow.size);
         }
     }
@@ -644,6 +645,106 @@ TEST_CASE("Web angles are checked by EN 1993-1-8", "[joint]") {
     j.angleKind = ToolboxKind::IBeam;
     j.angleSize = "200";
     CHECK_FALSE(checkCleats(j));
+}
+
+TEST_CASE("a brace on its gusset", "[joint]") {
+    // L 80 x 8, 3 M20 8.8 at 60 / 40, a gusset 10 mm in the corner at 45 degrees; worked out by hand.
+    BraceJoint j;
+    auto c = checkBrace(j);
+    REQUIRE(c);
+    CHECK(c->at.first == Catch::Approx(115.0));
+    CHECK(c->at.onColumn == Catch::Approx(222.74).epsilon(1e-4));
+    CHECK(c->at.onBeam == Catch::Approx(c->at.onColumn));
+    CHECK(c->at.whitmore == Catch::Approx(138.56).epsilon(1e-4));
+    CHECK(c->at.strut == Catch::Approx(68.81).epsilon(1e-3));
+    CHECK(c->bolts == Catch::Approx(282.24).epsilon(1e-4));
+    CHECK(c->braceBearing == Catch::Approx(221.67).epsilon(1e-4));
+    CHECK(c->gussetBearing == Catch::Approx(261.82).epsilon(1e-4));
+    CHECK(c->braceNet == Catch::Approx(156.81).epsilon(1e-4));   // 3.10.3, beta3 = 0.518
+    CHECK(c->braceBlock == Catch::Approx(141.62).epsilon(1e-4));
+    CHECK(c->gussetSection == Catch::Approx(302.13).epsilon(1e-4));
+    CHECK(c->gussetBuckling == Catch::Approx(115.57).epsilon(1e-4));
+    CHECK(c->columnWelds == Catch::Approx(566.53).epsilon(1e-4));
+    CHECK(c->gussetEdge == Catch::Approx(389.01).epsilon(1e-4));
+    CHECK(c->tension == Catch::Approx(c->braceBlock));
+    CHECK(c->governsTension == "block tearing of the angle");
+    CHECK(c->compression == Catch::Approx(c->gussetBuckling));
+    j.force = 100.0;
+    CHECK(checkBrace(j)->use == Catch::Approx(100.0 / 141.617).epsilon(1e-4));
+    j.force = -100.0;
+    CHECK(checkBrace(j)->use == Catch::Approx(100.0 / 115.57).epsilon(1e-4));
+    // An angle on each side: the bolts in double shear, twice the angles, no bending from the lap.
+    j.two = true;
+    const auto two = checkBrace(j);
+    CHECK(two->bolts == Catch::Approx(2.0 * c->bolts));
+    CHECK(two->braceNet == Catch::Approx(2.0 * c->braceNet));
+    CHECK(two->gussetBuckling > 2.0 * c->gussetBuckling);
+
+    // A round tube with a tongue on a column at 35 degrees, pushed.
+    BraceJoint t;
+    t.braceKind = ToolboxKind::RoundTube;
+    t.braceSize = "88.9 x 5";
+    t.support = BraceSupport::Column;
+    t.angle = 35.0;
+    t.force = -60.0;
+    c = checkBrace(t);
+    REQUIRE(c);
+    CHECK(c->at.tongueWidth == 110.0);
+    CHECK(c->at.slot == 110.0);
+    CHECK(c->at.onColumn == 240.0);
+    CHECK(c->lag == Catch::Approx(1.0 - 88.9 / 3.14159265 / 110.0));
+    CHECK(c->braceNet == Catch::Approx(232.54).epsilon(1e-4));
+    CHECK(c->tongueSection == Catch::Approx(228.10).epsilon(1e-4));
+    CHECK(c->tongueBuckling == Catch::Approx(84.93).epsilon(1e-4));
+    CHECK(c->tongueWelds == Catch::Approx(339.20).epsilon(1e-4));
+    CHECK(c->tubeWalls == Catch::Approx(298.49).epsilon(1e-4));
+    CHECK(c->columnWelds == Catch::Approx(542.56).epsilon(1e-4));
+    CHECK(c->columnWeb == Catch::Approx(498.5).epsilon(1e-3));
+    CHECK(c->governsCompression == "the tongue plate in buckling");
+    CHECK(c->beamWelds == 0.0);
+
+    // By the shorter leg an unequal angle counts as an equal one of that leg.
+    BraceJoint u;
+    u.braceKind = ToolboxKind::UnequalAngle;
+    u.braceSize = "100 x 75 x 8";
+    const double byLong = checkBrace(u)->braceNet;
+    u.longOnGusset = false;
+    CHECK(checkBrace(u)->braceNet < byLong);
+    // Refused: too flat for a corner, too steep, two lines on an angle, a size not made.
+    j = {};
+    j.angle = 10.0;
+    CHECK_FALSE(checkBrace(j));
+    j.support = BraceSupport::Column;
+    CHECK(checkBrace(j));
+    j.angle = 80.0;
+    CHECK_FALSE(checkBrace(j));
+    j = {};
+    j.columns = 2;
+    CHECK_FALSE(checkBrace(j));
+    j = {};
+    j.braceSize = "80 x 9";
+    CHECK_FALSE(checkBrace(j));
+    // The gusset holds every bolt with its edges, at any angle.
+    for (double angle = 15.0; angle <= 75.0; angle += 5.0) {
+        for (const bool tube : {false, true}) {
+            BraceJoint a;
+            a.angle = angle;
+            if (tube) { a.braceKind = ToolboxKind::SquareTube; a.braceSize = "80 x 80 x 5"; a.columns = 2; }
+            const auto g = braceGeometry(a);
+            INFO(angle);
+            REQUIRE(g);
+            const double cosA = std::cos(angle * 3.14159265358979 / 180.0), sinA = std::sin(angle * 3.14159265358979 / 180.0);
+            for (int i = 0; i < a.rows; ++i) {
+                const double along = g->first + i * a.p1;
+                CHECK((along * cosA >= 40.0 && along * sinA >= 40.0));
+                for (std::size_t k = 0; k < g->gusset.size(); ++k) {
+                    const Point2 p = g->gusset[k], q = g->gusset[(k + 1) % g->gusset.size()];
+                    const double side = ((q.x - p.x) * (along * sinA - p.y) - (q.y - p.y) * (along * cosA - p.x)) / std::hypot(q.x - p.x, q.y - p.y);
+                    CHECK(side >= 26.0);
+                }
+            }
+        }
+    }
 }
 
 TEST_CASE("The joints as solid models", "[joint]") {
@@ -706,6 +807,43 @@ TEST_CASE("The joints as solid models", "[joint]") {
     const auto told = checkCleats(cleats)->notes;
     CHECK(std::find(told.begin(), told.end(), error) != told.end());
 
+    // A brace in the corner: one angle, two (one the other's mirror), a tube with its tongue.
+    BraceJoint brace;
+    const auto one = braceModel(brace, 0.0, &error);
+    REQUIRE(one);
+    CHECK(one->name == "Brace L 80 x 8 on HEB 200");
+    checkModel(*one, 4 + 3 * 3, {"40", "60", "75", "222,74", "45\xC2\xB0", "a5"});
+    brace.two = true;
+    const auto two = braceModel(brace, 0.0, &error);
+    REQUIRE(two);
+    checkModel(*two, 5 + 3 * 3, {"40", "60"});
+    brace.braceKind = ToolboxKind::SquareTube;
+    brace.braceSize = "80 x 80 x 5";
+    brace.rows = 2;
+    brace.columns = 2;
+    const auto tongue = braceModel(brace, 0.0, &error);
+    REQUIRE(tongue);
+    checkModel(*tongue, 5 + 4 * 3, {"110", "95", "a4", "40", "60"});
+    brace.braceKind = ToolboxKind::RoundTube;
+    brace.braceSize = "88.9 x 5";
+    brace.support = BraceSupport::Column;
+    brace.angle = 35.0;
+    const auto round = braceModel(brace, 0.0, &error);
+    REQUIRE(round);
+    checkModel(*round, 4 + 4 * 3, {"55\xC2\xB0", "a4", "a5"});
+    brace.braceKind = ToolboxKind::SquareTube;
+    brace.braceSize = "80 x 80 x 5";
+    brace.support = BraceSupport::Unknown;
+    brace.angle = 0.0;
+    const auto wall = braceModel(brace, 0.0, &error);
+    REQUIRE(wall);
+    CHECK(wall->notes.size() == 1);
+    checkModel(*wall, 3 + 4 * 3, {"60"});
+    brace.bt = 85.0;
+    brace.columns = 1;
+    CHECK_FALSE(braceModel(brace, 0.0, &error));
+    CHECK(braceClash(brace) == error);
+
     BeamSplice splice;
     splice.webColumns = 2;
     const auto plain = beamSpliceModel(splice, 0.0, &error);
@@ -755,6 +893,14 @@ TEST_CASE("The calculation of a joint: its checks are the check's own, translate
     fin.shear = 100.0;
     CleatJoint cleats;
     cleats.shear = 100.0;
+    BraceJoint brace, tube;
+    brace.force = 120.0;
+    tube.braceKind = ToolboxKind::RoundTube;
+    tube.braceSize = "88.9 x 5";
+    tube.support = BraceSupport::Column;
+    tube.angle = 35.0;
+    tube.rows = 1;
+    tube.force = -20.0;
     BeamSplice splice;
     splice.moment = 60.0;
     splice.shear = 90.0;
@@ -770,6 +916,7 @@ TEST_CASE("The calculation of a joint: its checks are the check's own, translate
         {jointReport(bolts), checkBolts(bolts)->worst},       {jointReport(weld), checkWeld(weld)->use},
         {jointReport(end), checkEndPlate(end)->worst},        {jointReport(fin), checkFinPlate(fin)->use},
         {jointReport(cleats), checkCleats(cleats)->use},
+        {jointReport(brace), checkBrace(brace)->use},         {jointReport(tube), checkBrace(tube)->use},
         {jointReport(splice), checkBeamSplice(splice)->worst}, {jointReport(base), checkColumnBase(base)->worst}};
     for (const auto& [report, worst] : all) {
         REQUIRE(report);
@@ -818,6 +965,8 @@ TEST_CASE("The calculation of a joint: its checks are the check's own, translate
     known(checkEndPlate(end)->notes);
     known(checkFinPlate(fin)->notes);
     known(checkCleats(cleats)->notes);
+    known(checkBrace(brace)->notes);
+    known(checkBrace(tube)->notes);
     known(checkBeamSplice(splice)->notes);
     known(checkColumnBase(base)->notes);
 
@@ -828,7 +977,7 @@ TEST_CASE("The calculation of a joint: its checks are the check's own, translate
     splice.beamSize = "400";
     splice.wf = 100.0;
     end.webPlate = true;
-    for (auto model : {endPlateModel(end), finPlateModel(fin), cleatModel(cleats), beamSpliceModel(splice), columnBaseModel(base)}) {
+    for (auto model : {endPlateModel(end), finPlateModel(fin), cleatModel(cleats), braceModel(brace), braceModel(tube), beamSpliceModel(splice), columnBaseModel(base)}) {
         REQUIRE(model);
         nameJoint(*model, loud);
         CHECK(model->name.find('<') != std::string::npos);

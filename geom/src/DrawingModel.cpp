@@ -4061,7 +4061,7 @@ ViewGeometry viewGeometry(const ProjectedView& seen, bool hidden) {
 }
 
 std::vector<core::Annotation> autoOrdinates(const ProjectedView& seen, const ViewFrame& frame, core::ViewId view,
-                                            const std::vector<core::Annotation>& existing) {
+                                            const std::vector<core::Annotation>& existing, bool corners) {
     std::vector<core::Annotation> made;
     if (std::any_of(existing.begin(), existing.end(), [view](const core::Annotation& a) {
             return a.view == view && core::isOrdinate(a.kind);
@@ -4107,6 +4107,12 @@ std::vector<core::Annotation> autoOrdinates(const ProjectedView& seen, const Vie
             holes.push_back({c[0], c[1]});
         }
     }
+    if (corners) {
+        for (const ProjectedEdge& edge : seen.edges) {
+            if (edge.kind != ProjectedEdge::Kind::Visible || edge.round || edge.points.size() < 2) continue;
+            for (const auto& p : {edge.points.front(), edge.points.back()}) holes.push_back({p[0], p[1]});
+        }
+    }
     const core::Point2 origin = round ? *round : core::Point2{low[0], low[1]};
     // From a round part's middle every hole is measured either way; its middle itself goes.
     if (round) {
@@ -4121,7 +4127,8 @@ std::vector<core::Annotation> autoOrdinates(const ProjectedView& seen, const Vie
         std::sort(points.begin(), points.end(), [axis](const core::Point2& a, const core::Point2& b) {
             return axis == 0 ? a.x < b.x : a.y < b.y;
         });
-        ordinate.points = {origin};
+        // A slanting outline may have no corner at its box's: from the first along each way then.
+        ordinate.points = {corners && !points.empty() && !round ? points.front() : origin};
         const auto valueOf = [axis](const core::Point2& p) { return axis == 0 ? p.x : p.y; };
         const auto taken = [&](double v) {
             return std::any_of(ordinate.points.begin(), ordinate.points.end(),
