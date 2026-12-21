@@ -11,7 +11,7 @@ namespace ctrl3d::core {
 namespace {
 
 constexpr double kPi = 3.14159265358979323846;
-constexpr double kGammaM2 = 1.25, kGammaM0 = 1.0;
+constexpr double kGammaM2 = 1.25, kGammaM0 = 1.0, kGammaM1 = 1.0;
 
 std::string fixed(double value, int digits) {
     char text[32];
@@ -212,11 +212,11 @@ std::optional<EndPlateCheck> checkEndPlate(const EndPlateJoint& j) {
     const double h = dims->h, tw = dims->tw, tf = dims->tf;
     const double fyp = yieldOf(*plateSteel, j.tp), fyb = yieldOf(*beamSteel, tf);
     const double sqrt2 = std::sqrt(2.0);
-    // Each bolt in tension: the shank or the punching through the plate, the lesser (Table 3.4).
     const double Ft = 0.9 * cls->fub * size->As / kGammaM2 / 1000.0;
     const double dm = size->acrossFlats * (1.0 + 1.0 / std::cos(kPi / 6.0)) / 2.0;
-    const double Bp = 0.6 * kPi * dm * j.tp * plateSteel->fu / kGammaM2 / 1000.0;
-    const double FtBolt = std::min(Ft, Bp);
+    const auto boltIn = [&](double t, double fu) {  // a bolt in tension through a plate t: Ft or punching
+        return std::min(Ft, 0.6 * kPi * dm * t * fu / kGammaM2 / 1000.0);
+    };
     // Figure 6.10: m between the bolt and the web's weld, e to the plate's side; the row by the
     // flange has m2 to the flange's weld; the row outside the flange mx and ex.
     const double e = (j.bp - j.w) / 2.0;
@@ -226,128 +226,248 @@ std::optional<EndPlateCheck> checkEndPlate(const EndPlateJoint& j) {
     if (m <= 0.0 || e <= 0.0 || (j.innerRows > 0 && m2 <= 0.0) || (j.extended && (mx <= 0.0 || j.ex <= 0.0))) return std::nullopt;
     c.alpha = j.alpha > 0.0 ? j.alpha : alphaFigure611(m / (m + e), m2 / (m + e));
     const double hc = h - tf / 2.0;  // the compression flange's centre, from the top
-    const auto stubOf = [&](double l1, double l2, double mm, double ee, int bolts = 2) {
-        return tStub({l1, l2, mm, ee, j.tp, fyp, bolts, FtBolt});
+    const double FtPlate = boltIn(j.tp, plateSteel->fu);
+    const auto plateStub = [&](double l1, double l2, double mm, double ee, int bolts) {
+        return tStub({l1, l2, mm, ee, j.tp, fyp, bolts, FtPlate});
     };
-    // The compression: the beam's flange and web, Mc,Rd / (h − tf) (6.2.6.7).
-    c.FcRd = section->Wply * fyb / kGammaM0 / 1000.0 / (h - tf);
-    double carried = 0.0;
-    // The row above the flange: alone only (the flange parts it from the others), Table 6.6.
-    if (j.extended) {
-        const double cp = std::min({2.0 * kPi * mx, kPi * mx + j.w, kPi * mx + 2.0 * e});
-        const double nc = std::min({4.0 * mx + 1.25 * j.ex, e + 2.0 * mx + 0.625 * j.ex, 0.5 * j.bp, 0.5 * j.w + 2.0 * mx + 0.625 * j.ex});
-        const TStubResistance r = stubOf(std::min(cp, nc), nc, mx, j.ex);
-        EndPlateRow row;
-        row.h = hc + j.x;
-        row.alone = r.FTRd;
-        row.governs = "end plate, mode " + std::to_string(r.mode);
-        row.mode = r.mode;
-        row.Ft = std::min(row.alone, c.FcRd);
-        if (row.Ft < row.alone) {
-            row.governs = "the compression flange";
-            row.limit = EndPlateLimit::Compression;
-        }
-        carried = row.Ft;
-        c.rows.push_back(row);
+    // The rows from the top: their depth below the beam's top; 'inner' counts below the flange.
+    const int ext = j.extended ? 1 : 0;
+    const int count = ext + j.innerRows;
+    std::vector<double> depth;
+    if (j.extended) depth.push_back(-j.x);
+    for (int i = 0; i < j.innerRows; ++i) depth.push_back(tf + j.d1 + i * j.p);
+    // The column, when there is one: an unstiffened rolled H or I, the beam on its flange.
+    std::optional<RolledDimensions> col;
+    std::optional<SectionValues> colSection;
+    const SteelGrade* colSteel = nullptr;
+    double mc = 0.0, ec = 0.0, fyc = 0.0, FtCol = 0.0;
+    if (j.column) {
+        colSteel = findSteelGrade(j.columnGrade);
+        if (colSteel == nullptr || !isIorH(j.columnKind)) return std::nullopt;
+        col = rolledDimensions(j.columnKind, j.columnSize);
+        colSection = toolboxSection(j.columnKind, j.columnSize);
+        if (!col || !colSection) return std::nullopt;
+        // Figure 6.8: m to the web less 0.8 of its root radius, e to the flange's edge.
+        mc = (j.w - col->tw) / 2.0 - 0.8 * col->r;
+        ec = (col->b - j.w) / 2.0;
+        if (mc <= 0.0 || ec <= 0.0) return std::nullopt;
+        fyc = yieldOf(*colSteel, col->tf);
+        FtCol = boltIn(col->tf, colSteel->fu);
     }
-    // The rows below the flange: each alone, then each with the rows above it in the group
-    // (Table 6.6), the beam's web in tension along the same lengths (6.2.6.8).
-    std::vector<double> groupCp, groupNc;  // each row's share as a member of the group
+    const double emin = j.column ? std::min(e, ec) : e;  // Table 6.2: n = emin, on both sides
+    // The column's flange as a T-stub over rows a..b (indices into 'depth'), Table 6.4 for an
+    // unstiffened flange of a column that runs on: a row alone 2πm / 4m + 1.25e; in a group the
+    // end rows πm + p / 2m + 0.625e + 0.5p, the inner ones 2p / p (p their pitches, halved each side).
+    struct Component { double resistance = 0.0; bool web = false; int mode = 0; };
+    // Table 6.3: ω of the column web, by β (0 none of the shear, 1 one side, 2 opposite moments).
+    const auto omegaOf = [&](double beff) {
+        const double ratio = beff * col->tw / colSection->Avz;
+        const double w1 = 1.0 / std::sqrt(1.0 + 1.3 * ratio * ratio), w2 = 1.0 / std::sqrt(1.0 + 5.2 * ratio * ratio);
+        const double beta = std::clamp(j.beta, 0.0, 2.0);
+        return beta <= 1.0 ? 1.0 + beta * (w1 - 1.0) : w1 + (beta - 1.0) * (w2 - w1);
+    };
+    const auto columnSide = [&](int a, int b) {
+        double cp = 0.0, nc = 0.0;
+        if (a == b) {
+            cp = 2.0 * kPi * mc;
+            nc = 4.0 * mc + 1.25 * ec;
+        } else {
+            for (int r = a; r <= b; ++r) {
+                const double above = r > a ? depth[r] - depth[r - 1] : 0.0;
+                const double below = r < b ? depth[r + 1] - depth[r] : 0.0;
+                if (r == a || r == b) {
+                    const double pitch = r == a ? below : above;
+                    cp += kPi * mc + pitch;
+                    nc += 2.0 * mc + 0.625 * ec + 0.5 * pitch;
+                } else {
+                    cp += above + below;
+                    nc += 0.5 * (above + below);
+                }
+            }
+        }
+        const TStubResistance flange = tStub({std::min(cp, nc), nc, mc, emin, col->tf, fyc, 2 * (b - a + 1), FtCol});
+        // 6.2.6.3: the web in tension over the same length, ω for β.
+        const double beff = std::min(cp, nc);
+        const double web = omegaOf(beff) * beff * col->tw * fyc / kGammaM0 / 1000.0;
+        return flange.FTRd <= web ? Component{flange.FTRd, false, flange.mode} : Component{web, true, 0};
+    };
+    // The compression: the beam's flange and web, Mc,Rd / (h − tf) (6.2.6.7); with a column also
+    // its web square to it and its web panel in shear.
+    c.FcfbRd = section->Wply * fyb / kGammaM0 / 1000.0 / (h - tf);
+    c.FcRd = c.FcfbRd;
+    EndPlateLimit compressionLimit = EndPlateLimit::Compression;
+    if (j.column) {
+        const double Avc = colSection->Avz, twc = col->tw, tfc = col->tf;
+        c.VwpRd = 0.9 * fyc * Avc / (std::sqrt(3.0) * kGammaM0) / 1000.0;
+        // beff = tfb + 2√2 ab + 5 (tfc + s) + sp: s the root radius, sp the plate's spread at 45°
+        // (2 tp, the plate running on below the flange by tp at least).
+        const double beff = tf + 2.0 * sqrt2 * j.af + 5.0 * (tfc + col->r) + 2.0 * j.tp;
+        const double omega = omegaOf(beff);
+        const double dwc = col->h - 2.0 * (tfc + col->r);
+        const double lambdaP = 0.932 * std::sqrt(beff * dwc * fyc / (210000.0 * twc * twc));
+        const double rho = lambdaP <= 0.72 ? 1.0 : (lambdaP - 0.2) / (lambdaP * lambdaP);
+        const double kwc = j.sigmaCom > 0.7 * fyc ? std::max(1.7 - j.sigmaCom / fyc, 0.0) : 1.0;
+        c.beffCwc = beff;
+        c.omegaC = omega;
+        c.rhoC = rho;
+        c.kwc = kwc;
+        c.FcwcRd = std::min(omega * kwc * beff * twc * fyc / kGammaM0, omega * kwc * rho * beff * twc * fyc / kGammaM1) / 1000.0;
+        if (c.FcwcRd < c.FcRd) {
+            c.FcRd = c.FcwcRd;
+            compressionLimit = EndPlateLimit::ColumnCompression;
+        }
+        if (j.beta > 0.0 && c.VwpRd / j.beta < c.FcRd) {
+            c.FcRd = c.VwpRd / j.beta;
+            compressionLimit = EndPlateLimit::WebPanel;
+        }
+        if (rho < 1.0) c.notes.push_back("the column web buckles under the flange's push: ρ = " + fixed(rho, 3) + " (6.2.6.2)");
+    }
+    // The beam side of each row alone: the end plate (Table 6.6) and, below the flange, the beam's
+    // web in tension; then every group ending at the row, on the plate and on the column.
+    double carried = 0.0;
+    std::vector<double> plateCp, plateNc;  // the rows below the flange as members of the plate's group
     for (int i = 0; i < j.innerRows; ++i) {
         const bool first = i == 0, last = i == j.innerRows - 1;
-        const double cpAlone = 2.0 * kPi * m;
-        const double ncAlone = first ? c.alpha * m : 4.0 * m + 1.25 * e;
-        // In the group: the row by the flange, the inner ones, the last one.
-        double cpG = 0.0, ncG = 0.0;
         if (first && last) {
-            cpG = cpAlone; ncG = ncAlone;
+            plateCp.push_back(2.0 * kPi * m);
+            plateNc.push_back(c.alpha * m);
         } else if (first) {
-            cpG = kPi * m + j.p; ncG = 0.5 * j.p + c.alpha * m - (2.0 * m + 0.625 * e);
+            plateCp.push_back(kPi * m + j.p);
+            plateNc.push_back(0.5 * j.p + c.alpha * m - (2.0 * m + 0.625 * e));
         } else if (last) {
-            cpG = kPi * m + j.p; ncG = 2.0 * m + 0.625 * e + 0.5 * j.p;
+            plateCp.push_back(kPi * m + j.p);
+            plateNc.push_back(2.0 * m + 0.625 * e + 0.5 * j.p);
         } else {
-            cpG = 2.0 * j.p; ncG = j.p;
+            plateCp.push_back(2.0 * j.p);
+            plateNc.push_back(j.p);
         }
-        groupCp.push_back(cpG);
-        groupNc.push_back(ncG);
-        const TStubResistance alone = stubOf(std::min(cpAlone, ncAlone), ncAlone, m, e);
-        const double webAlone = std::min(cpAlone, ncAlone) * tw * fyb / kGammaM0 / 1000.0;
+    }
+    for (int r = 0; r < count; ++r) {
         EndPlateRow row;
-        row.h = hc - (tf + j.d1 + i * j.p);
-        row.alone = std::min(alone.FTRd, webAlone);
-        row.governs = alone.FTRd <= webAlone ? "end plate, mode " + std::to_string(alone.mode) : "beam web in tension";
-        row.limit = alone.FTRd <= webAlone ? EndPlateLimit::Plate : EndPlateLimit::BeamWeb;
-        row.mode = alone.mode;
+        row.h = hc - depth[r];
+        const bool outside = j.extended && r == 0;
+        const int i = r - ext;  // its index below the flange
+        if (outside) {
+            const double cp = std::min({2.0 * kPi * mx, kPi * mx + j.w, kPi * mx + 2.0 * e});
+            const double nc = std::min({4.0 * mx + 1.25 * j.ex, e + 2.0 * mx + 0.625 * j.ex, 0.5 * j.bp, 0.5 * j.w + 2.0 * mx + 0.625 * j.ex});
+            const TStubResistance t = plateStub(std::min(cp, nc), nc, mx, std::min(j.ex, j.column ? ec : j.ex), 2);
+            row.alone = t.FTRd;
+            row.mode = t.mode;
+        } else {
+            const double cpAlone = 2.0 * kPi * m;
+            const double ncAlone = i == 0 ? c.alpha * m : 4.0 * m + 1.25 * e;
+            const TStubResistance t = plateStub(std::min(cpAlone, ncAlone), ncAlone, m, emin, 2);
+            const double web = std::min(cpAlone, ncAlone) * tw * fyb / kGammaM0 / 1000.0;
+            row.alone = std::min(t.FTRd, web);
+            row.mode = t.mode;
+            if (web < t.FTRd) row.limit = EndPlateLimit::BeamWeb;
+        }
+        if (j.column) {
+            const Component colAlone = columnSide(r, r);
+            if (colAlone.resistance < row.alone) {
+                row.alone = colAlone.resistance;
+                row.limit = colAlone.web ? EndPlateLimit::ColumnWeb : EndPlateLimit::ColumnFlange;
+                row.mode = colAlone.mode;
+            }
+        }
         double limit = row.alone;
-        // Every group that ends at this row, from each row above it below the flange: what the
-        // group carries less what its other rows already took.
-        for (int k = 0; k < i; ++k) {
-            double cp = 0.0, nc = 0.0, before = 0.0;
+        const auto before = [&](int from) {
+            double sum = 0.0;
+            for (int g = from; g < r; ++g) sum += c.rows[g].Ft;
+            return sum;
+        };
+        // The plate's groups: only rows below the flange (it parts the plate).
+        for (int k = 0; !outside && k < i; ++k) {
+            double cp = 0.0, nc = 0.0;
             for (int g = k; g <= i; ++g) {
+                double cpRow = plateCp[g], ncRow = plateNc[g];
                 // In a group of k..i, row k is its first and row i its last.
-                double cpRow = groupCp[g], ncRow = groupNc[g];
-                if (g == i && i != j.innerRows - 1) { cpRow = kPi * m + j.p; ncRow = 2.0 * m + 0.625 * e + 0.5 * j.p; }
-                if (g == k && k != 0) { cpRow = kPi * m + j.p; ncRow = 2.0 * m + 0.625 * e + 0.5 * j.p; }
+                if ((g == i && i != j.innerRows - 1) || (g == k && k != 0)) {
+                    cpRow = kPi * m + j.p;
+                    ncRow = 2.0 * m + 0.625 * e + 0.5 * j.p;
+                }
                 cp += cpRow;
                 nc += ncRow;
             }
-            for (int g = k; g < i; ++g) before += c.rows[c.rows.size() - (i - g)].Ft;
-            const TStubResistance group = stubOf(std::min(cp, nc), nc, m, e, 2 * (i - k + 1));
+            const TStubResistance group = plateStub(std::min(cp, nc), nc, m, emin, 2 * (i - k + 1));
             const double web = std::min(cp, nc) * tw * fyb / kGammaM0 / 1000.0;
-            const double rest = std::min(group.FTRd, web) - before;
+            const double rest = std::min(group.FTRd, web) - before(k + ext);
             if (rest < limit) {
                 limit = std::max(rest, 0.0);
-                row.groupFirst = k + 1 + (j.extended ? 1 : 0);
-                row.groupLast = i + 1 + (j.extended ? 1 : 0);
+                row.groupFirst = k + 1 + ext;
+                row.groupLast = r + 1;
                 row.limit = group.FTRd <= web ? EndPlateLimit::Group : EndPlateLimit::GroupWeb;
-                row.governs = group.FTRd <= web ? "rows " + std::to_string(row.groupFirst) + "–" +
-                                                      std::to_string(row.groupLast) + " as a group"
-                                                : "beam web in tension (group)";
+            }
+        }
+        // The column's groups: any rows above, the beam's flange does not part the column's.
+        for (int k = 0; j.column && k < r; ++k) {
+            const Component group = columnSide(k, r);
+            const double rest = group.resistance - before(k);
+            if (rest < limit) {
+                limit = std::max(rest, 0.0);
+                row.groupFirst = k + 1;
+                row.groupLast = r + 1;
+                row.limit = group.web ? EndPlateLimit::ColumnGroupWeb : EndPlateLimit::ColumnGroup;
             }
         }
         // 6.2.7.2(9): a row that carries over 1.9 Ft,Rd takes from the rows below it in proportion.
         for (const EndPlateRow& above : c.rows) {
-            if (above.Ft > 1.9 * Ft && above.h > 0.0) {
-                const double linear = above.Ft * row.h / above.h;
-                if (linear < limit) {
-                    limit = linear;
-                    row.governs = "a stiff row above (6.2.7.2(9))";
-                    row.limit = EndPlateLimit::StiffRow;
-                }
+            if (above.Ft > 1.9 * Ft && above.h > 0.0 && above.Ft * row.h / above.h < limit) {
+                limit = above.Ft * row.h / above.h;
+                row.limit = EndPlateLimit::StiffRow;
             }
         }
         // The compression takes what is left.
         const double left = std::max(c.FcRd - carried, 0.0);
         if (left < limit) {
             limit = left;
-            row.governs = "the compression flange";
-            row.limit = EndPlateLimit::Compression;
+            row.limit = compressionLimit;
         }
         row.Ft = std::max(limit, 0.0);
         carried += row.Ft;
+        switch (row.limit) {
+            case EndPlateLimit::Plate: row.governs = "end plate, mode " + std::to_string(row.mode); break;
+            case EndPlateLimit::BeamWeb: row.governs = "beam web in tension"; break;
+            case EndPlateLimit::Group: row.governs = "rows " + std::to_string(row.groupFirst) + "–" + std::to_string(row.groupLast) + " as a group"; break;
+            case EndPlateLimit::GroupWeb: row.governs = "beam web in tension (group)"; break;
+            case EndPlateLimit::StiffRow: row.governs = "a stiff row above (6.2.7.2(9))"; break;
+            case EndPlateLimit::Compression: row.governs = "the compression flange"; break;
+            case EndPlateLimit::WebPanel: row.governs = "the column web panel in shear"; break;
+            case EndPlateLimit::ColumnCompression: row.governs = "the column web in compression"; break;
+            case EndPlateLimit::ColumnFlange: row.governs = "column flange, mode " + std::to_string(row.mode); break;
+            case EndPlateLimit::ColumnWeb: row.governs = "column web in tension"; break;
+            case EndPlateLimit::ColumnGroup: row.governs = "column flange, rows " + std::to_string(row.groupFirst) + "–" + std::to_string(row.groupLast); break;
+            case EndPlateLimit::ColumnGroupWeb: row.governs = "column web in tension, rows " + std::to_string(row.groupFirst) + "–" + std::to_string(row.groupLast); break;
+        }
         c.rows.push_back(row);
     }
     for (const EndPlateRow& row : c.rows) c.MjRd += row.Ft * row.h / 1000.0;
-    // The shear: the shear rows wholly, the rows in tension 0.4/1.4 of their shear (Table 3.4).
+    // The shear: the shear rows wholly, the rows in tension 0.4/1.4 of their shear (Table 3.4),
+    // bearing on the thinner of the plate and the column's flange.
     BoltedJoint plain;
     plain.size = j.size;
     plain.boltClass = j.boltClass;
     plain.grade = j.plateGrade;
     plain.t = j.tp;
+    if (j.column && col->tf * colSteel->fu < j.tp * plateSteel->fu) {
+        plain.grade = j.columnGrade;
+        plain.t = col->tf;
+    }
     plain.rows = 2;
-    plain.e1 = 2.0 * size->d0 * 1.5;
+    plain.e1 = 3.0 * size->d0;
     plain.p1 = plain.e1;
-    plain.e2 = e;
+    plain.e2 = emin;
     const auto bolt = checkBolts(plain);
     const double FvRd = bolt ? bolt->FvRd : 0.0;
     const double perBolt = bolt ? std::min(FvRd, bolt->FbRdInner) : 0.0;
-    const int tensionRows = static_cast<int>(c.rows.size());
-    c.VRd = 2.0 * j.shearRows * perBolt + 2.0 * tensionRows * 0.4 / 1.4 * FvRd;
-    // Notes: the plastic distribution (6.2.7.2(9)), the welds, the plate's rotation.
+    c.VRd = 2.0 * j.shearRows * perBolt + 2.0 * count * 0.4 / 1.4 * FvRd;
+    if (j.column && j.beta > 0.0) c.VRd = std::min(c.VRd, c.VwpRd / j.beta);
+    // Notes.
     if (j.tp > 0.36 * size->d * std::sqrt(cls->fub / fyp))
         c.notes.push_back("the plate thicker than 0.36 d √(fub/fy): little rotation capacity (6.4.2)");
     if (j.af < 0.55 * tf) c.notes.push_back("flange welds under about 0.55 tf: not full strength, check them (6.2.3(4))");
-    c.notes.push_back("the support taken as rigid: a column's flange and web are not in this check");
+    if (!j.column) c.notes.push_back("the support taken as rigid: a column's flange and web are not in this check");
+    else c.notes.push_back("an unstiffened column that runs on past the joint; stiffeners, a column end or a haunch are not in this check");
     c.useMoment = c.MjRd > 0.0 ? std::fabs(j.moment) / c.MjRd : 99.0;
     c.useShear = c.VRd > 0.0 ? std::fabs(j.shear) / c.VRd : 99.0;
     c.worst = std::max(c.useMoment, c.useShear);

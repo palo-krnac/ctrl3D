@@ -635,6 +635,9 @@ TEST_CASE("the toolbox through the server: list, part, standard") {
     CHECK(plate["Mj_Rd"].get<double>() == Catch::Approx(111.1).epsilon(0.001));
     CHECK(plate["rows"].size() == 3);
     CHECK(plate["carries"].get<bool>());
+    const json onColumn = call(server, "end_plate_check", {{"inner_rows", 2}, {"column", true}, {"column_kind", "wide_beam_b"}, {"column_size", "200"}});
+    CHECK(onColumn["Vwp_Rd"].get<double>() == Catch::Approx(303.22).epsilon(0.0005));
+    CHECK(onColumn["Mj_Rd"].get<double>() == Catch::Approx(83.22).epsilon(0.001));
     const json fin = call(server, "fin_plate_check", {{"shear", 120}});
     CHECK(fin["V_Rd"].get<double>() == Catch::Approx(142.28).epsilon(0.001));
     CHECK(fin["governs"] == "bearing on the web");

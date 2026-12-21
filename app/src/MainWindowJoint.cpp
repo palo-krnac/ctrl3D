@@ -118,6 +118,13 @@ QString limitText(const core::EndPlateRow& row) {
         case core::EndPlateLimit::GroupWeb:    return MainWindow::tr("beam web in tension (group)");
         case core::EndPlateLimit::StiffRow:    return MainWindow::tr("a stiff row above (6.2.7.2(9))");
         case core::EndPlateLimit::Compression: return MainWindow::tr("the compression flange");
+        case core::EndPlateLimit::ColumnFlange: return MainWindow::tr("column flange, mode %1").arg(row.mode);
+        case core::EndPlateLimit::ColumnWeb:   return MainWindow::tr("column web in tension");
+        case core::EndPlateLimit::ColumnGroup: return MainWindow::tr("column flange, rows %1–%2").arg(row.groupFirst).arg(row.groupLast);
+        case core::EndPlateLimit::ColumnGroupWeb:
+            return MainWindow::tr("column web in tension, rows %1–%2").arg(row.groupFirst).arg(row.groupLast);
+        case core::EndPlateLimit::WebPanel:    return MainWindow::tr("the column web panel in shear");
+        case core::EndPlateLimit::ColumnCompression: return MainWindow::tr("the column web in compression");
     }
     return {};
 }
@@ -268,6 +275,17 @@ void MainWindow::showJointCheck() {
     epShearRows->setValue(1);
     auto* epD1 = spin(endPlate, 5.0, 500.0, 45.0, QStringLiteral(" mm"));
     auto* epP = spin(endPlate, 10.0, 500.0, 70.0, QStringLiteral(" mm"));
+    auto* epColumn = new QCheckBox(tr("On a column (unstiffened); else a rigid support"), endPlate);
+    epColumn->setChecked(true);
+    const BeamPick epCol = beamPick(endPlate);
+    epCol.kind->setCurrentIndex(2);  // HEB
+    epCol.size->setCurrentText(QStringLiteral("200"));
+    auto* epColGrade = grades(endPlate);
+    auto* epBeta = new QComboBox(endPlate);
+    epBeta->addItem(tr("Beam on one side (β = 1)"), 1.0);
+    epBeta->addItem(tr("Balanced beams on both sides (β = 0)"), 0.0);
+    epBeta->addItem(tr("Opposite moments on both sides (β = 2)"), 2.0);
+    auto* epSigma = spin(endPlate, 0.0, 1000.0, 0.0, QStringLiteral(" N/mm²"));
     auto* epMoment = spin(endPlate, 0.0, 100000.0, 0.0, QStringLiteral(" kN·m"));
     auto* epShear = spin(endPlate, 0.0, 100000.0, 0.0, QStringLiteral(" kN"));
     auto* epResult = resultLabel(endPlate);
@@ -281,6 +299,9 @@ void MainWindow::showJointCheck() {
     epForm->addRow(tr("That row from the flange / to the plate's edge:"), pair(endPlate, epX, epEx));
     epForm->addRow(tr("Rows below the flange / shear rows:"), pair(endPlate, epInner, epShearRows));
     epForm->addRow(tr("First row from the flange / pitch:"), pair(endPlate, epD1, epP));
+    epForm->addRow(QString(), epColumn);
+    epForm->addRow(tr("Column / steel:"), pair(endPlate, pair(endPlate, epCol.kind, epCol.size), epColGrade));
+    epForm->addRow(tr("Beams at the column / web stress σcom:"), pair(endPlate, epBeta, epSigma));
     epForm->addRow(tr("Moment / shear:"), pair(endPlate, epMoment, epShear));
     epForm->addRow(epResult);
     tabs->addTab(endPlate, tr("End plate"));
@@ -383,12 +404,25 @@ void MainWindow::showJointCheck() {
         ep.p = epP->value();
         ep.moment = epMoment->value();
         ep.shear = epShear->value();
+        ep.column = epColumn->isChecked();
+        ep.columnKind = static_cast<core::ToolboxKind>(epCol.kind->currentData().toInt());
+        ep.columnSize = epCol.size->currentText().toStdString();
+        ep.columnGrade = epColGrade->currentText().toStdString();
+        ep.beta = epBeta->currentData().toDouble();
+        ep.sigmaCom = epSigma->value();
+        for (QWidget* field : {static_cast<QWidget*>(epCol.kind), static_cast<QWidget*>(epCol.size), static_cast<QWidget*>(epColGrade),
+                               static_cast<QWidget*>(epBeta), static_cast<QWidget*>(epSigma)})
+            field->setEnabled(ep.column);
         epX->setEnabled(ep.extended);
         epEx->setEnabled(ep.extended);
         epP->setEnabled(ep.innerRows > 1);
         if (const auto c = core::checkEndPlate(ep)) {
             QStringList lines;
-            lines << tr("α (Figure 6.11) %1; the compression flange Fc,Rd %2 kN").arg(c->alpha, 0, 'f', 2).arg(c->FcRd, 0, 'f', 1);
+            lines << tr("α (Figure 6.11) %1; the compression flange Fc,Rd %2 kN").arg(c->alpha, 0, 'f', 2).arg(c->FcfbRd, 0, 'f', 1);
+            if (ep.column)
+                lines << tr("Column: web panel Vwp,Rd %1 kN, web in compression Fc,wc,Rd %2 kN (beff %3 mm, ω %4, ρ %5)")
+                             .arg(c->VwpRd, 0, 'f', 1).arg(c->FcwcRd, 0, 'f', 1).arg(c->beffCwc, 0, 'f', 0)
+                             .arg(c->omegaC, 0, 'f', 3).arg(c->rhoC, 0, 'f', 3);
             int number = 1;
             for (const core::EndPlateRow& row : c->rows) {
                 lines << tr("Row %1: h %2 mm, alone %3 kN, carries %4 kN (%5)")
@@ -437,14 +471,14 @@ void MainWindow::showJointCheck() {
         dialog.adjustSize();
     };
     for (QComboBox* box : {size, cls, boltGrade, weldGrade, direction, epBeam.kind, epBeam.size, epBeamGrade, epPlateGrade, epBolt,
-                           epClass, fpBeam.kind, fpBeam.size, fpBeamGrade, fpPlateGrade, fpBolt, fpClass})
+                           epClass, epCol.kind, epCol.size, epColGrade, epBeta, fpBeam.kind, fpBeam.size, fpBeamGrade, fpPlateGrade, fpBolt, fpClass})
         connect(box, &QComboBox::currentIndexChanged, &dialog, recheck);
     for (QSpinBox* box : {rows, columns, planes, count, epInner, epShearRows, fpCount}) connect(box, &QSpinBox::valueChanged, &dialog, recheck);
     for (QDoubleSpinBox* box : {t, e1, e2, p1, p2, width, shear, tension, throat, length, force, epT, epB, epW, epAf, epAw, epX,
-                                epEx, epD1, epP, epMoment, epShear, fpP1, fpE1, fpE2, fpT, fpZ, fpE2b, fpA, fpShear}) {
+                                epEx, epD1, epP, epSigma, epMoment, epShear, fpP1, fpE1, fpE2, fpT, fpZ, fpE2b, fpA, fpShear}) {
         connect(box, &QDoubleSpinBox::valueChanged, &dialog, recheck);
     }
-    for (QCheckBox* box : {thread, returned, epExtended}) connect(box, &QCheckBox::toggled, &dialog, recheck);
+    for (QCheckBox* box : {thread, returned, epExtended, epColumn}) connect(box, &QCheckBox::toggled, &dialog, recheck);
     connect(tabs, &QTabWidget::currentChanged, &dialog, recheck);
     recheck();
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);

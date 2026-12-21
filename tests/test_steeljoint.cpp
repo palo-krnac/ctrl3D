@@ -171,3 +171,43 @@ TEST_CASE("A fin plate carries a beam's shear", "[joint]") {
     CHECK(shortPlate->plateBending > 0.0);
     CHECK(shortPlate->VRd < c->VRd);
 }
+
+TEST_CASE("The end plate on a column: its flange, web and panel", "[joint]") {
+    // The IPE 300 end plate on an unstiffened HEB column (S235, a beam on one side, β = 1).
+    // HEB 300: Avc 4742.8, Vwp = 0.9·235·4742.8/√3 = 579.14 kN; the web in compression
+    // beff = 10.7 + 2√2·7 + 5(19 + 27) + 2·15 = 290.5, ω = 0.793, λp 0.697 (no buckling) ->
+    // 595.51 kN: the beam's flange (510.4) still governs, the column changes nothing.
+    EndPlateJoint j;
+    j.innerRows = 2;
+    j.column = true;
+    const auto heb300 = checkEndPlate(j);
+    REQUIRE(heb300);
+    CHECK(heb300->VwpRd == Approx(579.14).epsilon(0.0005));
+    CHECK(heb300->beffCwc == Approx(290.50).epsilon(0.0005));
+    CHECK(heb300->FcwcRd == Approx(595.51).epsilon(0.0005));
+    CHECK(heb300->MjRd == Approx(111.1).epsilon(0.001));
+    // HEB 200: the panel 303.2 kN takes what the extended row leaves: 303.2 − 106.95 = 196.27.
+    j.columnSize = "200";
+    const auto heb200 = checkEndPlate(j);
+    CHECK(heb200->VwpRd == Approx(303.22).epsilon(0.0005));
+    CHECK(heb200->rows[1].Ft == Approx(196.27).epsilon(0.001));
+    CHECK(heb200->rows[1].limit == EndPlateLimit::WebPanel);
+    CHECK(heb200->rows[2].Ft == Approx(0.0).margin(1e-9));
+    CHECK(heb200->MjRd == Approx(83.22).epsilon(0.001));
+    // HEB 160: m = 40.5 − 12 = 29.0, e = 35: the column flange alone 197.28 kN (mode 2) under the
+    // plate's 203.95; the panel 214.82 leaves 107.86 for row 2: Mj,Rd = 36.32 + 25.77 = 62.10.
+    j.columnSize = "160";
+    const auto heb160 = checkEndPlate(j);
+    CHECK(heb160->rows[1].alone == Approx(197.28).epsilon(0.0005));
+    CHECK(heb160->rows[1].Ft == Approx(107.86).epsilon(0.001));
+    CHECK(heb160->MjRd == Approx(62.10).epsilon(0.001));
+    // Balanced on both sides (β = 0) the panel carries no shear: the column's web in compression
+    // (ω = 1, 200.5·8·235 = 376.9 kN) and its groups decide instead.
+    j.beta = 0.0;
+    const auto balanced = checkEndPlate(j);
+    CHECK(balanced->FcwcRd == Approx(200.499 * 8.0 * 235.0 / 1000.0).epsilon(0.0005));
+    CHECK(balanced->MjRd > heb160->MjRd);
+    // A channel is no column here.
+    j.columnKind = ToolboxKind::Channel;
+    CHECK_FALSE(checkEndPlate(j));
+}
