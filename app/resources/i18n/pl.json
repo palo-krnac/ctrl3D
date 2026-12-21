@@ -3454,5 +3454,10 @@
  "Lateral hold spacing Lcr,LT:": "Rozstaw stężeń bocznych Lcr,LT:",
  "Moment shape:": "Przebieg momentu:",
  "Mcr %1 kN·m, λLT %2, χLT %3 (curve %4), Mb,Rd %5 kN·m": "Mcr %1 kN·m, λLT %2, χLT %3 (krzywa %4), Mb,Rd %5 kN·m",
- "Use in lateral torsional buckling %1": "Wykorzystanie przy zwichrzeniu %1"
+ "Use in lateral torsional buckling %1": "Wykorzystanie przy zwichrzeniu %1",
+ "At the shear centre": "W środku ścinania",
+ "On the top flange": "Na pasie górnym",
+ "Hanging from the bottom flange": "Podwieszone do pasa dolnego",
+ "Load acts:": "Obciążenie działa:",
+ "Annex B: kyy %1, kyz %2, kzy %3, kzz %4; (6.61) %5, (6.62) %6": "Załącznik B: kyy %1, kyz %2, kzy %3, kzz %4; (6.61) %5, (6.62) %6"
 }

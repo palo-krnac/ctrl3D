@@ -3454,5 +3454,10 @@
  "Lateral hold spacing Lcr,LT:": "Entraxe des maintiens latéraux Lcr,LT :",
  "Moment shape:": "Forme du moment :",
  "Mcr %1 kN·m, λLT %2, χLT %3 (curve %4), Mb,Rd %5 kN·m": "Mcr %1 kN·m, λLT %2, χLT %3 (courbe %4), Mb,Rd %5 kN·m",
- "Use in lateral torsional buckling %1": "Taux au déversement %1"
+ "Use in lateral torsional buckling %1": "Taux au déversement %1",
+ "At the shear centre": "Au centre de cisaillement",
+ "On the top flange": "Sur la semelle supérieure",
+ "Hanging from the bottom flange": "Suspendue à la semelle inférieure",
+ "Load acts:": "La charge agit :",
+ "Annex B: kyy %1, kyz %2, kzy %3, kzz %4; (6.61) %5, (6.62) %6": "Annexe B : kyy %1, kyz %2, kzy %3, kzz %4 ; (6.61) %5, (6.62) %6"
 }
