@@ -3168,12 +3168,15 @@ struct Server::Impl {
         add("steel_check",
             "Checks a toolbox profile ('kind' and 'size' as toolbox_list gives them) by EN 1993-1-1 for what "
             "it is to carry: 'grade' S235, S275, S355 (default), S420, S460; 'N' kN (compression positive), "
-            "'My', 'Mz' kN·m, 'Vz' kN, the buckling lengths 'lcr_y', 'lcr_z' mm (0: none). Answers the class, "
+            "'My', 'Mz' kN·m, 'Vz' kN, the buckling lengths 'lcr_y', 'lcr_z' mm (0: none), for lateral torsional "
+            "buckling the length between the holds of the compressed flange 'lcr_lt' mm (0: held all along) and "
+            "'c1' (1.0 uniform moment, 1.13 uniform load, 1.35 load at the middle). Answers the class, "
             "the resistances (γM0 = γM1 = 1.0), the buckling curves, χ and slenderness, the use of each and of "
             "them together (linear, on the safe side), 'carries' and notes on what is left out.",
             objectSchema({{"kind", {{"type", "string"}}}, {"size", {{"type", "string"}}}, {"grade", {{"type", "string"}}},
                           {"N", {{"type", "number"}}}, {"My", {{"type", "number"}}}, {"Mz", {{"type", "number"}}},
-                          {"Vz", {{"type", "number"}}}, {"lcr_y", {{"type", "number"}}}, {"lcr_z", {{"type", "number"}}}},
+                          {"Vz", {{"type", "number"}}}, {"lcr_y", {{"type", "number"}}}, {"lcr_z", {{"type", "number"}}},
+                          {"lcr_lt", {{"type", "number"}}}, {"c1", {{"type", "number"}}}},
                          {"kind", "size"}),
             [](const json& args) {
                 if (!args["kind"].is_string() || !args["size"].is_string()) throw ParamError("'kind' and 'size' must be strings");
@@ -3188,6 +3191,8 @@ struct Server::Impl {
                 loads.Vz = args.value("Vz", 0.0);
                 loads.LcrY = args.value("lcr_y", 0.0);
                 loads.LcrZ = args.value("lcr_z", 0.0);
+                loads.LcrLT = args.value("lcr_lt", 0.0);
+                loads.C1 = args.value("c1", 1.0);
                 const auto c = core::checkMember(entry->kind, args["size"].get<std::string>(), grade, loads);
                 if (!c) throw ToolError("Not a profile of the tables, or not a size of it");
                 const auto curve = [](char k) { return k == '0' ? std::string("a0") : std::string(1, k); };
@@ -3195,8 +3200,11 @@ struct Server::Impl {
                             {"Nb_Rd_z", c->NbRdZ}, {"chi_y", c->chiY}, {"chi_z", c->chiZ}, {"lambda_y", c->lambdaY},
                             {"lambda_z", c->lambdaZ}, {"curve_y", curve(c->curveY)}, {"curve_z", curve(c->curveZ)},
                             {"Mc_Rd_y", c->McRdY}, {"Mc_Rd_z", c->McRdZ}, {"Vpl_Rd", c->VplRd},
+                            {"Mcr", c->McrLT}, {"lambda_LT", c->lambdaLT}, {"chi_LT", c->chiLT},
+                            {"curve_LT", curve(c->curveLT)}, {"Mb_Rd", c->MbRd},
                             {"use", {{"axial", c->useAxial}, {"bending_y", c->useBendingY}, {"bending_z", c->useBendingZ},
-                                     {"shear", c->useShear}, {"together", c->useTogether}}},
+                                     {"shear", c->useShear}, {"lateral_torsional", c->useLTB},
+                                     {"together", c->useTogether}}},
                             {"worst", c->worst}, {"carries", c->worst <= 1.0}, {"notes", c->notes}};
             });
 

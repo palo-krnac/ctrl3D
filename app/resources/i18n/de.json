@@ -3445,5 +3445,14 @@
  "Shear Vz:": "Querkraft Vz:",
  "Square hollow section, hot finished": "Quadrathohlprofil, warmgefertigt",
  "Steel:": "Stahl:",
- "Use: axial %1, bending y %2, bending z %3, shear %4, together %5": "Ausnutzung: Normalkraft %1, Biegung y %2, Biegung z %3, Querkraft %4, zusammen %5"
+ "Use: axial %1, bending y %2, bending z %3, shear %4, together %5": "Ausnutzung: Normalkraft %1, Biegung y %2, Biegung z %3, Querkraft %4, zusammen %5",
+ "held all along": "durchgehend gehalten",
+ "Uniform moment (C1 1.0)": "Konstantes Moment (C1 1,0)",
+ "Uniform load (C1 1.13)": "Gleichlast (C1 1,13)",
+ "Load at the middle (C1 1.35)": "Einzellast in der Mitte (C1 1,35)",
+ "Moment falling to nothing (C1 1.77)": "Auf null fallendes Moment (C1 1,77)",
+ "Lateral hold spacing Lcr,LT:": "Abstand der seitlichen Halterungen Lcr,LT:",
+ "Moment shape:": "Momentenverlauf:",
+ "Mcr %1 kN·m, λLT %2, χLT %3 (curve %4), Mb,Rd %5 kN·m": "Mcr %1 kN·m, λLT %2, χLT %3 (Kurve %4), Mb,Rd %5 kN·m",
+ "Use in lateral torsional buckling %1": "Ausnutzung Biegedrillknicken %1"
 }

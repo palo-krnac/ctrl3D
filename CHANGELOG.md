@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Klopenie pri posúdení (EN 1993-1-1, 6.3.2): vzdialenosť bočných podpier tlačenej pásnice Lcr,LT a priebeh momentu (C1 1,0 / 1,13 / 1,35 / 1,77); Mcr pre dvojosovo symetrický prierez so zaťažením v strede šmyku, valcované I a H podľa 6.3.2.3 (krivka b do h/b 2, inak c, λLT,0 0,4, β 0,75, súčiniteľ f), U profily všeobecne krivkou d; Mb,Rd ide aj do spoločného využitia. Test: IPE 200 S235, 3 m, Mcr 53,1 kN·m, χLT 0,707, Mb,Rd 36,7 kN·m.
 - Posúdenie profilu podľa EN 1993-1-1 (Knižnica pri profile – Posúdenie, MCP `steel_check`): ocele S235 až S460 (fy podľa hrúbky), trieda prierezu podľa tab. 5.2, odolnosti Npl,Rd, Mc,Rd (plastický modul pre triedu 1 a 2, elastický pre 3), Vpl,Rd, vzper k obom osiam s krivkami podľa tab. 6.2 (valcované I a H podľa h/b a tf, jäkle za tepla a, za studena c, ostatné c, S460 a0), χ a štíhlosť, využitie jednotlivo aj spolu (lineárne, na bezpečnej strane); poznámky, čo sa nepočíta (klopenie, trieda 4, šmyk nad polovicu). Test: IPE 200 S235, 3 m, Nb,z,Rd 248 kN.
 - Nové profily: IPN 80 až 400 (úkos prírub 14 %), plochá oceľ FL podľa EN 10058, jäkle valcované za tepla EN 10210 (štvorcové 40 až 300, obdĺžnikové 50×30 až 300×200, rohy 1,5 t / t), s obrázkami v Knižnici a vo výbere rozmerov okna Konštrukčný profil.
 - Konštrukčný profil kreslí jäkle a uholníky so zaobleniami ako valcované: rohy jäkla 2 t zvonku a t zvnútra (nad 10 mm 2,4 t), koreň uholníka 1,3 t a hrany ramien polovicou; plochy a hmotnosti sedia s tabuľkami.

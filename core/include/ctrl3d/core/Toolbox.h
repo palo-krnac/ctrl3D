@@ -119,10 +119,16 @@ const SteelGrade* findSteelGrade(const std::string& name);
 struct MemberLoads {
     double N = 0.0, My = 0.0, Mz = 0.0, Vz = 0.0;
     double LcrY = 0.0, LcrZ = 0.0;
+    // Lateral torsional buckling of an I, H or channel in bending: the length between the holds of
+    // the compressed flange mm (0: held all along) and C1 of the moment's shape (1.0 a uniform
+    // moment, 1.13 a uniform load, 1.35 a load at the middle, 1.77 a moment falling to nothing).
+    double LcrLT = 0.0, C1 = 1.0;
 };
 // The check of a toolbox profile: its class (Table 5.2), the resistances (γM0 = γM1 = 1.0), the
-// flexural buckling reduction by the curves of Table 6.2, the use of each and of them together
-// (N/Nb,Rd + My/Mc,y,Rd + Mz/Mc,z,Rd, on the safe side of 6.3.3), and what it leaves out.
+// flexural buckling reduction by the curves of Table 6.2, lateral torsional buckling of rolled I, H
+// and channels (6.3.2.3, Mcr of a doubly symmetric beam with its load at the shear centre), the use
+// of each and of them together (N/Nb,Rd + My/Mb,Rd + Mz/Mc,z,Rd, on the safe side of 6.3.3), and what
+// it leaves out.
 struct MemberCheck {
     int sectionClass = 0;              // 1 to 4
     double fy = 0.0;                   // N/mm²
@@ -131,7 +137,12 @@ struct MemberCheck {
     char curveY = 'a', curveZ = 'b';
     double McRdY = 0.0, McRdZ = 0.0;   // kN·m
     double VplRd = 0.0;                // kN
-    double useAxial = 0.0, useBendingY = 0.0, useBendingZ = 0.0, useShear = 0.0, useTogether = 0.0;
+    double McrLT = 0.0;                // the elastic critical moment, kN·m (0: no lateral torsional buckling)
+    double lambdaLT = 0.0, chiLT = 1.0;
+    char curveLT = 'b';
+    double MbRd = 0.0;                 // kN·m: the bending resistance with lateral torsional buckling
+    double useLTB = 0.0;
+    double useAxial = 0.0, useBendingY = 0.0, useBendingZ = 0.0, useShear = 0.0, useTogether = 0.0;  // useTogether with Mb,Rd
     double worst = 0.0;                // the largest use; over 1: it does not carry it
     std::vector<std::string> notes;
 };

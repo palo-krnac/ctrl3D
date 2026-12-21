@@ -1963,12 +1963,46 @@ std::optional<MemberCheck> checkMember(ToolboxKind kind, const std::string& size
     c.useBendingY = std::fabs(loads.My) / c.McRdY;
     c.useBendingZ = c.McRdZ > 0.0 ? std::fabs(loads.Mz) / c.McRdZ : 0.0;
     c.useShear = std::fabs(loads.Vz) / c.VplRd;
-    c.useTogether = c.useAxial + c.useBendingY + c.useBendingZ;
-    if (c.useShear > 0.5) c.notes.push_back("the shear is over half the shear resistance: the bending resistance is to be reduced (6.2.8)");
-    if (std::fabs(loads.My) > 0.0 && (iShape || channel)) {
-        c.notes.push_back("lateral torsional buckling (6.3.2) is not checked: the compressed flange is taken as held sideways");
+    // Lateral torsional buckling (6.3.2): open sections bent about their strong axis.
+    c.MbRd = c.McRdY;
+    if ((iShape || channel) && loads.LcrLT > 0.0) {
+        constexpr double E = 210000.0, G = 81000.0;
+        const double L = loads.LcrLT, C1 = std::max(loads.C1, 1.0);
+        const double euler = kPi * kPi * E * v->Iz / (L * L);
+        c.McrLT = C1 * euler * std::sqrt(v->Iw / v->Iz + L * L * G * v->It / (kPi * kPi * E * v->Iz)) / 1e6;
+        const double wy = plastic ? v->Wply : v->Wely;
+        c.lambdaLT = std::sqrt(wy * fy / (c.McrLT * 1e6));
+        if (iShape) {
+            // Rolled I and H (6.3.2.3): λLT,0 0.4, β 0.75; curve b up to h/b 2, c over; f for the moment's shape.
+            c.curveLT = h / b <= 2.0 ? 'b' : 'c';
+            const double lam = c.lambdaLT;
+            if (lam <= 0.4) {
+                c.chiLT = 1.0;
+            } else {
+                const double phi = 0.5 * (1.0 + alphaOf(c.curveLT) * (lam - 0.4) + 0.75 * lam * lam);
+                c.chiLT = std::min({1.0, 1.0 / (phi + std::sqrt(phi * phi - 0.75 * lam * lam)), 1.0 / (lam * lam)});
+                const double kc = 1.0 / std::sqrt(C1);  // Table 6.6, near enough
+                const double f = std::min(1.0, 1.0 - 0.5 * (1.0 - kc) * (1.0 - 2.0 * (lam - 0.8) * (lam - 0.8)));
+                c.chiLT = std::min({1.0, c.chiLT / f, 1.0 / (lam * lam)});
+            }
+        } else {
+            // Channels (6.3.2.2, the general case): curve d; Mcr as for a doubly symmetric section.
+            c.curveLT = 'd';
+            const double lam = c.lambdaLT;
+            const double phi = 0.5 * (1.0 + alphaOf('d') * (lam - 0.2) + lam * lam);
+            c.chiLT = lam <= 0.2 ? 1.0 : std::min(1.0, 1.0 / (phi + std::sqrt(phi * phi - lam * lam)));
+            c.notes.push_back("a channel's lateral torsional buckling takes Mcr as for a doubly symmetric section, its load through the shear centre");
+        }
+        c.MbRd = c.chiLT * c.McRdY;
+        c.useLTB = std::fabs(loads.My) / c.MbRd;
+    } else if (std::fabs(loads.My) > 0.0 && (iShape || channel)) {
+        c.notes.push_back("lateral torsional buckling: the compressed flange is taken as held sideways all along");
+    } else if (std::fabs(loads.My) > 0.0 && angle) {
+        c.notes.push_back("an angle's lateral torsional buckling is not checked");
     }
-    c.worst = std::max({c.useAxial, c.useBendingY, c.useBendingZ, c.useShear, c.useTogether});
+    c.useTogether = c.useAxial + std::fabs(loads.My) / c.MbRd + c.useBendingZ;
+    if (c.useShear > 0.5) c.notes.push_back("the shear is over half the shear resistance: the bending resistance is to be reduced (6.2.8)");
+    c.worst = std::max({c.useAxial, c.useBendingY, c.useBendingZ, c.useShear, c.useLTB, c.useTogether});
     return c;
 }
 
