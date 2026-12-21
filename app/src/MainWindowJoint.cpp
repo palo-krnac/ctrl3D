@@ -1,4 +1,5 @@
-// The joint check of the Weldments tab: a bolted lap or splice and fillet welds by EN 1993-1-8.
+// The joint check of the Weldments tab by EN 1993-1-8: a bolted lap or splice, fillet welds, a
+// bolted end plate of an I or H beam and a fin plate.
 
 #include "MainWindow.h"
 
@@ -39,6 +40,65 @@ QComboBox* grades(QWidget* parent) {
     return box;
 }
 
+// Two fields side by side in one form row.
+QWidget* pair(QWidget* parent, QWidget* first, QWidget* second) {
+    auto* row = new QWidget(parent);
+    auto* lay = new QHBoxLayout(row);
+    lay->setContentsMargins(0, 0, 0, 0);
+    lay->addWidget(first);
+    lay->addWidget(second);
+    return row;
+}
+
+// The I and H beams an end plate or a fin plate fits, and their sizes.
+struct BeamPick {
+    QComboBox* kind = nullptr;
+    QComboBox* size = nullptr;
+};
+BeamPick beamPick(QWidget* parent) {
+    BeamPick pick{new QComboBox(parent), new QComboBox(parent)};
+    for (const auto& [kind, name] : std::vector<std::pair<core::ToolboxKind, const char*>>{
+             {core::ToolboxKind::IBeam, "IPE"}, {core::ToolboxKind::WideBeamA, "HEA"}, {core::ToolboxKind::WideBeamB, "HEB"},
+             {core::ToolboxKind::WideBeamM, "HEM"}, {core::ToolboxKind::IBeamN, "IPN"}}) {
+        pick.kind->addItem(QString::fromLatin1(name), static_cast<int>(kind));
+    }
+    const auto fill = [pick] {
+        const QString was = pick.size->currentText();
+        pick.size->blockSignals(true);
+        pick.size->clear();
+        for (const std::string& each : core::toolboxSizes(static_cast<core::ToolboxKind>(pick.kind->currentData().toInt())))
+            pick.size->addItem(QString::fromStdString(each));
+        pick.size->setCurrentText(was.isEmpty() ? QStringLiteral("300") : was);
+        pick.size->blockSignals(false);
+    };
+    QObject::connect(pick.kind, &QComboBox::currentIndexChanged, pick.size, fill);
+    fill();
+    pick.size->setCurrentText(QStringLiteral("300"));
+    return pick;
+}
+
+QComboBox* boltSizeBox(QWidget* parent, const QString& current) {
+    auto* box = new QComboBox(parent);
+    for (const core::BoltSize& each : core::boltSizes()) box->addItem(QString::fromStdString(each.name));
+    box->setCurrentText(current);
+    return box;
+}
+
+QComboBox* boltClassBox(QWidget* parent) {
+    auto* box = new QComboBox(parent);
+    for (const core::BoltClass& each : core::boltClasses()) box->addItem(QString::fromStdString(each.name));
+    box->setCurrentText(QStringLiteral("8.8"));
+    return box;
+}
+
+QLabel* resultLabel(QWidget* parent) {
+    auto* label = new QLabel(parent);
+    label->setWordWrap(true);
+    label->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    label->setMinimumWidth(460);
+    return label;
+}
+
 QString percent(double use) {
     return QStringLiteral("%1 %").arg(use * 100.0, 0, 'f', 0);
 }
@@ -48,6 +108,33 @@ QString verdictOf(double worst, const std::vector<std::string>& notes) {
                                 : QStringLiteral("<b style=\"color:#b00020\">%1</b>").arg(MainWindow::tr("It does not carry it."));
     for (const std::string& note : notes) text += QStringLiteral("<br><i>%1</i>").arg(QString::fromStdString(note).toHtmlEscaped());
     return text;
+}
+
+QString limitText(const core::EndPlateRow& row) {
+    switch (row.limit) {
+        case core::EndPlateLimit::Plate:       return MainWindow::tr("end plate, mode %1").arg(row.mode);
+        case core::EndPlateLimit::BeamWeb:     return MainWindow::tr("beam web in tension");
+        case core::EndPlateLimit::Group:       return MainWindow::tr("rows %1–%2 as a group").arg(row.groupFirst).arg(row.groupLast);
+        case core::EndPlateLimit::GroupWeb:    return MainWindow::tr("beam web in tension (group)");
+        case core::EndPlateLimit::StiffRow:    return MainWindow::tr("a stiff row above (6.2.7.2(9))");
+        case core::EndPlateLimit::Compression: return MainWindow::tr("the compression flange");
+    }
+    return {};
+}
+
+QString finGoverns(const std::string& what) {
+    static const std::vector<std::pair<const char*, const char*>> names = {
+        {"bolts in shear", QT_TRANSLATE_NOOP("MainWindow", "bolts in shear")},
+        {"bearing on the plate", QT_TRANSLATE_NOOP("MainWindow", "bearing on the plate")},
+        {"bearing on the web", QT_TRANSLATE_NOOP("MainWindow", "bearing on the web")},
+        {"the plate in shear", QT_TRANSLATE_NOOP("MainWindow", "the plate in shear")},
+        {"block tearing of the plate", QT_TRANSLATE_NOOP("MainWindow", "block tearing of the plate")},
+        {"the plate in bending", QT_TRANSLATE_NOOP("MainWindow", "the plate in bending")},
+        {"the web in shear", QT_TRANSLATE_NOOP("MainWindow", "the web in shear")},
+        {"the welds", QT_TRANSLATE_NOOP("MainWindow", "the welds")}};
+    for (const auto& [key, text] : names)
+        if (what == key) return MainWindow::tr(text);
+    return QString::fromStdString(what);
 }
 
 }  // namespace
@@ -156,6 +243,79 @@ void MainWindow::showJointCheck() {
     weldForm->addRow(weldResult);
     tabs->addTab(welds, tr("Fillet welds"));
 
+    // End plate.
+    auto* endPlate = new QWidget(tabs);
+    auto* epForm = new QFormLayout(endPlate);
+    const BeamPick epBeam = beamPick(endPlate);
+    auto* epBeamGrade = grades(endPlate);
+    auto* epPlateGrade = grades(endPlate);
+    auto* epBolt = boltSizeBox(endPlate, QStringLiteral("M20"));
+    auto* epClass = boltClassBox(endPlate);
+    auto* epT = spin(endPlate, 4.0, 100.0, 15.0, QStringLiteral(" mm"));
+    auto* epB = spin(endPlate, 50.0, 1000.0, 150.0, QStringLiteral(" mm"));
+    auto* epW = spin(endPlate, 20.0, 800.0, 90.0, QStringLiteral(" mm"));
+    auto* epAf = spin(endPlate, 2.0, 40.0, 7.0, QStringLiteral(" mm"));
+    auto* epAw = spin(endPlate, 2.0, 40.0, 4.0, QStringLiteral(" mm"));
+    auto* epExtended = new QCheckBox(tr("A bolt row above the tension flange"), endPlate);
+    epExtended->setChecked(true);
+    auto* epX = spin(endPlate, 5.0, 500.0, 45.0, QStringLiteral(" mm"));
+    auto* epEx = spin(endPlate, 5.0, 500.0, 40.0, QStringLiteral(" mm"));
+    auto* epInner = new QSpinBox(endPlate);
+    epInner->setRange(0, 10);
+    epInner->setValue(2);
+    auto* epShearRows = new QSpinBox(endPlate);
+    epShearRows->setRange(0, 10);
+    epShearRows->setValue(1);
+    auto* epD1 = spin(endPlate, 5.0, 500.0, 45.0, QStringLiteral(" mm"));
+    auto* epP = spin(endPlate, 10.0, 500.0, 70.0, QStringLiteral(" mm"));
+    auto* epMoment = spin(endPlate, 0.0, 100000.0, 0.0, QStringLiteral(" kN·m"));
+    auto* epShear = spin(endPlate, 0.0, 100000.0, 0.0, QStringLiteral(" kN"));
+    auto* epResult = resultLabel(endPlate);
+    epForm->addRow(tr("Beam:"), pair(endPlate, epBeam.kind, epBeam.size));
+    epForm->addRow(tr("Beam steel / plate steel:"), pair(endPlate, epBeamGrade, epPlateGrade));
+    epForm->addRow(tr("Bolt and class:"), pair(endPlate, epBolt, epClass));
+    epForm->addRow(tr("Plate thickness / width:"), pair(endPlate, epT, epB));
+    epForm->addRow(tr("Gauge w (across):"), epW);
+    epForm->addRow(tr("Weld throats, flange / web:"), pair(endPlate, epAf, epAw));
+    epForm->addRow(QString(), epExtended);
+    epForm->addRow(tr("That row from the flange / to the plate's edge:"), pair(endPlate, epX, epEx));
+    epForm->addRow(tr("Rows below the flange / shear rows:"), pair(endPlate, epInner, epShearRows));
+    epForm->addRow(tr("First row from the flange / pitch:"), pair(endPlate, epD1, epP));
+    epForm->addRow(tr("Moment / shear:"), pair(endPlate, epMoment, epShear));
+    epForm->addRow(epResult);
+    tabs->addTab(endPlate, tr("End plate"));
+
+    // Fin plate.
+    auto* finPlate = new QWidget(tabs);
+    auto* fpForm = new QFormLayout(finPlate);
+    const BeamPick fpBeam = beamPick(finPlate);
+    auto* fpBeamGrade = grades(finPlate);
+    auto* fpPlateGrade = grades(finPlate);
+    auto* fpBolt = boltSizeBox(finPlate, QStringLiteral("M20"));
+    auto* fpClass = boltClassBox(finPlate);
+    auto* fpCount = new QSpinBox(finPlate);
+    fpCount->setRange(1, 12);
+    fpCount->setValue(3);
+    auto* fpP1 = spin(finPlate, 10.0, 500.0, 70.0, QStringLiteral(" mm"));
+    auto* fpE1 = spin(finPlate, 5.0, 500.0, 40.0, QStringLiteral(" mm"));
+    auto* fpE2 = spin(finPlate, 5.0, 500.0, 40.0, QStringLiteral(" mm"));
+    auto* fpT = spin(finPlate, 3.0, 50.0, 10.0, QStringLiteral(" mm"));
+    auto* fpZ = spin(finPlate, 5.0, 500.0, 50.0, QStringLiteral(" mm"));
+    auto* fpE2b = spin(finPlate, 5.0, 500.0, 40.0, QStringLiteral(" mm"));
+    auto* fpA = spin(finPlate, 2.0, 30.0, 5.0, QStringLiteral(" mm"));
+    auto* fpShear = spin(finPlate, 0.0, 100000.0, 0.0, QStringLiteral(" kN"));
+    auto* fpResult = resultLabel(finPlate);
+    fpForm->addRow(tr("Beam:"), pair(finPlate, fpBeam.kind, fpBeam.size));
+    fpForm->addRow(tr("Beam steel / plate steel:"), pair(finPlate, fpBeamGrade, fpPlateGrade));
+    fpForm->addRow(tr("Bolt and class:"), pair(finPlate, fpBolt, fpClass));
+    fpForm->addRow(tr("Bolts in the line / pitch p1:"), pair(finPlate, fpCount, fpP1));
+    fpForm->addRow(tr("Plate edges e1 (top, bottom) / e2:"), pair(finPlate, fpE1, fpE2));
+    fpForm->addRow(tr("Plate thickness / weld throat:"), pair(finPlate, fpT, fpA));
+    fpForm->addRow(tr("Welds to the bolts z / beam end e2b:"), pair(finPlate, fpZ, fpE2b));
+    fpForm->addRow(tr("Shear:"), fpShear);
+    fpForm->addRow(fpResult);
+    tabs->addTab(finPlate, tr("Fin plate"));
+
     const auto recheck = [&] {
         core::BoltedJoint joint;
         joint.size = size->currentText().toStdString();
@@ -202,18 +362,89 @@ void MainWindow::showJointCheck() {
             lines << tr("Use %1").arg(percent(c->use));
             weldResult->setText(lines.join(QStringLiteral("<br>")) + QStringLiteral("<br>") + verdictOf(c->use, c->notes));
         }
+        core::EndPlateJoint ep;
+        ep.beamKind = static_cast<core::ToolboxKind>(epBeam.kind->currentData().toInt());
+        ep.beamSize = epBeam.size->currentText().toStdString();
+        ep.beamGrade = epBeamGrade->currentText().toStdString();
+        ep.plateGrade = epPlateGrade->currentText().toStdString();
+        ep.size = epBolt->currentText().toStdString();
+        ep.boltClass = epClass->currentText().toStdString();
+        ep.tp = epT->value();
+        ep.bp = epB->value();
+        ep.w = epW->value();
+        ep.af = epAf->value();
+        ep.aw = epAw->value();
+        ep.extended = epExtended->isChecked();
+        ep.x = epX->value();
+        ep.ex = epEx->value();
+        ep.innerRows = epInner->value();
+        ep.shearRows = epShearRows->value();
+        ep.d1 = epD1->value();
+        ep.p = epP->value();
+        ep.moment = epMoment->value();
+        ep.shear = epShear->value();
+        epX->setEnabled(ep.extended);
+        epEx->setEnabled(ep.extended);
+        epP->setEnabled(ep.innerRows > 1);
+        if (const auto c = core::checkEndPlate(ep)) {
+            QStringList lines;
+            lines << tr("α (Figure 6.11) %1; the compression flange Fc,Rd %2 kN").arg(c->alpha, 0, 'f', 2).arg(c->FcRd, 0, 'f', 1);
+            int number = 1;
+            for (const core::EndPlateRow& row : c->rows) {
+                lines << tr("Row %1: h %2 mm, alone %3 kN, carries %4 kN (%5)")
+                             .arg(number++).arg(row.h, 0, 'f', 0).arg(row.alone, 0, 'f', 1).arg(row.Ft, 0, 'f', 1)
+                             .arg(limitText(row));
+            }
+            lines << tr("Mj,Rd %1 kN·m, Vj,Rd %2 kN").arg(c->MjRd, 0, 'f', 1).arg(c->VRd, 0, 'f', 1);
+            lines << tr("Use: moment %1, shear %2").arg(percent(c->useMoment), percent(c->useShear));
+            epResult->setText(lines.join(QStringLiteral("<br>")) + QStringLiteral("<br>") + verdictOf(c->worst, c->notes));
+        } else {
+            epResult->setText(tr("No room for the bolts: the gauge, the plate or the distances do not fit the beam."));
+        }
+        core::FinPlateJoint fp;
+        fp.beamKind = static_cast<core::ToolboxKind>(fpBeam.kind->currentData().toInt());
+        fp.beamSize = fpBeam.size->currentText().toStdString();
+        fp.beamGrade = fpBeamGrade->currentText().toStdString();
+        fp.plateGrade = fpPlateGrade->currentText().toStdString();
+        fp.size = fpBolt->currentText().toStdString();
+        fp.boltClass = fpClass->currentText().toStdString();
+        fp.bolts = fpCount->value();
+        fp.p1 = fpP1->value();
+        fp.e1 = fpE1->value();
+        fp.e2 = fpE2->value();
+        fp.tp = fpT->value();
+        fp.a = fpA->value();
+        fp.z = fpZ->value();
+        fp.e2b = fpE2b->value();
+        fp.shear = fpShear->value();
+        fpP1->setEnabled(fp.bolts > 1);
+        if (const auto c = core::checkFinPlate(fp)) {
+            QStringList lines;
+            lines << tr("Bolts %1, bearing on the plate %2 / on the web %3 kN")
+                         .arg(c->boltGroup, 0, 'f', 1).arg(c->plateBearing, 0, 'f', 1).arg(c->webBearing, 0, 'f', 1);
+            lines << tr("Plate: shear %1 kN, block tearing %2 kN, bending %3")
+                         .arg(c->plateShear, 0, 'f', 1).arg(c->blockTearing, 0, 'f', 1)
+                         .arg(c->plateBending > 0.0 ? QString::number(c->plateBending, 'f', 1) + QStringLiteral(" kN") : tr("not needed"));
+            lines << tr("Web in shear %1, welds %2 kN").arg(c->webShear, 0, 'f', 1).arg(c->welds, 0, 'f', 1);
+            lines << tr("VRd %1 kN: %2").arg(c->VRd, 0, 'f', 1).arg(finGoverns(c->governs));
+            lines << tr("Use %1").arg(percent(c->use));
+            fpResult->setText(lines.join(QStringLiteral("<br>")) + QStringLiteral("<br>") + verdictOf(c->use, c->notes));
+        }
         // Each result as tall as its wrapped text.
-        for (QLabel* label : {boltResult, weldResult}) {
+        for (QLabel* label : {boltResult, weldResult, epResult, fpResult}) {
             label->setMinimumHeight(label->heightForWidth(std::max(label->width(), label->minimumWidth())));
         }
         dialog.adjustSize();
     };
-    for (QComboBox* box : {size, cls, boltGrade, weldGrade, direction}) connect(box, &QComboBox::currentIndexChanged, &dialog, recheck);
-    for (QSpinBox* box : {rows, columns, planes, count}) connect(box, &QSpinBox::valueChanged, &dialog, recheck);
-    for (QDoubleSpinBox* box : {t, e1, e2, p1, p2, width, shear, tension, throat, length, force}) {
+    for (QComboBox* box : {size, cls, boltGrade, weldGrade, direction, epBeam.kind, epBeam.size, epBeamGrade, epPlateGrade, epBolt,
+                           epClass, fpBeam.kind, fpBeam.size, fpBeamGrade, fpPlateGrade, fpBolt, fpClass})
+        connect(box, &QComboBox::currentIndexChanged, &dialog, recheck);
+    for (QSpinBox* box : {rows, columns, planes, count, epInner, epShearRows, fpCount}) connect(box, &QSpinBox::valueChanged, &dialog, recheck);
+    for (QDoubleSpinBox* box : {t, e1, e2, p1, p2, width, shear, tension, throat, length, force, epT, epB, epW, epAf, epAw, epX,
+                                epEx, epD1, epP, epMoment, epShear, fpP1, fpE1, fpE2, fpT, fpZ, fpE2b, fpA, fpShear}) {
         connect(box, &QDoubleSpinBox::valueChanged, &dialog, recheck);
     }
-    for (QCheckBox* box : {thread, returned}) connect(box, &QCheckBox::toggled, &dialog, recheck);
+    for (QCheckBox* box : {thread, returned, epExtended}) connect(box, &QCheckBox::toggled, &dialog, recheck);
     connect(tabs, &QTabWidget::currentChanged, &dialog, recheck);
     recheck();
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);

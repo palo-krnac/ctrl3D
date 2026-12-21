@@ -3231,6 +3231,103 @@ struct Server::Impl {
                             {"sigma", c->sigma}, {"use", c->use}, {"carries", c->use <= 1.0}, {"notes", c->notes}};
             });
 
+        add("end_plate_check",
+            "Checks a bolted end plate of an I or H beam by EN 1993-1-8, the component method (6.2.7.2), the "
+            "support taken as rigid: the beam 'kind' (i_beam, wide_beam_a...) and 'size', its 'beam_grade'; the "
+            "plate 'tp' and 'bp' mm, 'plate_grade'; the bolts 'size' and 'class', two a row at the gauge 'w'; the "
+            "flange and web weld throats 'af', 'aw'; 'extended' with a row 'x' mm above the tension flange's outer "
+            "face and 'ex' to the plate's edge; 'inner_rows' below the flange, the first 'd1' from its inner face, "
+            "then 'p' apart; 'shear_rows' by the compression flange; 'alpha' of Figure 6.11 (0: worked out); the "
+            "'moment' kN·m and 'shear' kN. Answers each row's lever arm, resistance alone and share with what "
+            "limits it (T-stub modes, groups, the web in tension, the compression flange, 6.2.7.2(9)), Mj,Rd, "
+            "Vj,Rd, the uses, 'carries' and notes.",
+            objectSchema({{"kind", {{"type", "string"}}}, {"size", {{"type", "string"}}}, {"beam_grade", {{"type", "string"}}},
+                          {"tp", {{"type", "number"}}}, {"bp", {{"type", "number"}}}, {"plate_grade", {{"type", "string"}}},
+                          {"bolt", {{"type", "string"}}}, {"class", {{"type", "string"}}}, {"w", {{"type", "number"}}},
+                          {"af", {{"type", "number"}}}, {"aw", {{"type", "number"}}}, {"extended", {{"type", "boolean"}}},
+                          {"x", {{"type", "number"}}}, {"ex", {{"type", "number"}}}, {"inner_rows", {{"type", "integer"}}},
+                          {"d1", {{"type", "number"}}}, {"p", {{"type", "number"}}}, {"shear_rows", {{"type", "integer"}}},
+                          {"alpha", {{"type", "number"}}}, {"moment", {{"type", "number"}}}, {"shear", {{"type", "number"}}}}),
+            [](const json& args) {
+                core::EndPlateJoint j;
+                if (args.contains("kind")) {
+                    const core::ToolboxEntry* entry = core::findToolboxKind(args.value("kind", std::string()));
+                    if (entry == nullptr) throw ParamError("Unknown 'kind'; toolbox_list names them");
+                    j.beamKind = entry->kind;
+                }
+                j.beamSize = args.value("size", j.beamSize);
+                j.beamGrade = args.value("beam_grade", j.beamGrade);
+                j.tp = args.value("tp", j.tp);
+                j.bp = args.value("bp", j.bp);
+                j.plateGrade = args.value("plate_grade", j.plateGrade);
+                j.size = args.value("bolt", j.size);
+                j.boltClass = args.value("class", j.boltClass);
+                j.w = args.value("w", j.w);
+                j.af = args.value("af", j.af);
+                j.aw = args.value("aw", j.aw);
+                j.extended = args.value("extended", j.extended);
+                j.x = args.value("x", j.x);
+                j.ex = args.value("ex", j.ex);
+                j.innerRows = args.value("inner_rows", j.innerRows);
+                j.d1 = args.value("d1", j.d1);
+                j.p = args.value("p", j.p);
+                j.shearRows = args.value("shear_rows", j.shearRows);
+                j.alpha = args.value("alpha", 0.0);
+                j.moment = args.value("moment", 0.0);
+                j.shear = args.value("shear", 0.0);
+                const auto c = core::checkEndPlate(j);
+                if (!c) throw ParamError("Not an I or H beam of the toolbox, an unknown bolt, class or grade, or a geometry with no room (m, e under zero)");
+                json rows = json::array();
+                for (const auto& row : c->rows)
+                    rows.push_back({{"lever_arm", row.h}, {"alone", row.alone}, {"Ft", row.Ft}, {"governs", row.governs}});
+                return json{{"rows", rows}, {"alpha", c->alpha}, {"Fc_Rd", c->FcRd}, {"Mj_Rd", c->MjRd},
+                            {"V_Rd", c->VRd}, {"use", {{"moment", c->useMoment}, {"shear", c->useShear}}},
+                            {"worst", c->worst}, {"carries", c->worst <= 1.0}, {"notes", c->notes}};
+            });
+
+        add("fin_plate_check",
+            "Checks a fin plate (a plate welded to the support, one line of bolts through the beam's web: a "
+            "pinned joint) by EN 1993-1-8: 'bolt' and 'class', 'bolts' in the line at 'p1', the plate's 'tp', "
+            "its edges 'e1' (top and bottom) and 'e2' (from the bolt line), 'plate_grade'; 'z' from the welds to "
+            "the bolt line; the beam 'kind', 'size', 'beam_grade' and its end 'e2b' from the bolts; the weld "
+            "throat 'a'; the 'shear' kN. Answers the bolts with the eccentricity, bearing on the plate and the "
+            "web, the plate in shear, block tearing, bending, the web in shear, the welds, V_Rd, what governs, "
+            "the use, 'carries' and notes.",
+            objectSchema({{"bolt", {{"type", "string"}}}, {"class", {{"type", "string"}}}, {"bolts", {{"type", "integer"}}},
+                          {"p1", {{"type", "number"}}}, {"e1", {{"type", "number"}}}, {"e2", {{"type", "number"}}},
+                          {"tp", {{"type", "number"}}}, {"plate_grade", {{"type", "string"}}}, {"z", {{"type", "number"}}},
+                          {"kind", {{"type", "string"}}}, {"size", {{"type", "string"}}}, {"beam_grade", {{"type", "string"}}},
+                          {"e2b", {{"type", "number"}}}, {"a", {{"type", "number"}}}, {"shear", {{"type", "number"}}}}),
+            [](const json& args) {
+                core::FinPlateJoint j;
+                if (args.contains("kind")) {
+                    const core::ToolboxEntry* entry = core::findToolboxKind(args.value("kind", std::string()));
+                    if (entry == nullptr) throw ParamError("Unknown 'kind'; toolbox_list names them");
+                    j.beamKind = entry->kind;
+                }
+                j.size = args.value("bolt", j.size);
+                j.boltClass = args.value("class", j.boltClass);
+                j.bolts = args.value("bolts", j.bolts);
+                j.p1 = args.value("p1", j.p1);
+                j.e1 = args.value("e1", j.e1);
+                j.e2 = args.value("e2", j.e2);
+                j.tp = args.value("tp", j.tp);
+                j.plateGrade = args.value("plate_grade", j.plateGrade);
+                j.z = args.value("z", j.z);
+                j.beamSize = args.value("size", j.beamSize);
+                j.beamGrade = args.value("beam_grade", j.beamGrade);
+                j.e2b = args.value("e2b", j.e2b);
+                j.a = args.value("a", j.a);
+                j.shear = args.value("shear", 0.0);
+                const auto c = core::checkFinPlate(j);
+                if (!c) throw ParamError("Not an I or H beam of the toolbox, an unknown bolt, class or grade, or no bolt");
+                return json{{"Fv_Rd", c->FvRd}, {"bolt_group", c->boltGroup}, {"plate_bearing", c->plateBearing},
+                            {"web_bearing", c->webBearing}, {"plate_shear", c->plateShear},
+                            {"block_tearing", c->blockTearing}, {"plate_bending", c->plateBending},
+                            {"web_shear", c->webShear}, {"welds", c->welds}, {"V_Rd", c->VRd}, {"governs", c->governs},
+                            {"use", c->use}, {"carries", c->use <= 1.0}, {"notes", c->notes}};
+            });
+
         add("steel_check",
             "Checks a toolbox profile ('kind' and 'size' as toolbox_list gives them) by EN 1993-1-1 for what "
             "it is to carry: 'grade' S235, S275, S355 (default), S420, S460; 'N' kN (compression positive), "

@@ -80,3 +80,94 @@ TEST_CASE("A fillet weld is checked by EN 1993-1-8", "[joint]") {
     weld.length = 30.0;
     CHECK_FALSE(checkWeld(weld)->notes.empty());
 }
+
+TEST_CASE("An equivalent T-stub matches a worked end plate", "[joint]") {
+    // The Dlubal example of EN 1993-1-8 (end plate 25 mm S235, M24 10.9): the outer row
+    // leff 150, m 39.8, ex 35 -> FT1 553.55, FT2 385.12; the inner row leff 393.3 / 416.3, m 62.6,
+    // e 75 -> FT1 922.78, FT2 499.24; ΣFt,Rd = 508.32 kN.
+    const double Ft = 0.9 * 1000.0 * 353.0 / 1.25 / 1000.0;
+    const auto outer = tStub({150.0, 150.0, 39.8, 35.0, 25.0, 235.0, 2, Ft});
+    CHECK(outer.FT1 == Approx(553.55).epsilon(0.0005));
+    CHECK(outer.FT2 == Approx(385.12).epsilon(0.0005));
+    CHECK(outer.FT3 == Approx(508.32).epsilon(0.0005));
+    CHECK(outer.mode == 2);
+    const auto inner = tStub({393.3, 416.3, 62.6, 75.0, 25.0, 235.0, 2, Ft});
+    CHECK(inner.FT1 == Approx(922.78).epsilon(0.0005));
+    CHECK(inner.FT2 == Approx(499.24).epsilon(0.0005));
+    // Its α read from Figure 6.11 is about 6.65 (λ1 0.45, λ2 0.30).
+    CHECK(alphaFigure611(62.6 / 137.6, 40.8 / 137.6) == Approx(6.65).margin(0.15));
+    // The bounds of the chart.
+    CHECK(alphaFigure611(0.9, 1.4) == Approx(4.45));
+    CHECK(alphaFigure611(0.1, 0.1) == Approx(8.0));
+}
+
+TEST_CASE("An extended end plate of an IPE 300 is checked by the component method", "[joint]") {
+    // IPE 300 S235, plate 150 x 15 S235, M20 8.8, w 90, af 7, aw 4; a row 45 mm above the flange
+    // (ex 40) and two below it (45 mm from the flange, pitch 70). Worked by hand:
+    // m = 41.45 − 4.53 = 36.92, e = 30, mx = 37.08, α = 5.31;
+    // row 1: leff 75 (0.5 bp) -> FT1 = 4·991.4/37.08 = 106.95 kN at 339.65 mm;
+    // row 2: leff αm = 196.0 -> FT2 = (2·2590.9 + 30·282.2)/66.92 = 203.95 kN at 238.95 mm;
+    // rows 2–3: leff 138.4 + 127.6 = 266 -> FT2 358.1, row 3 takes 358.1 − 203.95 = 154.17 kN;
+    // Mj,Rd = 36.32 + 48.73 + 26.05 = 111.1 kN·m; Fc = Wpl fy/(h − tf) = 510.4 kN.
+    EndPlateJoint j;
+    j.innerRows = 2;
+    j.moment = 100.0;
+    j.shear = 100.0;
+    const auto c = checkEndPlate(j);
+    REQUIRE(c);
+    REQUIRE(c->rows.size() == 3);
+    CHECK(c->alpha == Approx(5.308).epsilon(0.001));
+    CHECK(c->FcRd == Approx(510.4).epsilon(0.001));
+    CHECK(c->rows[0].Ft == Approx(106.95).epsilon(0.001));
+    CHECK(c->rows[0].h == Approx(339.65).epsilon(1e-6));
+    CHECK(c->rows[1].Ft == Approx(203.95).epsilon(0.001));
+    CHECK(c->rows[2].Ft == Approx(154.17).epsilon(0.001));
+    CHECK(c->rows[2].governs.find("group") != std::string::npos);
+    CHECK(c->MjRd == Approx(111.1).epsilon(0.001));
+    // Shear: one shear row (2 · 94.08) and the three tension rows' 0.4/1.4 (6 · 26.88) = 349.4 kN.
+    CHECK(c->VRd == Approx(349.44).epsilon(0.001));
+    CHECK(c->useMoment == Approx(100.0 / c->MjRd));
+    // A thin plate yields first in mode 1; the compression flange caps a strong tension zone.
+    j.tp = 8.0;
+    CHECK(checkEndPlate(j)->MjRd < c->MjRd);
+    j.tp = 30.0;
+    j.size = "M30";
+    j.boltClass = "10.9";
+    const auto stiff = checkEndPlate(j);
+    double sum = 0.0;
+    for (const auto& row : stiff->rows) sum += row.Ft;
+    CHECK(sum <= stiff->FcRd + 1e-6);
+    // A channel cannot carry an end plate here.
+    j.beamKind = ToolboxKind::Channel;
+    CHECK_FALSE(checkEndPlate(j));
+}
+
+TEST_CASE("A fin plate carries a beam's shear", "[joint]") {
+    // 3 M20 8.8 at 70 mm, plate 220 x 10 S235 (e1 40, e2 40), z 50, IPE 300 web, e2b 40, a 5.
+    // Bolts: β = 6·50/(3·4·70) = 0.357, 3·94.08/√(1 + 1.071²) = 192.6 kN;
+    // plate bearing 87.27 both ways -> 178.6; web bearing 82.9 down / 62.0 across -> 142.3;
+    // plate shear 235.0 (gross /1.27), block tearing 41.8 + 169.6 = 211.4; web shear 348.4;
+    // welds 207.8·5/√(1/440² + 300/(2·220²))² = 270.4 kN.
+    FinPlateJoint j;
+    j.shear = 120.0;
+    const auto c = checkFinPlate(j);
+    REQUIRE(c);
+    CHECK(c->FvRd == Approx(94.08).epsilon(1e-6));
+    CHECK(c->boltGroup == Approx(192.58).epsilon(0.001));
+    CHECK(c->plateBearing == Approx(178.64).epsilon(0.001));
+    CHECK(c->webBearing == Approx(142.28).epsilon(0.001));
+    CHECK(c->plateShear == Approx(235.03).epsilon(0.001));
+    CHECK(c->blockTearing == Approx(211.36).epsilon(0.001));
+    CHECK(c->plateBending == 0.0);
+    CHECK(c->webShear == Approx(348.44).epsilon(0.001));
+    CHECK(c->welds == Approx(270.41).epsilon(0.001));
+    CHECK(c->VRd == Approx(142.28).epsilon(0.001));
+    CHECK(c->governs == "bearing on the web");
+    CHECK(c->use == Approx(120.0 / c->VRd));
+    // A long lever on a short plate: its bending is checked.
+    j.bolts = 2;
+    j.z = 120.0;
+    const auto shortPlate = checkFinPlate(j);
+    CHECK(shortPlate->plateBending > 0.0);
+    CHECK(shortPlate->VRd < c->VRd);
+}
