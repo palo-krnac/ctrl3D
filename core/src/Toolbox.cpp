@@ -1659,7 +1659,7 @@ std::vector<Polygon> polygonsOf(const Profile& profile) {
 }
 
 // Area, first and second moments about the origin (Green's theorem over the polygons).
-struct Moments { double a = 0, sx = 0, sy = 0, ixx = 0, iyy = 0; };  // sx = ∫y, ixx = ∫y²
+struct Moments { double a = 0, sx = 0, sy = 0, ixx = 0, iyy = 0, ixy = 0; };  // sx = ∫y, ixx = ∫y², ixy = ∫xy
 Moments momentsOf(const std::vector<Polygon>& polygons) {
     Moments m;
     for (const Polygon& p : polygons) {
@@ -1672,6 +1672,7 @@ Moments momentsOf(const std::vector<Polygon>& polygons) {
             m.sx += (a.y + b.y) * c / 6.0;
             m.iyy += (a.x * a.x + a.x * b.x + b.x * b.x) * c / 12.0;
             m.ixx += (a.y * a.y + a.y * b.y + b.y * b.y) * c / 12.0;
+            m.ixy += (a.x * b.y + 2.0 * a.x * a.y + 2.0 * b.x * b.y + b.x * a.y) * c / 24.0;
         }
     }
     return m;
@@ -1741,6 +1742,9 @@ SectionValues sectionValues(const Profile& profile, bool heightAlongX) {
     v.cy = m.sy / m.a;
     v.Iy = m.ixx - m.a * v.cz * v.cz;
     v.Iz = m.iyy - m.a * v.cy * v.cy;
+    v.Iyz = m.ixy - m.a * v.cy * v.cz;
+    v.Iv = (v.Iy + v.Iz) / 2.0 - std::sqrt((v.Iy - v.Iz) * (v.Iy - v.Iz) / 4.0 + v.Iyz * v.Iyz);
+    v.iv = std::sqrt(std::max(v.Iv, 0.0) / m.a);
     double minY = 1e300, maxY = -1e300, minX = 1e300, maxX = -1e300;
     for (const Point2& q : polygons.front()) {
         minY = std::min(minY, q.y);
@@ -1905,15 +1909,85 @@ std::optional<MemberCheck> checkMember(ToolboxKind kind, const std::string& size
     } else {
         c.sectionClass = 1;  // a solid flat bar
     }
+    // Class 4 (EN 1993-1-5 4.4): each slender plate keeps an effective width ρ c; under compression
+    // (ψ 1) internal plates kσ 4, outstands 0.43; a web in bending (ψ -1) kσ 23.9.
+    const auto rhoInternal = [&](double ct, double psi) {
+        const double k = psi > 0.0 ? 4.0 : 23.9;
+        const double lp = ct / (28.4 * eps * std::sqrt(k));
+        return lp <= 0.5 + std::sqrt(0.085 - 0.055 * psi) ? 1.0 : std::min(1.0, (lp - 0.055 * (3.0 + psi)) / (lp * lp));
+    };
+    const auto rhoOutstand = [&](double ct) {
+        const double lp = ct / (28.4 * eps * std::sqrt(0.43));
+        return lp <= 0.748 ? 1.0 : std::min(1.0, (lp - 0.188) / (lp * lp));
+    };
+    c.Aeff = v->area;
+    c.WeffY = v->Wely;
+    c.WeffZ = v->Welz;
+    // The modulus left when strips (area, height from the centroid toward the compressed side) go:
+    // the rest's second moment about its own centroid, to the farther fibre.
+    const auto modulusWithout = [&](const std::vector<std::pair<double, double>>& strips, double inertia, double depth) {
+        double gone = 0.0, moment = 0.0;
+        for (const auto& [area, z] : strips) {
+            gone += area;
+            moment += area * z;
+            inertia -= area * z * z;
+        }
+        const double shift = -moment / (v->area - gone);  // the centroid moves away from the compression
+        inertia -= (v->area - gone) * shift * shift;
+        return inertia / (depth / 2.0 + std::fabs(shift));
+    };
     if (c.sectionClass == 4) {
-        c.notes.push_back("class 4: the effective section (EN 1993-1-5) is not worked out; the full section is used, which overrates it");
+        std::vector<std::pair<double, double>> lost, lostZ;
+        if (iShape || channel) {
+            const double cw = h - 2.0 * tf - 2.0 * r, cf = iShape ? (b - tw - 2.0 * r) / 2.0 : b - tw - r;
+            const int outstands = iShape ? 4 : 2;
+            const double rw = rhoInternal(cw / tw, 1.0), rf = rhoOutstand(cf / tf);
+            c.Aeff = v->area - (1.0 - rw) * cw * tw - outstands * (1.0 - rf) * cf * tf;
+            lost.push_back({outstands / 2 * (1.0 - rf) * cf * tf, h / 2.0 - tf / 2.0});
+            lost.push_back({(1.0 - rhoInternal(cw / tw, -1.0)) * cw / 2.0 * tw, cw / 4.0});
+        } else if (coldBox || hotBox) {
+            const double cb = b - 3.0 * thick, ch = h - 3.0 * thick;
+            const double rb = rhoInternal(cb / thick, 1.0), rh = rhoInternal(ch / thick, 1.0);
+            c.Aeff = v->area - 2.0 * (1.0 - rb) * cb * thick - 2.0 * (1.0 - rh) * ch * thick;
+            lost.push_back({(1.0 - rb) * cb * thick, h / 2.0 - thick / 2.0});
+            lost.push_back({2.0 * (1.0 - rhoInternal(ch / thick, -1.0)) * ch / 2.0 * thick, ch / 4.0});
+            lostZ.push_back({(1.0 - rh) * ch * thick, b / 2.0 - thick / 2.0});  // about z the sides swap
+            lostZ.push_back({2.0 * (1.0 - rhoInternal(cb / thick, -1.0)) * cb / 2.0 * thick, cb / 4.0});
+        } else if (angle) {
+            c.Aeff = v->area - (1.0 - rhoOutstand((h - tw) / tw)) * (h - tw) * tw - (1.0 - rhoOutstand((b - tw) / tw)) * (b - tw) * tw;
+            c.notes.push_back("class 4 angle: the effective area for compression; its bending is taken elastic");
+        } else if (tube) {
+            c.notes.push_back("class 4 round tube: shell buckling (EN 1993-1-6) is not checked; the full section is used, which overrates it");
+        }
+        if (!lost.empty()) {
+            c.WeffY = modulusWithout(lost, v->Iy, h);
+            if (!lostZ.empty()) {
+                c.WeffZ = modulusWithout(lostZ, v->Iz, b);
+                c.notes.push_back("class 4: effective area and moduli by EN 1993-1-5 4.4 (the bending strips placed by the plates' middles)");
+            } else {
+                c.notes.push_back("class 4: effective area and Weff,y by EN 1993-1-5 4.4 (the bending strips placed by the plates' middles); Weff,z taken as Wel,z");
+            }
+        }
     }
     // Resistances (γM0 = γM1 = 1.0, as the National Annexes mostly set).
-    c.NplRd = v->area * fy / 1000.0;
+    c.NplRd = (compressed ? c.Aeff : v->area) * fy / 1000.0;
     const bool plastic = c.sectionClass <= 2;
-    c.McRdY = (plastic ? v->Wply : v->Wely) * fy / 1e6;
-    c.McRdZ = (plastic ? v->Wplz : v->Welz) * fy / 1e6;
+    c.McRdY = (plastic ? v->Wply : c.sectionClass == 3 ? v->Wely : c.WeffY) * fy / 1e6;
+    c.McRdZ = (plastic ? v->Wplz : c.sectionClass == 3 ? v->Welz : c.WeffZ) * fy / 1e6;
     c.VplRd = v->Avz * fy / std::sqrt(3.0) / 1000.0;
+    // 6.2.8: a shear over half the shear resistance takes ρ = (2V/Vpl - 1)² of the shear area's strength.
+    if (std::fabs(loads.Vz) > 0.5 * c.VplRd) {
+        const double rho = std::pow(2.0 * std::fabs(loads.Vz) / c.VplRd - 1.0, 2.0);
+        c.rhoShear = rho;
+        double reduced = c.McRdY;
+        if ((iShape || channel) && plastic) {
+            const double aw = (h - 2.0 * tf) * tw;  // (6.30)
+            reduced = (v->Wply - rho * aw * aw / (4.0 * tw)) * fy / 1e6;
+        } else {
+            reduced = c.McRdY * (1.0 - rho * v->Avz / v->area);  // the shear area's share, weakened
+        }
+        c.McRdY = std::max(0.0, std::min(c.McRdY, reduced));
+    }
     // Table 6.2: the buckling curves.
     const bool s460 = grade->fy40 >= 460.0;
     if (iShape) {
@@ -1930,8 +2004,10 @@ std::optional<MemberCheck> checkMember(ToolboxKind kind, const std::string& size
             c.curveY = c.curveZ = 'c';
             c.notes.push_back("a round tube is taken as cold formed (curve c); hot finished ones may use curve a");
         }
+    } else if (angle) {
+        c.curveY = c.curveZ = 'b';  // L sections: b about every axis
     } else {
-        c.curveY = c.curveZ = 'c';  // cold formed hollow, channels, angles, solid
+        c.curveY = c.curveZ = 'c';  // cold formed hollow, channels, solid
     }
     const auto alphaOf = [](char curve) {
         switch (curve) {
@@ -1948,17 +2024,24 @@ std::optional<MemberCheck> checkMember(ToolboxKind kind, const std::string& size
             lambda = 0.0;
             return 1.0;
         }
-        lambda = length / radius / lambda1;
+        lambda = length / radius / lambda1 * std::sqrt(c.Aeff / v->area);  // class 4: Aeff fy / Ncr
         if (lambda <= 0.2) return 1.0;
         const double phi = 0.5 * (1.0 + alphaOf(curve) * (lambda - 0.2) + lambda * lambda);
         return std::min(1.0, 1.0 / (phi + std::sqrt(phi * phi - lambda * lambda)));
     };
     c.chiY = chiOf(loads.LcrY, v->iy, c.curveY, c.lambdaY);
     c.chiZ = chiOf(loads.LcrZ, v->iz, c.curveZ, c.lambdaZ);
-    if (angle) c.notes.push_back("an angle buckles about its weakest (v-v) axis too: the axes along its legs are checked here");
     c.NbRdY = c.chiY * c.NplRd;
     c.NbRdZ = c.chiZ * c.NplRd;
-    const double Nb = compressed ? std::min(c.NbRdY, c.NbRdZ) : c.NplRd;
+    double Nb = compressed ? std::min(c.NbRdY, c.NbRdZ) : c.NplRd;
+    if (angle) {
+        // About the weakest principal axis v-v, over the shorter of the two lengths given.
+        const double l = loads.LcrY > 0.0 && loads.LcrZ > 0.0 ? std::min(loads.LcrY, loads.LcrZ) : std::max(loads.LcrY, loads.LcrZ);
+        c.chiV = chiOf(l, v->iv, 'b', c.lambdaV);
+        c.NbRdV = c.chiV * c.NplRd;
+        if (compressed) Nb = std::min(Nb, c.NbRdV);
+        c.notes.push_back("an angle loaded through one leg (bolted or welded) has its own slenderness by Annex BB.1.2; the plain member is checked here");
+    }
     c.useAxial = std::fabs(loads.N) / Nb;
     c.useBendingY = std::fabs(loads.My) / c.McRdY;
     c.useBendingZ = c.McRdZ > 0.0 ? std::fabs(loads.Mz) / c.McRdZ : 0.0;
@@ -2037,7 +2120,7 @@ std::optional<MemberCheck> checkMember(ToolboxKind kind, const std::string& size
         c.use662 = loads.N / c.NbRdZ + c.kzy * my + c.kzz * mz;
         c.useTogether = std::max(c.use661, c.use662);
     }
-    if (c.useShear > 0.5) c.notes.push_back("the shear is over half the shear resistance: the bending resistance is to be reduced (6.2.8)");
+    if (c.rhoShear > 0.0) c.notes.push_back("the shear is over half the shear resistance: Mc,y,Rd lowered by 6.2.8");
     c.worst = std::max({c.useAxial, c.useBendingY, c.useBendingZ, c.useShear, c.useLTB, c.useTogether});
     return c;
 }

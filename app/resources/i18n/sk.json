@@ -3459,5 +3459,8 @@
  "On the top flange": "Na hornej pásnici",
  "Hanging from the bottom flange": "Zavesené na dolnej pásnici",
  "Load acts:": "Zaťaženie pôsobí:",
- "Annex B: kyy %1, kyz %2, kzy %3, kzz %4; (6.61) %5, (6.62) %6": "Príloha B: kyy %1, kyz %2, kzy %3, kzz %4; (6.61) %5, (6.62) %6"
+ "Annex B: kyy %1, kyz %2, kzy %3, kzz %4; (6.61) %5, (6.62) %6": "Príloha B: kyy %1, kyz %2, kzy %3, kzz %4; (6.61) %5, (6.62) %6",
+ "Nb,Rd v %1 kN (χ %2, λ %3, curve b)": "Nb,Rd v %1 kN (χ %2, λ %3, krivka b)",
+ "Shear over half Vpl,Rd: ρ %1, Mc,y,Rd lowered": "Šmyk nad polovicou Vpl,Rd: ρ %1, Mc,y,Rd znížené",
+ "Effective section: Aeff %1 cm², Weff,y %2 cm³, Weff,z %3 cm³": "Účinný prierez: Aeff %1 cm², Weff,y %2 cm³, Weff,z %3 cm³"
 }

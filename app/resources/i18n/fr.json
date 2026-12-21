@@ -3459,5 +3459,8 @@
  "On the top flange": "Sur la semelle supérieure",
  "Hanging from the bottom flange": "Suspendue à la semelle inférieure",
  "Load acts:": "La charge agit :",
- "Annex B: kyy %1, kyz %2, kzy %3, kzz %4; (6.61) %5, (6.62) %6": "Annexe B : kyy %1, kyz %2, kzy %3, kzz %4 ; (6.61) %5, (6.62) %6"
+ "Annex B: kyy %1, kyz %2, kzy %3, kzz %4; (6.61) %5, (6.62) %6": "Annexe B : kyy %1, kyz %2, kzy %3, kzz %4 ; (6.61) %5, (6.62) %6",
+ "Nb,Rd v %1 kN (χ %2, λ %3, curve b)": "Nb,Rd v %1 kN (χ %2, λ %3, courbe b)",
+ "Shear over half Vpl,Rd: ρ %1, Mc,y,Rd lowered": "Effort tranchant au-delà de la moitié de Vpl,Rd : ρ %1, Mc,y,Rd réduit",
+ "Effective section: Aeff %1 cm², Weff,y %2 cm³, Weff,z %3 cm³": "Section efficace : Aeff %1 cm², Weff,y %2 cm³, Weff,z %3 cm³"
 }

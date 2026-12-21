@@ -95,6 +95,8 @@ struct SectionValues {
     double Iw = 0.0;                   // warping constant, mm⁶
     double Avz = 0.0;                  // shear area along the height, mm²
     double cy = 0.0, cz = 0.0;         // the centroid from the profile's own origin, mm
+    double Iyz = 0.0;                  // product of area about the centroid, mm⁴ (an angle's)
+    double Iv = 0.0, iv = 0.0;         // the least principal second moment (mm⁴) and its radius (mm)
 };
 // Of any profile (a sketch's region): area, centroid, second moments, elastic and plastic moduli
 // (about axes through the centroid parallel to the sketch's), radii, painted surface; the height
@@ -140,6 +142,9 @@ struct MemberCheck {
     char curveY = 'a', curveZ = 'b';
     double McRdY = 0.0, McRdZ = 0.0;   // kN·m
     double VplRd = 0.0;                // kN
+    double Aeff = 0.0, WeffY = 0.0, WeffZ = 0.0;  // class 4: the effective area mm², moduli mm³ (EN 1993-1-5 4.4)
+    double rhoShear = 0.0;             // 6.2.8: a shear over half Vpl,Rd lowers Mc,y,Rd by ρ (0: not)
+    double NbRdV = 0.0, chiV = 1.0, lambdaV = 0.0;   // an angle about its weakest axis v-v
     double McrLT = 0.0;                // the elastic critical moment, kN·m (0: no lateral torsional buckling)
     double lambdaLT = 0.0, chiLT = 1.0;
     char curveLT = 'b';

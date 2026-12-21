@@ -451,6 +451,44 @@ TEST_CASE("A profile is checked by EN 1993-1-1", "[toolbox]") {
     CHECK(b2->use661 == Approx(0.578).epsilon(0.01));
     CHECK(b2->use662 == Approx(0.791).epsilon(0.01));
     CHECK(b2->useTogether == Approx(b2->use662));
+    // 6.2.8: IPE 200 S235 with 150 kN of shear (Vpl,Rd 190): ρ = (2·150/190 - 1)² = 0.335,
+    // Aw = (200 - 17)·5.6, My,V,Rd = (Wpl - ρ Aw²/4tw) fy = 48.15 kN·m.
+    MemberLoads sheared;
+    sheared.My = 20.0;
+    sheared.Vz = 150.0;
+    const auto sv = checkMember(ToolboxKind::IBeam, "200", "S235", sheared);
+    CHECK(sv->rhoShear == Approx(0.335).epsilon(0.01));
+    CHECK(sv->McRdY == Approx(48.15).epsilon(0.01));
+    // An angle buckles about v-v: L 100 x 10 has iv 1.95 cm, and curve b.
+    const auto ell = toolboxSection(ToolboxKind::EqualAngle, "100 x 10");
+    REQUIRE(ell);
+    CHECK(ell->iv / 10.0 == Approx(1.95).epsilon(0.02));
+    MemberLoads strut;
+    strut.N = 50.0;
+    strut.LcrY = strut.LcrZ = 1500.0;
+    const auto st = checkMember(ToolboxKind::EqualAngle, "100 x 10", "S235", strut);
+    CHECK(st->curveY == 'b');
+    CHECK(st->NbRdV < st->NbRdY);
+    CHECK(st->useAxial == Approx(50.0 / st->NbRdV));
+    // Class 4: SHS 300 x 300 x 8 cold formed, S355 (c/t 34.5 over 42ε 34.2): ρ by hand
+    // λp = 34.5 / (28.4·0.814·2) = 0.746, ρ = (0.746 - 0.22) / 0.746² = 0.945.
+    MemberLoads squash;
+    squash.N = 1000.0;
+    const auto c4 = checkMember(ToolboxKind::SquareTube, "300 x 300 x 8", "S355", squash);
+    REQUIRE(c4);
+    CHECK(c4->sectionClass == 4);
+    const double eps355 = std::sqrt(235.0 / 355.0), lp = 34.5 / (28.4 * eps355 * 2.0);
+    const double rho = (lp - 0.22) / (lp * lp);
+    const auto full = toolboxSection(ToolboxKind::SquareTube, "300 x 300 x 8");
+    CHECK(c4->Aeff == Approx(full->area - 4.0 * (1.0 - rho) * 276.0 * 8.0).epsilon(1e-3));
+    CHECK(c4->NplRd == Approx(c4->Aeff * 355.0 / 1000.0));
+    MemberLoads bent;
+    bent.My = 100.0;
+    const auto c4b = checkMember(ToolboxKind::SquareTube, "300 x 300 x 8", "S355", bent);
+    CHECK(c4b->sectionClass == 4);  // the flange in compression, whatever the webs are
+    CHECK(c4b->WeffY < full->Wely);
+    CHECK(c4b->WeffY > 0.9 * full->Wely);
+    CHECK(c4b->WeffZ == Approx(c4b->WeffY).epsilon(1e-9));  // square: the same both ways
     // Over 5 m the same moment does not hold.
     beam.C1 = 1.0;
     beam.LcrLT = 6000.0;

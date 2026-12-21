@@ -1325,12 +1325,20 @@ void MainWindow::insertToolboxPart(int kindIndex) {
         const auto pct = [](double use) { return QStringLiteral("%1 %").arg(use * 100.0, 0, 'f', 0); };
         QStringList lines;
         lines << tr("Class %1, fy %2 N/mm²").arg(c->sectionClass).arg(c->fy, 0, 'f', 0);
+        if (c->sectionClass == 4) {
+            lines << tr("Effective section: Aeff %1 cm², Weff,y %2 cm³, Weff,z %3 cm³")
+                         .arg(c->Aeff / 100.0, 0, 'f', 2).arg(c->WeffY / 1e3, 0, 'f', 1).arg(c->WeffZ / 1e3, 0, 'f', 1);
+        }
         lines << tr("Npl,Rd %1 kN; Nb,Rd y %2 kN (χ %3, curve %4), z %5 kN (χ %6, curve %7)")
                      .arg(c->NplRd, 0, 'f', 0).arg(c->NbRdY, 0, 'f', 0).arg(c->chiY, 0, 'f', 3)
                      .arg(c->curveY == '0' ? QStringLiteral("a0") : QString(QChar(c->curveY)))
                      .arg(c->NbRdZ, 0, 'f', 0).arg(c->chiZ, 0, 'f', 3)
                      .arg(c->curveZ == '0' ? QStringLiteral("a0") : QString(QChar(c->curveZ)));
         lines << tr("Mc,y,Rd %1 kN·m, Mc,z,Rd %2 kN·m, Vpl,Rd %3 kN").arg(c->McRdY, 0, 'f', 1).arg(c->McRdZ, 0, 'f', 1).arg(c->VplRd, 0, 'f', 0);
+        if (c->NbRdV > 0.0) {
+            lines << tr("Nb,Rd v %1 kN (χ %2, λ %3, curve b)").arg(c->NbRdV, 0, 'f', 0).arg(c->chiV, 0, 'f', 3).arg(c->lambdaV, 0, 'f', 3);
+        }
+        if (c->rhoShear > 0.0) lines << tr("Shear over half Vpl,Rd: ρ %1, Mc,y,Rd lowered").arg(c->rhoShear, 0, 'f', 3);
         if (c->McrLT > 0.0) {
             lines << tr("Mcr %1 kN·m, λLT %2, χLT %3 (curve %4), Mb,Rd %5 kN·m")
                          .arg(c->McrLT, 0, 'f', 1).arg(c->lambdaLT, 0, 'f', 3).arg(c->chiLT, 0, 'f', 3)

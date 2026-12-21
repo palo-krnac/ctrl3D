@@ -3162,7 +3162,7 @@ struct Server::Impl {
                 return json{{"area", v->area}, {"mass", v->mass}, {"surface", v->surface}, {"Iy", v->Iy}, {"Iz", v->Iz},
                             {"Wel_y", v->Wely}, {"Wel_z", v->Welz}, {"Wpl_y", v->Wply}, {"Wpl_z", v->Wplz},
                             {"iy", v->iy}, {"iz", v->iz}, {"It", v->It}, {"Wt", v->Wt}, {"Iw", v->Iw}, {"Avz", v->Avz},
-                            {"centroid", {v->cy, v->cz}}};
+                            {"centroid", {v->cy, v->cz}}, {"Iyz", v->Iyz}, {"Iv", v->Iv}, {"iv", v->iv}};
             });
 
         add("steel_check",
@@ -3204,6 +3204,8 @@ struct Server::Impl {
                             {"Nb_Rd_z", c->NbRdZ}, {"chi_y", c->chiY}, {"chi_z", c->chiZ}, {"lambda_y", c->lambdaY},
                             {"lambda_z", c->lambdaZ}, {"curve_y", curve(c->curveY)}, {"curve_z", curve(c->curveZ)},
                             {"Mc_Rd_y", c->McRdY}, {"Mc_Rd_z", c->McRdZ}, {"Vpl_Rd", c->VplRd},
+                            {"A_eff", c->Aeff}, {"W_eff_y", c->WeffY}, {"W_eff_z", c->WeffZ}, {"rho_shear", c->rhoShear},
+                            {"Nb_Rd_v", c->NbRdV}, {"chi_v", c->chiV}, {"lambda_v", c->lambdaV},
                             {"Mcr", c->McrLT}, {"lambda_LT", c->lambdaLT}, {"chi_LT", c->chiLT},
                             {"curve_LT", curve(c->curveLT)}, {"Mb_Rd", c->MbRd},
                             {"use", {{"axial", c->useAxial}, {"bending_y", c->useBendingY}, {"bending_z", c->useBendingZ},
