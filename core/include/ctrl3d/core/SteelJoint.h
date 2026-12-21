@@ -115,6 +115,16 @@ struct EndPlateJoint {
     std::string columnSize = "300", columnGrade = "S235";
     double beta = 1.0;                     // Table 5.4: 1 a beam on one side, 0 balanced on two
     double sigmaCom = 0.0;                 // N/mm², the column web's longitudinal compression (kwc)
+    // Stiffening of the column: transverse stiffeners level with both beam flanges ('ts' thick, 0:
+    // as the beam's flange, welded with 'af' throats) and one supplementary web plate as thick as
+    // the web, welded all round (6.2.6.1(6), 6.2.6.2(6)).
+    bool stiffeners = false;
+    double ts = 0.0;
+    bool webPlate = false;
+    // The classification by stiffness (5.2.2.5): the beam's span mm (0: not classified) and the frame
+    // braced (kb = 8) or not (kb = 25).
+    double beamLength = 0.0;
+    bool braced = false;
 };
 // What limits a bolt row of an end plate.
 enum class EndPlateLimit { Plate, BeamWeb, Group, GroupWeb, StiffRow, Compression, ColumnFlange, ColumnWeb, ColumnGroup,
@@ -127,6 +137,7 @@ struct EndPlateRow {
     EndPlateLimit limit = EndPlateLimit::Plate;
     int mode = 0;                    // the T-stub's mode where the plate limits it
     int groupFirst = 0, groupLast = 0;  // the rows of the group (from 1, as 'rows') where a group limits it
+    double k = 0.0;                  // mm, its effective stiffness coefficient keff,r (6.3.3.1)
 };
 struct EndPlateCheck {
     std::vector<EndPlateRow> rows;  // from the top
@@ -138,6 +149,15 @@ struct EndPlateCheck {
     double beffCwc = 0.0, omegaC = 0.0, rhoC = 0.0, kwc = 0.0;  // the column web in compression
     double MjRd = 0.0;              // kN·m
     double VRd = 0.0;               // kN
+    // The stiffness (6.3): k1 the web panel, k2 the web in compression (mm, 0: rigid), the
+    // equivalent lever arm and stiffness of the tension rows, Sj,ini and Sj at the moment (kN·m/rad).
+    double k1 = 0.0, k2 = 0.0, zeq = 0.0, keq = 0.0;
+    double SjIni = 0.0, Sj = 0.0;
+    // 5.2.2.5 and 5.2.3: the limits (kN·m/rad; 0: no span given) and the classes.
+    double rigidLimit = 0.0, pinnedLimit = 0.0;
+    std::string stiffnessClass;     // "rigid", "semi-rigid", "nominally pinned" ("": no span)
+    double MplRd = 0.0;             // kN·m, what a full-strength joint must carry
+    std::string strengthClass;      // "full strength", "partial strength", "nominally pinned"
     double useMoment = 0.0, useShear = 0.0, worst = 0.0;
     std::vector<std::string> notes;
 };

@@ -211,3 +211,63 @@ TEST_CASE("The end plate on a column: its flange, web and panel", "[joint]") {
     j.columnKind = ToolboxKind::Channel;
     CHECK_FALSE(checkEndPlate(j));
 }
+
+TEST_CASE("The end plate's stiffness and the column's stiffening", "[joint]") {
+    // IPE 300 on HEB 200 (S235, β = 1), the beam 6 m in an unbraced frame, MEd 70 kN·m. Worked by
+    // hand (Table 6.11): per row k5 = 0.9 leff tp³/m³, k10 = 1.6 As/Lb (Lb = 15 + 15 + 6 + 15.25),
+    // k4 = 0.9 leff tfc³/m³, k3 = 0.7 leff twc/dwc, the lengths the least of alone and in the group
+    // of all three rows: keff 1.8095, 1.7597, 2.0673 mm; zeq 266.0 mm, keq 5.204 mm;
+    // k1 = 0.38·2483.1/266.0 = 3.547, k2 = 0.7·225·9/134 = 10.60 mm;
+    // Sj,ini = 210000·266.0²/(1/3.547 + 1/10.60 + 1/5.204) = 26142 kN·m/rad; at 70 of 83.22 kN·m
+    // μ = (1.5·70/83.22)^2.7 = 1.873 -> Sj = 13957. Rigid over 25 E Ib/L = 73116, pinned under 1462:
+    // semi-rigid; 83.2 of Mpl,Rd 147.7 kN·m: partial strength.
+    EndPlateJoint j;
+    j.innerRows = 2;
+    j.column = true;
+    j.columnSize = "200";
+    j.moment = 70.0;
+    j.beamLength = 6000.0;
+    const auto c = checkEndPlate(j);
+    REQUIRE(c);
+    CHECK(c->rows[0].k == Approx(1.8095).epsilon(0.0005));
+    CHECK(c->rows[1].k == Approx(1.7597).epsilon(0.0005));
+    CHECK(c->rows[2].k == Approx(2.0673).epsilon(0.0005));
+    CHECK(c->zeq == Approx(266.00).epsilon(0.0005));
+    CHECK(c->k1 == Approx(3.5474).epsilon(0.0005));
+    CHECK(c->k2 == Approx(10.602).epsilon(0.0005));
+    CHECK(c->SjIni == Approx(26142.4).epsilon(0.0005));
+    CHECK(c->Sj == Approx(13957.0).epsilon(0.0005));
+    CHECK(c->rigidLimit == Approx(73116.1).epsilon(0.0005));
+    CHECK(c->stiffnessClass == "semi-rigid");
+    CHECK(c->MplRd == Approx(147.66).epsilon(0.0005));
+    CHECK(c->strengthClass == "partial strength");
+    // Braced (kb 8): 8·2924.6 = 23397 < 26142: rigid.
+    j.braced = true;
+    CHECK(checkEndPlate(j)->stiffnessClass == "rigid");
+    j.braced = false;
+    // Stiffeners level with the flanges: the web in compression no longer yields (k2 rigid, its
+    // resistance + (200 − 9 − 36)·10.7·235 = 389.7 kN), the rows by the tension stiffener take α of
+    // Figure 6.11 (7.12) and no group runs across it: keff 1.9233, 2.2093, 2.0673, Sj,ini 32601.
+    // The panel still limits the moment.
+    j.stiffeners = true;
+    const auto stiff = checkEndPlate(j);
+    CHECK(stiff->k2 == 0.0);
+    CHECK(stiff->FcwcRd == Approx(348.916 + 389.75).epsilon(0.0005));
+    CHECK(stiff->rows[0].k == Approx(1.9233).epsilon(0.0005));
+    CHECK(stiff->rows[1].k == Approx(2.2093).epsilon(0.0005));
+    CHECK(stiff->SjIni == Approx(32600.8).epsilon(0.0005));
+    CHECK(stiff->MjRd == Approx(c->MjRd).epsilon(1e-9));
+    // A web plate adds 134·9 mm² to the panel: 0.9·235·3689.1/√3 = 450.5 kN, and Mj,Rd rises.
+    j.webPlate = true;
+    const auto plated = checkEndPlate(j);
+    CHECK(plated->VwpRd == Approx(450.48).epsilon(0.0005));
+    CHECK(plated->MjRd == Approx(108.64).epsilon(0.001));
+    CHECK(plated->SjIni > stiff->SjIni);
+    // A rigid support and no span: no column springs, no stiffness class.
+    EndPlateJoint rigid;
+    rigid.innerRows = 2;
+    const auto r = checkEndPlate(rigid);
+    CHECK(r->k1 == 0.0);
+    CHECK(r->stiffnessClass.empty());
+    CHECK(r->SjIni > c->SjIni);
+}

@@ -129,6 +129,15 @@ QString limitText(const core::EndPlateRow& row) {
     return {};
 }
 
+QString classText(const std::string& name) {
+    if (name == "rigid") return MainWindow::tr("rigid");
+    if (name == "semi-rigid") return MainWindow::tr("semi-rigid");
+    if (name == "nominally pinned") return MainWindow::tr("nominally pinned");
+    if (name == "full strength") return MainWindow::tr("full strength");
+    if (name == "partial strength") return MainWindow::tr("partial strength");
+    return QString::fromStdString(name);
+}
+
 QString finGoverns(const std::string& what) {
     static const std::vector<std::pair<const char*, const char*>> names = {
         {"bolts in shear", QT_TRANSLATE_NOOP("MainWindow", "bolts in shear")},
@@ -275,7 +284,7 @@ void MainWindow::showJointCheck() {
     epShearRows->setValue(1);
     auto* epD1 = spin(endPlate, 5.0, 500.0, 45.0, QStringLiteral(" mm"));
     auto* epP = spin(endPlate, 10.0, 500.0, 70.0, QStringLiteral(" mm"));
-    auto* epColumn = new QCheckBox(tr("On a column (unstiffened); else a rigid support"), endPlate);
+    auto* epColumn = new QCheckBox(tr("On a column; else a rigid support"), endPlate);
     epColumn->setChecked(true);
     const BeamPick epCol = beamPick(endPlate);
     epCol.kind->setCurrentIndex(2);  // HEB
@@ -286,6 +295,13 @@ void MainWindow::showJointCheck() {
     epBeta->addItem(tr("Balanced beams on both sides (β = 0)"), 0.0);
     epBeta->addItem(tr("Opposite moments on both sides (β = 2)"), 2.0);
     auto* epSigma = spin(endPlate, 0.0, 1000.0, 0.0, QStringLiteral(" N/mm²"));
+    auto* epStiffeners = new QCheckBox(tr("Stiffeners level with the beam's flanges"), endPlate);
+    auto* epWebPlate = new QCheckBox(tr("A web plate"), endPlate);
+    auto* epLength = spin(endPlate, 0.0, 100000.0, 6000.0, QStringLiteral(" mm"), 0);
+    epLength->setSpecialValueText(tr("not classified"));
+    auto* epFrame = new QComboBox(endPlate);
+    epFrame->addItem(tr("Unbraced frame (kb = 25)"));
+    epFrame->addItem(tr("Braced frame (kb = 8)"));
     auto* epMoment = spin(endPlate, 0.0, 100000.0, 0.0, QStringLiteral(" kN·m"));
     auto* epShear = spin(endPlate, 0.0, 100000.0, 0.0, QStringLiteral(" kN"));
     auto* epResult = resultLabel(endPlate);
@@ -302,6 +318,8 @@ void MainWindow::showJointCheck() {
     epForm->addRow(QString(), epColumn);
     epForm->addRow(tr("Column / steel:"), pair(endPlate, pair(endPlate, epCol.kind, epCol.size), epColGrade));
     epForm->addRow(tr("Beams at the column / web stress σcom:"), pair(endPlate, epBeta, epSigma));
+    epForm->addRow(QString(), pair(endPlate, epStiffeners, epWebPlate));
+    epForm->addRow(tr("Beam span / frame:"), pair(endPlate, epLength, epFrame));
     epForm->addRow(tr("Moment / shear:"), pair(endPlate, epMoment, epShear));
     epForm->addRow(epResult);
     tabs->addTab(endPlate, tr("End plate"));
@@ -410,8 +428,13 @@ void MainWindow::showJointCheck() {
         ep.columnGrade = epColGrade->currentText().toStdString();
         ep.beta = epBeta->currentData().toDouble();
         ep.sigmaCom = epSigma->value();
+        ep.stiffeners = epStiffeners->isChecked();
+        ep.webPlate = epWebPlate->isChecked();
+        ep.beamLength = epLength->value();
+        ep.braced = epFrame->currentIndex() == 1;
         for (QWidget* field : {static_cast<QWidget*>(epCol.kind), static_cast<QWidget*>(epCol.size), static_cast<QWidget*>(epColGrade),
-                               static_cast<QWidget*>(epBeta), static_cast<QWidget*>(epSigma)})
+                               static_cast<QWidget*>(epBeta), static_cast<QWidget*>(epSigma),
+                               static_cast<QWidget*>(epStiffeners), static_cast<QWidget*>(epWebPlate)})
             field->setEnabled(ep.column);
         epX->setEnabled(ep.extended);
         epEx->setEnabled(ep.extended);
@@ -430,6 +453,12 @@ void MainWindow::showJointCheck() {
                              .arg(limitText(row));
             }
             lines << tr("Mj,Rd %1 kN·m, Vj,Rd %2 kN").arg(c->MjRd, 0, 'f', 1).arg(c->VRd, 0, 'f', 1);
+            lines << tr("Stiffness Sj,ini %1 kN·m/rad (zeq %2 mm), at the moment Sj %3 kN·m/rad")
+                         .arg(c->SjIni, 0, 'f', 0).arg(c->zeq, 0, 'f', 0).arg(c->Sj, 0, 'f', 0);
+            if (!c->stiffnessClass.empty())
+                lines << tr("By stiffness %1 (rigid over %2, pinned under %3 kN·m/rad)")
+                             .arg(classText(c->stiffnessClass)).arg(c->rigidLimit, 0, 'f', 0).arg(c->pinnedLimit, 0, 'f', 0);
+            lines << tr("By strength %1 (Mpl,Rd %2 kN·m)").arg(classText(c->strengthClass)).arg(c->MplRd, 0, 'f', 1);
             lines << tr("Use: moment %1, shear %2").arg(percent(c->useMoment), percent(c->useShear));
             epResult->setText(lines.join(QStringLiteral("<br>")) + QStringLiteral("<br>") + verdictOf(c->worst, c->notes));
         } else {
@@ -478,7 +507,9 @@ void MainWindow::showJointCheck() {
                                 epEx, epD1, epP, epSigma, epMoment, epShear, fpP1, fpE1, fpE2, fpT, fpZ, fpE2b, fpA, fpShear}) {
         connect(box, &QDoubleSpinBox::valueChanged, &dialog, recheck);
     }
-    for (QCheckBox* box : {thread, returned, epExtended, epColumn}) connect(box, &QCheckBox::toggled, &dialog, recheck);
+    connect(epFrame, &QComboBox::currentIndexChanged, &dialog, recheck);
+    connect(epLength, &QDoubleSpinBox::valueChanged, &dialog, recheck);
+    for (QCheckBox* box : {thread, returned, epExtended, epColumn, epStiffeners, epWebPlate}) connect(box, &QCheckBox::toggled, &dialog, recheck);
     connect(tabs, &QTabWidget::currentChanged, &dialog, recheck);
     recheck();
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
