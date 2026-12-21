@@ -3539,5 +3539,18 @@
  "not needed": "nem szükséges",
  "Web in shear %1, welds %2 kN": "Gerinc nyírásra %1, varratok %2 kN",
  "VRd %1 kN: %2": "VRd %1 kN: %2",
- "Plate: shear %1 kN, block tearing %2 kN, bending %3": "Lemez: nyírás %1 kN, blokkos kiszakadás %2 kN, hajlítás %3"
+ "Plate: shear %1 kN, block tearing %2 kN, bending %3": "Lemez: nyírás %1 kN, blokkos kiszakadás %2 kN, hajlítás %3",
+ "Balanced beams on both sides (β = 0)": "Kiegyensúlyozott gerendák mindkét oldalon (β = 0)",
+ "Beam on one side (β = 1)": "Gerenda az egyik oldalon (β = 1)",
+ "Beams at the column / web stress σcom:": "Gerendák az oszlopnál / gerincfeszültség σcom:",
+ "Column / steel:": "Oszlop / acél:",
+ "Column: web panel Vwp,Rd %1 kN, web in compression Fc,wc,Rd %2 kN (beff %3 mm, ω %4, ρ %5)": "Oszlop: gerincpanel Vwp,Rd %1 kN, nyomott gerinc Fc,wc,Rd %2 kN (beff %3 mm, ω %4, ρ %5)",
+ "On a column (unstiffened); else a rigid support": "Oszlopon (merevítetlen); különben merev támasz",
+ "Opposite moments on both sides (β = 2)": "Ellentétes nyomatékok mindkét oldalon (β = 2)",
+ "column flange, mode %1": "oszlopöv, %1. mód",
+ "column flange, rows %1–%2": "oszlopöv, %1–%2. sor",
+ "column web in tension": "oszlopgerinc húzásra",
+ "column web in tension, rows %1–%2": "oszlopgerinc húzásra, %1–%2. sor",
+ "the column web in compression": "az oszlopgerinc nyomásra",
+ "the column web panel in shear": "az oszlop gerincpanelje nyírásra"
 }

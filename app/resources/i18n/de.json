@@ -3539,5 +3539,18 @@
  "not needed": "nicht nötig",
  "Web in shear %1, welds %2 kN": "Steg auf Schub %1, Nähte %2 kN",
  "VRd %1 kN: %2": "VRd %1 kN: %2",
- "Plate: shear %1 kN, block tearing %2 kN, bending %3": "Blech: Schub %1 kN, Blockversagen %2 kN, Biegung %3"
+ "Plate: shear %1 kN, block tearing %2 kN, bending %3": "Blech: Schub %1 kN, Blockversagen %2 kN, Biegung %3",
+ "Balanced beams on both sides (β = 0)": "Ausgeglichene Träger auf beiden Seiten (β = 0)",
+ "Beam on one side (β = 1)": "Träger auf einer Seite (β = 1)",
+ "Beams at the column / web stress σcom:": "Träger am Stütze / Stegspannung σcom:",
+ "Column / steel:": "Stütze / Stahl:",
+ "Column: web panel Vwp,Rd %1 kN, web in compression Fc,wc,Rd %2 kN (beff %3 mm, ω %4, ρ %5)": "Stütze: Stegfeld Vwp,Rd %1 kN, Steg auf Druck Fc,wc,Rd %2 kN (beff %3 mm, ω %4, ρ %5)",
+ "On a column (unstiffened); else a rigid support": "An einer Stütze (unausgesteift); sonst starres Auflager",
+ "Opposite moments on both sides (β = 2)": "Gegenläufige Momente auf beiden Seiten (β = 2)",
+ "column flange, mode %1": "Stützenflansch, Modus %1",
+ "column flange, rows %1–%2": "Stützenflansch, Reihen %1–%2",
+ "column web in tension": "Stützensteg auf Zug",
+ "column web in tension, rows %1–%2": "Stützensteg auf Zug, Reihen %1–%2",
+ "the column web in compression": "der Stützensteg auf Druck",
+ "the column web panel in shear": "das Stützenstegfeld auf Schub"
 }

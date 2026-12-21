@@ -88,9 +88,12 @@ struct TStubResistance {
 TStubResistance tStub(const TStub& stub);
 
 // A bolted end plate welded to the end of an I or H beam and bolted with two bolts a row to a
-// rigid support (a splice or a stiff column): the moment resistance by the component method of
-// 6.2.7.2 with the bolt rows' T-stubs (Table 6.6, rows alone and in groups), the beam web in
-// tension (6.2.6.8) and the beam flange and web in compression (6.2.6.7), and the shear.
+// support: the moment resistance by the component method of 6.2.7.2 with the bolt rows' T-stubs
+// (Table 6.6, rows alone and in groups), the beam web in tension (6.2.6.8) and the beam flange and
+// web in compression (6.2.6.7), and the shear. The support is rigid, or the flange of an
+// unstiffened rolled column that runs on past the joint: its web panel in shear (6.2.6.1), its web
+// in transverse compression (6.2.6.2) and tension (6.2.6.3), its flange in bending (6.2.6.4,
+// Table 6.4, rows alone and in groups across the beam's flange).
 struct EndPlateJoint {
     ToolboxKind beamKind = ToolboxKind::IBeam;
     std::string beamSize = "300", beamGrade = "S235";
@@ -105,9 +108,17 @@ struct EndPlateJoint {
     int shearRows = 1;                     // rows by the compression flange that carry shear only
     double alpha = 0.0;                    // Figure 6.11 for the row by the flange (0: worked out)
     double moment = 0.0, shear = 0.0;      // kN·m, kN
+    // The column the plate is bolted to, unstiffened (else the support is taken as rigid): its
+    // flange in bending, its web in tension, in compression and its panel in shear (6.2.6.1-4).
+    bool column = false;
+    ToolboxKind columnKind = ToolboxKind::WideBeamB;
+    std::string columnSize = "300", columnGrade = "S235";
+    double beta = 1.0;                     // Table 5.4: 1 a beam on one side, 0 balanced on two
+    double sigmaCom = 0.0;                 // N/mm², the column web's longitudinal compression (kwc)
 };
 // What limits a bolt row of an end plate.
-enum class EndPlateLimit { Plate, BeamWeb, Group, GroupWeb, StiffRow, Compression };
+enum class EndPlateLimit { Plate, BeamWeb, Group, GroupWeb, StiffRow, Compression, ColumnFlange, ColumnWeb, ColumnGroup,
+                           ColumnGroupWeb, WebPanel, ColumnCompression };
 struct EndPlateRow {
     double h = 0.0;          // mm, its lever arm to the compression flange's centre
     double Ft = 0.0;         // kN, what it carries in the distribution
@@ -120,7 +131,11 @@ struct EndPlateRow {
 struct EndPlateCheck {
     std::vector<EndPlateRow> rows;  // from the top
     double alpha = 0.0;             // the α used for the row by the flange
-    double FcRd = 0.0;              // kN, the beam flange and web in compression
+    double FcRd = 0.0;              // kN, the compression: the beam's flange and web, the column's web
+    double FcfbRd = 0.0;            // kN, the beam flange and web in compression (6.2.6.7)
+    double FcwcRd = 0.0;            // kN, the column web in compression (6.2.6.2; 0: no column)
+    double VwpRd = 0.0;             // kN, the column web panel in shear (6.2.6.1; 0: no column)
+    double beffCwc = 0.0, omegaC = 0.0, rhoC = 0.0, kwc = 0.0;  // the column web in compression
     double MjRd = 0.0;              // kN·m
     double VRd = 0.0;               // kN
     double useMoment = 0.0, useShear = 0.0, worst = 0.0;

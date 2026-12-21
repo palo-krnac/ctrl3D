@@ -3539,5 +3539,18 @@
  "not needed": "inutile",
  "Web in shear %1, welds %2 kN": "Âme au cisaillement %1, soudures %2 kN",
  "VRd %1 kN: %2": "VRd %1 kN : %2",
- "Plate: shear %1 kN, block tearing %2 kN, bending %3": "Plaque : cisaillement %1 kN, cisaillement de bloc %2 kN, flexion %3"
+ "Plate: shear %1 kN, block tearing %2 kN, bending %3": "Plaque : cisaillement %1 kN, cisaillement de bloc %2 kN, flexion %3",
+ "Balanced beams on both sides (β = 0)": "Poutres équilibrées des deux côtés (β = 0)",
+ "Beam on one side (β = 1)": "Poutre d'un seul côté (β = 1)",
+ "Beams at the column / web stress σcom:": "Poutres au poteau / contrainte d'âme σcom :",
+ "Column / steel:": "Poteau / acier :",
+ "Column: web panel Vwp,Rd %1 kN, web in compression Fc,wc,Rd %2 kN (beff %3 mm, ω %4, ρ %5)": "Poteau : panneau d'âme Vwp,Rd %1 kN, âme comprimée Fc,wc,Rd %2 kN (beff %3 mm, ω %4, ρ %5)",
+ "On a column (unstiffened); else a rigid support": "Sur un poteau (non raidi) ; sinon appui rigide",
+ "Opposite moments on both sides (β = 2)": "Moments opposés des deux côtés (β = 2)",
+ "column flange, mode %1": "semelle du poteau, mode %1",
+ "column flange, rows %1–%2": "semelle du poteau, rangées %1–%2",
+ "column web in tension": "âme du poteau tendue",
+ "column web in tension, rows %1–%2": "âme du poteau tendue, rangées %1–%2",
+ "the column web in compression": "l'âme du poteau comprimée",
+ "the column web panel in shear": "le panneau d'âme du poteau au cisaillement"
 }

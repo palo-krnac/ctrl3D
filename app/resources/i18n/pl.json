@@ -3539,5 +3539,18 @@
  "not needed": "niepotrzebne",
  "Web in shear %1, welds %2 kN": "Środnik na ścinanie %1, spoiny %2 kN",
  "VRd %1 kN: %2": "VRd %1 kN: %2",
- "Plate: shear %1 kN, block tearing %2 kN, bending %3": "Blacha: ścinanie %1 kN, rozerwanie blokowe %2 kN, zginanie %3"
+ "Plate: shear %1 kN, block tearing %2 kN, bending %3": "Blacha: ścinanie %1 kN, rozerwanie blokowe %2 kN, zginanie %3",
+ "Balanced beams on both sides (β = 0)": "Zrównoważone belki z obu stron (β = 0)",
+ "Beam on one side (β = 1)": "Belka z jednej strony (β = 1)",
+ "Beams at the column / web stress σcom:": "Belki przy słupie / naprężenie środnika σcom:",
+ "Column / steel:": "Słup / stal:",
+ "Column: web panel Vwp,Rd %1 kN, web in compression Fc,wc,Rd %2 kN (beff %3 mm, ω %4, ρ %5)": "Słup: panel środnika Vwp,Rd %1 kN, środnik ściskany Fc,wc,Rd %2 kN (beff %3 mm, ω %4, ρ %5)",
+ "On a column (unstiffened); else a rigid support": "Na słupie (bez żeber); w przeciwnym razie podpora sztywna",
+ "Opposite moments on both sides (β = 2)": "Przeciwne momenty z obu stron (β = 2)",
+ "column flange, mode %1": "pas słupa, mechanizm %1",
+ "column flange, rows %1–%2": "pas słupa, rzędy %1–%2",
+ "column web in tension": "środnik słupa rozciągany",
+ "column web in tension, rows %1–%2": "środnik słupa rozciągany, rzędy %1–%2",
+ "the column web in compression": "środnik słupa ściskany",
+ "the column web panel in shear": "panel środnika słupa ścinany"
 }

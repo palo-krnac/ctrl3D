@@ -3539,5 +3539,18 @@
  "not needed": "no necesario",
  "Web in shear %1, welds %2 kN": "Alma a cortante %1, soldaduras %2 kN",
  "VRd %1 kN: %2": "VRd %1 kN: %2",
- "Plate: shear %1 kN, block tearing %2 kN, bending %3": "Chapa: cortante %1 kN, desgarro en bloque %2 kN, flexión %3"
+ "Plate: shear %1 kN, block tearing %2 kN, bending %3": "Chapa: cortante %1 kN, desgarro en bloque %2 kN, flexión %3",
+ "Balanced beams on both sides (β = 0)": "Vigas equilibradas a ambos lados (β = 0)",
+ "Beam on one side (β = 1)": "Viga a un lado (β = 1)",
+ "Beams at the column / web stress σcom:": "Vigas en el pilar / tensión del alma σcom:",
+ "Column / steel:": "Pilar / acero:",
+ "Column: web panel Vwp,Rd %1 kN, web in compression Fc,wc,Rd %2 kN (beff %3 mm, ω %4, ρ %5)": "Pilar: panel del alma Vwp,Rd %1 kN, alma a compresión Fc,wc,Rd %2 kN (beff %3 mm, ω %4, ρ %5)",
+ "On a column (unstiffened); else a rigid support": "Sobre un pilar (sin rigidizar); si no, apoyo rígido",
+ "Opposite moments on both sides (β = 2)": "Momentos opuestos a ambos lados (β = 2)",
+ "column flange, mode %1": "ala del pilar, modo %1",
+ "column flange, rows %1–%2": "ala del pilar, filas %1–%2",
+ "column web in tension": "alma del pilar a tracción",
+ "column web in tension, rows %1–%2": "alma del pilar a tracción, filas %1–%2",
+ "the column web in compression": "el alma del pilar a compresión",
+ "the column web panel in shear": "el panel del alma del pilar a cortante"
 }

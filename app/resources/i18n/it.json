@@ -3539,5 +3539,18 @@
  "not needed": "non necessario",
  "Web in shear %1, welds %2 kN": "Anima a taglio %1, saldature %2 kN",
  "VRd %1 kN: %2": "VRd %1 kN: %2",
- "Plate: shear %1 kN, block tearing %2 kN, bending %3": "Piastra: taglio %1 kN, strappo a blocco %2 kN, flessione %3"
+ "Plate: shear %1 kN, block tearing %2 kN, bending %3": "Piastra: taglio %1 kN, strappo a blocco %2 kN, flessione %3",
+ "Balanced beams on both sides (β = 0)": "Travi bilanciate su entrambi i lati (β = 0)",
+ "Beam on one side (β = 1)": "Trave su un lato (β = 1)",
+ "Beams at the column / web stress σcom:": "Travi sulla colonna / tensione d'anima σcom:",
+ "Column / steel:": "Colonna / acciaio:",
+ "Column: web panel Vwp,Rd %1 kN, web in compression Fc,wc,Rd %2 kN (beff %3 mm, ω %4, ρ %5)": "Colonna: pannello d'anima Vwp,Rd %1 kN, anima compressa Fc,wc,Rd %2 kN (beff %3 mm, ω %4, ρ %5)",
+ "On a column (unstiffened); else a rigid support": "Su una colonna (non irrigidita); altrimenti appoggio rigido",
+ "Opposite moments on both sides (β = 2)": "Momenti opposti su entrambi i lati (β = 2)",
+ "column flange, mode %1": "ala della colonna, modo %1",
+ "column flange, rows %1–%2": "ala della colonna, file %1–%2",
+ "column web in tension": "anima della colonna a trazione",
+ "column web in tension, rows %1–%2": "anima della colonna a trazione, file %1–%2",
+ "the column web in compression": "l'anima della colonna compressa",
+ "the column web panel in shear": "il pannello d'anima della colonna a taglio"
 }

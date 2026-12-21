@@ -3539,5 +3539,18 @@
  "not needed": "není třeba",
  "Web in shear %1, welds %2 kN": "Stojina ve smyku %1, svary %2 kN",
  "VRd %1 kN: %2": "VRd %1 kN: %2",
- "Plate: shear %1 kN, block tearing %2 kN, bending %3": "Plech: smyk %1 kN, vytržení bloku %2 kN, ohyb %3"
+ "Plate: shear %1 kN, block tearing %2 kN, bending %3": "Plech: smyk %1 kN, vytržení bloku %2 kN, ohyb %3",
+ "Balanced beams on both sides (β = 0)": "Vyvážené nosníky z obou stran (β = 0)",
+ "Beam on one side (β = 1)": "Nosník z jedné strany (β = 1)",
+ "Beams at the column / web stress σcom:": "Nosníky u sloupu / napětí stojiny σcom:",
+ "Column / steel:": "Sloup / ocel:",
+ "Column: web panel Vwp,Rd %1 kN, web in compression Fc,wc,Rd %2 kN (beff %3 mm, ω %4, ρ %5)": "Sloup: panel stojiny Vwp,Rd %1 kN, stojina v tlaku Fc,wc,Rd %2 kN (beff %3 mm, ω %4, ρ %5)",
+ "On a column (unstiffened); else a rigid support": "Na sloupu (bez výztuh); jinak tuhá podpora",
+ "Opposite moments on both sides (β = 2)": "Opačné momenty z obou stran (β = 2)",
+ "column flange, mode %1": "pásnice sloupu, způsob %1",
+ "column flange, rows %1–%2": "pásnice sloupu, řady %1–%2",
+ "column web in tension": "stojina sloupu v tahu",
+ "column web in tension, rows %1–%2": "stojina sloupu v tahu, řady %1–%2",
+ "the column web in compression": "stojina sloupu v tlaku",
+ "the column web panel in shear": "panel stojiny sloupu ve smyku"
 }

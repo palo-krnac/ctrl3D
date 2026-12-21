@@ -3238,7 +3238,9 @@ struct Server::Impl {
             "flange and web weld throats 'af', 'aw'; 'extended' with a row 'x' mm above the tension flange's outer "
             "face and 'ex' to the plate's edge; 'inner_rows' below the flange, the first 'd1' from its inner face, "
             "then 'p' apart; 'shear_rows' by the compression flange; 'alpha' of Figure 6.11 (0: worked out); the "
-            "'moment' kN·m and 'shear' kN. Answers each row's lever arm, resistance alone and share with what "
+            "'moment' kN·m and 'shear' kN; a 'column' (its 'column_kind', 'column_size', 'column_grade', unstiffened; "
+            "'beta' 1 a beam on one side, 0 balanced; 'sigma_com' N/mm² in its web) adds its flange in bending, its "
+            "web in tension and compression and its panel in shear (6.2.6.1-4), else the support is rigid. Answers each row's lever arm, resistance alone and share with what "
             "limits it (T-stub modes, groups, the web in tension, the compression flange, 6.2.7.2(9)), Mj,Rd, "
             "Vj,Rd, the uses, 'carries' and notes.",
             objectSchema({{"kind", {{"type", "string"}}}, {"size", {{"type", "string"}}}, {"beam_grade", {{"type", "string"}}},
@@ -3247,7 +3249,10 @@ struct Server::Impl {
                           {"af", {{"type", "number"}}}, {"aw", {{"type", "number"}}}, {"extended", {{"type", "boolean"}}},
                           {"x", {{"type", "number"}}}, {"ex", {{"type", "number"}}}, {"inner_rows", {{"type", "integer"}}},
                           {"d1", {{"type", "number"}}}, {"p", {{"type", "number"}}}, {"shear_rows", {{"type", "integer"}}},
-                          {"alpha", {{"type", "number"}}}, {"moment", {{"type", "number"}}}, {"shear", {{"type", "number"}}}}),
+                          {"alpha", {{"type", "number"}}}, {"moment", {{"type", "number"}}}, {"shear", {{"type", "number"}}},
+                          {"column", {{"type", "boolean"}}}, {"column_kind", {{"type", "string"}}},
+                          {"column_size", {{"type", "string"}}}, {"column_grade", {{"type", "string"}}},
+                          {"beta", {{"type", "number"}}}, {"sigma_com", {{"type", "number"}}}}),
             [](const json& args) {
                 core::EndPlateJoint j;
                 if (args.contains("kind")) {
@@ -3275,12 +3280,23 @@ struct Server::Impl {
                 j.alpha = args.value("alpha", 0.0);
                 j.moment = args.value("moment", 0.0);
                 j.shear = args.value("shear", 0.0);
+                j.column = args.value("column", false);
+                if (args.contains("column_kind")) {
+                    const core::ToolboxEntry* entry = core::findToolboxKind(args.value("column_kind", std::string()));
+                    if (entry == nullptr) throw ParamError("Unknown 'column_kind'; toolbox_list names them");
+                    j.columnKind = entry->kind;
+                }
+                j.columnSize = args.value("column_size", j.columnSize);
+                j.columnGrade = args.value("column_grade", j.columnGrade);
+                j.beta = args.value("beta", j.beta);
+                j.sigmaCom = args.value("sigma_com", 0.0);
                 const auto c = core::checkEndPlate(j);
                 if (!c) throw ParamError("Not an I or H beam of the toolbox, an unknown bolt, class or grade, or a geometry with no room (m, e under zero)");
                 json rows = json::array();
                 for (const auto& row : c->rows)
                     rows.push_back({{"lever_arm", row.h}, {"alone", row.alone}, {"Ft", row.Ft}, {"governs", row.governs}});
-                return json{{"rows", rows}, {"alpha", c->alpha}, {"Fc_Rd", c->FcRd}, {"Mj_Rd", c->MjRd},
+                return json{{"rows", rows}, {"alpha", c->alpha}, {"Fc_Rd", c->FcRd}, {"Fc_fb_Rd", c->FcfbRd},
+                            {"Fc_wc_Rd", c->FcwcRd}, {"Vwp_Rd", c->VwpRd}, {"Mj_Rd", c->MjRd},
                             {"V_Rd", c->VRd}, {"use", {{"moment", c->useMoment}, {"shear", c->useShear}}},
                             {"worst", c->worst}, {"carries", c->worst <= 1.0}, {"notes", c->notes}};
             });
