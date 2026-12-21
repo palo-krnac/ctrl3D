@@ -625,6 +625,12 @@ TEST_CASE("the toolbox through the server: list, part, standard") {
     const json beam = call(server, "steel_check", {{"kind", "i_beam"}, {"size", "200"}, {"grade", "S235"},
                                                    {"My", 30}, {"lcr_lt", 3000}});
     CHECK(beam["Mb_Rd"].get<double>() == Catch::Approx(36.7).epsilon(0.015));
+    const json bolts = call(server, "bolt_check", {{"size", "M16"}, {"class", "8.8"}, {"shear", 100}});
+    CHECK(bolts["group_shear"].get<double>() == Catch::Approx(120.58).epsilon(0.002));
+    CHECK(bolts["carries"].get<bool>());
+    const json welds = call(server, "weld_check", {{"a", 4}, {"length", 100}, {"force", 120}});
+    CHECK(welds["Fw_Rd"].get<double>() == Catch::Approx(152.97).epsilon(0.002));
+    CHECK(rpc(server, "tools/call", {{"name", "bolt_check"}, {"arguments", {{"size", "M99"}}}})["error"]["code"] == -32602);
 }
 
 // --- Sheet metal, the cases a wide sweep of generated parts turned up (tools/checks/sheet_sweep.py) ---

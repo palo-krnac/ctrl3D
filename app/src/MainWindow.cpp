@@ -946,6 +946,11 @@ QWidget* MainWindow::buildRibbon() {
                                            "cuts and number of pieces"));
     connect(cutListAction, &QAction::triggered, this, &MainWindow::showCutList);
     weldments->addAction(cutListAction);
+    QAction* jointAction = makeAction("joint-check", "list-check", tr("Joint Check"),
+                                      tr("Bolts and fillet welds checked by EN 1993-1-8: shear, bearing, "
+                                         "tension, the plate, the spacings; the welds along or across"));
+    connect(jointAction, &QAction::triggered, this, &MainWindow::showJointCheck);
+    weldments->addAction(jointAction);
 
     QToolBar* evaluate = addRibbonTab(tr("Evaluate"));
     evaluate->addAction(m_dimensionAction);  // outside a sketch it measures the model
