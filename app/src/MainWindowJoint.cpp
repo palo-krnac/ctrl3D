@@ -138,6 +138,21 @@ QString classText(const std::string& name) {
     return QString::fromStdString(name);
 }
 
+QString anchorGoverns(const std::string& what) {
+    static const std::vector<std::pair<const char*, const char*>> names = {
+        {"anchor steel in tension", QT_TRANSLATE_NOOP("MainWindow", "anchor steel in tension")},
+        {"pull-out", QT_TRANSLATE_NOOP("MainWindow", "pull-out")},
+        {"concrete cone", QT_TRANSLATE_NOOP("MainWindow", "concrete cone")},
+        {"anchor steel in shear", QT_TRANSLATE_NOOP("MainWindow", "anchor steel in shear")},
+        {"pry-out", QT_TRANSLATE_NOOP("MainWindow", "pry-out")},
+        {"concrete edge", QT_TRANSLATE_NOOP("MainWindow", "concrete edge")},
+        {"steel, tension and shear", QT_TRANSLATE_NOOP("MainWindow", "steel, tension and shear")},
+        {"concrete, tension and shear", QT_TRANSLATE_NOOP("MainWindow", "concrete, tension and shear")}};
+    for (const auto& [key, text] : names)
+        if (what == key) return MainWindow::tr(text);
+    return what.empty() ? MainWindow::tr("nothing") : QString::fromStdString(what);
+}
+
 QString baseState(const std::string& state) {
     if (state == "one side in tension") return MainWindow::tr("One side in tension");
     if (state == "both in compression") return MainWindow::tr("Both flanges in compression");
@@ -442,6 +457,16 @@ void MainWindow::showJointCheck() {
     auto* cbAxial = spin(base, -100000.0, 100000.0, 0.0, QStringLiteral(" kN"));
     auto* cbMoment = spin(base, 0.0, 100000.0, 0.0, QStringLiteral(" kN·m"));
     auto* cbShear = spin(base, 0.0, 100000.0, 0.0, QStringLiteral(" kN"));
+    auto* cbMomentZ = spin(base, 0.0, 100000.0, 0.0, QStringLiteral(" kN·m"));
+    auto* cbHef = spin(base, 40.0, 2000.0, 200.0, QStringLiteral(" mm"), 0);
+    auto* cbCracked = new QCheckBox(tr("Cracked concrete"), base);
+    cbCracked->setChecked(true);
+    auto* cbCx = spin(base, 0.0, 10000.0, 0.0, QStringLiteral(" mm"), 0);
+    cbCx->setSpecialValueText(tr("far"));
+    auto* cbCy = spin(base, 0.0, 10000.0, 0.0, QStringLiteral(" mm"), 0);
+    cbCy->setSpecialValueText(tr("far"));
+    auto* cbDepth = spin(base, 0.0, 10000.0, 0.0, QStringLiteral(" mm"), 0);
+    cbDepth->setSpecialValueText(tr("deep"));
     auto* cbLength = spin(base, 0.0, 100000.0, 4000.0, QStringLiteral(" mm"), 0);
     cbLength->setSpecialValueText(tr("not classified"));
     auto* cbResult = resultLabel(base);
@@ -456,6 +481,9 @@ void MainWindow::showJointCheck() {
     cbForm->addRow(tr("Weld throats, flange / web:"), pair(base, cbAf, cbAw));
     cbForm->addRow(tr("Axial force (+ compression) / moment:"), pair(base, cbAxial, cbMoment));
     cbForm->addRow(tr("Shear / column length:"), pair(base, cbShear, cbLength));
+    cbForm->addRow(tr("Moment about the weak axis:"), cbMomentZ);
+    cbForm->addRow(tr("Anchors' embedment hef (EN 1992-4):"), pair(base, cbHef, cbCracked));
+    cbForm->addRow(tr("Foundation's edges along / across / depth:"), pair(base, pair(base, cbCx, cbCy), cbDepth));
     cbForm->addRow(cbResult);
     tabs->addTab(base, tr("Column base"));
 
@@ -674,6 +702,12 @@ void MainWindow::showJointCheck() {
         cb.moment = cbMoment->value();
         cb.shear = cbShear->value();
         cb.columnLength = cbLength->value();
+        cb.momentZ = cbMomentZ->value();
+        cb.hef = cbHef->value();
+        cb.cracked = cbCracked->isChecked();
+        cb.cx = cbCx->value();
+        cb.cy = cbCy->value();
+        cb.foundation = cbDepth->value();
         if (const auto c = core::checkColumnBase(cb)) {
             QStringList lines;
             lines << tr("fjd %1 N/mm², c %2 mm; under a flange %3 x %4 mm: FC,Rd %5 kN; in compression alone %6 kN")
@@ -690,6 +724,16 @@ void MainWindow::showJointCheck() {
             if (!c->stiffnessClass.empty())
                 stiffness += tr(": %1 (rigid over %2)").arg(classText(c->stiffnessClass)).arg(c->rigidLimit, 0, 'f', 0);
             lines << stiffness;
+            if (cb.momentZ > 0.0)
+                lines << tr("Weak axis, %1: Mj,Rd,z %2 kN·m; both moments %3")
+                             .arg(baseState(c->stateZ)).arg(c->MjRdZ, 0, 'f', 1).arg(percent(c->useBiaxial));
+            const auto& a = c->anchorage;
+            lines << tr("Anchors (EN 1992-4): steel %1, pull-out %2, cone %3 kN against %4 / %5 kN")
+                         .arg(a.NRds, 0, 'f', 1).arg(a.NRdp, 0, 'f', 1).arg(a.NRdc, 0, 'f', 1).arg(a.NEd1, 0, 'f', 1).arg(a.NEdg, 0, 'f', 1);
+            lines << tr("In shear: steel %1, pry-out %2, edge %3 kN against %4 kN; governs %5 (%6)")
+                         .arg(a.VRds, 0, 'f', 1).arg(a.VRdcp, 0, 'f', 1)
+                         .arg(a.VRdc > 0.0 ? QString::number(a.VRdc, 'f', 1) : tr("far"))
+                         .arg(a.VEdg, 0, 'f', 1).arg(anchorGoverns(a.governs)).arg(percent(a.use));
             lines << tr("Use: tension %1, compression %2, shear %3, welds %4")
                          .arg(percent(c->useTension), percent(c->useCompression), percent(c->useShear), percent(c->useWeld));
             cbResult->setText(lines.join(QStringLiteral("<br>")) + QStringLiteral("<br>") + verdictOf(c->worst, c->notes));
@@ -708,12 +752,12 @@ void MainWindow::showJointCheck() {
     for (QSpinBox* box : {rows, columns, planes, count, epInner, epShearRows, fpCount, bsFlangeRows, bsWebRows, bsWebColumns}) connect(box, &QSpinBox::valueChanged, &dialog, recheck);
     for (QDoubleSpinBox* box : {t, e1, e2, p1, p2, width, shear, tension, throat, length, force, epT, epB, epW, epAf, epAw, epX,
                                 epEx, epD1, epP, epSigma, epMoment, epShear, epAs, bsFp1, bsFe1, bsWf, bsTfo, bsTfi, bsWp1, bsWp2, bsWe1, bsWe2, bsTwp, bsGap,
-                                bsMoment, bsShear, bsAxial, cbLp, cbBp, cbTp, cbAlpha, cbGrout, cbEa, cbWa, cbAf, cbAw, cbAxial, cbMoment, cbShear, cbLength, fpP1, fpE1, fpE2, fpT, fpZ, fpE2b, fpA, fpShear}) {
+                                bsMoment, bsShear, bsAxial, cbLp, cbBp, cbTp, cbAlpha, cbGrout, cbEa, cbWa, cbAf, cbAw, cbAxial, cbMoment, cbShear, cbLength, cbMomentZ, cbHef, cbCx, cbCy, cbDepth, fpP1, fpE1, fpE2, fpT, fpZ, fpE2b, fpA, fpShear}) {
         connect(box, &QDoubleSpinBox::valueChanged, &dialog, recheck);
     }
     connect(epFrame, &QComboBox::currentIndexChanged, &dialog, recheck);
     connect(epLength, &QDoubleSpinBox::valueChanged, &dialog, recheck);
-    for (QCheckBox* box : {thread, returned, epExtended, epColumn, epStiffeners, epWebPlate, bsInner}) connect(box, &QCheckBox::toggled, &dialog, recheck);
+    for (QCheckBox* box : {thread, returned, epExtended, epColumn, epStiffeners, epWebPlate, bsInner, cbCracked}) connect(box, &QCheckBox::toggled, &dialog, recheck);
     connect(tabs, &QTabWidget::currentChanged, &dialog, recheck);
     recheck();
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);

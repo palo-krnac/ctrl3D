@@ -3394,11 +3394,17 @@ struct Server::Impl {
             "column 'kind', 'size', 'column_grade'; the plate 'lp' (along the web) x 'bp' x 'tp', 'plate_grade'; "
             "the 'concrete' (C12/15..C50/60), 'alpha' (√(Ac1/Ac0), 1-3), 'grout' mm; two 'anchor's a side, "
             "'anchor_class', 'outside' the flanges or between them, 'ea' from the flange's face, gauge 'wa'; the "
-            "welds 'af', 'aw'; 'axial' kN (+ compression), 'moment' kN·m, 'shear' kN; 'column_length' mm for "
-            "the stiffness class. Answers fjd, c, the compression T-stub and FC,Rd, Nj,Rd, the anchors' T-stub "
+            "welds 'af', 'aw'; 'axial' kN (+ compression), 'moment' kN·m (strong axis), 'moment_z' (weak axis), "
+            "'shear' kN; 'column_length' mm for the stiffness class; the anchors in the concrete by EN 1992-4: "
+            "'hef', head 'dh' (0: 1.7 d), 'cracked', the foundation's edges 'cx' (along the web) and 'cy' "
+            "(across) from the anchors (0: far) and its depth 'foundation'. Answers fjd, c, the compression T-stub and FC,Rd, Nj,Rd, the anchors' T-stub "
             "(prying or not) and FT,Rd, the state, the forces, Mj,Rd at this axial force, the shear, the "
-            "welds, Sj,ini and its class, the uses, 'carries' and notes.",
+            "welds, Sj,ini and its class, the weak axis and the two moments together, the anchors' "
+            "resistances, loads and interactions by EN 1992-4, the uses, 'carries' and notes.",
             objectSchema({{"kind", {{"type", "string"}}}, {"size", {{"type", "string"}}}, {"column_grade", {{"type", "string"}}},
+                          {"moment_z", {{"type", "number"}}}, {"hef", {{"type", "number"}}}, {"dh", {{"type", "number"}}},
+                          {"cracked", {{"type", "boolean"}}}, {"cx", {{"type", "number"}}}, {"cy", {{"type", "number"}}},
+                          {"foundation", {{"type", "number"}}},
                           {"lp", {{"type", "number"}}}, {"bp", {{"type", "number"}}}, {"tp", {{"type", "number"}}},
                           {"plate_grade", {{"type", "string"}}}, {"concrete", {{"type", "string"}}}, {"alpha", {{"type", "number"}}},
                           {"grout", {{"type", "number"}}}, {"anchor", {{"type", "string"}}}, {"anchor_class", {{"type", "string"}}},
@@ -3432,6 +3438,13 @@ struct Server::Impl {
                 j.moment = args.value("moment", 0.0);
                 j.shear = args.value("shear", 0.0);
                 j.columnLength = args.value("column_length", 0.0);
+                j.momentZ = args.value("moment_z", 0.0);
+                j.hef = args.value("hef", j.hef);
+                j.dh = args.value("dh", 0.0);
+                j.cracked = args.value("cracked", true);
+                j.cx = args.value("cx", 0.0);
+                j.cy = args.value("cy", 0.0);
+                j.foundation = args.value("foundation", 0.0);
                 const auto c = core::checkColumnBase(j);
                 if (!c) throw ParamError("Not an I or H column of the toolbox, an unknown anchor, class, grade or concrete, a plate smaller than the column or anchors with no room");
                 return json{{"fjd", c->fjd}, {"c", c->c}, {"b_eff", c->beff}, {"l_eff", c->leff}, {"Fc_Rd", c->FcRd},
@@ -3441,6 +3454,16 @@ struct Server::Impl {
                             {"V_Rd", c->VRd}, {"friction", c->friction}, {"anchors_shear", c->anchorsShear},
                             {"weld_Rd", c->weldRd}, {"Sj_ini", c->SjIni}, {"rigid_limit", c->rigidLimit},
                             {"stiffness_class", c->stiffnessClass},
+                            {"weak_axis", {{"z_T", c->zTz}, {"z_C", c->zCz}, {"Ft_Rd", c->FtRdZ}, {"Fc_Rd", c->FcRdZ},
+                                           {"F_tension", c->FtZ}, {"F_compression", c->FcZ}, {"state", c->stateZ},
+                                           {"Mj_Rd", c->MjRdZ}, {"use_both", c->useBiaxial}}},
+                            {"anchorage", {{"N_Rd_s", c->anchorage.NRds}, {"N_Rd_p", c->anchorage.NRdp}, {"N_Rd_c", c->anchorage.NRdc},
+                                           {"Ac_N", c->anchorage.AcN}, {"A0c_N", c->anchorage.A0cN}, {"psi_s_N", c->anchorage.psiS},
+                                           {"V_Rd_s", c->anchorage.VRds}, {"V_Rd_cp", c->anchorage.VRdcp}, {"V_Rd_c", c->anchorage.VRdc},
+                                           {"N_Ed_anchor", c->anchorage.NEd1}, {"N_Ed_group", c->anchorage.NEdg},
+                                           {"V_Ed_anchor", c->anchorage.VEd1}, {"V_Ed_group", c->anchorage.VEdg},
+                                           {"steel", c->anchorage.steel}, {"concrete", c->anchorage.concrete},
+                                           {"use", c->anchorage.use}, {"governs", c->anchorage.governs}}},
                             {"use", {{"tension", c->useTension}, {"compression", c->useCompression}, {"shear", c->useShear},
                                      {"weld", c->useWeld}}},
                             {"worst", c->worst}, {"carries", c->worst <= 1.0}, {"notes", c->notes}};

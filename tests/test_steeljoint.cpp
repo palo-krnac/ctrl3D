@@ -406,7 +406,9 @@ TEST_CASE("A column base on concrete", "[joint]") {
     CHECK(c->SjIni == Approx(34083.0).epsilon(0.001));
     CHECK(c->rigidLimit == Approx(89714.9).epsilon(0.0005));
     CHECK(c->stiffnessClass == "semi-rigid");
-    CHECK(c->worst == Approx(88.660 / 176.4).epsilon(0.0005));
+    CHECK(c->useTension == Approx(88.660 / 176.4).epsilon(0.0005));
+    // EN 1992-4 governs the anchors (see the next case): the cone, 88.66 of 111.88 kN.
+    CHECK(c->worst == Approx(88.660 / 111.88).epsilon(0.0005));
     // Little moment: both flanges in compression, Mj,Rd = (617.0 − 100)·185 = 95.64 kN·m.
     j.moment = 5.0;
     const auto both = checkColumnBase(j);
@@ -433,4 +435,64 @@ TEST_CASE("A column base on concrete", "[joint]") {
     // A plate smaller than the column is no base.
     j.lp = 150.0;
     CHECK_FALSE(checkColumnBase(j));
+}
+
+TEST_CASE("A column base about both axes and its anchors in the concrete", "[joint]") {
+    // The same base, N 200 kN, My 40 kN·m. EN 1992-4, M20 5.6 headed (dh 1.7 d), hef 200, C25/30
+    // cracked, γMc 1.5: steel 245·500/2.0 = 61.25 kN; pull-out 7.5·π/4(34² − 20²)·25/1.5 = 74.22;
+    // the cone of the two tension anchors 8.9·5·200^1.5 = 125.86 · (600·800)/(600²) / 1.5 = 111.88
+    // against 88.66 (44.33 each): steel 0.724, the cone 0.793.
+    ColumnBase j;
+    j.axial = 200.0;
+    j.moment = 40.0;
+    j.shear = 30.0;
+    const auto c = checkColumnBase(j);
+    REQUIRE(c);
+    const auto& a = c->anchorage;
+    CHECK(a.NRds == Approx(61.25).epsilon(1e-6));
+    CHECK(a.NRdp == Approx(74.22).epsilon(0.0005));
+    CHECK(a.NRdc == Approx(111.88).epsilon(0.0005));
+    CHECK(a.AcN == Approx(480000.0));
+    CHECK(a.NEd1 == Approx(44.330).epsilon(0.0005));
+    CHECK(a.VEdg == 0.0);  // friction 40 kN takes the 30
+    CHECK(a.governs == "concrete cone");
+    // Near the foundation's edges (150 mm both ways, 500 deep) with 80 kN of shear: the cone
+    // 125.86·(450·500)/360000·0.85/1.5 = 44.58; 40 kN left after friction, 10 an anchor on
+    // 44.10 (γMs 1.667); pry-out 2·125.86·(600·500)/360000·0.85/1.5 = 118.87; the edge: V0 =
+    // 1.7·20^0.1155·200^0.0668·5·150^1.5 = 31.45 kN · (500·225)/(4.5·150²)·0.9/1.5 = 20.96.
+    j.cx = 150.0;
+    j.cy = 150.0;
+    j.foundation = 500.0;
+    j.shear = 80.0;
+    const auto edge = checkColumnBase(j);
+    const auto& e = edge->anchorage;
+    CHECK(e.psiS == Approx(0.85));
+    CHECK(e.NRdc == Approx(44.577).epsilon(0.0005));
+    CHECK(e.VRds == Approx(44.10).epsilon(0.0005));
+    CHECK(e.VRdcp == Approx(118.87).epsilon(0.0005));
+    CHECK(e.VRdc == Approx(20.964).epsilon(0.0005));
+    CHECK(e.VEd1 == Approx(10.0));
+    CHECK(e.concrete == Approx(std::pow(88.66 / 44.577, 1.5) + std::pow(40.0 / 20.964, 1.5)).epsilon(0.0005));
+    CHECK(edge->worst > 1.0);
+    // The weak axis, anchors 240 apart on a 340 wide plate, Mz 10 kN·m: the tips' compression
+    // 2·16.667·123.4·(54.2 + 54.2) = 445.87 kN at zC 100; with 200 kN both sides stay in
+    // compression: Mj,Rd,z = (445.87 − 100)·200 = 69.17 kN·m; together 40/61.28 + 10/69.17 = 0.797.
+    j.cx = j.cy = j.foundation = 0.0;
+    j.shear = 30.0;
+    j.momentZ = 10.0;
+    j.wa = 240.0;
+    j.bp = 340.0;
+    const auto two = checkColumnBase(j);
+    CHECK(two->FcRdZ == Approx(445.87).epsilon(0.0005));
+    CHECK(two->zCz == Approx(100.0).epsilon(1e-6));
+    CHECK(two->stateZ == "both in compression");
+    CHECK(two->MjRdZ == Approx(69.173).epsilon(0.0005));
+    CHECK(two->useBiaxial == Approx(40.0 / 61.277 + 10.0 / 69.173).epsilon(0.0005));
+    // Uplift with a weak-axis moment: its anchors in tension too, the worst anchor both halves.
+    j.axial = -50.0;
+    j.moment = 0.0;
+    j.momentZ = 5.0;
+    const auto lift = checkColumnBase(j);
+    CHECK(lift->stateZ == "both in tension");
+    CHECK(lift->anchorage.NEd1 == Approx(lift->Ft / 2.0 + lift->FtZ / 2.0));
 }
