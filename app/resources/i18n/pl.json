@@ -3629,5 +3629,11 @@
  "nothing": "nic",
  "pry-out": "podważenie",
  "pull-out": "wyciągnięcie",
- "steel, tension and shear": "stal, rozciąganie i ścinanie"
+ "steel, tension and shear": "stal, rozciąganie i ścinanie",
+ "Create 3D Model": "Utwórz model 3D",
+ "Create 3D Model...": "Utwórz model 3D...",
+ "The joint cannot be modelled: %1": "Nie można zamodelować połączenia: %1",
+ "The joint is written to %1": "Połączenie zapisano w %1",
+ "Where the joint's own folder goes": "Gdzie zapisać folder połączenia",
+ "Writes the plates with their holes, the beams, the bolts and the welds as parts and an assembly": "Zapisuje blachy z otworami, belki, śruby i spoiny jako części i złożenie"
 }

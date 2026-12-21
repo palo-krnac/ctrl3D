@@ -21,6 +21,7 @@ const std::vector<Material>& materialLibrary() {
         {"rubber", "Guma", 1200.0, 0xFF2A2A2A},
         {"pe", "Polyetylén (PE)", 955.0, 0xFF2B2D30},
         {"pvc", "PVC", 1400.0, 0xFF8E9399},
+        {"concrete", "Betón", 2400.0, 0xFFB5B3AD},
         {"wood", "Drevo (buk)", 720.0, 0xFFB98D5E},
         {"mineral-wool", "Minerálna vlna", 100.0, 0xFFD8C27A},
         {"elastomer", "Izolácia z kaučuku (elastomér)", 60.0, 0xFF1F2124},

@@ -2,6 +2,7 @@
 // bolted end plate of an I or H beam and a fin plate.
 
 #include "MainWindow.h"
+#include "Icons.h"
 
 #include <algorithm>
 
@@ -10,14 +11,22 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
+#include <QFileDialog>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QSettings>
 #include <QSpinBox>
+#include <QStandardPaths>
+#include <QStatusBar>
 #include <QTabWidget>
 #include <QVBoxLayout>
 
 #include "ctrl3d/core/SteelJoint.h"
+#include "ctrl3d/core/SteelJointModel.h"
+#include "ctrl3d/io/JointFiles.h"
 #include "ctrl3d/core/Toolbox.h"
 
 namespace core = ctrl3d::core;
@@ -487,6 +496,13 @@ void MainWindow::showJointCheck() {
     cbForm->addRow(cbResult);
     tabs->addTab(base, tr("Column base"));
 
+    // What the tabs hold, for the 3D model.
+    core::EndPlateJoint lastEnd;
+    core::FinPlateJoint lastFin;
+    core::BeamSplice lastSplice;
+    core::ColumnBase lastBase;
+    auto* model = new QPushButton(Icons::get("cube"), tr("Create 3D Model..."), &dialog);
+    model->setToolTip(tr("Writes the plates with their holes, the beams, the bolts and the welds as parts and an assembly"));
     const auto recheck = [&] {
         core::BoltedJoint joint;
         joint.size = size->currentText().toStdString();
@@ -740,6 +756,13 @@ void MainWindow::showJointCheck() {
         } else {
             cbResult->setText(tr("No room: the plate smaller than the column, or the anchors off the plate or on the column."));
         }
+        lastEnd = ep;
+        lastFin = fp;
+        lastSplice = bs;
+        lastBase = cb;
+        QWidget* shown = tabs->currentWidget();
+        model->setEnabled((shown == endPlate && core::checkEndPlate(ep)) || (shown == finPlate && core::checkFinPlate(fp)) ||
+                          (shown == splice && core::checkBeamSplice(bs)) || (shown == base && core::checkColumnBase(cb)));
         // Each result as tall as its wrapped text.
         for (QLabel* label : {boltResult, weldResult, epResult, fpResult, bsResult, cbResult}) {
             label->setMinimumHeight(label->heightForWidth(std::max(label->width(), label->minimumWidth())));
@@ -762,6 +785,45 @@ void MainWindow::showJointCheck() {
     recheck();
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    buttons->addButton(model, QDialogButtonBox::ActionRole);
+    model->setAutoDefault(false);  // Enter in a field must not write files
+    QString made;
+    QStringList madeNotes;
+    connect(model, &QPushButton::clicked, &dialog, [&] {
+        QWidget* shown = tabs->currentWidget();
+        std::string error;
+        const auto joint = shown == endPlate   ? core::endPlateModel(lastEnd, 0.0, &error)
+                           : shown == finPlate ? core::finPlateModel(lastFin, 0.0, &error)
+                           : shown == splice   ? core::beamSpliceModel(lastSplice, 0.0, &error)
+                                               : core::columnBaseModel(lastBase, 0.0, &error);
+        if (!joint) {
+            QMessageBox::warning(&dialog, tr("Create 3D Model"), tr("The joint cannot be modelled: %1").arg(QString::fromStdString(error)));
+            return;
+        }
+        QSettings settings;
+        const QString start = settings.value(QStringLiteral("joint/modelFolder"),
+                                             QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)).toString();
+        const QString folder = QFileDialog::getExistingDirectory(&dialog, tr("Where the joint's own folder goes"), start);
+        if (folder.isEmpty()) return;
+        settings.setValue(QStringLiteral("joint/modelFolder"), folder);
+        const std::string path = ctrl3d::io::writeJointModel(*joint, folder.toStdString(), error);
+        if (path.empty()) {
+            QMessageBox::warning(&dialog, tr("Create 3D Model"), tr("The file could not be saved:\n%1").arg(QString::fromStdString(error)));
+            return;
+        }
+        made = QString::fromStdString(path);
+        for (const std::string& note : joint->notes) madeNotes << QString::fromStdString(note);
+        dialog.accept();
+    });
     layout->addWidget(buttons);
     dialog.exec();
+    if (made.isEmpty()) return;
+    // Into the open assembly as a sub-assembly, else opened on its own.
+    if (isAssembly()) {
+        insertComponentFiles({made});
+    } else {
+        openFile(made);
+    }
+    statusBar()->showMessage(tr("The joint is written to %1").arg(made) +
+                                 (madeNotes.isEmpty() ? QString() : QStringLiteral(" - ") + madeNotes.join(QStringLiteral("; "))), 15000);
 }

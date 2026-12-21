@@ -3629,5 +3629,11 @@
  "nothing": "semmi",
  "pry-out": "hátsó kitörés",
  "pull-out": "kihúzódás",
- "steel, tension and shear": "acél, húzás és nyírás"
+ "steel, tension and shear": "acél, húzás és nyírás",
+ "Create 3D Model": "3D modell készítése",
+ "Create 3D Model...": "3D modell készítése...",
+ "The joint cannot be modelled: %1": "A kapcsolat nem modellezhető: %1",
+ "The joint is written to %1": "A kapcsolat elmentve ide: %1",
+ "Where the joint's own folder goes": "Hová kerüljön a kapcsolat mappája",
+ "Writes the plates with their holes, the beams, the bolts and the welds as parts and an assembly": "A furatos lemezeket, gerendákat, csavarokat és varratokat alkatrészekként és összeállításként menti"
 }

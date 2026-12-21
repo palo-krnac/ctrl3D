@@ -3629,5 +3629,11 @@
  "nothing": "nic",
  "pry-out": "vylomení betonu",
  "pull-out": "vytažení",
- "steel, tension and shear": "ocel, tah a smyk"
+ "steel, tension and shear": "ocel, tah a smyk",
+ "Create 3D Model": "Vytvořit 3D model",
+ "Create 3D Model...": "Vytvořit 3D model...",
+ "The joint cannot be modelled: %1": "Spoj nelze vymodelovat: %1",
+ "The joint is written to %1": "Spoj je zapsán do %1",
+ "Where the joint's own folder goes": "Kam uložit složku spoje",
+ "Writes the plates with their holes, the beams, the bolts and the welds as parts and an assembly": "Zapíše desky s otvory, nosníky, šrouby a svary jako díly a sestavu"
 }

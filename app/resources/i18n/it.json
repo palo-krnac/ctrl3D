@@ -3629,5 +3629,11 @@
  "nothing": "niente",
  "pry-out": "pry-out",
  "pull-out": "sfilamento",
- "steel, tension and shear": "acciaio, trazione e taglio"
+ "steel, tension and shear": "acciaio, trazione e taglio",
+ "Create 3D Model": "Crea modello 3D",
+ "Create 3D Model...": "Crea modello 3D...",
+ "The joint cannot be modelled: %1": "Il giunto non può essere modellato: %1",
+ "The joint is written to %1": "Il giunto è salvato in %1",
+ "Where the joint's own folder goes": "Dove salvare la cartella del giunto",
+ "Writes the plates with their holes, the beams, the bolts and the welds as parts and an assembly": "Salva le piastre forate, le travi, i bulloni e le saldature come parti e un assieme"
 }

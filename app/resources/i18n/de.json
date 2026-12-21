@@ -3629,5 +3629,11 @@
  "nothing": "nichts",
  "pry-out": "Rückwärtiger Betonausbruch",
  "pull-out": "Herausziehen",
- "steel, tension and shear": "Stahl, Zug und Querkraft"
+ "steel, tension and shear": "Stahl, Zug und Querkraft",
+ "Create 3D Model": "3D-Modell erstellen",
+ "Create 3D Model...": "3D-Modell erstellen...",
+ "The joint cannot be modelled: %1": "Der Anschluss kann nicht modelliert werden: %1",
+ "The joint is written to %1": "Der Anschluss ist gespeichert in %1",
+ "Where the joint's own folder goes": "Wohin der Ordner des Anschlusses kommt",
+ "Writes the plates with their holes, the beams, the bolts and the welds as parts and an assembly": "Schreibt die Bleche mit Löchern, die Träger, die Schrauben und die Nähte als Teile und Baugruppe"
 }

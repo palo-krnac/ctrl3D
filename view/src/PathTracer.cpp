@@ -738,6 +738,7 @@ Surface surfaceOf(const core::Appearance& appearance) {
         {"bronze", 1.0f, 0.32f},    {"titanium", 1.0f, 0.40f},  {"abs", 0.0f, 0.35f},
         {"pla", 0.0f, 0.40f},       {"petg", 0.0f, 0.25f},      {"nylon", 0.0f, 0.55f},
         {"pom", 0.0f, 0.35f},       {"rubber", 0.0f, 0.90f},    {"wood", 0.0f, 0.70f},
+        {"concrete", 0.0f, 0.95f},
     };
     for (const Look& look : looks) {
         if (appearance.material == look.id) {

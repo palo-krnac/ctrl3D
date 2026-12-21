@@ -317,12 +317,13 @@ struct ColumnBaseCheck {
     std::string stateZ;
     double useBiaxial = 0.0;
     // EN 1992-4 (γMc 1.5 for cast-in anchors): per anchor the steel NRd,s and pull-out NRd,p, the
-    // tension anchors' concrete cone NRd,c (with Ac,N / A0c,N, ψs,N, ψre,N); in shear the steel
+    // tension anchors' concrete cone NRd,c (with Ac,N / A0c,N of
+    // all that are pulled together, ψs,N, ψre,N, ψec,N); in shear the steel
     // VRd,s per anchor, the pry-out VRd,cp of the four and the front anchors' concrete edge VRd,c
     // (towards cx; 0: far); the loads on them and the interactions (7.2.3).
     struct Anchorage {
         double NRds = 0.0, NRdp = 0.0, NRdc = 0.0;
-        double AcN = 0.0, A0cN = 0.0, psiS = 1.0, psiRe = 1.0;
+        double AcN = 0.0, A0cN = 0.0, psiS = 1.0, psiRe = 1.0, psiEc = 1.0;
         double VRds = 0.0, VRdcp = 0.0, VRdc = 0.0;
         double NEd1 = 0.0, NEdg = 0.0, VEd1 = 0.0, VEdg = 0.0;  // kN: the worst anchor, the group
         double betaNs = 0.0, betaNp = 0.0, betaNc = 0.0, betaVs = 0.0, betaVcp = 0.0, betaVc = 0.0;

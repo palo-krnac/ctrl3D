@@ -3,7 +3,14 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <filesystem>
+
 #include "ctrl3d/core/SteelJoint.h"
+#include "ctrl3d/core/SteelJointModel.h"
+#include "ctrl3d/geom/AssemblyModel.h"
+#include "ctrl3d/geom/Collision.h"
+#include "ctrl3d/io/DocumentFile.h"
+#include "ctrl3d/io/JointFiles.h"
 
 using namespace ctrl3d::core;
 using Catch::Approx;
@@ -488,11 +495,122 @@ TEST_CASE("A column base about both axes and its anchors in the concrete", "[joi
     CHECK(two->stateZ == "both in compression");
     CHECK(two->MjRdZ == Approx(69.173).epsilon(0.0005));
     CHECK(two->useBiaxial == Approx(40.0 / 61.277 + 10.0 / 69.173).epsilon(0.0005));
-    // Uplift with a weak-axis moment: its anchors in tension too, the worst anchor both halves.
+    // Its anchors: the 200 kN relieve the strong axis alone (44.33 an anchor), so Mz adds
+    // 10000/220/2 = 22.73 to two of them: 67.06 in the corner (over the steel's 61.25), 134.11 on
+    // the three pulled, whose squares cover 840·900 − 240·300 = 684000 mm², off centre
+    // ψec 0.8573: 125.86·1.9·0.8573/1.5 = 136.68 kN.
+    CHECK(two->anchorage.NEd1 == Approx(67.057).epsilon(0.0005));
+    CHECK(two->anchorage.NEdg == Approx(134.114).epsilon(0.0005));
+    CHECK(two->anchorage.AcN == Approx(684000.0));
+    CHECK(two->anchorage.psiEc == Approx(0.85728).epsilon(0.0005));
+    CHECK(two->anchorage.NRdc == Approx(136.676).epsilon(0.0005));
+    CHECK(two->worst > 1.0);
+    // Uplift with a weak-axis moment: all four pulled, the cones as one of 840 x 900 mm; the uplift
+    // counted once: 12.5 each and 5000/220/2 = 11.36 more on two, ψec 0.8889.
     j.axial = -50.0;
     j.moment = 0.0;
     j.momentZ = 5.0;
     const auto lift = checkColumnBase(j);
     CHECK(lift->stateZ == "both in tension");
-    CHECK(lift->anchorage.NEd1 == Approx(lift->Ft / 2.0 + lift->FtZ / 2.0));
+    CHECK(lift->anchorage.NEd1 == Approx(23.864).epsilon(0.0005));
+    CHECK(lift->anchorage.NEdg == Approx(72.727).epsilon(0.0005));
+    CHECK(lift->anchorage.AcN == Approx(756000.0));
+    CHECK(lift->anchorage.NRdc == Approx(156.632).epsilon(0.0005));
+}
+
+namespace {
+// The assembly of a joint built from its files: nothing fails, nothing runs into anything else;
+// and it is noticed when a nut is pushed into the plates.
+void checkModel(const JointModel& model, std::size_t pieces) {
+    namespace fs = std::filesystem;
+    const auto kernel = ctrl3d::geom::createKernel();
+    const fs::path folder = fs::temp_directory_path() / "ctrl3d_joint_models";
+    fs::remove_all(folder);
+    std::string error;
+    const std::string path = ctrl3d::io::writeJointModel(model, folder.string(), error);
+    INFO(model.name << " " << error);
+    REQUIRE_FALSE(path.empty());
+    // A second one goes beside the first, not over it.
+    CHECK(ctrl3d::io::writeJointModel(model, folder.string(), error) != path);
+    Document assembly;
+    REQUIRE(ctrl3d::io::load(path, assembly, error));
+    CHECK(assembly.components().size() == pieces);
+    if (!kernel->isExact()) return;
+    ctrl3d::geom::AssemblyBuilder builder(*kernel, [](const std::string& file, Document& part, std::string& why) {
+        return ctrl3d::io::load(file, part, why);
+    });
+    const auto pairs = [&] {
+        const auto built = builder.build(assembly);
+        CHECK(built.errors.empty());
+        ctrl3d::geom::CollisionChecker checker;
+        return checker.check(built.mesh, built.parts, assembly.components(), assembly.components(), {}, {}).size();
+    };
+    CHECK(pairs() == 0);
+    for (Component each : assembly.components()) {
+        if (each.name.rfind("Hex nut", 0) != 0) continue;
+        each.placement = each.placement * Transform::translation(4.0, -8.0, 0.0);
+        assembly.setComponent(each.id, each);
+        CHECK(pairs() > 0);
+        break;
+    }
+    fs::remove_all(folder);
+}
+}  // namespace
+
+TEST_CASE("The joints as solid models", "[joint]") {
+    std::string error;
+    EndPlateJoint end;
+    end.innerRows = 2;
+    // A rigid support: the beam alone, with a note.
+    const auto alone = endPlateModel(end, 0.0, &error);
+    REQUIRE(alone);
+    CHECK(alone->parts.size() == 1);
+    CHECK(alone->notes.size() == 1);
+    // On a stiffened HEB 200: 3 rows and a shear row of two, each bolt with its nut and washer.
+    end.column = true;
+    end.columnSize = "200";
+    end.stiffeners = true;
+    end.webPlate = true;
+    const auto onColumn = endPlateModel(end, 0.0, &error);
+    REQUIRE(onColumn);
+    checkModel(*onColumn, 2 + 3 * 8);
+    // Grip 15 + 15, washer 3, nut 18, two pitches 5: 56 -> M20 x 60.
+    CHECK(onColumn->parts[2].name == "Hex bolt ISO 4014 - M20 x 60 - 8.8");
+    // Four rows below the flange run into the shear row.
+    end.innerRows = 4;
+    CHECK_FALSE(endPlateModel(end, 0.0, &error));
+    CHECK(error.find("run into each other") != std::string::npos);
+
+    const auto fin = finPlateModel({}, 0.0, &error);
+    REQUIRE(fin);
+    checkModel(*fin, 2 + 3 * 3);
+    FinPlateJoint close;
+    close.z = 30.0;
+    CHECK_FALSE(finPlateModel(close, 0.0, &error));
+
+    BeamSplice splice;
+    splice.webColumns = 2;
+    const auto plain = beamSpliceModel(splice, 0.0, &error);
+    REQUIRE(plain);
+    checkModel(*plain, 2 + 2 + 2 + 3 * (24 + 12));
+    splice.beamSize = "400";
+    splice.wf = 100.0;
+    splice.innerPlates = true;
+    const auto inner = beamSpliceModel(splice, 0.0, &error);
+    REQUIRE(inner);
+    checkModel(*inner, 2 + 2 + 4 + 2 + 3 * (24 + 12));
+
+    ColumnBase base;
+    const auto far = columnBaseModel(base, 0.0, &error);
+    REQUIRE(far);
+    CHECK(far->notes.size() == 1);
+    checkModel(*far, 2 + 3 * 4);
+    base.cx = 250.0;
+    base.cy = 200.0;
+    base.foundation = 500.0;
+    const auto founded = columnBaseModel(base, 0.0, &error);
+    REQUIRE(founded);
+    checkModel(*founded, 3 + 3 * 4);
+    base.foundation = 200.0;  // shallower than the anchors
+    CHECK_FALSE(columnBaseModel(base, 0.0, &error));
 }

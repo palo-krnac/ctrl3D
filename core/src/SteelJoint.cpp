@@ -1033,8 +1033,7 @@ std::optional<ColumnBaseCheck> checkColumnBase(const ColumnBase& j) {
             c.notes.push_back("two moments: My/Mj,Rd,y + Mz/Mj,Rd,z, each at the whole axial force (on the safe side)");
         }
     }
-    // EN 1992-4: the anchors in the concrete. Tension: each of the two on the tension side carries
-    // half of each axis's anchor force (the worst corner both), the group their sum.
+    // EN 1992-4: the anchors in the concrete.
     {
         auto& a = c.anchorage;
         const double fuk = cls->fub, fyk = cls->fyb;
@@ -1050,15 +1049,64 @@ std::optional<ColumnBaseCheck> checkColumnBase(const ColumnBase& j) {
         const double cxx = j.cx > 0.0 ? j.cx : far, cyy = j.cy > 0.0 ? j.cy : far;
         const double N0 = (j.cracked ? 8.9 : 12.7) * std::sqrt(fck) * std::pow(hef, 1.5) / 1000.0;
         a.A0cN = scr * scr;
-        // The two tension anchors, wa apart across: towards the edge cx, inwards ccr.
         const double sy = std::min(j.wa, scr);
-        a.AcN = (std::min(cxx, ccr) + ccr) * (std::min(cyy, ccr) + sy + std::min(cyy, ccr));
+        // The anchors' forces in one state of equilibrium: the axial force is counted once. An
+        // uplift goes with the strong axis's moment; a compression relieves that axis first and only
+        // what it leaves over relieves the weak one.
+        const double Mz = std::fabs(j.momentZ) * 1000.0, press = std::max(j.axial, 0.0), lift = std::max(-j.axial, 0.0);
+        const double pressY = std::min(press, M / c.zC), pressZ = press - pressY;
+        double farSide = (M - pressY * c.zC + lift * c.zC) / z, nearSide = 0.0;
+        if (lift * c.zT > M) {  // both sides pulled
+            farSide = lift / 2.0 + M / (2.0 * c.zT);
+            nearSide = lift / 2.0 - M / (2.0 * c.zT);
+        }
+        farSide = std::max(farSide, 0.0);
+        const double across = std::max(Mz - pressZ * c.zCz, 0.0) / (c.zTz + c.zCz);
+        struct Pulled { double x, y, force; };  // x across, y along the web
+        std::vector<Pulled> pulled;
+        for (const double ys : {1.0, -1.0}) {
+            for (const double xs : {1.0, -1.0}) {
+                const double force = (ys > 0.0 ? farSide : nearSide) / 2.0 + (xs > 0.0 ? across : 0.0) / 2.0;
+                if (force > 1e-9) pulled.push_back({xs * j.wa / 2.0, ys * c.zT, force});
+            }
+        }
+        if (pulled.empty()) {  // nothing pulls: the resistance of the two that a moment would pull
+            pulled = {{-j.wa / 2.0, c.zT, 0.0}, {j.wa / 2.0, c.zT, 0.0}};
+        }
+        // Ac,N: the union of the pulled anchors' squares, 1.5 hef each way or to the edge.
+        const double edgeX = j.wa / 2.0 + cyy, edgeY = c.zT + cxx;
+        std::vector<double> xs, ys;
+        for (const Pulled& p : pulled) {
+            xs.push_back(std::max(p.x - ccr, -edgeX));
+            xs.push_back(std::min(p.x + ccr, edgeX));
+            ys.push_back(std::max(p.y - ccr, -edgeY));
+            ys.push_back(std::min(p.y + ccr, edgeY));
+        }
+        std::sort(xs.begin(), xs.end());
+        std::sort(ys.begin(), ys.end());
+        for (std::size_t i = 1; i < xs.size(); ++i) {
+            for (std::size_t k = 1; k < ys.size(); ++k) {
+                const double mx = (xs[i] + xs[i - 1]) / 2.0, my = (ys[k] + ys[k - 1]) / 2.0;
+                if (std::any_of(pulled.begin(), pulled.end(), [&](const Pulled& p) { return std::fabs(mx - p.x) < ccr && std::fabs(my - p.y) < ccr; }))
+                    a.AcN += (xs[i] - xs[i - 1]) * (ys[k] - ys[k - 1]);
+            }
+        }
+        // ψec,N: the resultant off the pulled anchors' centroid, each way.
+        double sum = 0.0, atX = 0.0, atY = 0.0, midX = 0.0, midY = 0.0;
+        for (const Pulled& p : pulled) {
+            sum += p.force;
+            atX += p.force * p.x;
+            atY += p.force * p.y;
+            midX += p.x / pulled.size();
+            midY += p.y / pulled.size();
+            a.NEd1 = std::max(a.NEd1, p.force);
+        }
+        a.NEdg = sum;
+        if (sum > 0.0) a.psiEc = 1.0 / (1.0 + 2.0 * std::fabs(atX / sum - midX) / scr) / (1.0 + 2.0 * std::fabs(atY / sum - midY) / scr);
         const double cmin = std::min(cxx, cyy);
         a.psiS = std::min(0.7 + 0.3 * cmin / ccr, 1.0);
         a.psiRe = hef >= 100.0 ? 1.0 : 0.5 + hef / 200.0;
-        a.NRdc = N0 * a.AcN / a.A0cN * a.psiS * a.psiRe / gMc;
-        a.NEdg = c.Ft + c.FtZ;
-        a.NEd1 = c.Ft / 2.0 + c.FtZ / 2.0;
+        a.NRdc = N0 * a.AcN / a.A0cN * a.psiS * a.psiRe * a.psiEc / gMc;
         // Shear: what friction leaves, shared by the four; steel without a lever arm (7.2.2.3),
         // pry-out 2 NRk,c of the four, the front pair's concrete edge towards cx (7.2.2.5).
         const double gMsV = (fuk <= 800.0 && fyk / fuk <= 0.8) ? std::max(1.0 / (fyk / fuk), 1.25) : 1.5;
