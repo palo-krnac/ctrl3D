@@ -1842,6 +1842,13 @@ std::optional<SectionValues> toolboxSection(ToolboxKind kind, const std::string&
     return v;
 }
 
+std::optional<RolledDimensions> rolledDimensions(ToolboxKind kind, const std::string& size) {
+    const auto& table = sections(kind);
+    const auto row = std::find_if(table.begin(), table.end(), [&](const Section& each) { return size == each.name; });
+    if (row == table.end()) return std::nullopt;
+    return RolledDimensions{row->h, row->b, row->tw, row->tf, row->r};
+}
+
 const std::vector<SteelGrade>& steelGrades() {
     // EN 1993-1-1 Table 3.1 (EN 10025-2; hollow sections EN 10210 / EN 10219 the same).
     static const std::vector<SteelGrade> grades = {

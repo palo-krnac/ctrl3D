@@ -9,6 +9,8 @@
 #include <string>
 #include <vector>
 
+#include "ctrl3d/core/Toolbox.h"
+
 namespace ctrl3d::core {
 
 // Table 3.1: the bolt classes, fyb and fub N/mm².
@@ -69,5 +71,94 @@ struct WeldCheck {
     std::vector<std::string> notes;
 };
 std::optional<WeldCheck> checkWeld(const FilletWeld& weld);
+
+// 6.2.4: an equivalent T-stub in tension: its effective lengths (mm) for mode 1 (the least of the
+// circular and the other patterns) and mode 2 (the other patterns), m and e (mm), the flange or
+// plate t (mm) and fy, the bolts in it and each bolt's tension resistance (kN, the punching taken
+// in). Method 1, no backing plates, prying forces may develop.
+struct TStub {
+    double leff1 = 0.0, leff2 = 0.0, m = 0.0, e = 0.0, t = 0.0, fy = 235.0;
+    int bolts = 2;
+    double FtRd = 0.0;
+};
+struct TStubResistance {
+    double FT1 = 0.0, FT2 = 0.0, FT3 = 0.0, FTRd = 0.0;  // kN, the modes and the least
+    int mode = 0;                                        // 1, 2 or 3: the one that governs
+};
+TStubResistance tStub(const TStub& stub);
+
+// A bolted end plate welded to the end of an I or H beam and bolted with two bolts a row to a
+// rigid support (a splice or a stiff column): the moment resistance by the component method of
+// 6.2.7.2 with the bolt rows' T-stubs (Table 6.6, rows alone and in groups), the beam web in
+// tension (6.2.6.8) and the beam flange and web in compression (6.2.6.7), and the shear.
+struct EndPlateJoint {
+    ToolboxKind beamKind = ToolboxKind::IBeam;
+    std::string beamSize = "300", beamGrade = "S235";
+    std::string plateGrade = "S235", size = "M20", boltClass = "8.8";
+    double tp = 15.0, bp = 150.0;          // the plate's thickness and width, mm
+    double w = 90.0;                       // the gauge between the two bolts of a row, mm
+    double af = 7.0, aw = 4.0;             // the throats of the flange and web welds, mm
+    bool extended = true;                  // a row above the tension flange
+    double ex = 40.0, x = 45.0;            // that row's end distance (plate edge) and its distance from the flange's outer face
+    int innerRows = 1;                     // rows below the tension flange
+    double d1 = 45.0, p = 70.0;            // the first one from the flange's inner face, the pitch of the others
+    int shearRows = 1;                     // rows by the compression flange that carry shear only
+    double alpha = 0.0;                    // Figure 6.11 for the row by the flange (0: worked out)
+    double moment = 0.0, shear = 0.0;      // kN·m, kN
+};
+// What limits a bolt row of an end plate.
+enum class EndPlateLimit { Plate, BeamWeb, Group, GroupWeb, StiffRow, Compression };
+struct EndPlateRow {
+    double h = 0.0;          // mm, its lever arm to the compression flange's centre
+    double Ft = 0.0;         // kN, what it carries in the distribution
+    double alone = 0.0;      // kN, its resistance on its own
+    std::string governs;     // the component that limits it, in words
+    EndPlateLimit limit = EndPlateLimit::Plate;
+    int mode = 0;                    // the T-stub's mode where the plate limits it
+    int groupFirst = 0, groupLast = 0;  // the rows of the group (from 1, as 'rows') where a group limits it
+};
+struct EndPlateCheck {
+    std::vector<EndPlateRow> rows;  // from the top
+    double alpha = 0.0;             // the α used for the row by the flange
+    double FcRd = 0.0;              // kN, the beam flange and web in compression
+    double MjRd = 0.0;              // kN·m
+    double VRd = 0.0;               // kN
+    double useMoment = 0.0, useShear = 0.0, worst = 0.0;
+    std::vector<std::string> notes;
+};
+std::optional<EndPlateCheck> checkEndPlate(const EndPlateJoint& joint);
+
+// Figure 6.11: α of a bolt row by a stiffener or a flange, from λ1 = m1/(m1 + e) and
+// λ2 = m2/(m1 + e); between 4.45 and 8.
+double alphaFigure611(double lambda1, double lambda2);
+
+// A fin plate: a plate welded to the support and bolted with one line of 'bolts' to the beam's
+// web, a simple (pinned) joint carrying a shear. The bolt group with the eccentricity z, bearing on
+// the plate and the web, the plate in shear, block tearing (3.10.2) and bending, the web in
+// shear, the welds of the plate to the support.
+struct FinPlateJoint {
+    std::string size = "M20", boltClass = "8.8", plateGrade = "S235";
+    ToolboxKind beamKind = ToolboxKind::IBeam;
+    std::string beamSize = "300", beamGrade = "S235";
+    int bolts = 3;
+    double p1 = 70.0, e1 = 40.0, e2 = 40.0;  // the plate: the pitch, its top and bottom edge, its edge from the bolt line
+    double tp = 10.0;                        // the plate's thickness
+    double z = 50.0;                         // from the support (the welds) to the bolt line
+    double e2b = 40.0;                       // the beam's end from the bolt line
+    double a = 5.0;                          // the throat of the plate's two fillet welds
+    double shear = 0.0;                      // kN
+};
+struct FinPlateCheck {
+    double FvRd = 0.0;                       // kN per bolt
+    double boltGroup = 0.0;                  // kN: the bolts in shear with the eccentricity
+    double plateBearing = 0.0, webBearing = 0.0;
+    double plateShear = 0.0, blockTearing = 0.0, plateBending = 0.0;  // 0 plateBending: not needed
+    double webShear = 0.0, welds = 0.0;
+    double VRd = 0.0;
+    std::string governs;
+    double use = 0.0;
+    std::vector<std::string> notes;
+};
+std::optional<FinPlateCheck> checkFinPlate(const FinPlateJoint& joint);
 
 }  // namespace ctrl3d::core

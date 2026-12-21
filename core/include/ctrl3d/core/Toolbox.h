@@ -105,6 +105,12 @@ SectionValues sectionValues(const Profile& profile, bool heightAlongX = false);
 // Of a rolled or hollow profile of the toolbox: all of them, the torsion and warping constants
 // and the shear area by the tables' formulas; nothing for another kind.
 std::optional<SectionValues> toolboxSection(ToolboxKind kind, const std::string& size);
+// The table dimensions of a rolled section (IPE, HE, IPN, UPE, UPN, L), mm: height, width, web,
+// flange, root radius; nothing for another kind.
+struct RolledDimensions {
+    double h = 0.0, b = 0.0, tw = 0.0, tf = 0.0, r = 0.0;
+};
+std::optional<RolledDimensions> rolledDimensions(ToolboxKind kind, const std::string& size);
 
 // A steel grade of EN 10025 / EN 10210 / EN 10219 for EN 1993-1-1: yield and ultimate strength,
 // N/mm², up to 40 mm thick (fy40) and from 40 to 80 mm (fy80).
