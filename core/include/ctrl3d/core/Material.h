@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -16,6 +17,9 @@ struct Material {
 
 // The built-in materials, in display order.
 const std::vector<Material>& materialLibrary();
+// Gives the materials their display names in another language: called once, before anything else
+// asks for them. 'name' gets each material's id and answers its name (empty: as it is).
+void nameMaterials(const std::function<std::string(const std::string& id)>& name);
 // The material with the given id, or nullptr.
 const Material* findMaterial(const std::string& id);
 

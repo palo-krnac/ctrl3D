@@ -3558,6 +3558,71 @@ struct Server::Impl {
                 return out;
             });
 
+        add("web_angle_check",
+            "Checks two web angles (cleats; an angle on each side of the beam's web, bolted through it and to the "
+            "support: a pinned joint) by EN 1993-1-8: 'bolt' and 'class', 'bolts' rows at 'p1' with 'e1' at the "
+            "angles' ends; the angle 'angle' (toolbox size, '100 x 10' or '150 x 100 x 10'), 'angle_grade', "
+            "'long_on_beam' for an unequal one; 'z' from the support to the web's bolts, 'g' from the web's face to "
+            "the support's bolts, the 'gap' at the beam's end; the beam 'kind', 'size', 'beam_grade'; 'column' "
+            "(true) with 'column_kind', 'column_size', 'column_grade', else the support is not checked; the "
+            "'shear' kN. Answers both bolt groups with their eccentricity, bearing on the web, the angles and the "
+            "column, the angles in shear, block tearing, bending, the web in shear, V_Rd, what governs, the use, "
+            "'carries' and notes. With 'model_folder' the joint is also written there as solid parts and an "
+            "assembly in a new folder ('stub' mm of each member shown); 'model' is its path for open_document. "
+            "'drawing' (true) adds its drawing beside it (views, dimensions, parts list, the angles) "
+            "and the calculation as a PDF; 'report' is a PDF path for the calculation alone or elsewhere, for "
+            "a 'project' by an 'author'.",
+            objectSchema({{"model_folder", {{"type", "string"}}}, {"drawing", {{"type", "boolean"}}}, {"report", {{"type", "string"}}},
+                          {"project", {{"type", "string"}}}, {"author", {{"type", "string"}}}, {"stub", {{"type", "number"}}},
+                          {"bolt", {{"type", "string"}}}, {"class", {{"type", "string"}}}, {"bolts", {{"type", "integer"}}},
+                          {"p1", {{"type", "number"}}}, {"e1", {{"type", "number"}}}, {"angle", {{"type", "string"}}},
+                          {"angle_grade", {{"type", "string"}}}, {"long_on_beam", {{"type", "boolean"}}},
+                          {"z", {{"type", "number"}}}, {"g", {{"type", "number"}}}, {"gap", {{"type", "number"}}},
+                          {"kind", {{"type", "string"}}}, {"size", {{"type", "string"}}}, {"beam_grade", {{"type", "string"}}},
+                          {"column", {{"type", "boolean"}}}, {"column_kind", {{"type", "string"}}},
+                          {"column_size", {{"type", "string"}}}, {"column_grade", {{"type", "string"}}},
+                          {"shear", {{"type", "number"}}}}),
+            [this](const json& args) {
+                core::CleatJoint j;
+                const auto kindOf = [&](const char* key, core::ToolboxKind& kind) {
+                    if (!args.contains(key)) return;
+                    const core::ToolboxEntry* entry = core::findToolboxKind(args.value(key, std::string()));
+                    if (entry == nullptr) throw ParamError(std::string("Unknown '") + key + "'; toolbox_list names them");
+                    kind = entry->kind;
+                };
+                kindOf("kind", j.beamKind);
+                kindOf("column_kind", j.columnKind);
+                j.size = args.value("bolt", j.size);
+                j.boltClass = args.value("class", j.boltClass);
+                j.bolts = args.value("bolts", j.bolts);
+                j.p1 = args.value("p1", j.p1);
+                j.e1 = args.value("e1", j.e1);
+                j.angleSize = args.value("angle", j.angleSize);
+                const auto unequal = core::toolboxSizes(core::ToolboxKind::UnequalAngle);
+                if (std::find(unequal.begin(), unequal.end(), j.angleSize) != unequal.end()) j.angleKind = core::ToolboxKind::UnequalAngle;
+                j.angleGrade = args.value("angle_grade", j.angleGrade);
+                j.longOnBeam = args.value("long_on_beam", j.longOnBeam);
+                j.z = args.value("z", j.z);
+                j.g = args.value("g", j.g);
+                j.gap = args.value("gap", j.gap);
+                j.beamSize = args.value("size", j.beamSize);
+                j.beamGrade = args.value("beam_grade", j.beamGrade);
+                j.column = args.value("column", j.column);
+                j.columnSize = args.value("column_size", j.columnSize);
+                j.columnGrade = args.value("column_grade", j.columnGrade);
+                j.shear = args.value("shear", 0.0);
+                const auto c = core::checkCleats(j);
+                if (!c) throw ParamError("An unknown beam, column, angle, bolt, class or grade, or bolts off a leg, the beam's end or the column's flange");
+                json out = json{{"length", c->length}, {"Fv_Rd", c->FvRd}, {"web_bolts", c->webBolts}, {"support_bolts", c->supportBolts},
+                            {"web_bearing", c->webBearing}, {"angle_bearing_web", c->angleBearingWeb},
+                            {"angle_bearing_support", c->angleBearingSupport}, {"column_bearing", c->columnBearing},
+                            {"angle_shear", c->angleShear}, {"block_tearing", c->blockTearing}, {"angle_bending", c->angleBending},
+                            {"web_shear", c->webShear}, {"V_Rd", c->VRd}, {"governs", c->governs},
+                            {"use", c->use}, {"carries", c->use <= 1.0}, {"notes", c->notes}};
+                withJointModel(out, args, core::jointReport(j), [&](double stub, std::string* why) { return core::cleatModel(j, stub, why); });
+                return out;
+            });
+
         add("steel_check",
             "Checks a toolbox profile ('kind' and 'size' as toolbox_list gives them) by EN 1993-1-1 for what "
             "it is to carry: 'grade' S235, S275, S355 (default), S420, S460; 'N' kN (compression positive), "

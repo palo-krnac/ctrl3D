@@ -52,6 +52,35 @@ int main(int argc, char* argv[]) {
         QApplication::installTranslator(&qtTexts);
     }
 
+    // The materials' names, on drawings and in lists.
+    static const std::map<std::string, const char*> materials = {
+        {"steel", QT_TRANSLATE_NOOP("Material", "Steel")},
+        {"stainless", QT_TRANSLATE_NOOP("Material", "Stainless steel")},
+        {"cast-iron", QT_TRANSLATE_NOOP("Material", "Cast iron")},
+        {"aluminium", QT_TRANSLATE_NOOP("Material", "Aluminium")},
+        {"brass", QT_TRANSLATE_NOOP("Material", "Brass")},
+        {"copper", QT_TRANSLATE_NOOP("Material", "Copper")},
+        {"bronze", QT_TRANSLATE_NOOP("Material", "Bronze")},
+        {"titanium", QT_TRANSLATE_NOOP("Material", "Titanium")},
+        {"abs", QT_TRANSLATE_NOOP("Material", "ABS plastic")},
+        {"pla", QT_TRANSLATE_NOOP("Material", "PLA plastic")},
+        {"petg", QT_TRANSLATE_NOOP("Material", "PETG plastic")},
+        {"nylon", QT_TRANSLATE_NOOP("Material", "Polyamide (PA)")},
+        {"pom", QT_TRANSLATE_NOOP("Material", "Polyacetal (POM)")},
+        {"rubber", QT_TRANSLATE_NOOP("Material", "Rubber")},
+        {"pe", QT_TRANSLATE_NOOP("Material", "Polyethylene (PE)")},
+        {"pvc", QT_TRANSLATE_NOOP("Material", "PVC")},
+        {"concrete", QT_TRANSLATE_NOOP("Material", "Concrete")},
+        {"wood", QT_TRANSLATE_NOOP("Material", "Wood (beech)")},
+        {"mineral-wool", QT_TRANSLATE_NOOP("Material", "Mineral wool")},
+        {"elastomer", QT_TRANSLATE_NOOP("Material", "Rubber insulation (elastomer)")},
+        {"pu-foam", QT_TRANSLATE_NOOP("Material", "Polyurethane foam (PUR)")},
+    };
+    ctrl3d::core::nameMaterials([](const std::string& id) {
+        const auto found = materials.find(id);
+        return found == materials.end() ? std::string() : QCoreApplication::translate("Material", found->second).toStdString();
+    });
+
     Units::set(settings.imperial ? Units::System::Imperial : Units::System::Metric);
     Theme::apply(app, settings.scheme);
 

@@ -371,7 +371,7 @@ std::optional<JointModel> finPlateModel(const FinPlateJoint& j, double stub, std
     JointPart plate{"Fin plate " + text(j.z + j.e2) + " x " + text(height) + " x " + text(j.tp), steelPart("Fin plate"), {Transform{}}};
     Sketch body = holes;
     rectangle(body, -height / 2.0, 0.0, height / 2.0, j.z + j.e2);
-    extrude(plate.part, std::move(body), j.tp, "Plate");
+    extrude(plate.part, std::move(body), j.tp, "Loose plate");
     const double leg = j.a * std::sqrt(2.0);
     for (const double side : {1.0, -1.0}) {
         const double face = s->tw / 2.0 + (side > 0.0 ? j.tp : 0.0);
@@ -408,6 +408,112 @@ std::optional<JointModel> finPlateModel(const FinPlateJoint& j, double stub, std
         model.views = {side, end, {"isometric", false, {}, {}, {}}};
     }
     model.notes.push_back("the support is not known: the plate's welded edge lies on the plane z = 0");
+    return model;
+}
+
+std::string cleatClash(const CleatJoint& j) {
+    const BoltSize* bolt = boltOf(j.size);
+    const Fastener* row = fastenerOf(j.size);
+    const auto s = rolledDimensions(j.beamKind, j.beamSize);
+    const auto angle = rolledDimensions(j.angleKind, j.angleSize);
+    if (bolt == nullptr || row == nullptr || !s || !angle) return {};
+    const double corner = bolt->acrossFlats / std::sqrt(3.0), washer = row->washerOuter / 2.0, ta = angle->tw;
+    if (2.0 * j.e1 + (j.bolts - 1) * j.p1 > s->h - 2.0 * (s->tf + s->r)) return "the angles are taller than the beam's web between the root radii";
+    if (j.g - corner < ta + angle->r || j.z - washer < ta + angle->r) return "a bolt's head or washer sits on the angle's root radius";
+    // The heads on the support's leg stand up to here; the web's bolts, nuts and washers begin past it.
+    if (j.z - std::max(corner, washer) < ta + row->head + 1.0) return "the web's bolts run into the heads of the support's bolts: a larger z";
+    if (j.column) {
+        const auto col = rolledDimensions(j.columnKind, j.columnSize);
+        if (col && s->tw / 2.0 + j.g - washer < col->tw / 2.0 + col->r) return "the washers sit on the column's root radius: a larger gauge";
+    }
+    return {};
+}
+
+std::optional<JointModel> cleatModel(const CleatJoint& j, double stub, std::string* error) {
+    if (!checkCleats(j)) return refuse<JointModel>(error, "the angles do not fit the beam or the column, or a size is unknown");
+    if (const std::string clash = cleatClash(j); !clash.empty()) return refuse<JointModel>(error, clash);
+    const auto s = rolledDimensions(j.beamKind, j.beamSize);
+    const auto a = rolledDimensions(j.angleKind, j.angleSize);
+    const BoltSize* bolt = boltOf(j.size);
+    if (j.bolts > 1 && j.p1 < 2.2 * bolt->d0) return refuse<JointModel>(error, "the bolts are nearer each other than 2.2 d0");
+    const double height = 2.0 * j.e1 + (j.bolts - 1) * j.p1, face = s->tw / 2.0, ta = a->tw;
+    const double onBeam = j.longOnBeam ? a->h : a->b, onSupport = j.longOnBeam ? a->b : a->h;
+    const auto y = [&](int i) { return ((j.bolts - 1) / 2.0 - i) * j.p1; };
+    JointModel model;
+    model.name = "Web angles " + beamName(j.beamKind, j.beamSize) + (j.column ? " on " + beamName(j.columnKind, j.columnSize) : "");
+    const std::string beamTitle = beamName(j.beamKind, j.beamSize) + " beam";
+    JointPart beam{beamTitle, steelPart(beamTitle), {Transform{}}};
+    auto profile = section(j.beamKind, j.beamSize, {0, 0, j.gap}, {1, 0, 0}, {0, 1, 0});
+    if (!profile) return refuse<JointModel>(error, "the beam is unknown");
+    extrude(beam.part, std::move(*profile), stubOf(stub, s->h), "Beam");
+    Sketch webHoles = at({face, 0, 0}, {0, 1, 0}, {0, 0, 1});
+    for (int i = 0; i < j.bolts; ++i) webHoles.circles.push_back({{y(i), j.z}, bolt->d0 / 2.0});
+    feature(beam.part, FeatureType::Cut, webHoles, s->tw, "Bolt holes");
+    model.parts.push_back(std::move(beam));
+    // One angle, its corner on the web's face at the support; the other is it turned half round the
+    // beam's axis. The section's long leg stands along its second axis.
+    const std::string angleName = "Angle L " + j.angleSize + " x " + text(height);
+    JointPart cleat{angleName, steelPart(angleName), {Transform{}, Transform{}}};
+    cleat.places[1].m = {-1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0};
+    // Grown along x × y of the sketch: up with the long leg on the support, down with it on the web.
+    auto body = j.longOnBeam ? section(j.angleKind, j.angleSize, {face, height / 2.0, 0}, {1, 0, 0}, {0, 0, 1})
+                             : section(j.angleKind, j.angleSize, {face, -height / 2.0, 0}, {0, 0, 1}, {1, 0, 0});
+    if (!body) return refuse<JointModel>(error, "the angle is unknown");
+    extrude(cleat.part, std::move(*body), height, "Angle bar");
+    Sketch inWeb = at({face + ta, 0, 0}, {0, 1, 0}, {0, 0, 1});
+    inWeb.circles = webHoles.circles;
+    feature(cleat.part, FeatureType::Cut, std::move(inWeb), ta, "Bolt holes");
+    Sketch inFace = at({0, 0, ta}, {1, 0, 0}, {0, 1, 0});
+    for (int i = 0; i < j.bolts; ++i) inFace.circles.push_back({{face + j.g, y(i)}, bolt->d0 / 2.0});
+    feature(cleat.part, FeatureType::Cut, std::move(inFace), ta, "Bolt holes");
+    cleat.plateFrom = "right";
+    cleat.plateAlso = "front";
+    model.plates = "angles";
+    cleat.grade = j.angleGrade;
+    model.parts.push_back(std::move(cleat));
+
+    BoltSet bolts(j.size, j.boltClass);
+    for (int i = 0; i < j.bolts; ++i) bolts.add({face + ta, y(i), j.z}, {1, 0, 0}, 2.0 * ta + s->tw);
+    const double x = face + ta, top = height / 2.0;
+    JointView side{"right", false, {}, {}, {}}, front{"front", false, {}, {}, {}};
+    std::vector<Vec3d> up = {{x, top, onBeam}};
+    for (int i = 0; i < j.bolts; ++i) up.push_back({x, y(i), j.z});
+    up.push_back({x, -top, onBeam});
+    side.dimensions.push_back({true, up, 0, true, true});
+    side.dimensions.push_back({true, {up.front(), up.back()}, 1, true, true});
+    side.dimensions.push_back({false, {{x, top, 0}, {x, y(0), j.z}, {x, top, onBeam}}, 0, false});
+    side.dimensions.push_back({false, {{x, -top, 0}, {x, -s->h / 2.0, j.gap}}, 0, true});
+    const double across = face + j.g;
+    front.dimensions.push_back({true, {{-s->b / 2.0, s->h / 2.0, 0}, {-s->b / 2.0, -s->h / 2.0, 0}}, 0, true});
+    if (j.column) {
+        const auto col = rolledDimensions(j.columnKind, j.columnSize);
+        const std::string columnName = beamName(j.columnKind, j.columnSize) + " column";
+        JointPart column{columnName, steelPart(columnName), {Transform{}}};
+        const double reach = s->h / 2.0 + stubOf(0.0, col->h) / 2.0;
+        auto upright = section(j.columnKind, j.columnSize, {0, reach, -col->h / 2.0}, {1, 0, 0}, {0, 0, 1});
+        if (!upright) return refuse<JointModel>(error, "the column is unknown");
+        extrude(column.part, std::move(*upright), 2.0 * reach, "Column");
+        Sketch holes = at({0, 0, 0}, {1, 0, 0}, {0, 1, 0});
+        for (int i = 0; i < j.bolts; ++i)
+            for (const double side1 : {-across, across}) holes.circles.push_back({{side1, y(i)}, bolt->d0 / 2.0});
+        feature(column.part, FeatureType::Cut, std::move(holes), col->tf, "Bolt holes");
+        model.parts.insert(model.parts.begin() + 1, std::move(column));
+        for (int i = 0; i < j.bolts; ++i)
+            for (const double side1 : {-across, across}) bolts.add({side1, y(i), ta}, {0, 0, 1}, ta + col->tf);
+        front.dimensions.push_back({false, {{-across, y(0), ta}, {across, y(0), ta}}, 0, false});
+    } else {
+        model.notes.push_back("the support is not known: the angles' backs lie on the plane z = 0, without bolts to it");
+        front.dimensions.push_back({false, {{-across, y(0), 0}, {across, y(0), 0}}, 0, false});
+    }
+    front.dimensions.push_back({false, {{-face - onSupport, top, 0}, {face + onSupport, top, 0}}, 1, false});
+    bolts.moveTo(model);
+    std::vector<std::string> named;
+    for (const JointPart& each : model.parts)
+        if (const std::string head = "Hex bolt ISO 4014 - "; each.name.rfind(head, 0) == 0) named.push_back(each.name.substr(head.size()));
+    side.callouts.push_back({{x, y(j.bolts - 1), j.z}, std::to_string(j.bolts) + "\xC3\x97 " + named.front(), {-30.0, -(j.e1 + s->h / 2.0 - top) / 5.0 - 8.0}});
+    if (j.column)
+        front.callouts.push_back({{-across, y(j.bolts - 1), ta}, std::to_string(2 * j.bolts) + "\xC3\x97 " + named.back(), {-26.0, -24.0}});
+    model.views = {side, front, {"isometric", false, {}, {}, {}}};
     return model;
 }
 
@@ -457,7 +563,7 @@ std::optional<JointModel> beamSpliceModel(const BeamSplice& j, double stub, std:
         Sketch body = level(0.0);
         rectangle(body, -length / 2.0, x0, length / 2.0, x1);
         for (const Point2& each : holes) body.circles.push_back({each, bolt->d0 / 2.0});
-        extrude(out.part, std::move(body), thick, "Plate");
+        extrude(out.part, std::move(body), thick, "Loose plate");
         out.plateFrom = "top";
         out.grade = j.plateGrade;
         return out;
@@ -591,7 +697,7 @@ std::optional<JointModel> columnBaseModel(const ColumnBase& j, double stub, std:
     JointPart anchor{anchorName, steelPart(anchorName), {}};
     Sketch rod = level(-j.hef);
     rod.circles.push_back({{0.0, 0.0}, bolt->d / 2.0});
-    extrude(anchor.part, std::move(rod), above + j.hef, "Rod");
+    extrude(anchor.part, std::move(rod), above + j.hef, "Anchor rod");
     Sketch head = level(-j.hef - headThick);
     head.circles.push_back({{0.0, 0.0}, headAcross / 2.0});
     extrude(anchor.part, std::move(head), headThick, "Head");

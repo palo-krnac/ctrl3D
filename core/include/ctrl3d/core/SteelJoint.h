@@ -217,6 +217,45 @@ struct FinPlateCheck {
 };
 std::optional<FinPlateCheck> checkFinPlate(const FinPlateJoint& joint);
 
+// Two web angles: a pinned beam end, an angle on each side of the web, bolted through it (double
+// shear) and to the support with a line of bolts in each other leg. Both legs have the same rows.
+// The web's bolts carry the shear off the support's face by z, each angle's bolts to the support
+// half of it off the web by its gauge: elastic groups, on the safe side.
+struct CleatJoint {
+    std::string size = "M20", boltClass = "8.8";
+    ToolboxKind beamKind = ToolboxKind::IBeam;
+    std::string beamSize = "300", beamGrade = "S235";
+    ToolboxKind angleKind = ToolboxKind::EqualAngle;
+    std::string angleSize = "90 x 9", angleGrade = "S235";
+    bool longOnBeam = true;                  // the longer leg of an unequal angle on the beam's web
+    int bolts = 3;                           // rows
+    double p1 = 70.0, e1 = 40.0;             // the pitch, the angles' top and bottom edge
+    double z = 55.0;                         // from the support to the web's bolts
+    double g = 50.0;                         // from the web's face to the support's bolts
+    double gap = 10.0;                       // from the support to the beam's end
+    bool column = true;                      // onto a column's flange; else an unknown support
+    ToolboxKind columnKind = ToolboxKind::WideBeamB;
+    std::string columnSize = "200", columnGrade = "S235";
+    double shear = 0.0;                      // kN
+};
+struct CleatCheck {
+    double length = 0.0;                     // mm, of the angles
+    double FvRd = 0.0;                       // kN per bolt and shear plane
+    double webBolts = 0.0, supportBolts = 0.0;  // kN: each group with its eccentricity
+    double webBearing = 0.0, angleBearingWeb = 0.0, angleBearingSupport = 0.0;
+    double columnBearing = 0.0;              // kN (0: no column)
+    double angleShear = 0.0, blockTearing = 0.0, angleBending = 0.0;  // both angles; 0 bending: not needed
+    double webShear = 0.0;                   // kN, the beam's web, gross and net
+    double VRd = 0.0;
+    std::string governs;
+    double use = 0.0;
+    std::vector<std::string> notes;
+};
+// Nothing for an unknown size or grade, or bolts off their legs, the web or the column's flange.
+std::optional<CleatCheck> checkCleats(const CleatJoint& joint);
+// Why the bolts of the two legs, or their nuts and washers, do not fit beside each other ("": they do).
+std::string cleatClash(const CleatJoint& joint);
+
 // A bolted splice of an I or H beam with cover plates, bearing type (category A): on each flange
 // an outer plate (and two inner ones beside the web, in double shear), 'flangeRows' rows of two
 // bolts each side of the joint; on the web two plates in double shear, 'webRows' by 'webColumns'

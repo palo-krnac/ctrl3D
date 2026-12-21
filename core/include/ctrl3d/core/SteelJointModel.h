@@ -21,6 +21,7 @@ struct JointPart {
     // A loose plate is drawn by itself for the workshop: seen from here (a named orientation), of
     // this steel. Empty: not one.
     std::string plateFrom, grade;
+    std::string plateAlso;  // a second view, of an angle's other leg
 };
 
 // What a drawing of the joint shows besides its outlines, in the assembly's own coordinates.
@@ -54,6 +55,7 @@ struct JointModel {
     std::string name;
     std::vector<JointPart> parts;
     std::vector<JointView> views;
+    std::string plates = "plates";  // what the drawing's sheet of loose plates is called
     // What the model leaves open, for the user to know.
     std::vector<std::string> notes;
 };
@@ -66,6 +68,8 @@ struct JointModel {
 std::optional<JointModel> endPlateModel(const EndPlateJoint& joint, double stub = 0.0, std::string* error = nullptr);
 // The beam and the fin plate bolted to its web; the support is not known.
 std::optional<JointModel> finPlateModel(const FinPlateJoint& joint, double stub = 0.0, std::string* error = nullptr);
+// The beam and its two web angles; with a column, its flange and the bolts to it.
+std::optional<JointModel> cleatModel(const CleatJoint& joint, double stub = 0.0, std::string* error = nullptr);
 // The two beams, the cover plates of the flanges and the web, the bolts.
 std::optional<JointModel> beamSpliceModel(const BeamSplice& joint, double stub = 0.0, std::string* error = nullptr);
 // The column on its plate, the grout, the anchors, and the foundation where its edges and depth are given.

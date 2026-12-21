@@ -3,8 +3,9 @@
 
 namespace ctrl3d::core {
 
-const std::vector<Material>& materialLibrary() {
-    static const std::vector<Material> library = {
+namespace {
+std::vector<Material>& library() {
+    static std::vector<Material> library = {
         {"steel", "Oceľ", 7850.0, 0xFF8A9099},
         {"stainless", "Nehrdzavejúca oceľ", 7900.0, 0xFFB4B9BF},
         {"cast-iron", "Liatina", 7200.0, 0xFF5E6266},
@@ -28,6 +29,15 @@ const std::vector<Material>& materialLibrary() {
         {"pu-foam", "Polyuretánová pena (PUR)", 50.0, 0xFFE4DBB2},
     };
     return library;
+}
+}  // namespace
+
+const std::vector<Material>& materialLibrary() { return library(); }
+
+void nameMaterials(const std::function<std::string(const std::string& id)>& name) {
+    for (Material& material : library()) {
+        if (std::string own = name(material.id); !own.empty()) material.name = std::move(own);
+    }
 }
 
 const Material* findMaterial(const std::string& id) {

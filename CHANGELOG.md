@@ -5,6 +5,10 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Spoj uholníkmi podľa EN 1993-1-8 (Zváranie – Posúdenie spoja, karta Spoj uholníkmi; MCP `web_angle_check`): nosník I/H na stĺp alebo neznámu podperu cez dva uholníky, rovnoramenné aj nerovnoramenné. Skrutky v stojine (dvojstrižné, s excentricitou z) a v podpere (polovica sily na uholník, s excentricitou g), otlačenie stojiny, oboch ramien a pásnice stĺpa, šmyk, vytrhnutie bloku a ohyb uholníkov, stojina v šmyku aj s otvormi. 3D model, výkres s oboma ramenami uholníka a statický protokol. Upozorní a model odmietne, keď hlava alebo podložka sedí na zaoblení. Ručne overené: IPE 300 na HEB 200, 2× L 100×10, 3× M20 8.8 – VRd 146,2 kN (otlačenie stojiny), skrutky v stojine 346,6 kN. Uholníky L 90×9, 120×12 a 150×15 pribudli aj v Knižnici.
+- Diely spoja, ich prvky, súbory, kusovník a výkres majú názvy v jazyku okna; preložené sú aj dôvody, prečo sa spoj nedá vymodelovať.
+- Materiály majú názov v jazyku okna vo výbere aj na výkresoch (predtým vždy po slovensky).
+- Oprava: text na výkrese na obrazovke drží šírku ako v PDF, neprečnieva z bunky kusovníka.
 - Výkres spoja jedným klikom (Zváranie – Posúdenie spoja – Vytvoriť 3D model a výkres; MCP vedľa `model_folder`): k modelu čelnej dosky, styčníkového plechu, styku nosníka a pätky stĺpa vznikne výkres s pohľadmi v premietaní a izometriou, kótami rozstupov, okrajov a hrúbok, značkami zvarov s účinnou hrúbkou, popisom skrutiek, pozíciami a kusovníkom; druhý hárok sú voľné plechy s otvormi od okraja (súradnicové kóty). Mierka a papier sa zvolia samy, norma a pečiatka podľa nastavení.
 - Statický protokol spoja do PDF (tlačidlo Statický protokol; MCP `report`) pre všetkých šesť posúdení: obrázok spoja s kótami, zadanie, parciálne súčinitele, výpočet s článkami normy, posúdenie po jednotlivých spôsoboch porušenia s využitím a poznámky, v jazyku okna.
 - Poznámky posúdenia spoja sú preložené do všetkých jazykov.
