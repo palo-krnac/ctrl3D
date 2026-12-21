@@ -3533,7 +3533,6 @@
  "α (Figure 6.11) %1; the compression flange Fc,Rd %2 kN": "α (rys. 6.11) %1; pas ściskany Fc,Rd %2 kN",
  "Row %1: h %2 mm, alone %3 kN, carries %4 kN (%5)": "Rząd %1: h %2 mm, sam %3 kN, przenosi %4 kN (%5)",
  "Mj,Rd %1 kN·m, Vj,Rd %2 kN": "Mj,Rd %1 kN·m, Vj,Rd %2 kN",
- "Use: moment %1, shear %2": "Wykorzystanie: moment %1, ścinanie %2",
  "No room for the bolts: the gauge, the plate or the distances do not fit the beam.": "Brak miejsca na śruby: rozstaw, blacha lub odległości nie pasują do belki.",
  "Bolts %1, bearing on the plate %2 / on the web %3 kN": "Śruby %1, docisk w blasze %2 / w środniku %3 kN",
  "not needed": "niepotrzebne",
@@ -3566,5 +3565,11 @@
  "Beam span / frame:": "Rozpiętość belki / rama:",
  "Stiffness Sj,ini %1 kN·m/rad (zeq %2 mm), at the moment Sj %3 kN·m/rad": "Sztywność Sj,ini %1 kN·m/rad (zeq %2 mm), przy momencie Sj %3 kN·m/rad",
  "By stiffness %1 (rigid over %2, pinned under %3 kN·m/rad)": "Wg sztywności %1 (sztywny powyżej %2, przegubowy poniżej %3 kN·m/rad)",
- "By strength %1 (Mpl,Rd %2 kN·m)": "Wg nośności %1 (Mpl,Rd %2 kN·m)"
+ "By strength %1 (Mpl,Rd %2 kN·m)": "Wg nośności %1 (Mpl,Rd %2 kN·m)",
+ " (full strength)": " (pełnonośne)",
+ "Flange welds: %1 kN across, %2 kN at the moment, %3 kN at Mj,Rd%4": "Spoiny pasa: %1 kN w poprzek, %2 kN przy momencie, %3 kN przy Mj,Rd%4",
+ "Stiffener welds' throat:": "Grubość spoin żeber:",
+ "Stiffener welds: %1 kN, at the moment %2 kN, at Mj,Rd %3 kN": "Spoiny żeber: %1 kN, przy momencie %2 kN, przy Mj,Rd %3 kN",
+ "Use: moment %1, shear %2, welds %3 (at Mj,Rd %4)": "Wykorzystanie: moment %1, ścinanie %2, spoiny %3 (przy Mj,Rd %4)",
+ "Web welds: %1 N/mm² at the moment, %2 at Mj,Rd, limit %3 N/mm²": "Spoiny środnika: %1 N/mm² przy momencie, %2 przy Mj,Rd, granica %3 N/mm²"
 }

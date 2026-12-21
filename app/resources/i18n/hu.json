@@ -3533,7 +3533,6 @@
  "α (Figure 6.11) %1; the compression flange Fc,Rd %2 kN": "α (6.11. ábra) %1; nyomott öv Fc,Rd %2 kN",
  "Row %1: h %2 mm, alone %3 kN, carries %4 kN (%5)": "%1. sor: h %2 mm, egyedül %3 kN, visel %4 kN (%5)",
  "Mj,Rd %1 kN·m, Vj,Rd %2 kN": "Mj,Rd %1 kN·m, Vj,Rd %2 kN",
- "Use: moment %1, shear %2": "Kihasználtság: nyomaték %1, nyírás %2",
  "No room for the bolts: the gauge, the plate or the distances do not fit the beam.": "Nincs hely a csavaroknak: a csavartávolság, a lemez vagy a távolságok nem illenek a gerendához.",
  "Bolts %1, bearing on the plate %2 / on the web %3 kN": "Csavarok %1, palástnyomás lemez %2 / gerinc %3 kN",
  "not needed": "nem szükséges",
@@ -3566,5 +3565,11 @@
  "Beam span / frame:": "Gerendafesztáv / keret:",
  "Stiffness Sj,ini %1 kN·m/rad (zeq %2 mm), at the moment Sj %3 kN·m/rad": "Merevség Sj,ini %1 kN·m/rad (zeq %2 mm), a nyomatéknál Sj %3 kN·m/rad",
  "By stiffness %1 (rigid over %2, pinned under %3 kN·m/rad)": "Merevség szerint %1 (merev %2 felett, csuklós %3 kN·m/rad alatt)",
- "By strength %1 (Mpl,Rd %2 kN·m)": "Szilárdság szerint %1 (Mpl,Rd %2 kN·m)"
+ "By strength %1 (Mpl,Rd %2 kN·m)": "Szilárdság szerint %1 (Mpl,Rd %2 kN·m)",
+ " (full strength)": " (teljes szilárdságú)",
+ "Flange welds: %1 kN across, %2 kN at the moment, %3 kN at Mj,Rd%4": "Övvarratok: %1 kN keresztirányban, %2 kN a nyomatéknál, %3 kN Mj,Rd-nél%4",
+ "Stiffener welds' throat:": "Merevítővarratok vastagsága:",
+ "Stiffener welds: %1 kN, at the moment %2 kN, at Mj,Rd %3 kN": "Merevítővarratok: %1 kN, a nyomatéknál %2 kN, Mj,Rd-nél %3 kN",
+ "Use: moment %1, shear %2, welds %3 (at Mj,Rd %4)": "Kihasználtság: nyomaték %1, nyírás %2, varratok %3 (Mj,Rd-nél %4)",
+ "Web welds: %1 N/mm² at the moment, %2 at Mj,Rd, limit %3 N/mm²": "Gerincvarratok: %1 N/mm² a nyomatéknál, %2 Mj,Rd-nél, határ %3 N/mm²"
 }

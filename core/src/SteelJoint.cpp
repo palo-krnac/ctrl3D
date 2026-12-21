@@ -322,6 +322,7 @@ std::optional<EndPlateCheck> checkEndPlate(const EndPlateJoint& j) {
     c.FcfbRd = section->Wply * fyb / kGammaM0 / 1000.0 / (h - tf);
     c.FcRd = c.FcfbRd;
     EndPlateLimit compressionLimit = EndPlateLimit::Compression;
+    double bareWeb = 0.0;  // kN, the column's web in compression without its stiffeners
     if (j.column) {
         const double twc = twEff, tfc = col->tf;
         c.VwpRd = 0.9 * fyc * Avc / (std::sqrt(3.0) * kGammaM0) / 1000.0;
@@ -339,6 +340,7 @@ std::optional<EndPlateCheck> checkEndPlate(const EndPlateJoint& j) {
         c.kwc = kwc;
         c.FcwcRd = std::min(omega * kwc * beff * twc * fyc / kGammaM0, omega * kwc * rho * beff * twc * fyc / kGammaM1) / 1000.0;
         // Stiffeners at the compression flange carry with the web (their squash load, Asfy).
+        bareWeb = c.FcwcRd;
         if (j.stiffeners) c.FcwcRd += (col->b - col->tw - 2.0 * col->r) * ts * fyc / kGammaM0 / 1000.0;
         if (c.FcwcRd < c.FcRd) {
             c.FcRd = c.FcwcRd;
@@ -566,13 +568,63 @@ std::optional<EndPlateCheck> checkEndPlate(const EndPlateJoint& j) {
     // Notes.
     if (j.tp > 0.36 * size->d * std::sqrt(cls->fub / fyp))
         c.notes.push_back("the plate thicker than 0.36 d √(fub/fy): little rotation capacity (6.4.2)");
-    if (j.af < 0.55 * tf) c.notes.push_back("flange welds under about 0.55 tf: not full strength, check them (6.2.3(4))");
     if (!j.column) c.notes.push_back("the support taken as rigid: a column's flange and web are not in this check");
     else if (!j.stiffeners) c.notes.push_back("an unstiffened column that runs on past the joint; a column end or a haunch are not in this check");
-    else c.notes.push_back("the stiffeners taken as welded to both flanges and the web, level with the beam's flanges; their welds are not in this check");
+    else c.notes.push_back("the stiffeners taken as welded to both flanges and the web, level with the beam's flanges; their welds to the flanges are not in this check");
+    // The welds (4.5.3.2): σ⊥ = τ⊥ = q / (√2 a) for q per mm across a fillet, τ∥ along it; the
+    // combined √(σ⊥² + 3 (τ⊥² + τ∥²)) ≤ fu / (βw γM2), σ⊥ ≤ 0.9 fu / γM2 never governs a fillet.
+    {
+        auto& w = c.welds;
+        // fu and βw of the weaker of the plate and the beam (4.5.3.2(6)).
+        const bool plateWeaker = plateSteel->fu <= beamSteel->fu;
+        w.fuw = (plateWeaker ? plateSteel->fu : beamSteel->fu) / (betaW(plateWeaker ? j.plateGrade : j.beamGrade) * kGammaM2);
+        const double ratio = c.MjRd > 0.0 ? std::fabs(j.moment) / c.MjRd : 0.0;
+        // The flange: across, 2F / (√2 a L) ≤ fuw -> F = fuw a L / √2.
+        w.flangeLength = dims->b + (dims->b - tw - 2.0 * dims->r);
+        w.flangeRd = w.fuw * j.af * w.flangeLength / std::sqrt(2.0) / 1000.0;
+        double flangeAtMj = 0.0;  // the rows the flange serves: above it and the one below it
+        for (int r = 0; r < count && r <= ext; ++r) flangeAtMj += c.rows[r].Ft;
+        w.flangeAtMj = flangeAtMj;
+        w.flangeEd = flangeAtMj * ratio;
+        w.flangeFullStrength = w.flangeRd >= dims->b * tf * fyb / kGammaM0 / 1000.0;
+        // The web: the shear along both fillets over the web's depth, the rows below the one by the
+        // flange across them over the zone from the flange to half a pitch past the last row.
+        w.webLength = h - 2.0 * (tf + dims->r);
+        double webRows = 0.0;
+        for (int r = ext + 1; r < count; ++r) webRows += c.rows[r].Ft;
+        w.webZone = j.innerRows > 1 ? (j.innerRows - 1) * j.p + j.p / 2.0 : 0.0;
+        const auto webStress = [&](double tension, double shear) {
+            const double q = w.webZone > 0.0 ? tension * 1000.0 / (2.0 * w.webZone) : 0.0;  // N/mm per fillet
+            const double sigma = q / (std::sqrt(2.0) * j.aw);                               // = τ⊥
+            const double along = shear * 1000.0 / (2.0 * j.aw * w.webLength);
+            return std::sqrt(sigma * sigma + 3.0 * (sigma * sigma + along * along));
+        };
+        w.webStress = webStress(webRows * ratio, std::fabs(j.shear));
+        w.webStressAtMj = webStress(webRows, c.VRd);
+        // The stiffeners at the compression flange: what the bare web does not carry, along four
+        // fillets of the web's depth less the corners' snipes (the root radius).
+        if (j.column && j.stiffeners) {
+            double sum = 0.0;
+            for (const EndPlateRow& row : c.rows) sum += row.Ft;
+            w.stiffenerForce = std::max(sum * ratio - bareWeb, 0.0);
+            w.stiffenerForceAtMj = std::max(sum - bareWeb, 0.0);
+            w.stiffenerLength = dwcol;
+            const double fuc = std::min(colSteel->fu, plateSteel->fu);
+            const double fvw = fuc / std::sqrt(3.0) / (betaW(j.columnGrade) * kGammaM2);
+            w.stiffenerRd = 4.0 * j.as * w.stiffenerLength * fvw / 1000.0;
+        }
+        const auto use = [&](double flange, double web, double stiffener) {
+            double u = std::max(flange / w.flangeRd, web / w.fuw);
+            if (w.stiffenerRd > 0.0) u = std::max(u, stiffener / w.stiffenerRd);
+            return u;
+        };
+        w.use = use(w.flangeEd, w.webStress, w.stiffenerForce);
+        w.useAtMj = use(w.flangeAtMj, w.webStressAtMj, w.stiffenerForceAtMj);
+        if (w.useAtMj > 1.0) c.notes.push_back("the welds are weaker than the joint (6.2.3(4)): size them for Mj,Rd");
+    }
     c.useMoment = c.MjRd > 0.0 ? std::fabs(j.moment) / c.MjRd : 99.0;
     c.useShear = c.VRd > 0.0 ? std::fabs(j.shear) / c.VRd : 99.0;
-    c.worst = std::max(c.useMoment, c.useShear);
+    c.worst = std::max({c.useMoment, c.useShear, c.welds.use});
     return c;
 }
 

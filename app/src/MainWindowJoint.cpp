@@ -297,6 +297,7 @@ void MainWindow::showJointCheck() {
     auto* epSigma = spin(endPlate, 0.0, 1000.0, 0.0, QStringLiteral(" N/mm²"));
     auto* epStiffeners = new QCheckBox(tr("Stiffeners level with the beam's flanges"), endPlate);
     auto* epWebPlate = new QCheckBox(tr("A web plate"), endPlate);
+    auto* epAs = spin(endPlate, 2.0, 30.0, 5.0, QStringLiteral(" mm"));
     auto* epLength = spin(endPlate, 0.0, 100000.0, 6000.0, QStringLiteral(" mm"), 0);
     epLength->setSpecialValueText(tr("not classified"));
     auto* epFrame = new QComboBox(endPlate);
@@ -319,6 +320,7 @@ void MainWindow::showJointCheck() {
     epForm->addRow(tr("Column / steel:"), pair(endPlate, pair(endPlate, epCol.kind, epCol.size), epColGrade));
     epForm->addRow(tr("Beams at the column / web stress σcom:"), pair(endPlate, epBeta, epSigma));
     epForm->addRow(QString(), pair(endPlate, epStiffeners, epWebPlate));
+    epForm->addRow(tr("Stiffener welds' throat:"), epAs);
     epForm->addRow(tr("Beam span / frame:"), pair(endPlate, epLength, epFrame));
     epForm->addRow(tr("Moment / shear:"), pair(endPlate, epMoment, epShear));
     epForm->addRow(epResult);
@@ -430,6 +432,8 @@ void MainWindow::showJointCheck() {
         ep.sigmaCom = epSigma->value();
         ep.stiffeners = epStiffeners->isChecked();
         ep.webPlate = epWebPlate->isChecked();
+        ep.as = epAs->value();
+        epAs->setEnabled(ep.column && ep.stiffeners);
         ep.beamLength = epLength->value();
         ep.braced = epFrame->currentIndex() == 1;
         for (QWidget* field : {static_cast<QWidget*>(epCol.kind), static_cast<QWidget*>(epCol.size), static_cast<QWidget*>(epColGrade),
@@ -459,7 +463,17 @@ void MainWindow::showJointCheck() {
                 lines << tr("By stiffness %1 (rigid over %2, pinned under %3 kN·m/rad)")
                              .arg(classText(c->stiffnessClass)).arg(c->rigidLimit, 0, 'f', 0).arg(c->pinnedLimit, 0, 'f', 0);
             lines << tr("By strength %1 (Mpl,Rd %2 kN·m)").arg(classText(c->strengthClass)).arg(c->MplRd, 0, 'f', 1);
-            lines << tr("Use: moment %1, shear %2").arg(percent(c->useMoment), percent(c->useShear));
+            const auto& w = c->welds;
+            lines << tr("Flange welds: %1 kN across, %2 kN at the moment, %3 kN at Mj,Rd%4")
+                         .arg(w.flangeRd, 0, 'f', 1).arg(w.flangeEd, 0, 'f', 1).arg(w.flangeAtMj, 0, 'f', 1)
+                         .arg(w.flangeFullStrength ? tr(" (full strength)") : QString());
+            lines << tr("Web welds: %1 N/mm² at the moment, %2 at Mj,Rd, limit %3 N/mm²")
+                         .arg(w.webStress, 0, 'f', 0).arg(w.webStressAtMj, 0, 'f', 0).arg(w.fuw, 0, 'f', 0);
+            if (w.stiffenerRd > 0.0)
+                lines << tr("Stiffener welds: %1 kN, at the moment %2 kN, at Mj,Rd %3 kN")
+                             .arg(w.stiffenerRd, 0, 'f', 1).arg(w.stiffenerForce, 0, 'f', 1).arg(w.stiffenerForceAtMj, 0, 'f', 1);
+            lines << tr("Use: moment %1, shear %2, welds %3 (at Mj,Rd %4)")
+                         .arg(percent(c->useMoment), percent(c->useShear), percent(w.use), percent(w.useAtMj));
             epResult->setText(lines.join(QStringLiteral("<br>")) + QStringLiteral("<br>") + verdictOf(c->worst, c->notes));
         } else {
             epResult->setText(tr("No room for the bolts: the gauge, the plate or the distances do not fit the beam."));
@@ -504,7 +518,7 @@ void MainWindow::showJointCheck() {
         connect(box, &QComboBox::currentIndexChanged, &dialog, recheck);
     for (QSpinBox* box : {rows, columns, planes, count, epInner, epShearRows, fpCount}) connect(box, &QSpinBox::valueChanged, &dialog, recheck);
     for (QDoubleSpinBox* box : {t, e1, e2, p1, p2, width, shear, tension, throat, length, force, epT, epB, epW, epAf, epAw, epX,
-                                epEx, epD1, epP, epSigma, epMoment, epShear, fpP1, fpE1, fpE2, fpT, fpZ, fpE2b, fpA, fpShear}) {
+                                epEx, epD1, epP, epSigma, epMoment, epShear, epAs, fpP1, fpE1, fpE2, fpT, fpZ, fpE2b, fpA, fpShear}) {
         connect(box, &QDoubleSpinBox::valueChanged, &dialog, recheck);
     }
     connect(epFrame, &QComboBox::currentIndexChanged, &dialog, recheck);

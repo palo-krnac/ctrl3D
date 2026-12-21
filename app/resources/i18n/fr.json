@@ -3533,7 +3533,6 @@
  "α (Figure 6.11) %1; the compression flange Fc,Rd %2 kN": "α (figure 6.11) %1 ; semelle comprimée Fc,Rd %2 kN",
  "Row %1: h %2 mm, alone %3 kN, carries %4 kN (%5)": "Rangée %1 : h %2 mm, seule %3 kN, reprend %4 kN (%5)",
  "Mj,Rd %1 kN·m, Vj,Rd %2 kN": "Mj,Rd %1 kN·m, Vj,Rd %2 kN",
- "Use: moment %1, shear %2": "Taux : moment %1, tranchant %2",
  "No room for the bolts: the gauge, the plate or the distances do not fit the beam.": "Pas de place pour les boulons : l'entraxe, la plaque ou les distances ne vont pas avec la poutre.",
  "Bolts %1, bearing on the plate %2 / on the web %3 kN": "Boulons %1, pression diamétrale plaque %2 / âme %3 kN",
  "not needed": "inutile",
@@ -3566,5 +3565,11 @@
  "Beam span / frame:": "Portée de la poutre / portique :",
  "Stiffness Sj,ini %1 kN·m/rad (zeq %2 mm), at the moment Sj %3 kN·m/rad": "Rigidité Sj,ini %1 kN·m/rad (zeq %2 mm), sous le moment Sj %3 kN·m/rad",
  "By stiffness %1 (rigid over %2, pinned under %3 kN·m/rad)": "Par rigidité %1 (rigide au-dessus de %2, articulé sous %3 kN·m/rad)",
- "By strength %1 (Mpl,Rd %2 kN·m)": "Par résistance %1 (Mpl,Rd %2 kN·m)"
+ "By strength %1 (Mpl,Rd %2 kN·m)": "Par résistance %1 (Mpl,Rd %2 kN·m)",
+ " (full strength)": " (résistance complète)",
+ "Flange welds: %1 kN across, %2 kN at the moment, %3 kN at Mj,Rd%4": "Soudures de semelle : %1 kN en travers, %2 kN sous le moment, %3 kN à Mj,Rd%4",
+ "Stiffener welds' throat:": "Gorge des soudures des raidisseurs :",
+ "Stiffener welds: %1 kN, at the moment %2 kN, at Mj,Rd %3 kN": "Soudures des raidisseurs : %1 kN, sous le moment %2 kN, à Mj,Rd %3 kN",
+ "Use: moment %1, shear %2, welds %3 (at Mj,Rd %4)": "Taux : moment %1, tranchant %2, soudures %3 (à Mj,Rd %4)",
+ "Web welds: %1 N/mm² at the moment, %2 at Mj,Rd, limit %3 N/mm²": "Soudures d'âme : %1 N/mm² sous le moment, %2 à Mj,Rd, limite %3 N/mm²"
 }

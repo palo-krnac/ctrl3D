@@ -120,6 +120,7 @@ struct EndPlateJoint {
     // the web, welded all round (6.2.6.1(6), 6.2.6.2(6)).
     bool stiffeners = false;
     double ts = 0.0;
+    double as = 5.0;                       // the throat of the stiffeners' fillet welds to the column's web
     bool webPlate = false;
     // The classification by stiffness (5.2.2.5): the beam's span mm (0: not classified) and the frame
     // braced (kb = 8) or not (kb = 25).
@@ -158,6 +159,26 @@ struct EndPlateCheck {
     std::string stiffnessClass;     // "rigid", "semi-rigid", "nominally pinned" ("": no span)
     double MplRd = 0.0;             // kN·m, what a full-strength joint must carry
     std::string strengthClass;      // "full strength", "partial strength", "nominally pinned"
+    // The welds of the plate to the beam and of the stiffeners to the column (4.5.3.2, the
+    // directional method). The flange's two fillets (outside b, inside b − tw − 2r) carry the
+    // rows by the flange (above it and the first below) across them; the web's two fillets the shear along them and the
+    // tension of the rows below the one by the flange across them, over the tension zone; the
+    // stiffeners' four fillets (two plates, both faces) on the web what the web in compression does
+    // not carry, along them. Each at the moment and, as 6.2.3(4) asks, at Mj,Rd.
+    struct Welds {
+        double fuw = 0.0;                     // N/mm², fu / (βw γM2): the limit of the combined stress
+        double flangeLength = 0.0;            // mm, both fillets together
+        double flangeRd = 0.0;                // kN across
+        double flangeEd = 0.0, flangeAtMj = 0.0;  // kN, the flange's force at the moment, at Mj,Rd
+        bool flangeFullStrength = false;      // they carry the flange's b tf fy
+        double webLength = 0.0;               // mm, each fillet
+        double webZone = 0.0;                 // mm, the length of the tension zone
+        double webStress = 0.0, webStressAtMj = 0.0;  // N/mm², √(σ⊥² + 3(τ⊥² + τ∥²))
+        double stiffenerForce = 0.0, stiffenerForceAtMj = 0.0;  // kN on the compression stiffeners
+        double stiffenerLength = 0.0;         // mm, each fillet
+        double stiffenerRd = 0.0;             // kN, the four fillets along
+        double use = 0.0, useAtMj = 0.0;      // the worst at the moment and at Mj,Rd
+    } welds;
     double useMoment = 0.0, useShear = 0.0, worst = 0.0;
     std::vector<std::string> notes;
 };

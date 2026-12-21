@@ -3533,7 +3533,6 @@
  "α (Figure 6.11) %1; the compression flange Fc,Rd %2 kN": "α (obr. 6.11) %1; tlačená pásnica Fc,Rd %2 kN",
  "Row %1: h %2 mm, alone %3 kN, carries %4 kN (%5)": "Rad %1: h %2 mm, sám %3 kN, prenesie %4 kN (%5)",
  "Mj,Rd %1 kN·m, Vj,Rd %2 kN": "Mj,Rd %1 kN·m, Vj,Rd %2 kN",
- "Use: moment %1, shear %2": "Využitie: moment %1, šmyk %2",
  "No room for the bolts: the gauge, the plate or the distances do not fit the beam.": "Pre skrutky nie je miesto: rozostup, doska alebo vzdialenosti nesedia na nosník.",
  "Bolts %1, bearing on the plate %2 / on the web %3 kN": "Skrutky %1, otlačenie plechu %2 / stojiny %3 kN",
  "not needed": "netreba",
@@ -3566,5 +3565,11 @@
  "Beam span / frame:": "Rozpätie nosníka / rám:",
  "Stiffness Sj,ini %1 kN·m/rad (zeq %2 mm), at the moment Sj %3 kN·m/rad": "Tuhosť Sj,ini %1 kN·m/rad (zeq %2 mm), pri momente Sj %3 kN·m/rad",
  "By stiffness %1 (rigid over %2, pinned under %3 kN·m/rad)": "Podľa tuhosti %1 (tuhý nad %2, kĺbový pod %3 kN·m/rad)",
- "By strength %1 (Mpl,Rd %2 kN·m)": "Podľa únosnosti %1 (Mpl,Rd %2 kN·m)"
+ "By strength %1 (Mpl,Rd %2 kN·m)": "Podľa únosnosti %1 (Mpl,Rd %2 kN·m)",
+ " (full strength)": " (plná únosnosť)",
+ "Flange welds: %1 kN across, %2 kN at the moment, %3 kN at Mj,Rd%4": "Zvary pásnice: %1 kN naprieč, %2 kN pri momente, %3 kN pri Mj,Rd%4",
+ "Stiffener welds' throat:": "Hrúbka zvarov výstuh:",
+ "Stiffener welds: %1 kN, at the moment %2 kN, at Mj,Rd %3 kN": "Zvary výstuh: %1 kN, pri momente %2 kN, pri Mj,Rd %3 kN",
+ "Use: moment %1, shear %2, welds %3 (at Mj,Rd %4)": "Využitie: moment %1, šmyk %2, zvary %3 (pri Mj,Rd %4)",
+ "Web welds: %1 N/mm² at the moment, %2 at Mj,Rd, limit %3 N/mm²": "Zvary stojiny: %1 N/mm² pri momente, %2 pri Mj,Rd, limit %3 N/mm²"
 }

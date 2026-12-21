@@ -271,3 +271,54 @@ TEST_CASE("The end plate's stiffness and the column's stiffening", "[joint]") {
     CHECK(r->stiffnessClass.empty());
     CHECK(r->SjIni > c->SjIni);
 }
+
+TEST_CASE("The end plate's welds", "[joint]") {
+    // IPE 300, plate S235 (fu 360, βw 0.8): fu/(βw γM2) = 360 N/mm². The flange's fillets a 7 over
+    // 150 + (150 − 7.1 − 30) = 262.9 mm carry 360·7·262.9/√2 = 468.46 kN across; the rows they serve
+    // (above the flange and the first below) carry 106.95 + 203.95 = 310.90 kN at Mj,Rd 111.1, at
+    // 90 kN·m 251.84. The web's fillets (a 4, 300 − 2·25.7 = 248.6 mm): row 3 (154.17 kN, ·0.81 at
+    // 90 kN·m) over a zone of 70 + 35 = 105 mm: q = 594.7 N/mm a fillet, σ⊥ = τ⊥ = 105.1, the shear
+    // 150 kN τ∥ = 75.4: √(105.1² + 3(105.1² + 75.4²)) = 247.5 N/mm²; at Mj,Rd and Vj,Rd 400.0 > 360.
+    EndPlateJoint j;
+    j.innerRows = 2;
+    j.moment = 90.0;
+    j.shear = 150.0;
+    const auto c = checkEndPlate(j);
+    REQUIRE(c);
+    const auto& w = c->welds;
+    CHECK(w.fuw == Approx(360.0));
+    CHECK(w.flangeLength == Approx(262.9));
+    CHECK(w.flangeRd == Approx(468.46).epsilon(0.0005));
+    CHECK(w.flangeAtMj == Approx(310.90).epsilon(0.0005));
+    CHECK(w.flangeEd == Approx(251.84).epsilon(0.0005));
+    CHECK(w.flangeFullStrength);
+    CHECK(w.webLength == Approx(248.6));
+    CHECK(w.webZone == Approx(105.0));
+    CHECK(w.webStress == Approx(247.53).epsilon(0.0005));
+    CHECK(w.webStressAtMj == Approx(399.98).epsilon(0.0005));
+    CHECK(w.use == Approx(247.53 / 360.0).epsilon(0.0005));
+    CHECK(w.useAtMj == Approx(399.98 / 360.0).epsilon(0.0005));
+    CHECK(c->worst == Approx(90.0 / c->MjRd));
+    bool noted = false;
+    for (const auto& note : c->notes) noted = noted || note.find("6.2.3(4)") != std::string::npos;
+    CHECK(noted);
+    // Thicker web welds carry the joint.
+    j.aw = 6.0;
+    CHECK(checkEndPlate(j)->welds.useAtMj < 1.0);
+    // On a stiffened HEB 160 (β 0): the rows sum to 431.92 kN, the bare web carries 376.94, the
+    // stiffeners 54.99 at Mj,Rd 105.22 (33.57 at 100 kN·m) along four fillets a 5 of
+    // 160 − 2·28 = 104 mm: 4·5·104·360/(√3·0.8·1.25) = 432.32 kN.
+    EndPlateJoint s;
+    s.innerRows = 2;
+    s.moment = 100.0;
+    s.column = true;
+    s.columnSize = "160";
+    s.beta = 0.0;
+    s.stiffeners = true;
+    const auto st = checkEndPlate(s);
+    CHECK(st->MjRd == Approx(105.217).epsilon(0.0005));
+    CHECK(st->welds.stiffenerForceAtMj == Approx(54.986).epsilon(0.0005));
+    CHECK(st->welds.stiffenerForce == Approx(33.571).epsilon(0.0005));
+    CHECK(st->welds.stiffenerLength == Approx(104.0));
+    CHECK(st->welds.stiffenerRd == Approx(432.32).epsilon(0.0005));
+}
