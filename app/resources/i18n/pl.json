@@ -3459,5 +3459,8 @@
  "On the top flange": "Na pasie górnym",
  "Hanging from the bottom flange": "Podwieszone do pasa dolnego",
  "Load acts:": "Obciążenie działa:",
- "Annex B: kyy %1, kyz %2, kzy %3, kzz %4; (6.61) %5, (6.62) %6": "Załącznik B: kyy %1, kyz %2, kzy %3, kzz %4; (6.61) %5, (6.62) %6"
+ "Annex B: kyy %1, kyz %2, kzy %3, kzz %4; (6.61) %5, (6.62) %6": "Załącznik B: kyy %1, kyz %2, kzy %3, kzz %4; (6.61) %5, (6.62) %6",
+ "Nb,Rd v %1 kN (χ %2, λ %3, curve b)": "Nb,Rd v %1 kN (χ %2, λ %3, krzywa b)",
+ "Shear over half Vpl,Rd: ρ %1, Mc,y,Rd lowered": "Ścinanie powyżej połowy Vpl,Rd: ρ %1, Mc,y,Rd zredukowane",
+ "Effective section: Aeff %1 cm², Weff,y %2 cm³, Weff,z %3 cm³": "Przekrój efektywny: Aeff %1 cm², Weff,y %2 cm³, Weff,z %3 cm³"
 }

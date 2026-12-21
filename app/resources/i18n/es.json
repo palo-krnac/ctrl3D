@@ -3459,5 +3459,8 @@
  "On the top flange": "Sobre el ala superior",
  "Hanging from the bottom flange": "Colgada del ala inferior",
  "Load acts:": "La carga actúa:",
- "Annex B: kyy %1, kyz %2, kzy %3, kzz %4; (6.61) %5, (6.62) %6": "Anejo B: kyy %1, kyz %2, kzy %3, kzz %4; (6.61) %5, (6.62) %6"
+ "Annex B: kyy %1, kyz %2, kzy %3, kzz %4; (6.61) %5, (6.62) %6": "Anejo B: kyy %1, kyz %2, kzy %3, kzz %4; (6.61) %5, (6.62) %6",
+ "Nb,Rd v %1 kN (χ %2, λ %3, curve b)": "Nb,Rd v %1 kN (χ %2, λ %3, curva b)",
+ "Shear over half Vpl,Rd: ρ %1, Mc,y,Rd lowered": "Cortante mayor que la mitad de Vpl,Rd: ρ %1, Mc,y,Rd reducido",
+ "Effective section: Aeff %1 cm², Weff,y %2 cm³, Weff,z %3 cm³": "Sección eficaz: Aeff %1 cm², Weff,y %2 cm³, Weff,z %3 cm³"
 }

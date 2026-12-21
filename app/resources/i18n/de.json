@@ -3459,5 +3459,8 @@
  "On the top flange": "Auf dem Obergurt",
  "Hanging from the bottom flange": "Am Untergurt hängend",
  "Load acts:": "Last greift an:",
- "Annex B: kyy %1, kyz %2, kzy %3, kzz %4; (6.61) %5, (6.62) %6": "Anhang B: kyy %1, kyz %2, kzy %3, kzz %4; (6.61) %5, (6.62) %6"
+ "Annex B: kyy %1, kyz %2, kzy %3, kzz %4; (6.61) %5, (6.62) %6": "Anhang B: kyy %1, kyz %2, kzy %3, kzz %4; (6.61) %5, (6.62) %6",
+ "Nb,Rd v %1 kN (χ %2, λ %3, curve b)": "Nb,Rd v %1 kN (χ %2, λ %3, Kurve b)",
+ "Shear over half Vpl,Rd: ρ %1, Mc,y,Rd lowered": "Querkraft über der Hälfte von Vpl,Rd: ρ %1, Mc,y,Rd abgemindert",
+ "Effective section: Aeff %1 cm², Weff,y %2 cm³, Weff,z %3 cm³": "Wirksamer Querschnitt: Aeff %1 cm², Weff,y %2 cm³, Weff,z %3 cm³"
 }
