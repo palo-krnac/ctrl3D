@@ -3629,5 +3629,11 @@
  "nothing": "rien",
  "pry-out": "effet de levier",
  "pull-out": "extraction",
- "steel, tension and shear": "acier, traction et cisaillement"
+ "steel, tension and shear": "acier, traction et cisaillement",
+ "Create 3D Model": "Créer le modèle 3D",
+ "Create 3D Model...": "Créer le modèle 3D...",
+ "The joint cannot be modelled: %1": "L'assemblage ne peut pas être modélisé : %1",
+ "The joint is written to %1": "L'assemblage est enregistré dans %1",
+ "Where the joint's own folder goes": "Où placer le dossier de l'assemblage",
+ "Writes the plates with their holes, the beams, the bolts and the welds as parts and an assembly": "Enregistre les plaques percées, les poutres, les boulons et les soudures en pièces et un assemblage"
 }

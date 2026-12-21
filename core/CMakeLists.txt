@@ -15,6 +15,7 @@ add_library(ctrl3d_core STATIC
   src/DriveSizing.cpp
   src/Toolbox.cpp
   src/SteelJoint.cpp
+  src/SteelJointModel.cpp
   src/Piping.cpp
   src/PipingFlanges.cpp
   src/PipeRoute.cpp

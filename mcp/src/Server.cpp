@@ -26,6 +26,7 @@
 #include "ctrl3d/core/GCodeJob.h"
 #include "ctrl3d/core/Gear.h"
 #include "ctrl3d/io/GearFiles.h"
+#include "ctrl3d/io/JointFiles.h"
 #include "ctrl3d/core/Robot.h"
 #include "ctrl3d/io/RobotFiles.h"
 #include "ctrl3d/io/SignalFiles.h"
@@ -3246,8 +3247,11 @@ struct Server::Impl {
             "limits it (T-stub modes, groups, the web in tension, the compression flange, 6.2.7.2(9)), Mj,Rd, "
             "Vj,Rd, the stiffness Sj,ini and Sj at the moment (kN·m/rad, 6.3) with k1, k2, zeq, keq, the classes by "
             "stiffness and strength (5.2), the welds of the flange, the web and the stiffeners at the moment and at Mj,Rd "
-            "(4.5.3.2, 6.2.3(4)), the uses, 'carries' and notes.",
-            objectSchema({{"kind", {{"type", "string"}}}, {"size", {{"type", "string"}}}, {"beam_grade", {{"type", "string"}}},
+            "(4.5.3.2, 6.2.3(4)), the uses, 'carries' and notes. With 'model_folder' the joint is also "
+            "written there as solid parts and an assembly in a new folder ('stub' mm of each member shown); "
+            "'model' is its path for open_document.",
+            objectSchema({{"model_folder", {{"type", "string"}}}, {"stub", {{"type", "number"}}},
+                          {"kind", {{"type", "string"}}}, {"size", {{"type", "string"}}}, {"beam_grade", {{"type", "string"}}},
                           {"stiffeners", {{"type", "boolean"}}}, {"ts", {{"type", "number"}}}, {"as", {{"type", "number"}}}, {"web_plate", {{"type", "boolean"}}},
                           {"beam_length", {{"type", "number"}}}, {"braced", {{"type", "boolean"}}},
                           {"tp", {{"type", "number"}}}, {"bp", {{"type", "number"}}}, {"plate_grade", {{"type", "string"}}},
@@ -3308,7 +3312,7 @@ struct Server::Impl {
                 for (const auto& row : c->rows)
                     rows.push_back({{"lever_arm", row.h}, {"alone", row.alone}, {"Ft", row.Ft}, {"governs", row.governs},
                                     {"k", row.k}});
-                return json{{"rows", rows}, {"alpha", c->alpha}, {"Fc_Rd", c->FcRd}, {"Fc_fb_Rd", c->FcfbRd},
+                json out = json{{"rows", rows}, {"alpha", c->alpha}, {"Fc_Rd", c->FcRd}, {"Fc_fb_Rd", c->FcfbRd},
                             {"Fc_wc_Rd", c->FcwcRd}, {"Vwp_Rd", c->VwpRd}, {"Mj_Rd", c->MjRd},
                             {"Sj_ini", c->SjIni}, {"Sj", c->Sj}, {"k1", c->k1}, {"k2", c->k2}, {"z_eq", c->zeq},
                             {"k_eq", c->keq}, {"rigid_limit", c->rigidLimit}, {"pinned_limit", c->pinnedLimit},
@@ -3323,6 +3327,8 @@ struct Server::Impl {
                                        {"use", c->welds.use}, {"use_at_Mj", c->welds.useAtMj}}},
                             {"V_Rd", c->VRd}, {"use", {{"moment", c->useMoment}, {"shear", c->useShear}}},
                             {"worst", c->worst}, {"carries", c->worst <= 1.0}, {"notes", c->notes}};
+                withJointModel(out, args, [&](double stub, std::string* why) { return core::endPlateModel(j, stub, why); });
+                return out;
             });
 
         add("beam_splice_check",
@@ -3333,8 +3339,11 @@ struct Server::Impl {
             "'web_columns' each side ('wp1' up, 'wp2' along, edges 'we1' and 'we2') in two plates 'twp' "
             "('hwp' high, 0: as needed); the 'gap'; the 'moment' kN·m, 'shear' kN, 'axial' kN (+ tension). "
             "Answers the shares, the flange force and what carries it, the worst web bolt, the web plates' "
-            "stress, the uses, 'carries' and notes.",
-            objectSchema({{"kind", {{"type", "string"}}}, {"size", {{"type", "string"}}}, {"beam_grade", {{"type", "string"}}},
+            "stress, the uses, 'carries' and notes. With 'model_folder' the joint is also "
+            "written there as solid parts and an assembly in a new folder ('stub' mm of each member shown); "
+            "'model' is its path for open_document.",
+            objectSchema({{"model_folder", {{"type", "string"}}}, {"stub", {{"type", "number"}}},
+                          {"kind", {{"type", "string"}}}, {"size", {{"type", "string"}}}, {"beam_grade", {{"type", "string"}}},
                           {"plate_grade", {{"type", "string"}}}, {"bolt", {{"type", "string"}}}, {"class", {{"type", "string"}}},
                           {"threads_in_shear", {{"type", "boolean"}}}, {"flange_rows", {{"type", "integer"}}},
                           {"fp1", {{"type", "number"}}}, {"fe1", {{"type", "number"}}}, {"wf", {{"type", "number"}}},
@@ -3379,7 +3388,7 @@ struct Server::Impl {
                 j.axial = args.value("axial", 0.0);
                 const auto c = core::checkBeamSplice(j);
                 if (!c) throw ParamError("Not an I or H beam of the toolbox, an unknown bolt, class or grade, or a gauge wider than the flange");
-                return json{{"Mf", c->Mf}, {"Mw", c->Mw}, {"F_flange", c->Ff}, {"N_web", c->Nw}, {"V_web", c->Vw},
+                json out = json{{"Mf", c->Mf}, {"Mw", c->Mw}, {"F_flange", c->Ff}, {"N_web", c->Nw}, {"V_web", c->Vw},
                             {"eccentricity", c->ecc}, {"Fv_Rd", c->FvRd}, {"flange_bolts", c->flangeBolts},
                             {"flange_plates", c->flangePlates}, {"flange_net", c->flangeNet},
                             {"web_bolt_force", c->webBoltForce}, {"web_bolt_Rd", c->webBoltRd},
@@ -3387,6 +3396,8 @@ struct Server::Impl {
                             {"web_plate_limit", c->webPlateLimit}, {"web_plate_shear", c->webPlateShear},
                             {"use", {{"flange", c->useFlange}, {"web", c->useWeb}}}, {"worst", c->worst},
                             {"carries", c->worst <= 1.0}, {"notes", c->notes}};
+                withJointModel(out, args, [&](double stub, std::string* why) { return core::beamSpliceModel(j, stub, why); });
+                return out;
             });
 
         add("column_base_check",
@@ -3400,8 +3411,11 @@ struct Server::Impl {
             "(across) from the anchors (0: far) and its depth 'foundation'. Answers fjd, c, the compression T-stub and FC,Rd, Nj,Rd, the anchors' T-stub "
             "(prying or not) and FT,Rd, the state, the forces, Mj,Rd at this axial force, the shear, the "
             "welds, Sj,ini and its class, the weak axis and the two moments together, the anchors' "
-            "resistances, loads and interactions by EN 1992-4, the uses, 'carries' and notes.",
-            objectSchema({{"kind", {{"type", "string"}}}, {"size", {{"type", "string"}}}, {"column_grade", {{"type", "string"}}},
+            "resistances, loads and interactions by EN 1992-4, the uses, 'carries' and notes. With 'model_folder' the joint is also "
+            "written there as solid parts and an assembly in a new folder ('stub' mm of each member shown); "
+            "'model' is its path for open_document.",
+            objectSchema({{"model_folder", {{"type", "string"}}}, {"stub", {{"type", "number"}}},
+                          {"kind", {{"type", "string"}}}, {"size", {{"type", "string"}}}, {"column_grade", {{"type", "string"}}},
                           {"moment_z", {{"type", "number"}}}, {"hef", {{"type", "number"}}}, {"dh", {{"type", "number"}}},
                           {"cracked", {{"type", "boolean"}}}, {"cx", {{"type", "number"}}}, {"cy", {{"type", "number"}}},
                           {"foundation", {{"type", "number"}}},
@@ -3447,7 +3461,7 @@ struct Server::Impl {
                 j.foundation = args.value("foundation", 0.0);
                 const auto c = core::checkColumnBase(j);
                 if (!c) throw ParamError("Not an I or H column of the toolbox, an unknown anchor, class, grade or concrete, a plate smaller than the column or anchors with no room");
-                return json{{"fjd", c->fjd}, {"c", c->c}, {"b_eff", c->beff}, {"l_eff", c->leff}, {"Fc_Rd", c->FcRd},
+                json out = json{{"fjd", c->fjd}, {"c", c->c}, {"b_eff", c->beff}, {"l_eff", c->leff}, {"Fc_Rd", c->FcRd},
                             {"Nj_Rd", c->NjRd}, {"m", c->m}, {"l_eff_tension", c->leffT}, {"Lb", c->Lb}, {"Lb_star", c->LbStar},
                             {"prying", c->prying}, {"Ft_Rd", c->FtRd}, {"mode", c->mode}, {"z_T", c->zT}, {"z_C", c->zC},
                             {"F_tension", c->Ft}, {"F_compression", c->Fc}, {"state", c->state}, {"Mj_Rd", c->MjRd},
@@ -3458,7 +3472,7 @@ struct Server::Impl {
                                            {"F_tension", c->FtZ}, {"F_compression", c->FcZ}, {"state", c->stateZ},
                                            {"Mj_Rd", c->MjRdZ}, {"use_both", c->useBiaxial}}},
                             {"anchorage", {{"N_Rd_s", c->anchorage.NRds}, {"N_Rd_p", c->anchorage.NRdp}, {"N_Rd_c", c->anchorage.NRdc},
-                                           {"Ac_N", c->anchorage.AcN}, {"A0c_N", c->anchorage.A0cN}, {"psi_s_N", c->anchorage.psiS},
+                                           {"Ac_N", c->anchorage.AcN}, {"A0c_N", c->anchorage.A0cN}, {"psi_s_N", c->anchorage.psiS}, {"psi_ec_N", c->anchorage.psiEc},
                                            {"V_Rd_s", c->anchorage.VRds}, {"V_Rd_cp", c->anchorage.VRdcp}, {"V_Rd_c", c->anchorage.VRdc},
                                            {"N_Ed_anchor", c->anchorage.NEd1}, {"N_Ed_group", c->anchorage.NEdg},
                                            {"V_Ed_anchor", c->anchorage.VEd1}, {"V_Ed_group", c->anchorage.VEdg},
@@ -3467,6 +3481,8 @@ struct Server::Impl {
                             {"use", {{"tension", c->useTension}, {"compression", c->useCompression}, {"shear", c->useShear},
                                      {"weld", c->useWeld}}},
                             {"worst", c->worst}, {"carries", c->worst <= 1.0}, {"notes", c->notes}};
+                withJointModel(out, args, [&](double stub, std::string* why) { return core::columnBaseModel(j, stub, why); });
+                return out;
             });
 
         add("fin_plate_check",
@@ -3476,8 +3492,11 @@ struct Server::Impl {
             "the bolt line; the beam 'kind', 'size', 'beam_grade' and its end 'e2b' from the bolts; the weld "
             "throat 'a'; the 'shear' kN. Answers the bolts with the eccentricity, bearing on the plate and the "
             "web, the plate in shear, block tearing, bending, the web in shear, the welds, V_Rd, what governs, "
-            "the use, 'carries' and notes.",
-            objectSchema({{"bolt", {{"type", "string"}}}, {"class", {{"type", "string"}}}, {"bolts", {{"type", "integer"}}},
+            "the use, 'carries' and notes. With 'model_folder' the joint is also "
+            "written there as solid parts and an assembly in a new folder ('stub' mm of each member shown); "
+            "'model' is its path for open_document.",
+            objectSchema({{"model_folder", {{"type", "string"}}}, {"stub", {{"type", "number"}}},
+                          {"bolt", {{"type", "string"}}}, {"class", {{"type", "string"}}}, {"bolts", {{"type", "integer"}}},
                           {"p1", {{"type", "number"}}}, {"e1", {{"type", "number"}}}, {"e2", {{"type", "number"}}},
                           {"tp", {{"type", "number"}}}, {"plate_grade", {{"type", "string"}}}, {"z", {{"type", "number"}}},
                           {"kind", {{"type", "string"}}}, {"size", {{"type", "string"}}}, {"beam_grade", {{"type", "string"}}},
@@ -3505,11 +3524,13 @@ struct Server::Impl {
                 j.shear = args.value("shear", 0.0);
                 const auto c = core::checkFinPlate(j);
                 if (!c) throw ParamError("Not an I or H beam of the toolbox, an unknown bolt, class or grade, or no bolt");
-                return json{{"Fv_Rd", c->FvRd}, {"bolt_group", c->boltGroup}, {"plate_bearing", c->plateBearing},
+                json out = json{{"Fv_Rd", c->FvRd}, {"bolt_group", c->boltGroup}, {"plate_bearing", c->plateBearing},
                             {"web_bearing", c->webBearing}, {"plate_shear", c->plateShear},
                             {"block_tearing", c->blockTearing}, {"plate_bending", c->plateBending},
                             {"web_shear", c->webShear}, {"welds", c->welds}, {"V_Rd", c->VRd}, {"governs", c->governs},
                             {"use", c->use}, {"carries", c->use <= 1.0}, {"notes", c->notes}};
+                withJointModel(out, args, [&](double stub, std::string* why) { return core::finPlateModel(j, stub, why); });
+                return out;
             });
 
         add("steel_check",
@@ -3605,6 +3626,20 @@ struct Server::Impl {
     }
 
     // ---- Piping ---------------------------------------------------------------------------
+
+    // Writes a checked joint as solids where 'model_folder' asks for it, and puts the path in 'out'.
+    static void withJointModel(json& out, const json& args,
+                               const std::function<std::optional<core::JointModel>(double, std::string*)>& make) {
+        const std::string folder = args.value("model_folder", std::string());
+        if (folder.empty()) return;
+        std::string error;
+        const auto model = make(args.value("stub", 0.0), &error);
+        if (!model) throw ToolError("The joint cannot be modelled: " + error);
+        const std::string path = io::writeJointModel(*model, folder, error);
+        if (path.empty()) throw ToolError("Writing the model failed: " + error);
+        out["model"] = path;
+        out["model_notes"] = model->notes;
+    }
 
     static core::piping::PipingChoice choiceFrom(const json& args) {
         core::piping::PipingChoice chosen;

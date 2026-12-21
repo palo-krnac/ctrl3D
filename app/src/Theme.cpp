@@ -137,6 +137,9 @@ void Theme::apply(QApplication& app, const QString& schemeId) {
             background: %8; color: %3; border: 1px solid %4; border-radius: 4px; padding: 3px 6px;
             selection-background-color: %6; selection-color: %7; }
         QLineEdit:focus, QAbstractSpinBox:focus, QComboBox:focus { border-color: %6; }
+        QLineEdit:disabled, QAbstractSpinBox:disabled, QComboBox:disabled, QKeySequenceEdit:disabled {
+            background: %2; color: %5; }
+        QCheckBox:disabled, QRadioButton:disabled, QLabel:disabled { color: %5; }
         QComboBox QAbstractItemView { background: %1; color: %3; border: 1px solid %4;
                                       selection-background-color: %6; selection-color: %7; }
         QPushButton { background: %8; color: %3; border: 1px solid %4; border-radius: 4px;

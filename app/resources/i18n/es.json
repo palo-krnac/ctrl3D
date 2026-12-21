@@ -3629,5 +3629,11 @@
  "nothing": "nada",
  "pry-out": "desconchamiento",
  "pull-out": "extracción",
- "steel, tension and shear": "acero, tracción y cortante"
+ "steel, tension and shear": "acero, tracción y cortante",
+ "Create 3D Model": "Crear modelo 3D",
+ "Create 3D Model...": "Crear modelo 3D...",
+ "The joint cannot be modelled: %1": "No se puede modelar la unión: %1",
+ "The joint is written to %1": "La unión se ha guardado en %1",
+ "Where the joint's own folder goes": "Dónde guardar la carpeta de la unión",
+ "Writes the plates with their holes, the beams, the bolts and the welds as parts and an assembly": "Guarda las chapas con sus agujeros, las vigas, los tornillos y las soldaduras como piezas y un ensamblaje"
 }
