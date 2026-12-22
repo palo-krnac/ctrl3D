@@ -241,6 +241,57 @@ double stubOf(double stub, double h) { return stub > 0.0 ? stub : std::max(500.0
 
 std::string beamName(ToolboxKind kind, const std::string& size) { return toolboxDesignation(Standard::Iso, kind, size, 0.0); }
 
+// Where the beam's axis is over the bolts' middle: 0 but on a girder.
+double axisOver(const std::optional<GirderCheck>& on, double h, int n, double p1) {
+    return on ? on->first + (n - 1) * p1 / 2.0 - h / 2.0 : 0.0;
+}
+
+// The beam's flanges cut back from its end at z = 'end' to the notches' own, with round inner corners.
+void cutNotches(Document& beam, const GirderCheck& on, const RolledDimensions& s, double axis, double end) {
+    for (const double way : {1.0, -1.0}) {
+        const double depth = way > 0.0 ? on.top : on.bottom;
+        if (depth <= 0.0) continue;
+        const double outer = axis + way * (s.h / 2.0 + 1.0), inner = axis + way * (s.h / 2.0 - depth), far = end + on.length;
+        const double round = std::min({10.0, depth / 2.0, on.length / 2.0});
+        Sketch cut = at({s.b / 2.0, 0, 0}, {0, 1, 0}, {0, 0, 1});
+        const Point2 p0{outer, end - 1.0}, p1{outer, far}, p2{inner + way * round, far}, p3{inner, far - round}, p4{inner, end - 1.0};
+        const Point2 center{inner + way * round, far - round};
+        cut.lines = {{p0, p1}, {p1, p2}, {p3, p4}, {p4, p0}};
+        cut.arcs.push_back(way > 0.0 ? SketchArc{center, p2, p3} : SketchArc{center, p3, p2});  // counter-clockwise
+        feature(beam, FeatureType::Cut, std::move(cut), s.b, way > 0.0 ? "Top notch" : "Bottom notch");
+    }
+}
+
+// The girder across the beam's end, its web's face on the plane z = 0.
+std::optional<JointPart> girderPart(const GirderSupport& g, const RolledDimensions& beam, double axis) {
+    const auto s = rolledDimensions(g.kind, g.size);
+    if (!s) return std::nullopt;
+    const std::string name = beamName(g.kind, g.size) + " girder";
+    JointPart girder{name, steelPart(name), {Transform{}}};
+    const double across = std::max(600.0, 3.0 * beam.b);
+    auto profile = section(g.kind, g.size, {-across / 2.0, axis + beam.h / 2.0 + g.drop - s->h / 2.0, -s->tw / 2.0}, {0, 0, -1}, {0, 1, 0});
+    if (!profile) return std::nullopt;
+    extrude(girder.part, std::move(*profile), across, "Girder");
+    return girder;
+}
+
+// The notches, the first bolt under the beam's top and the step between the two tops; those along
+// the beam's height from 'row' on.
+void girderDimensions(JointView& side, const GirderCheck& on, const GirderSupport& g, const RolledDimensions& beam, double axis, double end, const Vec3d& bolt, int row) {
+    const double top = axis + beam.h / 2.0, low = axis - beam.h / 2.0, b = beam.b / 2.0;
+    const double past = end + std::max(on.length, 0.0);
+    if (on.top > 0.0) {
+        side.dimensions.push_back({false, {{b, top - on.top, end}, {b, top, past}}, 1, false});
+        side.dimensions.push_back({true, {{b, top, past}, {b, top - on.top, past - 10.0}}, row, true, true});
+    }
+    if (on.bottom > 0.0) {
+        if (on.top <= 0.0) side.dimensions.push_back({false, {{b, low + on.bottom, end}, {b, low, past}}, 1, true});
+        side.dimensions.push_back({true, {{b, low + on.bottom, past - 10.0}, {b, low, past}}, row, true, true});
+    }
+    side.dimensions.push_back({true, {{b, top, past}, bolt}, row + 1, true, true});
+    if (std::fabs(g.drop) > 0.01) side.dimensions.push_back({true, {{0, top + g.drop, 0}, {b, top, past}}, 0, false});
+}
+
 }  // namespace
 
 std::optional<JointModel> endPlateModel(const EndPlateJoint& j, double stub, std::string* error) {
@@ -350,26 +401,35 @@ std::optional<JointModel> endPlateModel(const EndPlateJoint& j, double stub, std
 }
 
 std::optional<JointModel> finPlateModel(const FinPlateJoint& j, double stub, std::string* error) {
-    if (!checkFinPlate(j)) return refuse<JointModel>(error, "the fin plate does not fit the beam, or a size is unknown");
+    const auto check = checkFinPlate(j);
+    if (!check) return refuse<JointModel>(error, "the fin plate does not fit the beam, or a size is unknown");
     const auto s = rolledDimensions(j.beamKind, j.beamSize);
     const BoltSize* bolt = boltOf(j.size);
     if (!s || bolt == nullptr) return refuse<JointModel>(error, "the beam or the bolt is unknown");
     const double height = 2.0 * j.e1 + (j.bolts - 1) * j.p1;
-    if (height > s->h - 2.0 * (s->tf + s->r)) return refuse<JointModel>(error, "the plate is taller than the beam's web between the root radii");
+    const auto& on = check->girder;
+    if (on && !on->clash.empty()) return refuse<JointModel>(error, on->clash);
+    const double axis = axisOver(on, s->h, j.bolts, j.p1);
+    if (!on && height > s->h - 2.0 * (s->tf + s->r)) return refuse<JointModel>(error, "the plate is taller than the beam's web between the root radii");
     if (j.z < j.e2b) return refuse<JointModel>(error, "the beam's end would run into the support: z is less than e2b");
     if (j.bolts > 1 && j.p1 < 2.2 * bolt->d0) return refuse<JointModel>(error, "the bolts are nearer each other than 2.2 d0");
     JointModel model;
-    model.name = "Fin plate " + beamName(j.beamKind, j.beamSize) + (j.column ? " on " + beamName(j.columnKind, j.columnSize) : "");
+    model.name = "Fin plate " + beamName(j.beamKind, j.beamSize) + (on ? " on " + beamName(j.girder.kind, j.girder.size) : j.column ? " on " + beamName(j.columnKind, j.columnSize) : "");
     const auto y = [&](int i) { return ((j.bolts - 1) / 2.0 - i) * j.p1; };
     JointPart beam{beamName(j.beamKind, j.beamSize) + " beam", steelPart(beamName(j.beamKind, j.beamSize) + " beam"), {Transform{}}};
-    auto profile = section(j.beamKind, j.beamSize, {0, 0, j.z - j.e2b}, {1, 0, 0}, {0, 1, 0});
+    auto profile = section(j.beamKind, j.beamSize, {0, axis, j.z - j.e2b}, {1, 0, 0}, {0, 1, 0});
     if (!profile) return refuse<JointModel>(error, "the beam is unknown");
     extrude(beam.part, std::move(*profile), stubOf(stub, s->h), "Beam");
     Sketch holes = at({s->tw / 2.0, 0, 0}, {0, 1, 0}, {0, 0, 1});
     for (int i = 0; i < j.bolts; ++i) holes.circles.push_back({{y(i), j.z}, bolt->d0 / 2.0});
     feature(beam.part, FeatureType::Cut, holes, s->tw, "Bolt holes");
+    if (on) cutNotches(beam.part, *on, *s, axis, j.z - j.e2b);
     model.parts.push_back(std::move(beam));
-    if (j.column) {
+    if (on) {
+        auto girder = girderPart(j.girder, *s, axis);
+        if (!girder) return refuse<JointModel>(error, "the girder is unknown");
+        model.parts.push_back(std::move(*girder));
+    } else if (j.column) {
         const auto col = rolledDimensions(j.columnKind, j.columnSize);
         const std::string columnName = beamName(j.columnKind, j.columnSize) + " column";
         JointPart column{columnName, steelPart(columnName), {Transform{}}};
@@ -410,15 +470,16 @@ std::optional<JointModel> finPlateModel(const FinPlateJoint& j, double stub, std
         side.dimensions.push_back({true, up, 0, false});
         side.dimensions.push_back({true, {{x, height / 2.0, 0}, {x, -height / 2.0, 0}}, 1, false});
         side.dimensions.push_back({false, {{x, height / 2.0, 0}, {x, y(0), j.z}, {x, height / 2.0, j.z + j.e2}}, 0, false});
-        side.dimensions.push_back({false, {{x, -height / 2.0, 0}, {x, -s->h / 2.0, j.z - j.e2b}}, 0, true});
+        side.dimensions.push_back({false, {{x, -height / 2.0, 0}, {x, on ? axis - s->h / 2.0 + on->bottom : -s->h / 2.0, j.z - j.e2b}}, 0, true});
+        if (on) girderDimensions(side, *on, j.girder, *s, axis, j.z - j.e2b, {x, y(0), j.z}, 0);
         side.callouts.push_back({{x, y(j.bolts - 1), j.z}, boltsText(model), {-28.0, -20.0}});
-        JointView end{j.column ? "front" : "back", false, {}, {}, {}};  // from the side the joint is seen from
+        JointView end{on || j.column ? "front" : "back", false, {}, {}, {}};  // from the side the joint is seen from
         end.dimensions.push_back({false, {{s->tw / 2.0, height / 2.0, 0}, {x, height / 2.0, 0}}, 0, false});
-        end.dimensions.push_back({true, {{-s->b / 2.0, s->h / 2.0, 0}, {-s->b / 2.0, -s->h / 2.0, 0}}, 0, false});
+        end.dimensions.push_back({true, {{-s->b / 2.0, axis + s->h / 2.0, 0}, {-s->b / 2.0, axis - s->h / 2.0, 0}}, 0, false});
         end.welds.push_back({{x, 0, 0}, fillet(j.a), fillet(j.a), false, {-14.0, 10.0}});
         model.views = {side, end, {"isometric", false, {}, {}, {}}};
     }
-    if (!j.column) model.notes.push_back("the support is not known: the plate's welded edge lies on the plane z = 0");
+    if (!on && !j.column) model.notes.push_back("the support is not known: the plate's welded edge lies on the plane z = 0");
     return model;
 }
 
@@ -429,11 +490,11 @@ std::string cleatClash(const CleatJoint& j) {
     const auto angle = rolledDimensions(j.angleKind, j.angleSize);
     if (bolt == nullptr || row == nullptr || !s || !angle) return {};
     const double corner = bolt->acrossFlats / std::sqrt(3.0), washer = row->washerOuter / 2.0, ta = angle->tw;
-    if (2.0 * j.e1 + (j.bolts - 1) * j.p1 > s->h - 2.0 * (s->tf + s->r)) return "the angles are taller than the beam's web between the root radii";
+    if (!j.girder.on && 2.0 * j.e1 + (j.bolts - 1) * j.p1 > s->h - 2.0 * (s->tf + s->r)) return "the angles are taller than the beam's web between the root radii";
     if (j.g - corner < ta + angle->r || j.z - washer < ta + angle->r) return "a bolt's head or washer sits on the angle's root radius";
     // The heads on the support's leg stand up to here; the web's bolts, nuts and washers begin past it.
     if (j.z - std::max(corner, washer) < ta + row->head + 1.0) return "the web's bolts run into the heads of the support's bolts: a larger z";
-    if (j.column) {
+    if (j.column && !j.girder.on) {
         const auto col = rolledDimensions(j.columnKind, j.columnSize);
         if (col && s->tw / 2.0 + j.g - washer < col->tw / 2.0 + col->r) return "the washers sit on the column's root radius: a larger gauge";
     }
@@ -441,25 +502,30 @@ std::string cleatClash(const CleatJoint& j) {
 }
 
 std::optional<JointModel> cleatModel(const CleatJoint& j, double stub, std::string* error) {
-    if (!checkCleats(j)) return refuse<JointModel>(error, "the angles do not fit the beam or the column, or a size is unknown");
+    const auto check = checkCleats(j);
+    if (!check) return refuse<JointModel>(error, "the angles do not fit the beam or the column, or a size is unknown");
     if (const std::string clash = cleatClash(j); !clash.empty()) return refuse<JointModel>(error, clash);
     const auto s = rolledDimensions(j.beamKind, j.beamSize);
     const auto a = rolledDimensions(j.angleKind, j.angleSize);
     const BoltSize* bolt = boltOf(j.size);
+    const auto& on = check->girder;
+    if (on && !on->clash.empty()) return refuse<JointModel>(error, on->clash);
+    const double axis = axisOver(on, s->h, j.bolts, j.p1);
     if (j.bolts > 1 && j.p1 < 2.2 * bolt->d0) return refuse<JointModel>(error, "the bolts are nearer each other than 2.2 d0");
     const double height = 2.0 * j.e1 + (j.bolts - 1) * j.p1, face = s->tw / 2.0, ta = a->tw;
     const double onBeam = j.longOnBeam ? a->h : a->b, onSupport = j.longOnBeam ? a->b : a->h;
     const auto y = [&](int i) { return ((j.bolts - 1) / 2.0 - i) * j.p1; };
     JointModel model;
-    model.name = "Web angles " + beamName(j.beamKind, j.beamSize) + (j.column ? " on " + beamName(j.columnKind, j.columnSize) : "");
+    model.name = "Web angles " + beamName(j.beamKind, j.beamSize) + (on ? " on " + beamName(j.girder.kind, j.girder.size) : j.column ? " on " + beamName(j.columnKind, j.columnSize) : "");
     const std::string beamTitle = beamName(j.beamKind, j.beamSize) + " beam";
     JointPart beam{beamTitle, steelPart(beamTitle), {Transform{}}};
-    auto profile = section(j.beamKind, j.beamSize, {0, 0, j.gap}, {1, 0, 0}, {0, 1, 0});
+    auto profile = section(j.beamKind, j.beamSize, {0, axis, j.gap}, {1, 0, 0}, {0, 1, 0});
     if (!profile) return refuse<JointModel>(error, "the beam is unknown");
     extrude(beam.part, std::move(*profile), stubOf(stub, s->h), "Beam");
     Sketch webHoles = at({face, 0, 0}, {0, 1, 0}, {0, 0, 1});
     for (int i = 0; i < j.bolts; ++i) webHoles.circles.push_back({{y(i), j.z}, bolt->d0 / 2.0});
     feature(beam.part, FeatureType::Cut, webHoles, s->tw, "Bolt holes");
+    if (on) cutNotches(beam.part, *on, *s, axis, j.gap);
     model.parts.push_back(std::move(beam));
     // One angle, its corner on the web's face at the support; the other is it turned half round the
     // beam's axis. The section's long leg stands along its second axis.
@@ -493,10 +559,24 @@ std::optional<JointModel> cleatModel(const CleatJoint& j, double stub, std::stri
     side.dimensions.push_back({true, up, 0, true, true});
     side.dimensions.push_back({true, {up.front(), up.back()}, 1, true, true});
     side.dimensions.push_back({false, {{x, top, 0}, {x, y(0), j.z}, {x, top, onBeam}}, 0, false});
-    side.dimensions.push_back({false, {{x, -top, 0}, {x, -s->h / 2.0, j.gap}}, 0, true});
+    side.dimensions.push_back({false, {{x, -top, 0}, {x, on ? axis - s->h / 2.0 + on->bottom : -s->h / 2.0, j.gap}}, 0, true});
     const double across = face + j.g;
-    front.dimensions.push_back({true, {{-s->b / 2.0, s->h / 2.0, 0}, {-s->b / 2.0, -s->h / 2.0, 0}}, 0, true});
-    if (j.column) {
+    front.dimensions.push_back({true, {{-s->b / 2.0, axis + s->h / 2.0, 0}, {-s->b / 2.0, axis - s->h / 2.0, 0}}, 0, true});
+    if (on) girderDimensions(side, *on, j.girder, *s, axis, j.gap, {x, y(0), j.z}, 2);
+    if (on) {
+        auto girder = girderPart(j.girder, *s, axis);
+        const auto web = rolledDimensions(j.girder.kind, j.girder.size);
+        if (!girder || !web) return refuse<JointModel>(error, "the girder is unknown");
+        Sketch holes = at({0, 0, 0}, {1, 0, 0}, {0, 1, 0});
+        for (int i = 0; i < j.bolts; ++i)
+            for (const double side1 : {-across, across}) {
+                holes.circles.push_back({{side1, y(i)}, bolt->d0 / 2.0});
+                bolts.add({side1, y(i), ta}, {0, 0, 1}, ta + web->tw);
+            }
+        feature(girder->part, FeatureType::Cut, std::move(holes), web->tw, "Bolt holes");
+        model.parts.insert(model.parts.begin() + 1, std::move(*girder));
+        front.dimensions.push_back({false, {{-across, y(0), ta}, {across, y(0), ta}}, 0, false});
+    } else if (j.column) {
         const auto col = rolledDimensions(j.columnKind, j.columnSize);
         const std::string columnName = beamName(j.columnKind, j.columnSize) + " column";
         JointPart column{columnName, steelPart(columnName), {Transform{}}};
@@ -522,8 +602,10 @@ std::optional<JointModel> cleatModel(const CleatJoint& j, double stub, std::stri
     for (const JointPart& each : model.parts)
         if (const std::string head = "Hex bolt ISO 4014 - "; each.name.rfind(head, 0) == 0) named.push_back(each.name.substr(head.size()));
     side.callouts.push_back({{x, y(j.bolts - 1), j.z}, std::to_string(j.bolts) + "\xC3\x97 " + named.front(), {-30.0, -(j.e1 + s->h / 2.0 - top) / 5.0 - 8.0}});
-    if (j.column)
-        front.callouts.push_back({{-across, y(j.bolts - 1), ta}, std::to_string(2 * j.bolts) + "\xC3\x97 " + named.back(), {-26.0, -24.0}});
+    // Its text under the girder, clear of its edge.
+    const double under = on ? -(axis + s->h / 2.0 + j.girder.drop - rolledDimensions(j.girder.kind, j.girder.size)->h - y(j.bolts - 1)) / 5.0 + 8.0 : 24.0;
+    if (on || j.column)
+        front.callouts.push_back({{-across, y(j.bolts - 1), ta}, std::to_string(2 * j.bolts) + "\xC3\x97 " + named.back(), {-26.0, -under}});
     model.views = {side, front, {"isometric", false, {}, {}, {}}};
     return model;
 }

@@ -275,6 +275,96 @@ TEST_CASE("A force along the beam in a fin plate and in web angles", "[joint]") 
     CHECK(model->notes.empty());
 }
 
+TEST_CASE("A beam on a girder's web: the notches and what they carry", "[joint]") {
+    // Worked out apart from the program: the tee by slices, the yield lines by their least length.
+    FinPlateJoint j;
+    j.girder.on = true;
+    j.shear = 80.0;
+    j.axial = 60.0;
+    auto c = checkFinPlate(j);
+    REQUIRE(c);
+    REQUIRE(c->girder);
+    CHECK(c->girder->clash.empty());
+    CHECK(c->girder->top == 35.0);       // tf + r of the IPE 400: 34.5
+    CHECK(c->girder->bottom == 0.0);
+    CHECK(c->girder->length == 90.0);    // 85.7 + 10 - the gap of 10
+    CHECK(c->girder->first == 85.0);
+    CHECK(c->girder->left == 265.0);
+    CHECK(c->girder->notchShear == Approx(255.3).epsilon(1e-3));
+    CHECK(c->girder->notchTearing == Approx(159.70).epsilon(1e-4));
+    CHECK(c->girder->notchBending == Approx(211.46).epsilon(1e-3));
+    CHECK(c->girder->webShear == Approx(513.40).epsilon(1e-4));
+    CHECK(c->girder->webOut == Approx(79.50).epsilon(1e-3));
+    CHECK(c->girder->lengthLimit == 300.0);
+    CHECK(c->girder->depthLimit == 150.0);
+    CHECK(c->webShear == c->girder->notchShear);
+    CHECK(c->along.pull == Approx(79.50).epsilon(1e-3));
+    CHECK(c->along.push == Approx(79.50).epsilon(1e-3));
+    CHECK(c->use == Approx(0.85615).epsilon(1e-4));
+
+    CleatJoint a;
+    a.girder.on = true;
+    const auto k = checkCleats(a);
+    REQUIRE(k);
+    CHECK(k->girder->webBearing == Approx(454.75).epsilon(1e-4));
+    CHECK(k->girder->webShear == Approx(440.43).epsilon(1e-4));
+    CHECK(k->girder->webOut == Approx(68.55).epsilon(1e-3));
+    CHECK(k->columnBearing == 0.0);
+
+    // The same height: both flanges cut. Low enough or far enough off the flange: none.
+    j.axial = 0.0;
+    j.girder.size = "300";
+    c = checkFinPlate(j);
+    CHECK(c->girder->top == 30.0);
+    CHECK(c->girder->bottom == 30.0);
+    CHECK(c->girder->depthLimit == 60.0);
+    j.girder.size = "600";
+    j.girder.drop = 50.0;
+    c = checkFinPlate(j);
+    CHECK(c->girder->length == 0.0);
+    CHECK(c->girder->notchBending == 0.0);
+    CHECK(c->use == Approx(80.0 / 142.35).epsilon(1e-3));  // as on a column
+    j.girder = {};
+    j.girder.on = true;
+    j.z = 140.0;                         // a long plate past the girder's flange: it buckles sideways sooner
+    c = checkFinPlate(j);
+    CHECK(c->girder->length == 0.0);
+    CHECK(c->plateBending > 0.0);
+    CHECK(c->plateBending < 10.0 * 220.0 * 220.0 / 6.0 * 235.0 / 140.0 / 1000.0);
+
+    // A notch given too small, a joint too tall, and a notch past the web's limits.
+    j = {};
+    j.girder.on = true;
+    j.girder.notchTop = 20.0;
+    CHECK(checkFinPlate(j)->girder->clash == "the notch is too small for the girder's flange");
+    CHECK_FALSE(finPlateModel(j));
+    j.girder.notchTop = 0.0;
+    j.bolts = 4;
+    CHECK_FALSE(checkFinPlate(j)->girder->clash.empty());
+    j.bolts = 2;
+    j.girder.notchTop = 155.0;
+    c = checkFinPlate(j);
+    CHECK(c->use > 1.0);
+    CHECK(c->decides == "the notch's size");
+    j.girder.size = "405";
+    CHECK_FALSE(checkFinPlate(j));
+
+    // As solids: the girder, its web drilled for the angles alone, the beam with its notches.
+    j = {};
+    j.girder.on = true;
+    const auto fin = finPlateModel(j);
+    REQUIRE(fin);
+    CHECK(fin->parts[1].name == "IPE 400 girder");
+    CHECK(fin->parts[0].part.features().size() == 4 + 6);  // the planes and the origin; the beam, its holes, one notch
+    CHECK(fin->parts[1].part.features().size() == 4 + 2);
+    a.girder.size = "300";
+    const auto angles = cleatModel(a);
+    REQUIRE(angles);
+    CHECK(angles->parts[0].part.features().size() == 4 + 8);
+    CHECK(angles->parts[1].part.features().size() == 4 + 4);
+    CHECK(angles->parts.size() == cleatModel(CleatJoint{})->parts.size());
+}
+
 TEST_CASE("The end plate on a column: its flange, web and panel", "[joint]") {
     // The IPE 300 end plate on an unstiffened HEB column (S235, a beam on one side, β = 1).
     // HEB 300: Avc 4742.8, Vwp = 0.9·235·4742.8/√3 = 579.14 kN; the web in compression
@@ -1137,7 +1227,15 @@ TEST_CASE("The calculation of a joint: its checks are the check's own, translate
     fin.axial = 40.0;
     finPushed.axial = -50.0;
     finPushed.column = true;
+    FinPlateJoint finGirder;
+    finGirder.shear = 80.0;
+    finGirder.axial = 40.0;
+    finGirder.girder.on = true;
     CleatJoint cleats, cleatsPushed;
+    CleatJoint cleatsGirder;
+    cleatsGirder.shear = 80.0;
+    cleatsGirder.girder.on = true;
+    cleatsGirder.girder.size = "300";
     cleats.shear = cleatsPushed.shear = 100.0;
     cleats.axial = 60.0;
     cleatsPushed.axial = -60.0;
@@ -1183,6 +1281,7 @@ TEST_CASE("The calculation of a joint: its checks are the check's own, translate
         {jointReport(bolts), checkBolts(bolts)->worst},       {jointReport(weld), checkWeld(weld)->use},
         {jointReport(end), checkEndPlate(end)->worst},        {jointReport(fin), checkFinPlate(fin)->use},
         {jointReport(cleats), checkCleats(cleats)->use},
+        {jointReport(finGirder), checkFinPlate(finGirder)->use}, {jointReport(cleatsGirder), checkCleats(cleatsGirder)->use},
         {jointReport(finPushed), checkFinPlate(finPushed)->use}, {jointReport(cleatsPushed), checkCleats(cleatsPushed)->use},
         {jointReport(brace), checkBrace(brace)->use},         {jointReport(tube), checkBrace(tube)->use},
         {jointReport(single), checkBrace(single)->use},       {jointReport(pairs), checkBrace(pairs)->use},
