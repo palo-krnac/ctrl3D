@@ -4010,5 +4010,21 @@
  "Gusset: slenderness / reduction": "Gousset : élancement / réduction",
  "Shear lag at the slot": "Traînage de cisaillement à la fente",
  "Force along the column / along the beam": "Effort le long du poteau / de la poutre",
- "The joint in tension / in compression": "L'assemblage en traction / en compression"
+ "The joint in tension / in compression": "L'assemblage en traction / en compression",
+ "the brace in buckling": "flambement de la diagonale",
+ "Between the nodes at the brace's two ends: its own buckling is checked with it": "Entre les nœuds aux deux extrémités de la diagonale : son flambement est vérifié avec elle",
+ "Plates as thick as the gusset, bolted between the two angles along the brace": "Fourrures de l'épaisseur du gousset, boulonnées entre les deux cornières le long de la diagonale",
+ "Brace's length / its factor / packs:": "Longueur de la diagonale / coefficient / fourrures :",
+ "Brace in buckling: slenderness %1, reduction %2, Nb,Rd %3 kN": "Flambement de la diagonale : élancement %1, réduction %2, Nb,Rd %3 kN",
+ "the brace's buckling takes half of the lap's eccentricity along its whole length": "le flambement de la diagonale prend la moitié de l'excentricité du recouvrement sur toute sa longueur",
+ "the packs are near enough: the two angles act as one member (6.4.4)": "les fourrures sont assez proches : les deux cornières travaillent comme une seule barre (6.4.4)",
+ "the packs are farther apart than 15 iv = %1 mm: the two angles buckle one by one (6.4.4)": "les fourrures sont espacées de plus de 15 iv = %1 mm : chaque cornière flambe seule (6.4.4)",
+ "the brace's buckling by Annex BB.1.2: the frame has to hold its ends from turning": "le flambement de la diagonale selon l'annexe BB.1.2 : le portique doit empêcher la rotation de ses extrémités",
+ "one bolt does not hold the angle's end: its eccentricity is taken into the buckling (BB.1.2(2))": "un seul boulon ne tient pas l'extrémité de la cornière : son excentricité est prise dans le flambement (BB.1.2(2))",
+ "Brace's length between the nodes / its factor": "Longueur de la diagonale entre nœuds / coefficient",
+ "Packs between the two angles": "Fourrures entre les cornières",
+ "Brace: slenderness / reduction": "Diagonale : élancement / réduction",
+ "a round tube is taken as cold formed (curve c); hot finished ones may use curve a": "un tube rond est pris comme formé à froid (courbe c) ; fini à chaud, il peut utiliser la courbe a",
+ "class 4 round tube: shell buckling (EN 1993-1-6) is not checked; the full section is used, which overrates it": "tube rond de classe 4 : le voilement de coque (EN 1993-1-6) n'est pas vérifié ; la section entière surestime la résistance",
+ "class 4: effective area and moduli by EN 1993-1-5 4.4 (the bending strips placed by the plates' middles)": "classe 4 : aire et modules efficaces selon l'EN 1993-1-5 4.4 (les bandes en flexion placées au milieu des parois)"
 }

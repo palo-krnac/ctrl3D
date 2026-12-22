@@ -4010,5 +4010,21 @@
  "Gusset: slenderness / reduction": "Styčník: štíhlosť / súčiniteľ vzperu",
  "Shear lag at the slot": "Šmykové ochabnutie pri drážke",
  "Force along the column / along the beam": "Sila pozdĺž stĺpa / pozdĺž nosníka",
- "The joint in tension / in compression": "Spoj v ťahu / v tlaku"
+ "The joint in tension / in compression": "Spoj v ťahu / v tlaku",
+ "the brace in buckling": "vzper stužidla",
+ "Between the nodes at the brace's two ends: its own buckling is checked with it": "Medzi uzlami na oboch koncoch stužidla: podľa nej sa posúdi vzper samotného prúta",
+ "Plates as thick as the gusset, bolted between the two angles along the brace": "Plechy hrubé ako styčník, priskrutkované medzi oba uholníky pozdĺž stužidla",
+ "Brace's length / its factor / packs:": "Dĺžka stužidla / súčiniteľ / vložky:",
+ "Brace in buckling: slenderness %1, reduction %2, Nb,Rd %3 kN": "Vzper stužidla: štíhlosť %1, súčiniteľ %2, Nb,Rd %3 kN",
+ "the brace's buckling takes half of the lap's eccentricity along its whole length": "vzper stužidla počíta s polovicou výstrednosti preplátovania po celej dĺžke",
+ "the packs are near enough: the two angles act as one member (6.4.4)": "vložky sú dosť blízko: oba uholníky pôsobia ako jeden prút (6.4.4)",
+ "the packs are farther apart than 15 iv = %1 mm: the two angles buckle one by one (6.4.4)": "vložky sú ďalej od seba než 15 iv = %1 mm: každý uholník vybočuje sám (6.4.4)",
+ "the brace's buckling by Annex BB.1.2: the frame has to hold its ends from turning": "vzper stužidla podľa prílohy BB.1.2: rám musí brániť pootočeniu jeho koncov",
+ "one bolt does not hold the angle's end: its eccentricity is taken into the buckling (BB.1.2(2))": "jedna skrutka koniec uholníka neudrží: jej výstrednosť je zahrnutá vo vzpere (BB.1.2(2))",
+ "Brace's length between the nodes / its factor": "Dĺžka stužidla medzi uzlami / súčiniteľ",
+ "Packs between the two angles": "Vložky medzi uholníkmi",
+ "Brace: slenderness / reduction": "Stužidlo: štíhlosť / súčiniteľ vzperu",
+ "a round tube is taken as cold formed (curve c); hot finished ones may use curve a": "kruhová rúrka sa berie ako tvárnená za studena (krivka c); pre tvárnenú za tepla možno použiť krivku a",
+ "class 4 round tube: shell buckling (EN 1993-1-6) is not checked; the full section is used, which overrates it": "kruhová rúrka triedy 4: vydúvanie steny (EN 1993-1-6) sa nekontroluje; počíta sa plný prierez, čo únosnosť nadhodnocuje",
+ "class 4: effective area and moduli by EN 1993-1-5 4.4 (the bending strips placed by the plates' middles)": "trieda 4: účinná plocha a moduly podľa EN 1993-1-5 4.4 (pásy v ohybe umiestnené podľa stredov stien)"
 }

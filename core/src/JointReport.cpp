@@ -199,6 +199,14 @@ const char* const kNotes[] = {
     QT_TRANSLATE_NOOP("Joint", "the joint of the beam to the column carries the brace's force on: it is not in this check"),
     QT_TRANSLATE_NOOP("Joint", "the system line meets the column's face: the column carries its distance from the axis"),
     QT_TRANSLATE_NOOP("Joint", "the brace's own buckling is not in this check"),
+    QT_TRANSLATE_NOOP("Joint", "the brace's buckling takes half of the lap's eccentricity along its whole length"),
+    QT_TRANSLATE_NOOP("Joint", "a round tube is taken as cold formed (curve c); hot finished ones may use curve a"),
+    QT_TRANSLATE_NOOP("Joint", "class 4 round tube: shell buckling (EN 1993-1-6) is not checked; the full section is used, which overrates it"),
+    QT_TRANSLATE_NOOP("Joint", "class 4: effective area and moduli by EN 1993-1-5 4.4 (the bending strips placed by the plates' middles)"),
+    QT_TRANSLATE_NOOP("Joint", "the packs are near enough: the two angles act as one member (6.4.4)"),
+    QT_TRANSLATE_NOOP("Joint", "the packs are farther apart than 15 iv = %1 mm: the two angles buckle one by one (6.4.4)"),
+    QT_TRANSLATE_NOOP("Joint", "the brace's buckling by Annex BB.1.2: the frame has to hold its ends from turning"),
+    QT_TRANSLATE_NOOP("Joint", "one bolt does not hold the angle's end: its eccentricity is taken into the buckling (BB.1.2(2))"),
     QT_TRANSLATE_NOOP("Joint", "a lap: its bending is taken into the buckling, in tension it is left out"),
     QT_TRANSLATE_NOOP("Joint", "the joint of the beam to the column is not in the model"),
     // Why a joint cannot be modelled.
@@ -568,6 +576,10 @@ std::optional<JointReport> jointReport(const BraceJoint& j, const Translate& tra
         in.lines.push_back({tr("Tongue plate: thickness / width"), "tt / bt", given(j.tt) + " / " + given(at.tongueWidth), "mm", ""});
         in.lines.push_back({tr("Its four welds: throat / length"), "a / l", given(j.at) + " / " + given(at.slot), "mm", ""});
     }
+    if (j.length > 0.0) {
+        in.lines.push_back({tr("Brace's length between the nodes / its factor"), "L / k", given(j.length) + " mm / " + given(j.lengthFactor), "", ""});
+        if (both) in.lines.push_back({tr("Packs between the two angles"), "", std::to_string(j.packs), "", ""});
+    }
     in.lines.push_back({tr("Weld throat of the gusset"), "a", given(j.a), "mm", ""});
     in.lines.push_back({tr("Axial force (+ tension)"), "NEd", given(j.force), "kN", ""});
     ReportSection work{tr("Worked out"), {}};
@@ -578,6 +590,7 @@ std::optional<JointReport> jointReport(const BraceJoint& j, const Translate& tra
     work.lines.push_back({tr("Gusset's free length behind it"), "L", num(at.strut), "mm", ""});
     work.lines.push_back({tr("Gusset: slenderness / reduction"), "λ / χ", num(c->slenderness, 2) + " / " + num(c->chi, 2), "", "EN 1993-1-1 6.3.1"});
     if (tube) work.lines.push_back({tr("Shear lag at the slot"), "U", num(c->lag, 2), "", "AISC 360 D3.1"});
+    if (j.length > 0.0) work.lines.push_back({tr("Brace: slenderness / reduction"), "λ / χ", num(c->memberSlenderness, 2) + " / " + num(c->memberChi, 2), "", c->memberClause});
     if (corner) work.lines.push_back({tr("Force along the column / along the beam"), "V / H",
         num(std::fabs(j.force) * std::sin(j.angle * 0.017453292519943295)) + " / " + num(std::fabs(j.force) * std::cos(j.angle * 0.017453292519943295)), "kN", ""});
     work.lines.push_back({tr("The joint in tension / in compression"), "NRd", num(c->tension) + " / " + num(c->compression), "kN", ""});
@@ -597,6 +610,7 @@ std::optional<JointReport> jointReport(const BraceJoint& j, const Translate& tra
         check(tr("the gusset, gross and net"), c->gussetSection, "EN 1993-1-1 6.2.3");
         check(tr("block tearing of the gusset"), c->gussetBlock, "3.10.2");
     } else {
+        check(tr("the brace in buckling"), c->member, c->memberClause.c_str());
         check(tr("the gusset in buckling"), c->gussetBuckling, "EN 1993-1-1 6.3");
         check(tr("the tongue plate in buckling"), c->tongueBuckling, "EN 1993-1-1 6.3");
     }
