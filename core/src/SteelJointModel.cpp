@@ -359,7 +359,7 @@ std::optional<JointModel> finPlateModel(const FinPlateJoint& j, double stub, std
     if (j.z < j.e2b) return refuse<JointModel>(error, "the beam's end would run into the support: z is less than e2b");
     if (j.bolts > 1 && j.p1 < 2.2 * bolt->d0) return refuse<JointModel>(error, "the bolts are nearer each other than 2.2 d0");
     JointModel model;
-    model.name = "Fin plate " + beamName(j.beamKind, j.beamSize);
+    model.name = "Fin plate " + beamName(j.beamKind, j.beamSize) + (j.column ? " on " + beamName(j.columnKind, j.columnSize) : "");
     const auto y = [&](int i) { return ((j.bolts - 1) / 2.0 - i) * j.p1; };
     JointPart beam{beamName(j.beamKind, j.beamSize) + " beam", steelPart(beamName(j.beamKind, j.beamSize) + " beam"), {Transform{}}};
     auto profile = section(j.beamKind, j.beamSize, {0, 0, j.z - j.e2b}, {1, 0, 0}, {0, 1, 0});
@@ -369,6 +369,16 @@ std::optional<JointModel> finPlateModel(const FinPlateJoint& j, double stub, std
     for (int i = 0; i < j.bolts; ++i) holes.circles.push_back({{y(i), j.z}, bolt->d0 / 2.0});
     feature(beam.part, FeatureType::Cut, holes, s->tw, "Bolt holes");
     model.parts.push_back(std::move(beam));
+    if (j.column) {
+        const auto col = rolledDimensions(j.columnKind, j.columnSize);
+        const std::string columnName = beamName(j.columnKind, j.columnSize) + " column";
+        JointPart column{columnName, steelPart(columnName), {Transform{}}};
+        const double reach = s->h / 2.0 + stubOf(0.0, col->h) / 2.0;
+        auto upright = section(j.columnKind, j.columnSize, {0, reach, -col->h / 2.0}, {1, 0, 0}, {0, 0, 1});
+        if (!upright) return refuse<JointModel>(error, "the column is unknown");
+        extrude(column.part, std::move(*upright), 2.0 * reach, "Column");
+        model.parts.push_back(std::move(column));
+    }
     JointPart plate{"Fin plate " + text(j.z + j.e2) + " x " + text(height) + " x " + text(j.tp), steelPart("Fin plate"), {Transform{}}};
     Sketch body = holes;
     rectangle(body, -height / 2.0, 0.0, height / 2.0, j.z + j.e2);
@@ -402,13 +412,13 @@ std::optional<JointModel> finPlateModel(const FinPlateJoint& j, double stub, std
         side.dimensions.push_back({false, {{x, height / 2.0, 0}, {x, y(0), j.z}, {x, height / 2.0, j.z + j.e2}}, 0, false});
         side.dimensions.push_back({false, {{x, -height / 2.0, 0}, {x, -s->h / 2.0, j.z - j.e2b}}, 0, true});
         side.callouts.push_back({{x, y(j.bolts - 1), j.z}, boltsText(model), {-28.0, -20.0}});
-        JointView end{"back", false, {}, {}, {}};
+        JointView end{j.column ? "front" : "back", false, {}, {}, {}};  // from the side the joint is seen from
         end.dimensions.push_back({false, {{s->tw / 2.0, height / 2.0, 0}, {x, height / 2.0, 0}}, 0, false});
         end.dimensions.push_back({true, {{-s->b / 2.0, s->h / 2.0, 0}, {-s->b / 2.0, -s->h / 2.0, 0}}, 0, false});
         end.welds.push_back({{x, 0, 0}, fillet(j.a), fillet(j.a), false, {-14.0, 10.0}});
         model.views = {side, end, {"isometric", false, {}, {}, {}}};
     }
-    model.notes.push_back("the support is not known: the plate's welded edge lies on the plane z = 0");
+    if (!j.column) model.notes.push_back("the support is not known: the plate's welded edge lies on the plane z = 0");
     return model;
 }
 
@@ -654,7 +664,7 @@ void beamJointHoles(const BraceJoint& j, double width, const std::vector<double>
 void joinBeamJoint(JointModel& model, const BraceJoint& j, JointModel made, const std::vector<Transform>& corners, double denominator, char letter) {
     const double h = rolledDimensions(j.beamKind, j.beamSize)->h;
     const Transform down = Transform::translation(0, -h / 2.0, 0);
-    made.parts.erase(made.parts.begin(), made.parts.begin() + (j.cleats ? 2 : 1));  // the beam and the column are ours
+    made.parts.erase(made.parts.begin(), made.parts.begin() + (j.cleats || j.finPlate->column ? 2 : 1));  // the beam and the column are ours
     for (JointPart& part : made.parts) {
         std::vector<Transform> places;
         for (const Transform& corner : corners)

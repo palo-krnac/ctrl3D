@@ -5,6 +5,8 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Styčníkový plech aj spoj uholníkmi posúdia aj silu pozdĺž nosníka, ťah aj tlak, samu aj spolu so šmykom (Zváranie – Posúdenie spoja; MCP `axial`): skrutky a otlačenie po zložkách, plný a oslabený prierez, blokové vytrhnutie plechu aj stojiny nosníka, vybočenie v tlaku, zvary, pri uholníkoch ohyb ramien a pásnice stĺpa ako T-kus a skrutky v šmyku s ťahom, stojina stĺpa v ťahu a tlaku. Rovnako v poli a rohu so stužidlom.
+- Styčníkový plech možno posúdiť a vymodelovať aj na konkrétnom stĺpe (MCP `column`, `column_size`), nielen na neznámej podpore.
 - Pole so stužidlom aj roh so stužidlom majú aj spoj nosníka so stĺpom (karta Stužidlá, Nosník na stĺp; MCP `beam_joint`): styčníkový plech alebo dva uholníky, s rozmermi a šmykom podľa ich vlastných kariet. Je v posúdení, v protokole, v 3D modeli pri každom rohu (diery v stojine nosníka aj v pásnici stĺpa, plechy, skrutky) a na výkrese ako okótovaný detail.
 - Okno Posúdenie spoja sa zmestí aj na malú obrazovku: dlhá karta sa posúva, tlačidlá ostávajú viditeľné a koliesko myši nemení hodnoty v poliach, ktoré práve neupravuješ.
 - Na liste stužidiel je pri jäkloch a rúrkach napísaná šírka drážok.

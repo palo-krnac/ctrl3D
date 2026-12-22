@@ -189,6 +189,25 @@ std::optional<EndPlateCheck> checkEndPlate(const EndPlateJoint& joint);
 // λ2 = m2/(m1 + e); between 4.45 and 8.
 double alphaFigure611(double lambda1, double lambda2);
 
+// A pinned joint under a force along its beam (+ pulls it off the support): what each part carries of
+// it alone, and with the shear acting beside it.
+struct AlongRow {
+    std::string name;
+    double pull = 0.0, push = 0.0;           // kN (0: does not count that way)
+    std::string clause;
+};
+struct TogetherRow {
+    std::string name;
+    double use = 0.0;
+    std::string clause;
+};
+struct AlongCheck {
+    std::vector<AlongRow> rows;
+    std::vector<TogetherRow> together;       // only when both forces act
+    double pull = 0.0, push = 0.0;           // kN: the joint's NRd each way
+    std::string governsPull, governsPush;
+};
+
 // A fin plate: a plate welded to the support and bolted with one line of 'bolts' to the beam's
 // web, a simple (pinned) joint carrying a shear. The bolt group with the eccentricity z, bearing on
 // the plate and the web, the plate in shear, block tearing (3.10.2) and bending, the web in
@@ -203,7 +222,11 @@ struct FinPlateJoint {
     double z = 50.0;                         // from the support (the welds) to the bolt line
     double e2b = 40.0;                       // the beam's end from the bolt line
     double a = 5.0;                          // the throat of the plate's two fillet welds
+    bool column = false;                     // onto a column's flange, in line with its web; else an unknown support
+    ToolboxKind columnKind = ToolboxKind::WideBeamB;
+    std::string columnSize = "200", columnGrade = "S235";
     double shear = 0.0;                      // kN
+    double axial = 0.0;                      // kN along the beam, + pulls it off the support
 };
 struct FinPlateCheck {
     double FvRd = 0.0;                       // kN per bolt
@@ -213,7 +236,9 @@ struct FinPlateCheck {
     double webShear = 0.0, welds = 0.0;
     double VRd = 0.0;
     std::string governs;
+    AlongCheck along;
     double use = 0.0;
+    std::string decides;                     // what the use is of
     std::vector<std::string> notes;
 };
 std::optional<FinPlateCheck> checkFinPlate(const FinPlateJoint& joint);
@@ -238,6 +263,7 @@ struct CleatJoint {
     ToolboxKind columnKind = ToolboxKind::WideBeamB;
     std::string columnSize = "200", columnGrade = "S235";
     double shear = 0.0;                      // kN
+    double axial = 0.0;                      // kN along the beam, + pulls it off the support
 };
 struct CleatCheck {
     double length = 0.0;                     // mm, of the angles
@@ -249,7 +275,9 @@ struct CleatCheck {
     double webShear = 0.0;                   // kN, the beam's web, gross and net
     double VRd = 0.0;
     std::string governs;
+    AlongCheck along;
     double use = 0.0;
+    std::string decides;                     // what the use is of
     std::vector<std::string> notes;
 };
 // Nothing for an unknown size or grade, or bolts off their legs, the web or the column's flange.
@@ -353,6 +381,7 @@ struct BraceCheck {
     double tension = 0.0, compression = 0.0; // kN, the joint's resistances (the brace's with its length)
     std::string governsTension, governsCompression;
     // The beam's joint to the column: its shear, what it carries, what governs it.
+    double beamAxial = 0.0, beamJointAlong = 0.0, beamJointUse = 99.0;  // the force along the beam, its resistance; both forces
     double beamShear = 0.0, beamJoint = 0.0;
     std::string governsBeam;
     double use = 0.0;                        // by the force's sign, or the beam's joint

@@ -4065,5 +4065,22 @@
  "Its bolts / pitch / end distance": "Csavarjai / osztás / végtávolság",
  "Shear of the beam at the column": "A gerenda nyíróereje az oszlopnál",
  "The beam's joint is governed by": "A gerendakapcsolatnál mértékadó",
- "the beam's joint to the column": "a gerenda és az oszlop kapcsolata"
+ "the beam's joint to the column": "a gerenda és az oszlop kapcsolata",
+ "Along the beam, pulled": "A gerenda mentén, húzás",
+ "Along the beam, pushed": "A gerenda mentén, nyomás",
+ "Along the beam: pulled %1 kN (%2), pushed %3 kN (%4)": "A gerenda mentén: húzás %1 kN (%2), nyomás %3 kN (%4)",
+ "Beam to the column: use %1 with the shear %2 and %3 kN along the beam: %4": "Gerenda az oszlophoz: kihasználtság %1, nyírás %2 és %3 kN a gerenda mentén: %4",
+ "Force along the beam (+ pull)": "Erő a gerenda mentén (+ húzás)",
+ "Shear / force along the beam (+ pull):": "Nyírás / erő a gerenda mentén (+ húzás):",
+ "block tearing of the beam's web": "a gerendagerinc tömbös kiszakadása",
+ "the angles in buckling": "a szögacélok kihajlása",
+ "the angles pulled off the support": "a támaszról lehúzott szögacélok hajlítása",
+ "the angles, gross and net": "a szögacélok, teljes és gyengített keresztmetszet",
+ "the column's flange in bending": "az oszlopöv hajlítása",
+ "the column's web behind the joint": "az oszlopgerinc a kapcsolat mögött",
+ "the gusset's welds hand the brace's level part to the beam: the beam's joint has only the forces given with it, so give it what the frame leads through": "A merevítő vízszintes részét a csomólemez varratai a gerendának adják: a gerenda kapcsolatán csak a nála megadott erők vannak, adja meg, amit a keret átvezet rajta",
+ "the plate in buckling": "a lemez kihajlása",
+ "the plate, gross and net": "a lemez, teljes és gyengített keresztmetszet",
+ "the standard has no rule for a block torn out by both forces: their shares are added, on the safe side": "A szabványnak nincs szabálya a két erő okozta tömbös kiszakadásra: a részek összeadva, a biztonság javára",
+ "the support's bolts, shear and pull": "a támasz csavarjai, nyírás és húzás"
 }

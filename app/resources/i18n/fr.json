@@ -4065,5 +4065,22 @@
  "Its bolts / pitch / end distance": "Ses boulons / pas / pince",
  "Shear of the beam at the column": "Effort tranchant de la poutre au poteau",
  "The beam's joint is governed by": "L'assemblage de la poutre est gouverné par",
- "the beam's joint to the column": "l'assemblage de la poutre au poteau"
+ "the beam's joint to the column": "l'assemblage de la poutre au poteau",
+ "Along the beam, pulled": "Le long de la poutre, traction",
+ "Along the beam, pushed": "Le long de la poutre, compression",
+ "Along the beam: pulled %1 kN (%2), pushed %3 kN (%4)": "Le long de la poutre : traction %1 kN (%2), compression %3 kN (%4)",
+ "Beam to the column: use %1 with the shear %2 and %3 kN along the beam: %4": "Poutre sur poteau : taux %1 avec l'effort tranchant %2 et %3 kN le long de la poutre : %4",
+ "Force along the beam (+ pull)": "Effort le long de la poutre (+ traction)",
+ "Shear / force along the beam (+ pull):": "Effort tranchant / le long de la poutre (+ traction) :",
+ "block tearing of the beam's web": "arrachement de bloc de l'âme de la poutre",
+ "the angles in buckling": "flambement des cornières",
+ "the angles pulled off the support": "flexion des cornières tirées de l'appui",
+ "the angles, gross and net": "les cornières, section brute et nette",
+ "the column's flange in bending": "flexion de la semelle du poteau",
+ "the column's web behind the joint": "l'âme du poteau derrière l'assemblage",
+ "the gusset's welds hand the brace's level part to the beam: the beam's joint has only the forces given with it, so give it what the frame leads through": "La part horizontale de la diagonale passe à la poutre par les soudures du gousset : l'assemblage de la poutre n'a que les efforts donnés avec lui, donnez-lui ce que l'ossature y conduit",
+ "the plate in buckling": "flambement de la platine",
+ "the plate, gross and net": "la platine, section brute et nette",
+ "the standard has no rule for a block torn out by both forces: their shares are added, on the safe side": "La norme n'a pas de règle pour l'arrachement de bloc par les deux efforts : leurs parts sont ajoutées, côté sécurité",
+ "the support's bolts, shear and pull": "les boulons de l'appui, cisaillement et traction"
 }
