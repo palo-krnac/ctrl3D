@@ -661,6 +661,116 @@ std::optional<JointModel> cleatModel(const CleatJoint& j, double stub, std::stri
     return model;
 }
 
+std::string headerPlateClash(const HeaderPlateJoint& j) {
+    const Fastener* row = fastenerOf(j.size);
+    const auto s = rolledDimensions(j.beamKind, j.beamSize);
+    if (row == nullptr || !s) return {};
+    const double washer = row->washerOuter / 2.0;
+    if (!j.girder.on && 2.0 * j.e1 + (j.bolts - 1) * j.p1 > s->h - 2.0 * (s->tf + s->r)) return "the plate is taller than the beam's web between the root radii";
+    if (j.w / 2.0 - washer < s->tw / 2.0 + std::sqrt(2.0) * j.a) return "the washers sit on the welds: the lines of bolts further apart";
+    if (j.column && !j.girder.on) {
+        const auto col = rolledDimensions(j.columnKind, j.columnSize);
+        if (col && j.w / 2.0 - washer < col->tw / 2.0 + col->r) return "the washers sit on the column's root radius: a larger gauge";
+    }
+    return {};
+}
+
+std::optional<JointModel> headerPlateModel(const HeaderPlateJoint& j, double stub, std::string* error) {
+    const auto check = checkHeaderPlate(j);
+    if (!check) return refuse<JointModel>(error, "the plate does not fit the beam or the column, or a size is unknown");
+    if (const std::string clash = headerPlateClash(j); !clash.empty()) return refuse<JointModel>(error, clash);
+    const auto s = rolledDimensions(j.beamKind, j.beamSize);
+    const BoltSize* bolt = boltOf(j.size);
+    const auto& on = check->girder;
+    if (on && !on->clash.empty()) return refuse<JointModel>(error, on->clash);
+    if (j.bolts > 1 && j.p1 < 2.2 * bolt->d0) return refuse<JointModel>(error, "the bolts are nearer each other than 2.2 d0");
+    const double axis = axisOver(on, s->h, j.bolts, j.p1), height = check->height, half = check->width / 2.0, across = j.w / 2.0;
+    // The girder's web between two beams (0: one beam).
+    const double between = on && j.girder.both ? rolledDimensions(j.girder.kind, j.girder.size)->tw : 0.0;
+    const auto y = [&](int i) { return ((j.bolts - 1) / 2.0 - i) * j.p1; };
+    JointModel model;
+    model.name = "Header plate " + beamName(j.beamKind, j.beamSize) + (on ? " on " + beamName(j.girder.kind, j.girder.size) : j.column ? " on " + beamName(j.columnKind, j.columnSize) : "");
+    const std::string beamTitle = beamName(j.beamKind, j.beamSize) + " beam";
+    JointPart beam{beamTitle, steelPart(beamTitle), {Transform{}}};
+    auto profile = section(j.beamKind, j.beamSize, {0, axis, j.tp}, {1, 0, 0}, {0, 1, 0});
+    if (!profile) return refuse<JointModel>(error, "the beam is unknown");
+    extrude(beam.part, std::move(*profile), stubOf(stub, s->h), "Beam");
+    if (on) cutNotches(beam.part, *on, *s, axis, j.tp);
+    if (between > 0.0) beam.places.push_back(beamOpposite(between));
+    model.parts.push_back(std::move(beam));
+    // What the bolts go through: the support, its holes and the grip.
+    const auto holesAt = [&](double z) {
+        Sketch holes = at({0, 0, z}, {1, 0, 0}, {0, 1, 0});
+        for (int i = 0; i < j.bolts; ++i)
+            for (const double x : {-across, across}) holes.circles.push_back({{x, y(i)}, bolt->d0 / 2.0});
+        return holes;
+    };
+    double grip = 0.0;
+    if (on) {
+        auto girder = girderPart(j.girder, *s, axis);
+        if (!girder) return refuse<JointModel>(error, "the girder is unknown");
+        const double web = rolledDimensions(j.girder.kind, j.girder.size)->tw;
+        feature(girder->part, FeatureType::Cut, holesAt(0.0), web, "Bolt holes");
+        model.parts.push_back(std::move(*girder));
+        grip = web + (between > 0.0 ? 2.0 : 1.0) * j.tp;
+    } else if (j.column) {
+        const auto col = rolledDimensions(j.columnKind, j.columnSize);
+        const std::string columnName = beamName(j.columnKind, j.columnSize) + " column";
+        JointPart column{columnName, steelPart(columnName), {Transform{}}};
+        const double reach = s->h / 2.0 + stubOf(0.0, col->h) / 2.0;
+        auto upright = section(j.columnKind, j.columnSize, {0, reach, -col->h / 2.0}, {1, 0, 0}, {0, 0, 1});
+        if (!upright) return refuse<JointModel>(error, "the column is unknown");
+        extrude(column.part, std::move(*upright), 2.0 * reach, "Column");
+        feature(column.part, FeatureType::Cut, holesAt(0.0), col->tf, "Bolt holes");
+        model.parts.push_back(std::move(column));
+        grip = col->tf + j.tp;
+    } else {
+        model.notes.push_back("the support is not known: the plate's back lies on the plane z = 0, without bolts");
+    }
+    JointPart plate{"Header plate " + text(check->width) + " x " + text(height) + " x " + text(j.tp), steelPart("Header plate"), {Transform{}}};
+    Sketch body = holesAt(0.0);
+    rectangle(body, -half, -height / 2.0, half, height / 2.0);
+    extrude(plate.part, std::move(body), j.tp, "Loose plate");
+    const double leg = j.a * std::sqrt(2.0);
+    for (const double side : {1.0, -1.0}) {
+        const double face = side * s->tw / 2.0;
+        Sketch weld = at({0, -height / 2.0, 0}, {0, 0, 1}, {1, 0, 0});
+        outline(weld, {{j.tp, face}, {j.tp, face + side * leg}, {j.tp + leg, face}});
+        extrude(plate.part, std::move(weld), height, "Weld");
+    }
+    plate.part.setName(plate.name);
+    plate.plateFrom = "back";  // the face without the welds
+    plate.grade = j.plateGrade;
+    if (between > 0.0) plate.places.push_back(jointOpposite(between));
+    model.parts.push_back(std::move(plate));
+    BoltSet bolts(j.size, j.boltClass);
+    if (grip > 0.0)
+        for (int i = 0; i < j.bolts; ++i)
+            for (const double x : {-across, across}) bolts.add({x, y(i), j.tp}, {0, 0, 1}, grip);
+    bolts.moveTo(model);
+    JointView side{"right", false, {}, {}, {}}, front{"front", false, {}, {}, {}};
+    const double top = height / 2.0;
+    std::vector<Vec3d> up = {{half, top, j.tp}};
+    for (int i = 0; i < j.bolts; ++i) up.push_back({across, y(i), j.tp});
+    up.push_back({half, -top, j.tp});
+    side.dimensions.push_back({true, up, 0, true, true});
+    side.dimensions.push_back({true, {up.front(), up.back()}, 1, true, true});
+    side.dimensions.push_back({false, {{half, -top, 0}, {half, -top, j.tp}}, 0, true});
+    if (on) girderDimensions(side, *on, j.girder, *s, axis, j.tp, {across, y(0), j.tp}, 2);
+    // Between two bolts; on a girder its symbol stands over the flanges.
+    const double at1 = y(0) - (j.bolts > 1 ? j.p1 / 2.0 : 0.0);
+    const double over = on ? (std::max(axis + s->h / 2.0, axis + s->h / 2.0 + j.girder.drop) - at1) / 5.0 + 12.0 : 16.0;
+    side.welds.push_back({{s->tw / 2.0, at1, j.tp + leg / 2.0}, fillet(j.a), fillet(j.a), false, {14.0, over}});
+    front.dimensions.push_back({true, {{-s->b / 2.0, axis + s->h / 2.0, 0}, {-s->b / 2.0, axis - s->h / 2.0, 0}}, 0, true});
+    front.dimensions.push_back({false, {{-across, y(0), j.tp}, {across, y(0), j.tp}}, 0, false});
+    front.dimensions.push_back({false, {{-half, top, 0}, {half, top, 0}}, 1, false});
+    // The bolts' text under the girder, clear of its edge.
+    const double under = on ? -(axis + s->h / 2.0 + j.girder.drop - rolledDimensions(j.girder.kind, j.girder.size)->h - y(j.bolts - 1)) / 5.0 + 8.0 : 24.0;
+    if (grip > 0.0) front.callouts.push_back({{-across, y(j.bolts - 1), j.tp}, boltsText(model), {-26.0, -under}});
+    model.views = {side, front, {"isometric", false, {}, {}, {}}};
+    return model;
+}
+
 std::string braceClash(const BraceJoint& j) {
     const BoltSize* bolt = boltOf(j.size);
     const Fastener* row = fastenerOf(j.size);
@@ -769,25 +879,26 @@ void join(JointModel& model, JointPart part) {
 
 // The joint of the beam to the column in the brace's frame: the beam's top at y = 0.
 std::optional<JointModel> beamJointModel(const BraceJoint& j, std::string* error) {
-    return j.finPlate ? finPlateModel(*j.finPlate, 0.0, error) : cleatModel(*j.cleats, 0.0, error);
+    return j.finPlate ? finPlateModel(*j.finPlate, 0.0, error) : j.cleats ? cleatModel(*j.cleats, 0.0, error) : headerPlateModel(*j.headerPlate, 0.0, error);
 }
-// Its holes: in the beam's web at both ends (or, 'width' 0, the near one), in the column's flange at
+// Its holes: in the beam's web at both ends (or, 'width' 0, the near one; none with a header plate), in the column's flange at
 // the beams' heights.
 void beamJointHoles(const BraceJoint& j, double width, const std::vector<double>& middles, Document& beam, Document& column) {
     const auto s = rolledDimensions(j.beamKind, j.beamSize);
-    const int bolts = j.finPlate ? j.finPlate->bolts : j.cleats->bolts;
-    const double p1 = j.finPlate ? j.finPlate->p1 : j.cleats->p1, z = j.finPlate ? j.finPlate->z : j.cleats->z;
-    const double hole = boltOf(j.finPlate ? j.finPlate->size : j.cleats->size)->d0 / 2.0;
+    const auto& h = j.headerPlate;
+    const int bolts = j.finPlate ? j.finPlate->bolts : j.cleats ? j.cleats->bolts : h->bolts;
+    const double p1 = j.finPlate ? j.finPlate->p1 : j.cleats ? j.cleats->p1 : h->p1, z = j.finPlate ? j.finPlate->z : j.cleats ? j.cleats->z : 0.0;
+    const double hole = boltOf(j.finPlate ? j.finPlate->size : j.cleats ? j.cleats->size : h->size)->d0 / 2.0;
     const auto y = [&](int i) { return ((bolts - 1) / 2.0 - i) * p1; };
     Sketch web = at({s->tw / 2.0, 0, 0}, {0, 1, 0}, {0, 0, 1});
     for (int i = 0; i < bolts; ++i) {
         web.circles.push_back({{-s->h / 2.0 + y(i), z}, hole});
         if (width > 0.0) web.circles.push_back({{-s->h / 2.0 + y(i), width - z}, hole});
     }
-    feature(beam, FeatureType::Cut, std::move(web), s->tw, "Web holes");
-    if (!j.cleats) return;
+    if (!h) feature(beam, FeatureType::Cut, std::move(web), s->tw, "Web holes");
+    if (j.finPlate) return;
     Sketch flange = at({0, 0, 0}, {1, 0, 0}, {0, 1, 0});
-    const double across = s->tw / 2.0 + j.cleats->g;
+    const double across = h ? h->w / 2.0 : s->tw / 2.0 + j.cleats->g;
     for (const double middle : middles)
         for (int i = 0; i < bolts; ++i)
             for (const double x : {-across, across}) flange.circles.push_back({{x, middle + y(i)}, hole});
@@ -797,7 +908,7 @@ void beamJointHoles(const BraceJoint& j, double width, const std::vector<double>
 void joinBeamJoint(JointModel& model, const BraceJoint& j, JointModel made, const std::vector<Transform>& corners, double denominator, char letter) {
     const double h = rolledDimensions(j.beamKind, j.beamSize)->h;
     const Transform down = Transform::translation(0, -h / 2.0, 0);
-    made.parts.erase(made.parts.begin(), made.parts.begin() + (j.cleats || j.finPlate->column ? 2 : 1));  // the beam and the column are ours
+    made.parts.erase(made.parts.begin(), made.parts.begin() + (j.finPlate && !j.finPlate->column ? 1 : 2));  // the beam and the column are ours
     for (JointPart& part : made.parts) {
         std::vector<Transform> places;
         for (const Transform& corner : corners)
@@ -815,6 +926,10 @@ void joinBeamJoint(JointModel& model, const BraceJoint& j, JointModel made, cons
         }
     }
     for (JointCallout& each : detail.callouts) lower(each.at);
+    for (auto& each : detail.welds) {  // their symbols clear of the detail's circle
+        lower(each.at);
+        each.lean = {0.4 * h / denominator, 0.62 * h / denominator};
+    }
     detail.about = {0, -h / 2.0, 0.1 * h};
     detail.radius = 0.62 * h;
     detail.denominator = denominator;
@@ -832,7 +947,7 @@ std::optional<JointModel> crossModel(const BraceJoint& given, std::string* error
     if ((j.rows > 1 && j.p1 < 2.2 * bolt->d0) || (j.columns > 1 && j.p2 < 2.2 * bolt->d0))
         return refuse<JointModel>(error, "the bolts are nearer each other than 2.2 d0");
     std::optional<JointModel> beamJoint;
-    if (j.finPlate || j.cleats) {
+    if (j.beamHeld()) {
         if (checkBrace(given)->beamJoint <= 0.0) return refuse<JointModel>(error, "the beam's joint to the column does not fit the beam or the column");
         beamJoint = beamJointModel(j, error);
         if (!beamJoint) return std::nullopt;
@@ -1044,7 +1159,7 @@ std::optional<JointModel> braceModel(const BraceJoint& given, double stub, std::
     if (!checkBrace(j)) return refuse<JointModel>(error, "the brace does not fit its gusset, or a size is unknown");
     if (const std::string clash = braceClash(j); !clash.empty()) return refuse<JointModel>(error, clash);
     std::optional<JointModel> beamJoint;
-    if (j.finPlate || j.cleats) {
+    if (j.beamHeld()) {
         if (checkBrace(j)->beamJoint <= 0.0) return refuse<JointModel>(error, "the beam's joint to the column does not fit the beam or the column");
         beamJoint = beamJointModel(j, error);
         if (!beamJoint) return std::nullopt;

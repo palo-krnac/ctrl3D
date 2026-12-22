@@ -318,6 +318,46 @@ std::optional<CleatCheck> checkCleats(const CleatJoint& joint);
 // Why the bolts of the two legs, or their nuts and washers, do not fit beside each other ("": they do).
 std::string cleatClash(const CleatJoint& joint);
 
+// A header plate: a pinned beam end, a plate lower than the beam welded to its web alone and bolted
+// to the support with a line of bolts on each side of the web. It bends between the lines, which is
+// what lets the beam's end turn.
+struct HeaderPlateJoint {
+    std::string size = "M20", boltClass = "8.8";
+    ToolboxKind beamKind = ToolboxKind::IBeam;
+    std::string beamSize = "300", beamGrade = "S235";
+    std::string plateGrade = "S235";
+    double tp = 10.0;                        // the plate's thickness, the beam ends on it
+    int bolts = 3;                           // rows, two bolts in each
+    double p1 = 70.0, e1 = 40.0;             // the pitch, the plate's top and bottom edge
+    double w = 100.0, e2 = 40.0;             // between the two lines, the plate's side edges
+    double a = 4.0;                          // the throat of the two fillet welds to the web
+    bool column = true;                      // onto a column's flange; else an unknown support
+    ToolboxKind columnKind = ToolboxKind::WideBeamB;
+    std::string columnSize = "200", columnGrade = "S235";
+    GirderSupport girder;                    // onto a girder's web instead ('column' is then left out)
+    double shear = 0.0;                      // kN
+    double axial = 0.0;                      // kN along the beam, + pulls it off the support
+};
+struct HeaderPlateCheck {
+    double height = 0.0, width = 0.0;        // mm, the plate
+    double FvRd = 0.0;                       // kN per bolt
+    double supportBolts = 0.0;               // kN, 0.8 of their shear (the plate's bending pulls on them, SCI P358)
+    double plateBearing = 0.0, columnBearing = 0.0;  // kN (0: no column)
+    double plateShear = 0.0, blockTearing = 0.0, plateBending = 0.0;  // both sides; 0 bending: not needed
+    double webShear = 0.0, welds = 0.0;      // kN, the beam's web over the plate's height, the welds
+    double VRd = 0.0;
+    std::string governs;
+    std::optional<GirderCheck> girder;
+    AlongCheck along;
+    double use = 0.0;
+    std::string decides;                     // what the use is of
+    std::vector<std::string> notes;
+};
+// Nothing for an unknown size or grade, or bolts off the plate or the column's flange.
+std::optional<HeaderPlateCheck> checkHeaderPlate(const HeaderPlateJoint& joint);
+// Why the plate or its bolts do not fit the beam or the column ("": they do).
+std::string headerPlateClash(const HeaderPlateJoint& joint);
+
 // The end of a brace: one or two angles, or a tube with a tongue plate welded into its slotted end,
 // bolted to a gusset plate that is welded into the corner of a column and a beam, or to a column's
 // flange (or an unknown support) alone. The bolts lie on the system line, the brace's.
@@ -360,10 +400,12 @@ struct BraceJoint {
     // halves of the other are bolted to. 'otherForce' is what the other brace carries (+ tension).
     bool cross = false;
     double bay = 6000.0, storey = 4000.0, otherForce = 0.0;
-    // How the beam is held by the column in a corner: a fin plate or web angles (or neither: left
-    // out). The beam, the column and the gap at the beam's end are the brace's own.
+    // How the beam is held by the column in a corner: a fin plate, web angles or a header plate (or
+    // none: left out). The beam, the column and the gap at the beam's end are the brace's own.
     std::optional<FinPlateJoint> finPlate;
     std::optional<CleatJoint> cleats;
+    std::optional<HeaderPlateJoint> headerPlate;
+    bool beamHeld() const { return finPlate || cleats || headerPlate; }
 };
 // The joint with what the bay says of it, and its beam's joint with the brace's beam and column.
 BraceJoint braceInBay(const BraceJoint& joint);

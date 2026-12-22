@@ -3704,6 +3704,74 @@ struct Server::Impl {
                 return out;
             });
 
+        add("header_plate_check",
+            "Checks a header plate (a flexible end plate lower than the beam, welded to its web alone and bolted to the "
+            "support: a pinned joint) by EN 1993-1-8: 'bolt' and 'class', 'bolts' rows of two at 'p1', the lines 'w' "
+            "apart, edges 'e1' (ends) and 'e2' (sides); the plate 'tp' thick of 'grade', the throat 'a' of its two "
+            "welds; the beam 'kind', 'size', 'beam_grade'; 'column' (true) with 'column_kind', 'column_size', "
+            "'column_grade', else the support is not checked; the "
+            "'girder' {kind, size, grade, drop (the beam's top under the girder's), first (beam's top to the first bolt), "
+            "notch_top, notch_bottom, notch_length, opposite {shear, axial}: the same beam on the web's other side} instead puts the joint on a girder's web: the notches past its "
+            "flanges are worked out unless given, the beam at its notch and the girder's web are checked; "
+            "'shear' kN and 'axial' kN along the beam (+ pulls it off the support), checked alone ('along_beam': "
+            "N_t_Rd, N_c_Rd) and with the shear. Answers the bolts (0.8 of their shear beside the plate's bending), bearing, "
+            "the plate in shear, block tearing and bending, the web over the plate's height, the welds, V_Rd, what governs, "
+            "the use, 'carries' and notes. With 'model_folder' the joint is also written there as solid parts and an "
+            "assembly in a new folder ('stub' mm of each member shown); 'model' is its path for open_document. "
+            "'drawing' (true) adds its drawing beside it (views, dimensions, parts list, the plate) "
+            "and the calculation as a PDF; 'report' is a PDF path for the calculation alone or elsewhere, for "
+            "a 'project' by an 'author'.",
+            objectSchema({{"model_folder", {{"type", "string"}}}, {"drawing", {{"type", "boolean"}}}, {"report", {{"type", "string"}}},
+                          {"project", {{"type", "string"}}}, {"author", {{"type", "string"}}}, {"stub", {{"type", "number"}}},
+                          {"bolt", {{"type", "string"}}}, {"class", {{"type", "string"}}}, {"bolts", {{"type", "integer"}}},
+                          {"p1", {{"type", "number"}}}, {"e1", {{"type", "number"}}}, {"w", {{"type", "number"}}}, {"e2", {{"type", "number"}}},
+                          {"tp", {{"type", "number"}}}, {"a", {{"type", "number"}}}, {"grade", {{"type", "string"}}},
+                          {"kind", {{"type", "string"}}}, {"size", {{"type", "string"}}}, {"beam_grade", {{"type", "string"}}},
+                          {"girder", {{"type", "object"}}}, {"column", {{"type", "boolean"}}}, {"column_kind", {{"type", "string"}}},
+                          {"column_size", {{"type", "string"}}}, {"column_grade", {{"type", "string"}}},
+                          {"shear", {{"type", "number"}}}, {"axial", {{"type", "number"}}}}),
+            [this](const json& args) {
+                core::HeaderPlateJoint j;
+                const auto kindOf = [&](const char* key, core::ToolboxKind& kind) {
+                    if (!args.contains(key)) return;
+                    const core::ToolboxEntry* entry = core::findToolboxKind(args.value(key, std::string()));
+                    if (entry == nullptr) throw ParamError(std::string("Unknown '") + key + "'; toolbox_list names them");
+                    kind = entry->kind;
+                };
+                kindOf("kind", j.beamKind);
+                kindOf("column_kind", j.columnKind);
+                j.size = args.value("bolt", j.size);
+                j.boltClass = args.value("class", j.boltClass);
+                j.bolts = args.value("bolts", j.bolts);
+                j.p1 = args.value("p1", j.p1);
+                j.e1 = args.value("e1", j.e1);
+                j.w = args.value("w", j.w);
+                j.e2 = args.value("e2", j.e2);
+                j.tp = args.value("tp", j.tp);
+                j.a = args.value("a", j.a);
+                j.plateGrade = args.value("grade", j.plateGrade);
+                j.beamSize = args.value("size", j.beamSize);
+                j.beamGrade = args.value("beam_grade", j.beamGrade);
+                j.column = args.value("column", j.column);
+                j.columnSize = args.value("column_size", j.columnSize);
+                j.columnGrade = args.value("column_grade", j.columnGrade);
+                j.shear = args.value("shear", 0.0);
+                j.axial = args.value("axial", 0.0);
+                j.girder = girderOf(args);
+                const auto c = core::checkHeaderPlate(j);
+                if (!c) throw ParamError("An unknown beam, column, bolt, class or grade, or bolts off the plate or the column's flange or on the beam's web");
+                json out = json{{"height", c->height}, {"width", c->width}, {"Fv_Rd", c->FvRd}, {"support_bolts", c->supportBolts},
+                            {"plate_bearing", c->plateBearing}, {"column_bearing", c->columnBearing}, {"plate_shear", c->plateShear},
+                            {"block_tearing", c->blockTearing}, {"plate_bending", c->plateBending}, {"welds", c->welds},
+                            {"web_shear", c->webShear}, {"V_Rd", c->VRd}, {"governs", c->governs},
+                            {"use", c->use}, {"carries", c->use <= 1.0}, {"notes", c->notes}};
+                out["along_beam"] = alongJson(c->along);
+                out["decides"] = c->decides;
+                if (c->girder) out["girder"] = girderJson(*c->girder);
+                withJointModel(out, args, core::jointReport(j), [&](double stub, std::string* why) { return core::headerPlateModel(j, stub, why); });
+                return out;
+            });
+
         add("brace_check",
             "Checks the end of a brace bolted to a gusset plate by EN 1993-1-8: 'brace_kind' (equal_angle, "
             "unequal_angle, or square_tube, rect_tube, hot_square_tube, hot_rect_tube, round_tube, which gets a tongue plate welded into its slotted "
@@ -3719,7 +3787,7 @@ struct Server::Impl {
             "and 'storey' mm high between the beams, which give the angle and the length; 'other_force' kN is what the "
             "other brace carries (+ tension): two angles run through with a pack and a bolt at the crossing, of two tubes "
             "one is interrupted and bolted to a plate through the other; the model is the whole bay. In a corner or a "
-            "bay 'beam_joint' adds how the beam is held by the column: {type: 'fin_plate' or 'web_angles', and as in "
+            "bay 'beam_joint' adds how the beam is held by the column: {type: 'fin_plate', 'web_angles' or 'header_plate', and as in "
             "their own checks shear, axial, bolts, bolt, class, p1, e1, z, for the plate e2, tp, a, grade, for the angles "
             "angle, g, grade}. Answers every "
             "resistance as the brace's force, N_t_Rd and N_c_Rd with what governs, the use by the force's sign, "
@@ -3805,8 +3873,18 @@ struct Server::Impl {
                         const auto unequal = core::toolboxSizes(core::ToolboxKind::UnequalAngle);
                         if (std::find(unequal.begin(), unequal.end(), a.angleSize) != unequal.end()) a.angleKind = core::ToolboxKind::UnequalAngle;
                         j.cleats = a;
+                    } else if (type == "header_plate") {
+                        core::HeaderPlateJoint p;
+                        for (const auto& [key, to] : std::vector<std::pair<const char*, double*>>{
+                                 {"shear", &p.shear}, {"axial", &p.axial}, {"p1", &p.p1}, {"e1", &p.e1}, {"w", &p.w}, {"e2", &p.e2}, {"tp", &p.tp}, {"a", &p.a}})
+                            *to = given.value(key, *to);
+                        p.bolts = given.value("bolts", p.bolts);
+                        p.size = given.value("bolt", p.size);
+                        p.boltClass = given.value("class", p.boltClass);
+                        p.plateGrade = given.value("grade", p.plateGrade);
+                        j.headerPlate = p;
                     } else {
-                        throw ParamError("'beam_joint' type is fin_plate or web_angles");
+                        throw ParamError("'beam_joint' type is fin_plate, web_angles or header_plate");
                     }
                 }
                 const auto c = core::checkBrace(j);
@@ -3820,7 +3898,7 @@ struct Server::Impl {
                             {"N_t_Rd", c->tension}, {"governs_tension", c->governsTension},
                             {"N_c_Rd", c->compression}, {"governs_compression", c->governsCompression},
                             {"use", c->use}, {"carries", c->use <= 1.0}, {"notes", c->notes}};
-                if (j.finPlate || j.cleats)
+                if (j.beamHeld())
                     out["beam_joint"] = json{{"V_Rd", c->beamJoint}, {"shear", c->beamShear}, {"N_Rd", c->beamJointAlong}, {"axial", c->beamAxial},
                                              {"use", c->beamJointUse}, {"governs", c->governsBeam}};
                 if (j.cross) {

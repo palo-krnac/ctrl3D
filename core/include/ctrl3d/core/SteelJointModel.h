@@ -89,6 +89,8 @@ struct JointModel {
 std::optional<JointModel> endPlateModel(const EndPlateJoint& joint, double stub = 0.0, std::string* error = nullptr);
 // The beam and the fin plate bolted to its web; the support is not known.
 std::optional<JointModel> finPlateModel(const FinPlateJoint& joint, double stub = 0.0, std::string* error = nullptr);
+// The beam with the plate welded to its web; on a column or a girder, that and the bolts too.
+std::optional<JointModel> headerPlateModel(const HeaderPlateJoint& joint, double stub = 0.0, std::string* error = nullptr);
 // The beam and its two web angles; with a column, its flange and the bolts to it.
 std::optional<JointModel> cleatModel(const CleatJoint& joint, double stub = 0.0, std::string* error = nullptr);
 // The brace's end, its gusset and the bolts, with the column and the beam the gusset is welded to.
