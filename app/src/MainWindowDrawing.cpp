@@ -702,7 +702,7 @@ void MainWindow::buildDrawingTab() {
         button->setDefaultAction(main);
         button->setMenu(menu);
         button->setPopupMode(QToolButton::MenuButtonPopup);
-        button->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+        button->setToolButtonStyle(bar->toolButtonStyle());
         button->setIconSize(bar->iconSize());
         bar->addWidget(button);
     };
@@ -1300,13 +1300,8 @@ QString MainWindow::modelFileForDrawing() {
                                         tr("Parts, assemblies and STEP (*.ctrl3d *.ctrl3dasm *.step *.stp *.STEP *.STP)"));
 }
 
-void MainWindow::newDrawing() {
-    const QString source = modelFileForDrawing();
-    if (source.isEmpty()) {
-        return;
-    }
-    ++m_drawingCounter;
-    Document made(DocumentType::Drawing, (tr("Drawing") + QString::number(m_drawingCounter)).toStdString());
+// A drawing with one empty sheet from the chosen template, else from the settings, titled as 'source'.
+Drawing MainWindow::freshDrawing(const QString& source) {
     Drawing drawing;
     // From the chosen template, else from the settings.
     bool templated = false;
@@ -1362,6 +1357,17 @@ void MainWindow::newDrawing() {
         // An assembly's drawing lists its parts, as the settings have it.
         if (m_settings.drawingPartsList && source.endsWith(QStringLiteral(".ctrl3dasm"), Qt::CaseInsensitive)) sheet.partsList = true;
     }
+    return drawing;
+}
+
+void MainWindow::newDrawing() {
+    const QString source = modelFileForDrawing();
+    if (source.isEmpty()) {
+        return;
+    }
+    ++m_drawingCounter;
+    Document made(DocumentType::Drawing, (tr("Drawing") + QString::number(m_drawingCounter)).toStdString());
+    Drawing drawing = freshDrawing(source);
     {
         if (!m_drawingBuilder) {
             refreshDrawingBuilder();
@@ -1388,6 +1394,10 @@ void MainWindow::newDrawing() {
     addDocument(std::move(made), QString());
     m_ribbon->setCurrentIndex(m_drawingTab);
     statusBar()->showMessage(tr("New drawing. Drag views to move them; double-click one to open its model."), 6000);
+}
+
+void MainWindow::nameDrawingViews(Drawing& drawing) const {
+    for (Sheet& each : drawing.sheets) nameViews(each);
 }
 
 void MainWindow::refreshDrawingBuilder() {

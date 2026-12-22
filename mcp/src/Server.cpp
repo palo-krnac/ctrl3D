@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <algorithm>
 #include <fstream>
+#include <chrono>
 #include <filesystem>
 #include <array>
 #include <functional>
@@ -26,12 +27,14 @@
 #include "ctrl3d/core/GCodeJob.h"
 #include "ctrl3d/core/Gear.h"
 #include "ctrl3d/io/GearFiles.h"
+#include "ctrl3d/io/JointFiles.h"
 #include "ctrl3d/core/Robot.h"
 #include "ctrl3d/io/RobotFiles.h"
 #include "ctrl3d/io/SignalFiles.h"
 #include "ctrl3d/core/VirtualDrive.h"
 #include "ctrl3d/geom/Commissioning.h"
 #include "ctrl3d/core/Piping.h"
+#include "ctrl3d/core/SteelJoint.h"
 #include "ctrl3d/core/Toolbox.h"
 #include "ctrl3d/geom/AssemblyModel.h"
 #include "ctrl3d/geom/CellCollisions.h"
@@ -40,6 +43,7 @@
 #include "ctrl3d/geom/Collision.h"
 #include "ctrl3d/geom/CurveFollow.h"
 #include "ctrl3d/geom/DrawingExport.h"
+#include "ctrl3d/geom/JointDrawing.h"
 #include "ctrl3d/geom/DrawingModel.h"
 #include "ctrl3d/geom/DxfImport.h"
 #include "ctrl3d/geom/Nesting.h"
@@ -3128,6 +3132,627 @@ struct Server::Impl {
                 return json{{"kinds", kinds}};
             });
 
+        add("section_properties",
+            "The cross-section values of a profile, as the steel tables give them: for a toolbox profile "
+            "('kind' and 'size' as toolbox_list gives them: IPE, HEA, HEB, HEM, UPE, UPN, L, square, "
+            "rectangular and round hollow sections EN 10219) or a structural member's ('member': {profile "
+            "0 rectangular tube, 1 round tube, 2 angle, 3 flat bar, 4 round bar, width, height, wall}). In mm: "
+            "area A mm², mass kg/m (steel), surface m²/m, Iy Iz mm⁴, Wel Wpl mm³, i mm; for a toolbox profile "
+            "also the torsion constant It mm⁴, Wt mm³ (closed), the warping constant Iw mm⁶ and the shear "
+            "area Avz mm². y-y is the strong axis, across the height.",
+            objectSchema({{"kind", {{"type", "string"}}}, {"size", {{"type", "string"}}}, {"member", {{"type", "object"}}}}),
+            [](const json& args) {
+                std::optional<core::SectionValues> v;
+                if (args.contains("member") && args["member"].is_object()) {
+                    const json& m = args["member"];
+                    core::MemberProfile profile;
+                    profile.kind = static_cast<core::MemberKind>(std::clamp(m.value("profile", 0), 0, 4));
+                    profile.width = m.value("width", 40.0);
+                    profile.height = m.value("height", profile.width);
+                    profile.wall = m.value("wall", 3.0);
+                    std::string error;
+                    const auto section = core::memberSection(profile, &error);
+                    if (!section) throw ToolError("No profile: " + error);
+                    v = core::sectionValues(*section);
+                } else {
+                    if (!args.contains("kind") || !args["kind"].is_string() || !args.contains("size") || !args["size"].is_string()) {
+                        throw ParamError("give 'kind' and 'size', or 'member'");
+                    }
+                    const core::ToolboxEntry* entry = core::findToolboxKind(args["kind"].get<std::string>());
+                    if (entry == nullptr) throw ParamError("Unknown 'kind'; toolbox_list names them");
+                    v = core::toolboxSection(entry->kind, args["size"].get<std::string>());
+                    if (!v) throw ToolError("Not a profile of the tables, or not a size of it");
+                }
+                return json{{"area", v->area}, {"mass", v->mass}, {"surface", v->surface}, {"Iy", v->Iy}, {"Iz", v->Iz},
+                            {"Wel_y", v->Wely}, {"Wel_z", v->Welz}, {"Wpl_y", v->Wply}, {"Wpl_z", v->Wplz},
+                            {"iy", v->iy}, {"iz", v->iz}, {"It", v->It}, {"Wt", v->Wt}, {"Iw", v->Iw}, {"Avz", v->Avz},
+                            {"centroid", {v->cy, v->cz}}, {"Iyz", v->Iyz}, {"Iv", v->Iv}, {"iv", v->iv}};
+            });
+
+        add("bolt_check",
+            "Checks a bolted lap or splice by EN 1993-1-8 (γM2 1.25): 'size' M12...M36, 'class' 4.6...10.9, the "
+            "plate 'grade' (S235...S460) and the thinner plate 't' mm bearing one way; 'rows' along the force, "
+            "'columns' across; 'e1', 'p1' along and 'e2', 'p2' across mm; 'shear_planes', 'threads_in_shear' "
+            "(default true); 'width' of the plate for its net section (0: not checked); 'shear' and 'tension' kN "
+            "on the whole group. Answers Fv,Rd, Fb,Rd (first row and the others), Ft,Rd, Bp,Rd per bolt, what the "
+            "group carries (3.7), the plate's resistances, the uses, 'carries' and notes (Table 3.3 spacings, "
+            "long joints). 'report' writes the calculation as a PDF there, for a 'project' by an 'author'.",
+            objectSchema({{"size", {{"type", "string"}}}, {"class", {{"type", "string"}}}, {"grade", {{"type", "string"}}},
+                          {"t", {{"type", "number"}}}, {"rows", {{"type", "integer"}}}, {"columns", {{"type", "integer"}}},
+                          {"e1", {{"type", "number"}}}, {"e2", {{"type", "number"}}}, {"p1", {{"type", "number"}}},
+                          {"p2", {{"type", "number"}}}, {"shear_planes", {{"type", "integer"}}},
+                          {"threads_in_shear", {{"type", "boolean"}}}, {"width", {{"type", "number"}}},
+                          {"shear", {{"type", "number"}}}, {"tension", {{"type", "number"}}}, {"report", {{"type", "string"}}},
+                          {"project", {{"type", "string"}}}, {"author", {{"type", "string"}}}}),
+            [this](const json& args) {
+                core::BoltedJoint j;
+                j.size = args.value("size", j.size);
+                j.boltClass = args.value("class", j.boltClass);
+                j.grade = args.value("grade", j.grade);
+                j.t = args.value("t", j.t);
+                j.rows = args.value("rows", j.rows);
+                j.columns = args.value("columns", j.columns);
+                j.e1 = args.value("e1", j.e1);
+                j.e2 = args.value("e2", j.e2);
+                j.p1 = args.value("p1", j.p1);
+                j.p2 = args.value("p2", j.p2);
+                j.shearPlanes = args.value("shear_planes", j.shearPlanes);
+                j.threadsInShear = args.value("threads_in_shear", true);
+                j.width = args.value("width", 0.0);
+                j.shear = args.value("shear", 0.0);
+                j.tension = args.value("tension", 0.0);
+                const auto c = core::checkBolts(j);
+                if (!c) throw ParamError("Unknown 'size', 'class' or 'grade', or a count or thickness under one");
+                json out = {{"d0", c->d0}, {"Fv_Rd", c->FvRd}, {"Fb_Rd_end", c->FbRdEnd}, {"Fb_Rd_inner", c->FbRdInner},
+                            {"Ft_Rd", c->FtRd}, {"Bp_Rd", c->BpRd}, {"group_shear", c->groupShear},
+                            {"Npl_Rd", c->NplRd}, {"Nu_Rd", c->NnetRd},
+                            {"use", {{"shear", c->useShear}, {"tension", c->useTension}, {"together", c->useTogether},
+                                     {"plate", c->usePlate}}},
+                            {"worst", c->worst}, {"carries", c->worst <= 1.0}, {"notes", c->notes}};
+                withJointModel(out, args, core::jointReport(j));
+                return out;
+            });
+
+        add("weld_check",
+            "Checks fillet welds by EN 1993-1-8: the weaker steel 'grade' joined (S235...S460), the throat 'a' "
+            "and the 'length' of each of the 'welds' mm, 'ends_returned' (full size round the ends: the whole "
+            "length counts, else 2a less), the 'force' kN on all of them, 'across' the welds (the directional "
+            "method 4.5.3.2) or along them (4.5.3.3). Answers fvw,d, the effective length, what the welds carry, "
+            "σ⊥ = τ⊥ across, the use, 'carries' and notes. 'report' writes "
+            "the calculation as a PDF there, for a 'project' by an 'author'.",
+            objectSchema({{"grade", {{"type", "string"}}}, {"a", {{"type", "number"}}}, {"length", {{"type", "number"}}},
+                          {"welds", {{"type", "integer"}}}, {"ends_returned", {{"type", "boolean"}}},
+                          {"force", {{"type", "number"}}}, {"across", {{"type", "boolean"}}}, {"report", {{"type", "string"}}},
+                          {"project", {{"type", "string"}}}, {"author", {{"type", "string"}}}}),
+            [this](const json& args) {
+                core::FilletWeld w;
+                w.grade = args.value("grade", w.grade);
+                w.a = args.value("a", w.a);
+                w.length = args.value("length", w.length);
+                w.welds = args.value("welds", w.welds);
+                w.endsReturned = args.value("ends_returned", false);
+                w.force = args.value("force", 0.0);
+                w.across = args.value("across", false);
+                const auto c = core::checkWeld(w);
+                if (!c) throw ParamError("Unknown 'grade', or a throat, length or count under one");
+                json out = {{"fvw_d", c->fvwd}, {"effective_length", c->effectiveLength}, {"Fw_Rd", c->FwRd},
+                            {"sigma", c->sigma}, {"use", c->use}, {"carries", c->use <= 1.0}, {"notes", c->notes}};
+                withJointModel(out, args, core::jointReport(w));
+                return out;
+            });
+
+        add("end_plate_check",
+            "Checks a bolted end plate of an I or H beam by EN 1993-1-8, the component method (6.2.7.2), the "
+            "support taken as rigid: the beam 'kind' (i_beam, wide_beam_a...) and 'size', its 'beam_grade'; the "
+            "plate 'tp' and 'bp' mm, 'plate_grade'; the bolts 'size' and 'class', two a row at the gauge 'w'; the "
+            "flange and web weld throats 'af', 'aw'; 'extended' with a row 'x' mm above the tension flange's outer "
+            "face and 'ex' to the plate's edge; 'inner_rows' below the flange, the first 'd1' from its inner face, "
+            "then 'p' apart; 'shear_rows' by the compression flange; 'alpha' of Figure 6.11 (0: worked out); the "
+            "'moment' kN·m and 'shear' kN; a 'column' (its 'column_kind', 'column_size', 'column_grade', unstiffened; "
+            "'beta' 1 a beam on one side, 0 balanced; 'sigma_com' N/mm² in its web) adds its flange in bending, its "
+            "web in tension and compression and its panel in shear (6.2.6.1-4), else the support is rigid; 'stiffeners' "
+            "level with the beam's flanges ('ts' thick, 0: as the flange; 'as' their welds' throat) and a 'web_plate'; 'beam_length' mm and "
+            "'braced' for the classification. Answers each row's lever arm, resistance alone, share and stiffness, with what "
+            "limits it (T-stub modes, groups, the web in tension, the compression flange, 6.2.7.2(9)), Mj,Rd, "
+            "Vj,Rd, the stiffness Sj,ini and Sj at the moment (kN·m/rad, 6.3) with k1, k2, zeq, keq, the classes by "
+            "stiffness and strength (5.2), the welds of the flange, the web and the stiffeners at the moment and at Mj,Rd "
+            "(4.5.3.2, 6.2.3(4)), the uses, 'carries' and notes. With 'model_folder' the joint is also "
+            "written there as solid parts and an assembly in a new folder ('stub' mm of each member shown); "
+            "'model' is its path for open_document. "
+            "'drawing' (true) adds its drawing beside it (views, dimensions, weld symbols, parts list, the plates) "
+            "and the calculation as a PDF; 'report' is a PDF path for the calculation alone or elsewhere, for "
+            "a 'project' by an 'author'.",
+            objectSchema({{"model_folder", {{"type", "string"}}}, {"drawing", {{"type", "boolean"}}}, {"report", {{"type", "string"}}},
+                          {"project", {{"type", "string"}}}, {"author", {{"type", "string"}}}, {"stub", {{"type", "number"}}},
+                          {"kind", {{"type", "string"}}}, {"size", {{"type", "string"}}}, {"beam_grade", {{"type", "string"}}},
+                          {"stiffeners", {{"type", "boolean"}}}, {"ts", {{"type", "number"}}}, {"as", {{"type", "number"}}}, {"web_plate", {{"type", "boolean"}}},
+                          {"beam_length", {{"type", "number"}}}, {"braced", {{"type", "boolean"}}},
+                          {"tp", {{"type", "number"}}}, {"bp", {{"type", "number"}}}, {"plate_grade", {{"type", "string"}}},
+                          {"bolt", {{"type", "string"}}}, {"class", {{"type", "string"}}}, {"w", {{"type", "number"}}},
+                          {"af", {{"type", "number"}}}, {"aw", {{"type", "number"}}}, {"extended", {{"type", "boolean"}}},
+                          {"x", {{"type", "number"}}}, {"ex", {{"type", "number"}}}, {"inner_rows", {{"type", "integer"}}},
+                          {"d1", {{"type", "number"}}}, {"p", {{"type", "number"}}}, {"shear_rows", {{"type", "integer"}}},
+                          {"alpha", {{"type", "number"}}}, {"moment", {{"type", "number"}}}, {"shear", {{"type", "number"}}},
+                          {"column", {{"type", "boolean"}}}, {"column_kind", {{"type", "string"}}},
+                          {"column_size", {{"type", "string"}}}, {"column_grade", {{"type", "string"}}},
+                          {"beta", {{"type", "number"}}}, {"sigma_com", {{"type", "number"}}}}),
+            [this](const json& args) {
+                core::EndPlateJoint j;
+                if (args.contains("kind")) {
+                    const core::ToolboxEntry* entry = core::findToolboxKind(args.value("kind", std::string()));
+                    if (entry == nullptr) throw ParamError("Unknown 'kind'; toolbox_list names them");
+                    j.beamKind = entry->kind;
+                }
+                j.beamSize = args.value("size", j.beamSize);
+                j.beamGrade = args.value("beam_grade", j.beamGrade);
+                j.tp = args.value("tp", j.tp);
+                j.bp = args.value("bp", j.bp);
+                j.plateGrade = args.value("plate_grade", j.plateGrade);
+                j.size = args.value("bolt", j.size);
+                j.boltClass = args.value("class", j.boltClass);
+                j.w = args.value("w", j.w);
+                j.af = args.value("af", j.af);
+                j.aw = args.value("aw", j.aw);
+                j.extended = args.value("extended", j.extended);
+                j.x = args.value("x", j.x);
+                j.ex = args.value("ex", j.ex);
+                j.innerRows = args.value("inner_rows", j.innerRows);
+                j.d1 = args.value("d1", j.d1);
+                j.p = args.value("p", j.p);
+                j.shearRows = args.value("shear_rows", j.shearRows);
+                j.alpha = args.value("alpha", 0.0);
+                j.moment = args.value("moment", 0.0);
+                j.shear = args.value("shear", 0.0);
+                j.column = args.value("column", false);
+                if (args.contains("column_kind")) {
+                    const core::ToolboxEntry* entry = core::findToolboxKind(args.value("column_kind", std::string()));
+                    if (entry == nullptr) throw ParamError("Unknown 'column_kind'; toolbox_list names them");
+                    j.columnKind = entry->kind;
+                }
+                j.columnSize = args.value("column_size", j.columnSize);
+                j.columnGrade = args.value("column_grade", j.columnGrade);
+                j.beta = args.value("beta", j.beta);
+                j.sigmaCom = args.value("sigma_com", 0.0);
+                j.stiffeners = args.value("stiffeners", false);
+                j.ts = args.value("ts", 0.0);
+                j.as = args.value("as", j.as);
+                j.webPlate = args.value("web_plate", false);
+                j.beamLength = args.value("beam_length", 0.0);
+                j.braced = args.value("braced", false);
+                const auto c = core::checkEndPlate(j);
+                if (!c) throw ParamError("Not an I or H beam of the toolbox, an unknown bolt, class or grade, or a geometry with no room (m, e under zero)");
+                json rows = json::array();
+                for (const auto& row : c->rows)
+                    rows.push_back({{"lever_arm", row.h}, {"alone", row.alone}, {"Ft", row.Ft}, {"governs", row.governs},
+                                    {"k", row.k}});
+                json out = json{{"rows", rows}, {"alpha", c->alpha}, {"Fc_Rd", c->FcRd}, {"Fc_fb_Rd", c->FcfbRd},
+                            {"Fc_wc_Rd", c->FcwcRd}, {"Vwp_Rd", c->VwpRd}, {"Mj_Rd", c->MjRd},
+                            {"Sj_ini", c->SjIni}, {"Sj", c->Sj}, {"k1", c->k1}, {"k2", c->k2}, {"z_eq", c->zeq},
+                            {"k_eq", c->keq}, {"rigid_limit", c->rigidLimit}, {"pinned_limit", c->pinnedLimit},
+                            {"stiffness_class", c->stiffnessClass}, {"Mpl_Rd", c->MplRd}, {"strength_class", c->strengthClass},
+                            {"welds", {{"limit", c->welds.fuw}, {"flange", {{"length", c->welds.flangeLength}, {"Fw_Rd", c->welds.flangeRd},
+                                                   {"F_Ed", c->welds.flangeEd}, {"F_at_Mj", c->welds.flangeAtMj},
+                                                   {"full_strength", c->welds.flangeFullStrength}}},
+                                       {"web", {{"length", c->welds.webLength}, {"zone", c->welds.webZone},
+                                                {"stress", c->welds.webStress}, {"stress_at_Mj", c->welds.webStressAtMj}}},
+                                       {"stiffeners", {{"length", c->welds.stiffenerLength}, {"F_Rd", c->welds.stiffenerRd},
+                                                       {"F_Ed", c->welds.stiffenerForce}, {"F_at_Mj", c->welds.stiffenerForceAtMj}}},
+                                       {"use", c->welds.use}, {"use_at_Mj", c->welds.useAtMj}}},
+                            {"V_Rd", c->VRd}, {"use", {{"moment", c->useMoment}, {"shear", c->useShear}}},
+                            {"worst", c->worst}, {"carries", c->worst <= 1.0}, {"notes", c->notes}};
+                withJointModel(out, args, core::jointReport(j), [&](double stub, std::string* why) { return core::endPlateModel(j, stub, why); });
+                return out;
+            });
+
+        add("beam_splice_check",
+            "Checks a bolted cover-plate splice of an I or H beam by EN 1993-1-8 (bearing type): the beam "
+            "'kind', 'size', 'beam_grade', 'plate_grade'; 'bolt', 'class', 'threads_in_shear'; each flange "
+            "'flange_rows' rows of two (gauge 'wf') each side, pitch 'fp1', ends 'fe1', an outer plate 'tfo' "
+            "('bfo' wide, 0: the flange's) and 'inner_plates' 'tfi' (double shear); the web 'web_rows' by "
+            "'web_columns' each side ('wp1' up, 'wp2' along, edges 'we1' and 'we2') in two plates 'twp' "
+            "('hwp' high, 0: as needed); the 'gap'; the 'moment' kN·m, 'shear' kN, 'axial' kN (+ tension). "
+            "Answers the shares, the flange force and what carries it, the worst web bolt, the web plates' "
+            "stress, the uses, 'carries' and notes. With 'model_folder' the joint is also "
+            "written there as solid parts and an assembly in a new folder ('stub' mm of each member shown); "
+            "'model' is its path for open_document. "
+            "'drawing' (true) adds its drawing beside it (views, dimensions, weld symbols, parts list, the plates) "
+            "and the calculation as a PDF; 'report' is a PDF path for the calculation alone or elsewhere, for "
+            "a 'project' by an 'author'.",
+            objectSchema({{"model_folder", {{"type", "string"}}}, {"drawing", {{"type", "boolean"}}}, {"report", {{"type", "string"}}},
+                          {"project", {{"type", "string"}}}, {"author", {{"type", "string"}}}, {"stub", {{"type", "number"}}},
+                          {"kind", {{"type", "string"}}}, {"size", {{"type", "string"}}}, {"beam_grade", {{"type", "string"}}},
+                          {"plate_grade", {{"type", "string"}}}, {"bolt", {{"type", "string"}}}, {"class", {{"type", "string"}}},
+                          {"threads_in_shear", {{"type", "boolean"}}}, {"flange_rows", {{"type", "integer"}}},
+                          {"fp1", {{"type", "number"}}}, {"fe1", {{"type", "number"}}}, {"wf", {{"type", "number"}}},
+                          {"tfo", {{"type", "number"}}}, {"bfo", {{"type", "number"}}}, {"inner_plates", {{"type", "boolean"}}},
+                          {"tfi", {{"type", "number"}}}, {"web_rows", {{"type", "integer"}}}, {"web_columns", {{"type", "integer"}}},
+                          {"wp1", {{"type", "number"}}}, {"wp2", {{"type", "number"}}}, {"we1", {{"type", "number"}}},
+                          {"we2", {{"type", "number"}}}, {"twp", {{"type", "number"}}}, {"hwp", {{"type", "number"}}},
+                          {"gap", {{"type", "number"}}}, {"moment", {{"type", "number"}}}, {"shear", {{"type", "number"}}},
+                          {"axial", {{"type", "number"}}}}),
+            [this](const json& args) {
+                core::BeamSplice j;
+                if (args.contains("kind")) {
+                    const core::ToolboxEntry* entry = core::findToolboxKind(args.value("kind", std::string()));
+                    if (entry == nullptr) throw ParamError("Unknown 'kind'; toolbox_list names them");
+                    j.beamKind = entry->kind;
+                }
+                j.beamSize = args.value("size", j.beamSize);
+                j.beamGrade = args.value("beam_grade", j.beamGrade);
+                j.plateGrade = args.value("plate_grade", j.plateGrade);
+                j.size = args.value("bolt", j.size);
+                j.boltClass = args.value("class", j.boltClass);
+                j.threadsInShear = args.value("threads_in_shear", j.threadsInShear);
+                j.flangeRows = args.value("flange_rows", j.flangeRows);
+                j.fp1 = args.value("fp1", j.fp1);
+                j.fe1 = args.value("fe1", j.fe1);
+                j.wf = args.value("wf", j.wf);
+                j.tfo = args.value("tfo", j.tfo);
+                j.bfo = args.value("bfo", j.bfo);
+                j.innerPlates = args.value("inner_plates", j.innerPlates);
+                j.tfi = args.value("tfi", j.tfi);
+                j.webRows = args.value("web_rows", j.webRows);
+                j.webColumns = args.value("web_columns", j.webColumns);
+                j.wp1 = args.value("wp1", j.wp1);
+                j.wp2 = args.value("wp2", j.wp2);
+                j.we1 = args.value("we1", j.we1);
+                j.we2 = args.value("we2", j.we2);
+                j.twp = args.value("twp", j.twp);
+                j.hwp = args.value("hwp", j.hwp);
+                j.gap = args.value("gap", j.gap);
+                j.moment = args.value("moment", 0.0);
+                j.shear = args.value("shear", 0.0);
+                j.axial = args.value("axial", 0.0);
+                const auto c = core::checkBeamSplice(j);
+                if (!c) throw ParamError("Not an I or H beam of the toolbox, an unknown bolt, class or grade, or a gauge wider than the flange");
+                json out = json{{"Mf", c->Mf}, {"Mw", c->Mw}, {"F_flange", c->Ff}, {"N_web", c->Nw}, {"V_web", c->Vw},
+                            {"eccentricity", c->ecc}, {"Fv_Rd", c->FvRd}, {"flange_bolts", c->flangeBolts},
+                            {"flange_plates", c->flangePlates}, {"flange_net", c->flangeNet},
+                            {"web_bolt_force", c->webBoltForce}, {"web_bolt_Rd", c->webBoltRd},
+                            {"web_plate_height", c->webPlateHeight}, {"web_plate_stress", c->webPlateStress},
+                            {"web_plate_limit", c->webPlateLimit}, {"web_plate_shear", c->webPlateShear},
+                            {"use", {{"flange", c->useFlange}, {"web", c->useWeb}}}, {"worst", c->worst},
+                            {"carries", c->worst <= 1.0}, {"notes", c->notes}};
+                withJointModel(out, args, core::jointReport(j), [&](double stub, std::string* why) { return core::beamSpliceModel(j, stub, why); });
+                return out;
+            });
+
+        add("column_base_check",
+            "Checks a column base by EN 1993-1-8 (6.2.5, 6.2.6.9-12, 6.2.8, 6.3.4) with EN 1992-1-1 6.7: the "
+            "column 'kind', 'size', 'column_grade'; the plate 'lp' (along the web) x 'bp' x 'tp', 'plate_grade'; "
+            "the 'concrete' (C12/15..C50/60), 'alpha' (√(Ac1/Ac0), 1-3), 'grout' mm; two 'anchor's a side, "
+            "'anchor_class', 'outside' the flanges or between them, 'ea' from the flange's face, gauge 'wa'; the "
+            "welds 'af', 'aw'; 'axial' kN (+ compression), 'moment' kN·m (strong axis), 'moment_z' (weak axis), "
+            "'shear' kN; 'column_length' mm for the stiffness class; the anchors in the concrete by EN 1992-4: "
+            "'hef', head 'dh' (0: 1.7 d), 'cracked', the foundation's edges 'cx' (along the web) and 'cy' "
+            "(across) from the anchors (0: far) and its depth 'foundation'. Answers fjd, c, the compression T-stub and FC,Rd, Nj,Rd, the anchors' T-stub "
+            "(prying or not) and FT,Rd, the state, the forces, Mj,Rd at this axial force, the shear, the "
+            "welds, Sj,ini and its class, the weak axis and the two moments together, the anchors' "
+            "resistances, loads and interactions by EN 1992-4, the uses, 'carries' and notes. With 'model_folder' the joint is also "
+            "written there as solid parts and an assembly in a new folder ('stub' mm of each member shown); "
+            "'model' is its path for open_document. "
+            "'drawing' (true) adds its drawing beside it (views, dimensions, weld symbols, parts list, the plates) "
+            "and the calculation as a PDF; 'report' is a PDF path for the calculation alone or elsewhere, for "
+            "a 'project' by an 'author'.",
+            objectSchema({{"model_folder", {{"type", "string"}}}, {"drawing", {{"type", "boolean"}}}, {"report", {{"type", "string"}}},
+                          {"project", {{"type", "string"}}}, {"author", {{"type", "string"}}}, {"stub", {{"type", "number"}}},
+                          {"kind", {{"type", "string"}}}, {"size", {{"type", "string"}}}, {"column_grade", {{"type", "string"}}},
+                          {"moment_z", {{"type", "number"}}}, {"hef", {{"type", "number"}}}, {"dh", {{"type", "number"}}},
+                          {"cracked", {{"type", "boolean"}}}, {"cx", {{"type", "number"}}}, {"cy", {{"type", "number"}}},
+                          {"foundation", {{"type", "number"}}},
+                          {"lp", {{"type", "number"}}}, {"bp", {{"type", "number"}}}, {"tp", {{"type", "number"}}},
+                          {"plate_grade", {{"type", "string"}}}, {"concrete", {{"type", "string"}}}, {"alpha", {{"type", "number"}}},
+                          {"grout", {{"type", "number"}}}, {"anchor", {{"type", "string"}}}, {"anchor_class", {{"type", "string"}}},
+                          {"outside", {{"type", "boolean"}}}, {"ea", {{"type", "number"}}}, {"wa", {{"type", "number"}}},
+                          {"af", {{"type", "number"}}}, {"aw", {{"type", "number"}}}, {"axial", {{"type", "number"}}},
+                          {"moment", {{"type", "number"}}}, {"shear", {{"type", "number"}}}, {"column_length", {{"type", "number"}}}}),
+            [this](const json& args) {
+                core::ColumnBase j;
+                if (args.contains("kind")) {
+                    const core::ToolboxEntry* entry = core::findToolboxKind(args.value("kind", std::string()));
+                    if (entry == nullptr) throw ParamError("Unknown 'kind'; toolbox_list names them");
+                    j.columnKind = entry->kind;
+                }
+                j.columnSize = args.value("size", j.columnSize);
+                j.columnGrade = args.value("column_grade", j.columnGrade);
+                j.lp = args.value("lp", j.lp);
+                j.bp = args.value("bp", j.bp);
+                j.tp = args.value("tp", j.tp);
+                j.plateGrade = args.value("plate_grade", j.plateGrade);
+                j.concrete = args.value("concrete", j.concrete);
+                j.alpha = args.value("alpha", j.alpha);
+                j.grout = args.value("grout", j.grout);
+                j.anchor = args.value("anchor", j.anchor);
+                j.anchorClass = args.value("anchor_class", j.anchorClass);
+                j.outside = args.value("outside", j.outside);
+                j.ea = args.value("ea", j.ea);
+                j.wa = args.value("wa", j.wa);
+                j.af = args.value("af", j.af);
+                j.aw = args.value("aw", j.aw);
+                j.axial = args.value("axial", 0.0);
+                j.moment = args.value("moment", 0.0);
+                j.shear = args.value("shear", 0.0);
+                j.columnLength = args.value("column_length", 0.0);
+                j.momentZ = args.value("moment_z", 0.0);
+                j.hef = args.value("hef", j.hef);
+                j.dh = args.value("dh", 0.0);
+                j.cracked = args.value("cracked", true);
+                j.cx = args.value("cx", 0.0);
+                j.cy = args.value("cy", 0.0);
+                j.foundation = args.value("foundation", 0.0);
+                const auto c = core::checkColumnBase(j);
+                if (!c) throw ParamError("Not an I or H column of the toolbox, an unknown anchor, class, grade or concrete, a plate smaller than the column or anchors with no room");
+                json out = json{{"fjd", c->fjd}, {"c", c->c}, {"b_eff", c->beff}, {"l_eff", c->leff}, {"Fc_Rd", c->FcRd},
+                            {"Nj_Rd", c->NjRd}, {"m", c->m}, {"l_eff_tension", c->leffT}, {"Lb", c->Lb}, {"Lb_star", c->LbStar},
+                            {"prying", c->prying}, {"Ft_Rd", c->FtRd}, {"mode", c->mode}, {"z_T", c->zT}, {"z_C", c->zC},
+                            {"F_tension", c->Ft}, {"F_compression", c->Fc}, {"state", c->state}, {"Mj_Rd", c->MjRd},
+                            {"V_Rd", c->VRd}, {"friction", c->friction}, {"anchors_shear", c->anchorsShear},
+                            {"weld_Rd", c->weldRd}, {"Sj_ini", c->SjIni}, {"rigid_limit", c->rigidLimit},
+                            {"stiffness_class", c->stiffnessClass},
+                            {"weak_axis", {{"z_T", c->zTz}, {"z_C", c->zCz}, {"Ft_Rd", c->FtRdZ}, {"Fc_Rd", c->FcRdZ},
+                                           {"F_tension", c->FtZ}, {"F_compression", c->FcZ}, {"state", c->stateZ},
+                                           {"Mj_Rd", c->MjRdZ}, {"use_both", c->useBiaxial}}},
+                            {"anchorage", {{"N_Rd_s", c->anchorage.NRds}, {"N_Rd_p", c->anchorage.NRdp}, {"N_Rd_c", c->anchorage.NRdc},
+                                           {"Ac_N", c->anchorage.AcN}, {"A0c_N", c->anchorage.A0cN}, {"psi_s_N", c->anchorage.psiS}, {"psi_ec_N", c->anchorage.psiEc},
+                                           {"V_Rd_s", c->anchorage.VRds}, {"V_Rd_cp", c->anchorage.VRdcp}, {"V_Rd_c", c->anchorage.VRdc},
+                                           {"N_Ed_anchor", c->anchorage.NEd1}, {"N_Ed_group", c->anchorage.NEdg},
+                                           {"V_Ed_anchor", c->anchorage.VEd1}, {"V_Ed_group", c->anchorage.VEdg},
+                                           {"steel", c->anchorage.steel}, {"concrete", c->anchorage.concrete},
+                                           {"use", c->anchorage.use}, {"governs", c->anchorage.governs}}},
+                            {"use", {{"tension", c->useTension}, {"compression", c->useCompression}, {"shear", c->useShear},
+                                     {"weld", c->useWeld}}},
+                            {"worst", c->worst}, {"carries", c->worst <= 1.0}, {"notes", c->notes}};
+                withJointModel(out, args, core::jointReport(j), [&](double stub, std::string* why) { return core::columnBaseModel(j, stub, why); });
+                return out;
+            });
+
+        add("fin_plate_check",
+            "Checks a fin plate (a plate welded to the support, one line of bolts through the beam's web: a "
+            "pinned joint) by EN 1993-1-8: 'bolt' and 'class', 'bolts' in the line at 'p1', the plate's 'tp', "
+            "its edges 'e1' (top and bottom) and 'e2' (from the bolt line), 'plate_grade'; 'z' from the welds to "
+            "the bolt line; the beam 'kind', 'size', 'beam_grade' and its end 'e2b' from the bolts; the weld "
+            "throat 'a'; the 'shear' kN. Answers the bolts with the eccentricity, bearing on the plate and the "
+            "web, the plate in shear, block tearing, bending, the web in shear, the welds, V_Rd, what governs, "
+            "the use, 'carries' and notes. With 'model_folder' the joint is also "
+            "written there as solid parts and an assembly in a new folder ('stub' mm of each member shown); "
+            "'model' is its path for open_document. "
+            "'drawing' (true) adds its drawing beside it (views, dimensions, weld symbols, parts list, the plates) "
+            "and the calculation as a PDF; 'report' is a PDF path for the calculation alone or elsewhere, for "
+            "a 'project' by an 'author'.",
+            objectSchema({{"model_folder", {{"type", "string"}}}, {"drawing", {{"type", "boolean"}}}, {"report", {{"type", "string"}}},
+                          {"project", {{"type", "string"}}}, {"author", {{"type", "string"}}}, {"stub", {{"type", "number"}}},
+                          {"bolt", {{"type", "string"}}}, {"class", {{"type", "string"}}}, {"bolts", {{"type", "integer"}}},
+                          {"p1", {{"type", "number"}}}, {"e1", {{"type", "number"}}}, {"e2", {{"type", "number"}}},
+                          {"tp", {{"type", "number"}}}, {"plate_grade", {{"type", "string"}}}, {"z", {{"type", "number"}}},
+                          {"kind", {{"type", "string"}}}, {"size", {{"type", "string"}}}, {"beam_grade", {{"type", "string"}}},
+                          {"e2b", {{"type", "number"}}}, {"a", {{"type", "number"}}}, {"shear", {{"type", "number"}}}}),
+            [this](const json& args) {
+                core::FinPlateJoint j;
+                if (args.contains("kind")) {
+                    const core::ToolboxEntry* entry = core::findToolboxKind(args.value("kind", std::string()));
+                    if (entry == nullptr) throw ParamError("Unknown 'kind'; toolbox_list names them");
+                    j.beamKind = entry->kind;
+                }
+                j.size = args.value("bolt", j.size);
+                j.boltClass = args.value("class", j.boltClass);
+                j.bolts = args.value("bolts", j.bolts);
+                j.p1 = args.value("p1", j.p1);
+                j.e1 = args.value("e1", j.e1);
+                j.e2 = args.value("e2", j.e2);
+                j.tp = args.value("tp", j.tp);
+                j.plateGrade = args.value("plate_grade", j.plateGrade);
+                j.z = args.value("z", j.z);
+                j.beamSize = args.value("size", j.beamSize);
+                j.beamGrade = args.value("beam_grade", j.beamGrade);
+                j.e2b = args.value("e2b", j.e2b);
+                j.a = args.value("a", j.a);
+                j.shear = args.value("shear", 0.0);
+                const auto c = core::checkFinPlate(j);
+                if (!c) throw ParamError("Not an I or H beam of the toolbox, an unknown bolt, class or grade, or no bolt");
+                json out = json{{"Fv_Rd", c->FvRd}, {"bolt_group", c->boltGroup}, {"plate_bearing", c->plateBearing},
+                            {"web_bearing", c->webBearing}, {"plate_shear", c->plateShear},
+                            {"block_tearing", c->blockTearing}, {"plate_bending", c->plateBending},
+                            {"web_shear", c->webShear}, {"welds", c->welds}, {"V_Rd", c->VRd}, {"governs", c->governs},
+                            {"use", c->use}, {"carries", c->use <= 1.0}, {"notes", c->notes}};
+                withJointModel(out, args, core::jointReport(j), [&](double stub, std::string* why) { return core::finPlateModel(j, stub, why); });
+                return out;
+            });
+
+        add("web_angle_check",
+            "Checks two web angles (cleats; an angle on each side of the beam's web, bolted through it and to the "
+            "support: a pinned joint) by EN 1993-1-8: 'bolt' and 'class', 'bolts' rows at 'p1' with 'e1' at the "
+            "angles' ends; the angle 'angle' (toolbox size, '100 x 10' or '150 x 100 x 10'), 'angle_grade', "
+            "'long_on_beam' for an unequal one; 'z' from the support to the web's bolts, 'g' from the web's face to "
+            "the support's bolts, the 'gap' at the beam's end; the beam 'kind', 'size', 'beam_grade'; 'column' "
+            "(true) with 'column_kind', 'column_size', 'column_grade', else the support is not checked; the "
+            "'shear' kN. Answers both bolt groups with their eccentricity, bearing on the web, the angles and the "
+            "column, the angles in shear, block tearing, bending, the web in shear, V_Rd, what governs, the use, "
+            "'carries' and notes. With 'model_folder' the joint is also written there as solid parts and an "
+            "assembly in a new folder ('stub' mm of each member shown); 'model' is its path for open_document. "
+            "'drawing' (true) adds its drawing beside it (views, dimensions, parts list, the angles) "
+            "and the calculation as a PDF; 'report' is a PDF path for the calculation alone or elsewhere, for "
+            "a 'project' by an 'author'.",
+            objectSchema({{"model_folder", {{"type", "string"}}}, {"drawing", {{"type", "boolean"}}}, {"report", {{"type", "string"}}},
+                          {"project", {{"type", "string"}}}, {"author", {{"type", "string"}}}, {"stub", {{"type", "number"}}},
+                          {"bolt", {{"type", "string"}}}, {"class", {{"type", "string"}}}, {"bolts", {{"type", "integer"}}},
+                          {"p1", {{"type", "number"}}}, {"e1", {{"type", "number"}}}, {"angle", {{"type", "string"}}},
+                          {"angle_grade", {{"type", "string"}}}, {"long_on_beam", {{"type", "boolean"}}},
+                          {"z", {{"type", "number"}}}, {"g", {{"type", "number"}}}, {"gap", {{"type", "number"}}},
+                          {"kind", {{"type", "string"}}}, {"size", {{"type", "string"}}}, {"beam_grade", {{"type", "string"}}},
+                          {"column", {{"type", "boolean"}}}, {"column_kind", {{"type", "string"}}},
+                          {"column_size", {{"type", "string"}}}, {"column_grade", {{"type", "string"}}},
+                          {"shear", {{"type", "number"}}}}),
+            [this](const json& args) {
+                core::CleatJoint j;
+                const auto kindOf = [&](const char* key, core::ToolboxKind& kind) {
+                    if (!args.contains(key)) return;
+                    const core::ToolboxEntry* entry = core::findToolboxKind(args.value(key, std::string()));
+                    if (entry == nullptr) throw ParamError(std::string("Unknown '") + key + "'; toolbox_list names them");
+                    kind = entry->kind;
+                };
+                kindOf("kind", j.beamKind);
+                kindOf("column_kind", j.columnKind);
+                j.size = args.value("bolt", j.size);
+                j.boltClass = args.value("class", j.boltClass);
+                j.bolts = args.value("bolts", j.bolts);
+                j.p1 = args.value("p1", j.p1);
+                j.e1 = args.value("e1", j.e1);
+                j.angleSize = args.value("angle", j.angleSize);
+                const auto unequal = core::toolboxSizes(core::ToolboxKind::UnequalAngle);
+                if (std::find(unequal.begin(), unequal.end(), j.angleSize) != unequal.end()) j.angleKind = core::ToolboxKind::UnequalAngle;
+                j.angleGrade = args.value("angle_grade", j.angleGrade);
+                j.longOnBeam = args.value("long_on_beam", j.longOnBeam);
+                j.z = args.value("z", j.z);
+                j.g = args.value("g", j.g);
+                j.gap = args.value("gap", j.gap);
+                j.beamSize = args.value("size", j.beamSize);
+                j.beamGrade = args.value("beam_grade", j.beamGrade);
+                j.column = args.value("column", j.column);
+                j.columnSize = args.value("column_size", j.columnSize);
+                j.columnGrade = args.value("column_grade", j.columnGrade);
+                j.shear = args.value("shear", 0.0);
+                const auto c = core::checkCleats(j);
+                if (!c) throw ParamError("An unknown beam, column, angle, bolt, class or grade, or bolts off a leg, the beam's end or the column's flange");
+                json out = json{{"length", c->length}, {"Fv_Rd", c->FvRd}, {"web_bolts", c->webBolts}, {"support_bolts", c->supportBolts},
+                            {"web_bearing", c->webBearing}, {"angle_bearing_web", c->angleBearingWeb},
+                            {"angle_bearing_support", c->angleBearingSupport}, {"column_bearing", c->columnBearing},
+                            {"angle_shear", c->angleShear}, {"block_tearing", c->blockTearing}, {"angle_bending", c->angleBending},
+                            {"web_shear", c->webShear}, {"V_Rd", c->VRd}, {"governs", c->governs},
+                            {"use", c->use}, {"carries", c->use <= 1.0}, {"notes", c->notes}};
+                withJointModel(out, args, core::jointReport(j), [&](double stub, std::string* why) { return core::cleatModel(j, stub, why); });
+                return out;
+            });
+
+        add("brace_check",
+            "Checks the end of a brace bolted to a gusset plate by EN 1993-1-8: 'brace_kind' (equal_angle, "
+            "unequal_angle, or square_tube, rect_tube, hot_square_tube, hot_rect_tube, round_tube, which gets a tongue plate welded into its slotted "
+            "end) and 'brace' its toolbox size, 'brace_grade', 'two' for an angle on each side, 'long_on_gusset' for an "
+            "unequal one; 'bolt' and 'class', 'rows' along the brace at 'p1', 'columns' (1, a tube's 1 or 2) at 'p2', "
+            "'e1' at the ends, 'e2' the gusset's side edge, 'g' the angle's gauge (0: the usual); the gusset 'tg', "
+            "'gusset_grade', 'a' its weld throat; a tube's tongue 'tt', 'bt', its weld 'at' and length 'slot' (0: worked "
+            "out); the 'angle' from the level, degrees; 'support' corner (a column and a beam), column or unknown with "
+            "'column_kind', 'column_size', 'column_grade', 'beam_kind', 'beam_size', 'beam_grade', 'hg' the welded edge "
+            "on a column alone (0: worked out), 'clear', 'gap'; the 'force' kN, tension positive. Answers every "
+            "resistance as the brace's force, N_t_Rd and N_c_Rd with what governs, the use by the force's sign, "
+            "'carries' and notes. With 'model_folder' the joint is also written there as solid parts and an "
+            "assembly in a new folder ('stub' mm of each member shown); 'model' is its path for open_document. "
+            "'drawing' (true) adds its drawing beside it (views, dimensions, parts list, the plates) "
+            "and the calculation as a PDF; 'report' is a PDF path for the calculation alone or elsewhere, for "
+            "a 'project' by an 'author'.",
+            objectSchema({{"model_folder", {{"type", "string"}}}, {"drawing", {{"type", "boolean"}}}, {"report", {{"type", "string"}}},
+                          {"project", {{"type", "string"}}}, {"author", {{"type", "string"}}}, {"stub", {{"type", "number"}}},
+                          {"brace_kind", {{"type", "string"}}}, {"brace", {{"type", "string"}}}, {"brace_grade", {{"type", "string"}}},
+                          {"two", {{"type", "boolean"}}}, {"long_on_gusset", {{"type", "boolean"}}},
+                          {"bolt", {{"type", "string"}}}, {"class", {{"type", "string"}}}, {"rows", {{"type", "integer"}}},
+                          {"columns", {{"type", "integer"}}}, {"p1", {{"type", "number"}}}, {"p2", {{"type", "number"}}},
+                          {"e1", {{"type", "number"}}}, {"e2", {{"type", "number"}}}, {"g", {{"type", "number"}}},
+                          {"tg", {{"type", "number"}}}, {"gusset_grade", {{"type", "string"}}}, {"a", {{"type", "number"}}},
+                          {"tt", {{"type", "number"}}}, {"bt", {{"type", "number"}}}, {"at", {{"type", "number"}}},
+                          {"slot", {{"type", "number"}}}, {"angle", {{"type", "number"}}},
+                          {"support", {{"type", "string"}, {"enum", {"corner", "column", "unknown"}}}},
+                          {"column_kind", {{"type", "string"}}}, {"column_size", {{"type", "string"}}}, {"column_grade", {{"type", "string"}}},
+                          {"beam_kind", {{"type", "string"}}}, {"beam_size", {{"type", "string"}}}, {"beam_grade", {{"type", "string"}}},
+                          {"hg", {{"type", "number"}}}, {"clear", {{"type", "number"}}}, {"gap", {{"type", "number"}}},
+                          {"force", {{"type", "number"}}}}),
+            [this](const json& args) {
+                core::BraceJoint j;
+                const auto kindOf = [&](const char* key, core::ToolboxKind& kind) {
+                    if (!args.contains(key)) return;
+                    const core::ToolboxEntry* entry = core::findToolboxKind(args.value(key, std::string()));
+                    if (entry == nullptr) throw ParamError(std::string("Unknown '") + key + "'; toolbox_list names them");
+                    kind = entry->kind;
+                };
+                kindOf("brace_kind", j.braceKind);
+                kindOf("column_kind", j.columnKind);
+                kindOf("beam_kind", j.beamKind);
+                const std::string support = args.value("support", std::string("corner"));
+                if (support == "column") j.support = core::BraceSupport::Column;
+                else if (support == "unknown") j.support = core::BraceSupport::Unknown;
+                else if (support != "corner") throw ParamError("'support' is corner, column or unknown");
+                for (const auto& [key, to] : std::vector<std::pair<const char*, std::string*>>{
+                         {"brace", &j.braceSize}, {"brace_grade", &j.braceGrade}, {"bolt", &j.size}, {"class", &j.boltClass},
+                         {"gusset_grade", &j.gussetGrade}, {"column_size", &j.columnSize}, {"column_grade", &j.columnGrade},
+                         {"beam_size", &j.beamSize}, {"beam_grade", &j.beamGrade}})
+                    *to = args.value(key, *to);
+                for (const auto& [key, to] : std::vector<std::pair<const char*, double*>>{
+                         {"p1", &j.p1}, {"p2", &j.p2}, {"e1", &j.e1}, {"e2", &j.e2}, {"g", &j.g}, {"tg", &j.tg}, {"a", &j.a},
+                         {"tt", &j.tt}, {"bt", &j.bt}, {"at", &j.at}, {"slot", &j.slot}, {"angle", &j.angle}, {"hg", &j.hg},
+                         {"clear", &j.clear}, {"gap", &j.gap}, {"force", &j.force}})
+                    *to = args.value(key, *to);
+                j.rows = args.value("rows", j.rows);
+                j.columns = args.value("columns", j.columns);
+                j.two = args.value("two", j.two);
+                j.longOnGusset = args.value("long_on_gusset", j.longOnGusset);
+                const auto c = core::checkBrace(j);
+                if (!c) throw ParamError("An unknown size, class or grade, an angle out of 15-75 degrees (0-75 on a column), or bolts off the brace or the gusset");
+                json out = json{{"Fv_Rd", c->FvRd}, {"bolts", c->bolts}, {"brace_bearing", c->braceBearing}, {"gusset_bearing", c->gussetBearing},
+                            {"brace_gross", c->braceGross}, {"brace_net", c->braceNet}, {"brace_block", c->braceBlock},
+                            {"gusset_section", c->gussetSection}, {"gusset_block", c->gussetBlock}, {"gusset_buckling", c->gussetBuckling},
+                            {"column_welds", c->columnWelds}, {"beam_welds", c->beamWelds}, {"gusset_edge", c->gussetEdge},
+                            {"column_web", c->columnWeb}, {"whitmore", c->at.whitmore}, {"strut", c->at.strut},
+                            {"first_bolt", c->at.first}, {"edge_on_column", c->at.onColumn}, {"edge_on_beam", c->at.onBeam},
+                            {"N_t_Rd", c->tension}, {"governs_tension", c->governsTension},
+                            {"N_c_Rd", c->compression}, {"governs_compression", c->governsCompression},
+                            {"use", c->use}, {"carries", c->use <= 1.0}, {"notes", c->notes}};
+                if (c->at.tube) {
+                    out["tongue"] = json{{"width", c->at.tongueWidth}, {"slot", c->at.slot}, {"section", c->tongueSection},
+                                         {"buckling", c->tongueBuckling}, {"welds", c->tongueWelds}, {"tube_walls", c->tubeWalls},
+                                         {"shear_lag", c->lag}};
+                }
+                withJointModel(out, args, core::jointReport(j), [&](double stub, std::string* why) { return core::braceModel(j, stub, why); });
+                return out;
+            });
+
+        add("steel_check",
+            "Checks a toolbox profile ('kind' and 'size' as toolbox_list gives them) by EN 1993-1-1 for what "
+            "it is to carry: 'grade' S235, S275, S355 (default), S420, S460; 'N' kN (compression positive), "
+            "'My', 'Mz' kN·m, 'Vz' kN, the buckling lengths 'lcr_y', 'lcr_z' mm (0: none), for lateral torsional "
+            "buckling the length between the holds of the compressed flange 'lcr_lt' mm (0: held all along) and "
+            "'c1' (1.0 uniform moment, 1.13 uniform load, 1.35 load at the middle, 1.77 moment falling to nothing), "
+            "'load_level' where a load acts (0 shear centre, 1 top flange, -1 bottom flange). Under compression "
+            "with bending the uses by 6.61 and 6.62 with the factors of Annex B. Answers the class, "
+            "the resistances (γM0 = γM1 = 1.0), the buckling curves, χ and slenderness, the use of each and of "
+            "them together (linear, on the safe side), 'carries' and notes on what is left out.",
+            objectSchema({{"kind", {{"type", "string"}}}, {"size", {{"type", "string"}}}, {"grade", {{"type", "string"}}},
+                          {"N", {{"type", "number"}}}, {"My", {{"type", "number"}}}, {"Mz", {{"type", "number"}}},
+                          {"Vz", {{"type", "number"}}}, {"lcr_y", {{"type", "number"}}}, {"lcr_z", {{"type", "number"}}},
+                          {"lcr_lt", {{"type", "number"}}}, {"c1", {{"type", "number"}}},
+                          {"load_level", {{"type", "integer"}}}},
+                         {"kind", "size"}),
+            [](const json& args) {
+                if (!args["kind"].is_string() || !args["size"].is_string()) throw ParamError("'kind' and 'size' must be strings");
+                const core::ToolboxEntry* entry = core::findToolboxKind(args["kind"].get<std::string>());
+                if (entry == nullptr) throw ParamError("Unknown 'kind'; toolbox_list names them");
+                const std::string grade = args.value("grade", std::string("S355"));
+                if (core::findSteelGrade(grade) == nullptr) throw ParamError("'grade' must be S235, S275, S355, S420 or S460");
+                core::MemberLoads loads;
+                loads.N = args.value("N", 0.0);
+                loads.My = args.value("My", 0.0);
+                loads.Mz = args.value("Mz", 0.0);
+                loads.Vz = args.value("Vz", 0.0);
+                loads.LcrY = args.value("lcr_y", 0.0);
+                loads.LcrZ = args.value("lcr_z", 0.0);
+                loads.LcrLT = args.value("lcr_lt", 0.0);
+                loads.C1 = args.value("c1", 1.0);
+                loads.loadLevel = std::clamp(args.value("load_level", 0), -1, 1);
+                const auto c = core::checkMember(entry->kind, args["size"].get<std::string>(), grade, loads);
+                if (!c) throw ToolError("Not a profile of the tables, or not a size of it");
+                const auto curve = [](char k) { return k == '0' ? std::string("a0") : std::string(1, k); };
+                return json{{"class", c->sectionClass}, {"fy", c->fy}, {"Npl_Rd", c->NplRd}, {"Nb_Rd_y", c->NbRdY},
+                            {"Nb_Rd_z", c->NbRdZ}, {"chi_y", c->chiY}, {"chi_z", c->chiZ}, {"lambda_y", c->lambdaY},
+                            {"lambda_z", c->lambdaZ}, {"curve_y", curve(c->curveY)}, {"curve_z", curve(c->curveZ)},
+                            {"Mc_Rd_y", c->McRdY}, {"Mc_Rd_z", c->McRdZ}, {"Vpl_Rd", c->VplRd},
+                            {"A_eff", c->Aeff}, {"W_eff_y", c->WeffY}, {"W_eff_z", c->WeffZ}, {"rho_shear", c->rhoShear},
+                            {"Nb_Rd_v", c->NbRdV}, {"chi_v", c->chiV}, {"lambda_v", c->lambdaV},
+                            {"Mcr", c->McrLT}, {"lambda_LT", c->lambdaLT}, {"chi_LT", c->chiLT},
+                            {"curve_LT", curve(c->curveLT)}, {"Mb_Rd", c->MbRd},
+                            {"use", {{"axial", c->useAxial}, {"bending_y", c->useBendingY}, {"bending_z", c->useBendingZ},
+                                     {"shear", c->useShear}, {"lateral_torsional", c->useLTB},
+                                     {"eq_6_61", c->use661}, {"eq_6_62", c->use662}, {"together", c->useTogether}}},
+                            {"Cm", c->Cm}, {"k", {{"yy", c->kyy}, {"yz", c->kyz}, {"zy", c->kzy}, {"zz", c->kzz}}},
+                            {"worst", c->worst}, {"carries", c->worst <= 1.0}, {"notes", c->notes}};
+            });
+
         add("toolbox_part",
             "Discards the current document and starts a standard part from the toolbox, built "
             "from ordinary features with a visible thread: 'kind' and 'size' as toolbox_list "
@@ -3171,6 +3796,60 @@ struct Server::Impl {
     }
 
     // ---- Piping ---------------------------------------------------------------------------
+
+    // Writes a checked joint as solids where 'model_folder' asks for it, with its drawing and its
+    // calculation beside it, and the calculation alone where 'report' does; the paths go in 'out'.
+    void withJointModel(json& out, const json& args, const std::optional<core::JointReport>& report,
+                        const std::function<std::optional<core::JointModel>(double, std::string*)>& make = {}) {
+        const std::string folder = make ? args.value("model_folder", std::string()) : std::string();
+        std::string file = args.value("report", std::string());
+        if (folder.empty() && file.empty()) return;
+        std::string error, path;
+        std::optional<core::JointModel> model;
+        std::optional<Document> drawing;
+        std::filesystem::path scratch;
+        if (make) {
+            model = make(args.value("stub", 0.0), &error);
+            if (!model && !folder.empty()) throw ToolError("The joint cannot be modelled: " + error);
+        }
+        if (model) {
+            // The calculation shows the joint: without a folder to keep them its files are passing.
+            std::string where = folder;
+            if (where.empty()) {
+                std::error_code ignored;
+                scratch = std::filesystem::temp_directory_path(ignored) /
+                          ("ctrl3d-joint-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+                std::filesystem::create_directories(scratch, ignored);
+                const std::u8string text = scratch.u8string();
+                where = std::string(text.begin(), text.end());
+            }
+            path = io::writeJointModel(*model, where, error);
+            if (path.empty()) throw ToolError("Writing the model failed: " + error);
+            if (args.value("drawing", true) || !file.empty()) drawing = geom::jointDrawing(drawingBuilder, *model, path);
+        }
+        if (!folder.empty()) {
+            const std::string stem = path.substr(0, path.size() - std::string(".ctrl3dasm").size());
+            out["model"] = path;
+            out["model_notes"] = model->notes;
+            if (args.value("drawing", true)) {
+                if (!io::save(*drawing, stem + ".ctrl3ddrw", error)) throw ToolError("Writing the drawing failed: " + error);
+                out["drawing"] = stem + ".ctrl3ddrw";
+                if (file.empty()) file = stem + " - calculation.pdf";
+            }
+        }
+        if (report && !file.empty()) {
+            geom::ReportHeader header;
+            header.project = args.value("project", std::string());
+            header.author = args.value("author", std::string());
+            const auto pages = geom::jointReportPages(*report, header, drawing ? &drawing->drawing() : nullptr, &drawingBuilder);
+            if (!geom::writeDrawing(pages, file, error)) throw ToolError("Writing the calculation failed: " + error);
+            out["report"] = file;
+        }
+        if (!scratch.empty()) {
+            std::error_code ignored;
+            std::filesystem::remove_all(scratch, ignored);
+        }
+    }
 
     static core::piping::PipingChoice choiceFrom(const json& args) {
         core::piping::PipingChoice chosen;
@@ -5298,8 +5977,9 @@ struct Server::Impl {
                             mate->mateTeeth = g.teeth;
                         }
                         if (g.kind == gr::Kind::Bevel || mate->kind == gr::Kind::Bevel) {
-                            // A bevel pair: each knows the other's teeth, both the shaft angle.
-                            mate->helixAngle = 0.0;
+                            // A bevel pair: each knows the other's teeth, both the shaft angle; a spiral
+                            // one has the same spiral angle of the other hand.
+                            if (!m.contains("helix_angle")) mate->helixAngle = -g.helixAngle;
                             g.mateTeeth = mate->teeth;
                             mate->mateTeeth = g.teeth;
                             if (!m.contains("shaft_angle")) mate->shaftAngle = g.shaftAngle;
@@ -5332,6 +6012,8 @@ struct Server::Impl {
                         pair.torque = args.value("torque", 0.0);
                         pair.speed = args.value("speed", 0.0);
                         pair.pinionMaterial = args.value("pinion_material", pair.pinionMaterial);
+                        // A worm wheel is bronze unless told otherwise.
+                        if (mate->kind == gr::Kind::WormWheel) pair.wheelMaterial = "CuSn12Ni2 bronze centrifugally cast";
                         pair.wheelMaterial = args.value("wheel_material", pair.wheelMaterial);
                         pair.application = args.value("application", pair.application);
                         pair.quality = args.value("quality", pair.quality);
@@ -5355,7 +6037,9 @@ struct Server::Impl {
                         if (pair.pinion.kind == gr::Kind::Worm) {
                             rating["worm"] = {{"lead_angle", r.leadAngle}, {"sliding_speed", r.slidingSpeed}, {"friction", r.friction},
                                               {"efficiency", r.efficiency}, {"self_locking", r.selfLocking},
-                                              {"output_torque", r.outputTorque}};
+                                              {"output_torque", r.outputTorque}, {"allowed_force", r.allowedForce},
+                                              {"wear_safety", r.contactSafety2}, {"root_stress", r.bendingStress2},
+                                              {"root_safety", r.bendingSafety2}, {"power_loss", r.powerLoss}};
                         }
                         out["rating"] = rating;
                         turning = gr::train(pair);

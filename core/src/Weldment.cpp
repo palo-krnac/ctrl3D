@@ -33,6 +33,44 @@ Loop circle(double radius) {
     return loop;
 }
 
+// A closed outline through the corners, each rounded by its radius (0: sharp), the arcs tangent to
+// both sides; clockwise or counter-clockwise as the corners run.
+Loop roundedLoop(const std::vector<Point2>& corners, const std::vector<double>& radii) {
+    Loop loop;
+    const std::size_t n = corners.size();
+    for (std::size_t i = 0; i < n; ++i) {
+        const Point2 a = corners[(i + n - 1) % n], p = corners[i], b = corners[(i + 1) % n];
+        const double r = radii[i];
+        LoopEdge line;
+        if (r <= 1e-9) {
+            loop.points.push_back(p);
+            loop.edges.push_back(line);
+            continue;
+        }
+        const double ux = a.x - p.x, uy = a.y - p.y, vx = b.x - p.x, vy = b.y - p.y;
+        const double lu = std::hypot(ux, uy), lv = std::hypot(vx, vy);
+        const double half = std::acos(std::clamp((ux * vx + uy * vy) / (lu * lv), -1.0, 1.0)) / 2.0;
+        const double along = r / std::tan(half), out = r / std::sin(half);
+        const double mx = ux / lu + vx / lv, my = uy / lu + vy / lv, ml = std::hypot(mx, my);
+        LoopEdge arc;
+        arc.isArc = true;
+        arc.center = {p.x + mx / ml * out, p.y + my / ml * out};
+        arc.counterClockwise = (p.x - a.x) * (b.y - p.y) - (p.y - a.y) * (b.x - p.x) > 0.0;  // a left turn
+        loop.points.push_back({p.x + ux / lu * along, p.y + uy / lu * along});
+        loop.edges.push_back(arc);
+        loop.points.push_back({p.x + vx / lv * along, p.y + vy / lv * along});
+        loop.edges.push_back(line);
+    }
+    return loop;
+}
+
+Loop roundedRectangle(double width, double height, double radius, bool clockwise) {
+    std::vector<Point2> corners = {{-width / 2, -height / 2}, {width / 2, -height / 2},
+                                   {width / 2, height / 2}, {-width / 2, height / 2}};
+    if (clockwise) std::reverse(corners.begin(), corners.end());
+    return roundedLoop(corners, std::vector<double>(4, radius));
+}
+
 bool refuse(std::string* error, const char* reason) {
     if (error != nullptr) {
         *error = reason;
@@ -72,9 +110,14 @@ std::optional<Profile> memberSection(const MemberProfile& profile, std::string* 
                 refuse(error, "the wall must be thinner than half the tube");
                 return std::nullopt;
             }
-            section.outer = rectangle(w, h, false);
-            section.holes.push_back(rectangle(w - 2.0 * t, h - 2.0 * t, true));
+        {
+            // Cold formed (EN 10219-2): the outside corners twice the wall (2.4 times over 10 mm),
+            // the inside ones a wall less.
+            const double outer = std::min((t > 10.0 ? 2.4 : 2.0) * t, std::min(w, h) / 2.0 - 1e-3);
+            section.outer = roundedRectangle(w, h, outer, false);
+            section.holes.push_back(roundedRectangle(w - 2.0 * t, h - 2.0 * t, std::max(0.0, outer - t), true));
             break;
+        }
         case MemberKind::RoundTube:
             if (t <= 0.0 || 2.0 * t >= w) {
                 refuse(error, "the wall must be thinner than half the tube");
@@ -88,9 +131,14 @@ std::optional<Profile> memberSection(const MemberProfile& profile, std::string* 
                 refuse(error, "the wall must be thinner than the legs of the angle");
                 return std::nullopt;
             }
-            section.outer.points = {{-w / 2, -h / 2},     {w / 2, -h / 2},     {w / 2, -h / 2 + t},
-                                    {-w / 2 + t, -h / 2 + t}, {-w / 2 + t, h / 2}, {-w / 2, h / 2}};
+        {
+            // Rolled (EN 10056-1): the root rounded about 1.3 times the thickness, the toes half that.
+            const double root = std::min(1.3 * t, std::min(w, h) - t - 1e-3), toe = std::min(root / 2.0, t / 2.0);
+            section.outer = roundedLoop({{-w / 2, -h / 2}, {w / 2, -h / 2}, {w / 2, -h / 2 + t},
+                                         {-w / 2 + t, -h / 2 + t}, {-w / 2 + t, h / 2}, {-w / 2, h / 2}},
+                                        {0.0, 0.0, toe, root, toe, 0.0});
             break;
+        }
         case MemberKind::FlatBar:
             section.outer = rectangle(w, h, false);
             break;

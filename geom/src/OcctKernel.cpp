@@ -88,6 +88,8 @@
 #include <BRepClass_FaceClassifier.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
+#include <Geom2d_Curve.hxx>
+#include <gp_Pnt2d.hxx>
 #include <Bnd_Box.hxx>
 #include <IFSelect_ReturnStatus.hxx>
 #include <NCollection_DataMap.hxx>
@@ -1057,7 +1059,8 @@ public:
         return together(body, tools, true);
     }
 
-    Shape ringOfCopies(const Shape& slice, int count, double side, double twist, double z0) override {
+    Shape ringOfCopies(const Shape& slice, int count, double side, double twist, double z0,
+                       const std::function<double(double, double)>& turnAt) override {
         if (slice.isNull() || count < 2) {
             return {};
         }
@@ -1065,14 +1068,14 @@ public:
             const TopoDS_Shape& one = unwrap(slice);
             const double step = 2.0 * M_PI / count;
             // Does a point lie on a side: its angle about Z, less the twist at its height, one of the two?
-            const auto onSide = [&](const gp_Pnt& p) {
+            const auto onSide = [&](const gp_Pnt& p, double tolerance) {
                 const double r = std::hypot(p.X(), p.Y());
                 if (r < 1e-7) {
                     return true;  // the axis lies on both sides
                 }
-                const double a = std::atan2(p.Y(), p.X()) - twist * (p.Z() - z0);
+                const double a = std::atan2(p.Y(), p.X()) - (turnAt ? turnAt(r, p.Z()) : twist * (p.Z() - z0));
                 for (const double s : {side, side + step}) {
-                    if (std::fabs(std::remainder(a - s, 2.0 * M_PI)) * r < 1e-6) {
+                    if (std::fabs(std::remainder(a - s, 2.0 * M_PI)) * r < tolerance) {
                         return true;
                     }
                 }
@@ -1080,17 +1083,74 @@ public:
             };
             std::vector<TopoDS_Face> kept;
             int dropped = 0;
-            for (TopExp_Explorer it(one, TopAbs_FACE); it.More(); it.Next()) {
+            if (turnAt) {
+                // A turned slice's sides are lofts through turned points, only near the turned sides
+                // between them: a side is told by its partner instead, the other side, which is its
+                // copy one step on (and both near the turned sides, so that nothing else pairs).
+                std::vector<TopoDS_Face> faces;
+                std::vector<std::vector<gp_Pnt>> corners;
+                for (TopExp_Explorer it(one, TopAbs_FACE); it.More(); it.Next()) {
+                    faces.push_back(TopoDS::Face(it.Current()));
+                    std::vector<gp_Pnt> points;
+                    for (TopExp_Explorer v(faces.back(), TopAbs_VERTEX); v.More(); v.Next()) {
+                        points.push_back(BRep_Tool::Pnt(TopoDS::Vertex(v.Current())));
+                    }
+                    corners.push_back(std::move(points));
+                }
+                gp_Trsf turn;
+                turn.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp::DZ()), step);
+                const auto near = [&](const std::vector<gp_Pnt>& points) {
+                    for (const gp_Pnt& p : points) {
+                        if (!onSide(p, 0.5)) return false;
+                    }
+                    return true;
+                };
+                std::vector<bool> side(faces.size(), false);
+                for (std::size_t a = 0; a < faces.size(); ++a) {
+                    if (side[a] || corners[a].empty() || !near(corners[a])) continue;
+                    for (std::size_t b = 0; b < faces.size(); ++b) {
+                        if (b == a || side[b] || corners[b].size() != corners[a].size()) continue;
+                        bool same = true;
+                        for (const gp_Pnt& p : corners[a]) {
+                            const gp_Pnt q = p.Transformed(turn);
+                            bool found = false;
+                            for (const gp_Pnt& o : corners[b]) {
+                                if (q.Distance(o) < 1e-5) {
+                                    found = true;
+                                    break;
+                                }
+                            }
+                            if (!found) {
+                                same = false;
+                                break;
+                            }
+                        }
+                        if (same) {
+                            side[a] = side[b] = true;
+                            break;
+                        }
+                    }
+                }
+                for (std::size_t f = 0; f < faces.size(); ++f) {
+                    if (side[f]) {
+                        ++dropped;
+                    } else {
+                        kept.push_back(faces[f]);
+                    }
+                }
+            }
+            for (TopExp_Explorer it(one, TopAbs_FACE); it.More() && !turnAt; it.Next()) {
                 const TopoDS_Face& face = TopoDS::Face(it.Current());
                 bool all = true;
                 for (TopExp_Explorer v(face, TopAbs_VERTEX); v.More() && all; v.Next()) {
-                    all = onSide(BRep_Tool::Pnt(TopoDS::Vertex(v.Current())));
+                    all = onSide(BRep_Tool::Pnt(TopoDS::Vertex(v.Current())), 1e-6);
                 }
+                // Its middle too (else a wedge of an end face between the sides would go).
                 if (all) {
                     BRepAdaptor_Surface surface(face);
                     const double u = (surface.FirstUParameter() + surface.LastUParameter()) / 2.0;
                     const double w = (surface.FirstVParameter() + surface.LastVParameter()) / 2.0;
-                    all = onSide(surface.Value(u, w));
+                    all = onSide(surface.Value(u, w), 1e-6);
                 }
                 if (all) {
                     ++dropped;
@@ -1137,6 +1197,8 @@ public:
                     merged = unify.Shape();
                 }
             } catch (const Standard_Failure&) {
+                // (A turned ring's lofts defeat the merging: its ends stay in pieces, their seams
+                // not drawn.)
             }
             BRepCheck_Analyzer check(merged);
             if (!check.IsValid()) {
@@ -1198,10 +1260,14 @@ public:
                 made = fuser.Shape();
                 if (glue && !made.IsNull()) {
                     // Pieces laid side by side leave their seams on the faces they share: merge them.
-                    ShapeUpgrade_UnifySameDomain unify(made, Standard_True, Standard_True, Standard_False);
-                    unify.Build();
-                    if (!unify.Shape().IsNull()) {
-                        made = unify.Shape();
+                    try {
+                        ShapeUpgrade_UnifySameDomain unify(made, Standard_True, Standard_True, Standard_False);
+                        unify.Build();
+                        if (!unify.Shape().IsNull()) {
+                            made = unify.Shape();
+                        }
+                    } catch (const Standard_Failure&) {
+                        // (Lofted pieces the merging cannot take: the fused shape as it is.)
                     }
                 }
             }
@@ -4228,9 +4294,60 @@ public:
             TopTools_IndexedMapOfShape edges;
             TopExp::MapShapes(occ, TopAbs_EDGE, edges);
             mesh.edges.resize(static_cast<std::size_t>(edges.Extent()));
+            TopTools_IndexedDataMapOfShapeListOfShape owners;
+            TopExp::MapShapesAndAncestors(occ, TopAbs_EDGE, TopAbs_FACE, owners);
+            // A seam between two pieces of one surface (copies laid round that the kernel could not
+            // merge: a plane, a cone, a cylinder) is no edge of the part: not drawn.
+            const auto seam = [&](const TopoDS_Edge& edge) {
+                const int at = owners.FindIndex(edge);
+                if (at == 0) return false;
+                const TopTools_ListOfShape& faces = owners.FindFromIndex(at);
+                if (faces.Extent() != 2 || faces.First().IsSame(faces.Last())) return false;  // not a closed face's own seam
+                const BRepAdaptor_Surface a(TopoDS::Face(faces.First())), b(TopoDS::Face(faces.Last()));
+                if (a.GetType() != b.GetType()) return false;
+                constexpr double close = 1e-6, square = 1e-9;
+                switch (a.GetType()) {
+                    case GeomAbs_Plane: {
+                        const gp_Pln p = a.Plane(), q = b.Plane();
+                        return p.Axis().IsParallel(q.Axis(), square) && p.Distance(q.Location()) < close;
+                    }
+                    case GeomAbs_Cylinder: {
+                        const gp_Cylinder p = a.Cylinder(), q = b.Cylinder();
+                        return p.Axis().IsCoaxial(q.Axis(), square, close) && std::fabs(p.Radius() - q.Radius()) < close;
+                    }
+                    case GeomAbs_Cone: {
+                        const gp_Cone p = a.Cone(), q = b.Cone();
+                        return p.Axis().IsCoaxial(q.Axis(), square, close) && p.Apex().Distance(q.Apex()) < close &&
+                               std::fabs(p.SemiAngle() - q.SemiAngle()) < square;
+                    }
+                    case GeomAbs_BSplineSurface:
+                    case GeomAbs_BezierSurface: {
+                        // Strips of one loft (a spiral gear's flank): no crease between them.
+                        const TopoDS_Face& fa = TopoDS::Face(faces.First());
+                        const TopoDS_Face& fb = TopoDS::Face(faces.Last());
+                        double f0 = 0.0, f1 = 0.0, g0 = 0.0, g1 = 0.0;
+                        const Handle(Geom2d_Curve) ca = BRep_Tool::CurveOnSurface(edge, fa, f0, f1);
+                        const Handle(Geom2d_Curve) cb = BRep_Tool::CurveOnSurface(edge, fb, g0, g1);
+                        if (ca.IsNull() || cb.IsNull()) return false;
+                        for (const double t : {0.25, 0.5, 0.75}) {
+                            const gp_Pnt2d ua = ca->Value(f0 + (f1 - f0) * t), ub = cb->Value(g0 + (g1 - g0) * t);
+                            gp_Pnt pa, pb;
+                            gp_Vec da, ea, db, eb;
+                            a.D1(ua.X(), ua.Y(), pa, da, ea);
+                            b.D1(ub.X(), ub.Y(), pb, db, eb);
+                            const gp_Vec na = da.Crossed(ea), nb = db.Crossed(eb);
+                            if (na.Magnitude() < 1e-12 || nb.Magnitude() < 1e-12) return false;
+                            if (na.Angle(nb) > 0.05 && na.Angle(nb) < M_PI - 0.05) return false;  // ~3°
+                        }
+                        return true;
+                    }
+                    default:
+                        return false;
+                }
+            };
             for (int edgeIndex = 1; edgeIndex <= edges.Extent(); ++edgeIndex) {
                 const TopoDS_Edge& edge = TopoDS::Edge(edges(edgeIndex));
-                if (BRep_Tool::Degenerated(edge)) {
+                if (BRep_Tool::Degenerated(edge) || seam(edge)) {
                     continue;
                 }
                 const BRepAdaptor_Curve curve(edge);

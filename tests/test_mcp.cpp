@@ -597,7 +597,7 @@ TEST_CASE("a welded frame through the server: members and the cut list") {
 TEST_CASE("the toolbox through the server: list, part, standard") {
     Server server;
     const json list = call(server, "toolbox_list");
-    REQUIRE(list["kinds"].size() == 38);
+    REQUIRE(list["kinds"].size() == 43);
     CHECK(list["kinds"][0]["kind"] == "hex_bolt");
     const json washer = call(server, "toolbox_part", {{"kind", "washer"}, {"size", "M8"}, {"standard", "din"}});
     CHECK(washer["document"]["name"] == "DIN 125 - M8");
@@ -607,6 +607,70 @@ TEST_CASE("the toolbox through the server: list, part, standard") {
     if (pin["model"]["exactKernel"].get<bool>()) {
         CHECK(pin["model"]["volume"].get<double>() == Catch::Approx(3.14159265358979 * 9.0 * 30.0));
     }
+    // The table values of a profile, and of a structural member's.
+    const json ipe = call(server, "section_properties", {{"kind", "i_beam"}, {"size", "200"}});
+    CHECK(ipe["Iy"].get<double>() / 1e4 == Catch::Approx(1943.0).epsilon(0.005));
+    CHECK(ipe["mass"].get<double>() == Catch::Approx(22.4).epsilon(0.005));
+    const json flat = call(server, "section_properties", {{"member", {{"profile", 3}, {"width", 60}, {"height", 10}}}});
+    CHECK(flat["area"].get<double>() == Catch::Approx(600.0).epsilon(1e-6));
+    CHECK(flat["Iy"].get<double>() == Catch::Approx(60.0 * 1000.0 / 12.0).epsilon(1e-4));  // the height (10) up
+    CHECK(flat["Wpl_y"].get<double>() == Catch::Approx(60.0 * 100.0 / 4.0).epsilon(1e-4));
+    callExpectingToolError(server, "section_properties", {{"kind", "hex_bolt"}, {"size", "M8"}});
+    const json checked = call(server, "steel_check", {{"kind", "i_beam"}, {"size", "200"}, {"grade", "S235"},
+                                                      {"N", 150}, {"lcr_y", 3000}, {"lcr_z", 3000}});
+    CHECK(checked["class"] == 1);
+    CHECK(checked["curve_z"] == "b");
+    CHECK(checked["Nb_Rd_z"].get<double>() == Catch::Approx(248.0).epsilon(0.01));
+    CHECK(checked["carries"].get<bool>());
+    const json beam = call(server, "steel_check", {{"kind", "i_beam"}, {"size", "200"}, {"grade", "S235"},
+                                                   {"My", 30}, {"lcr_lt", 3000}});
+    CHECK(beam["Mb_Rd"].get<double>() == Catch::Approx(36.7).epsilon(0.015));
+    const json bolts = call(server, "bolt_check", {{"size", "M16"}, {"class", "8.8"}, {"shear", 100}});
+    CHECK(bolts["group_shear"].get<double>() == Catch::Approx(120.58).epsilon(0.002));
+    CHECK(bolts["carries"].get<bool>());
+    const json welds = call(server, "weld_check", {{"a", 4}, {"length", 100}, {"force", 120}});
+    CHECK(welds["Fw_Rd"].get<double>() == Catch::Approx(152.97).epsilon(0.002));
+    CHECK(rpc(server, "tools/call", {{"name", "bolt_check"}, {"arguments", {{"size", "M99"}}}})["error"]["code"] == -32602);
+    const json plate = call(server, "end_plate_check", {{"kind", "i_beam"}, {"size", "300"}, {"inner_rows", 2}, {"moment", 100}});
+    CHECK(plate["Mj_Rd"].get<double>() == Catch::Approx(111.1).epsilon(0.001));
+    CHECK(plate["rows"].size() == 3);
+    CHECK(plate["carries"].get<bool>());
+    const json onColumn = call(server, "end_plate_check", {{"inner_rows", 2}, {"column", true}, {"column_kind", "wide_beam_b"}, {"column_size", "200"}});
+    CHECK(onColumn["Vwp_Rd"].get<double>() == Catch::Approx(303.22).epsilon(0.0005));
+    CHECK(onColumn["Mj_Rd"].get<double>() == Catch::Approx(83.22).epsilon(0.001));
+    const json classified = call(server, "end_plate_check", {{"inner_rows", 2}, {"column", true}, {"column_size", "200"},
+                                                             {"beam_length", 6000}, {"moment", 70}});
+    CHECK(classified["Sj_ini"].get<double>() == Catch::Approx(26142.4).epsilon(0.0005));
+    CHECK(classified["stiffness_class"] == "semi-rigid");
+    CHECK(classified["welds"]["flange"]["Fw_Rd"].get<double>() == Catch::Approx(468.46).epsilon(0.0005));
+    const json splice = call(server, "beam_splice_check", {{"moment", 100}, {"shear", 150}});
+    CHECK(splice["F_flange"].get<double>() == Catch::Approx(292.74).epsilon(0.0005));
+    CHECK_FALSE(splice["carries"].get<bool>());
+    const json base = call(server, "column_base_check", {{"axial", 200}, {"moment", 40}, {"shear", 30}});
+    CHECK(base["Mj_Rd"].get<double>() == Catch::Approx(61.277).epsilon(0.0005));
+    CHECK(base["state"] == "one side in tension");
+    CHECK(base["carries"].get<bool>());
+    CHECK(base["anchorage"]["governs"] == "concrete cone");
+    const json biaxial = call(server, "column_base_check", {{"axial", 200}, {"moment", 40}, {"moment_z", 10}, {"wa", 240}, {"bp", 340}});
+    CHECK(biaxial["weak_axis"]["Mj_Rd"].get<double>() == Catch::Approx(69.173).epsilon(0.0005));
+    const json fin = call(server, "fin_plate_check", {{"shear", 120}});
+    CHECK(fin["V_Rd"].get<double>() == Catch::Approx(142.28).epsilon(0.001));
+    CHECK(fin["governs"] == "bearing on the web");
+    const json angles = call(server, "web_angle_check", {{"angle", "100 x 10"}, {"z", 60}, {"g", 55}, {"shear", 160}});
+    CHECK(angles["V_Rd"].get<double>() == Catch::Approx(146.19).epsilon(0.001));
+    CHECK(angles["governs"] == "bearing on the web");
+    CHECK_FALSE(angles["carries"].get<bool>());
+    CHECK(call(server, "web_angle_check", {{"angle", "150 x 100 x 10"}, {"z", 80}})["length"].get<double>() == 220.0);
+    CHECK(rpc(server, "tools/call", {{"name", "web_angle_check"}, {"arguments", {{"angle", "7 x 7"}}}})["error"]["code"] == -32602);
+    const json brace = call(server, "brace_check", {{"force", 100}});
+    CHECK(brace["governs_tension"] == "block tearing of the angle");
+    CHECK(brace["N_t_Rd"].get<double>() == Catch::Approx(141.62).epsilon(1e-4));
+    CHECK(brace["carries"] == true);
+    const json tube = call(server, "brace_check", {{"brace_kind", "square_tube"}, {"brace", "80 x 80 x 5"}, {"rows", 2}, {"columns", 2}});
+    CHECK(tube["tongue"]["width"].get<double>() == 130.0);
+    CHECK(rpc(server, "tools/call", {{"name", "brace_check"}, {"arguments", {{"angle", 5}}}})["error"]["code"] == -32602);
+    CHECK(rpc(server, "tools/call", {{"name", "brace_check"}, {"arguments", {{"support", "wall"}}}})["error"]["code"] == -32602);
+    CHECK(rpc(server, "tools/call", {{"name", "end_plate_check"}, {"arguments", {{"kind", "channel"}}}})["error"]["code"] == -32602);
 }
 
 // --- Sheet metal, the cases a wide sweep of generated parts turned up (tools/checks/sheet_sweep.py) ---
@@ -5845,10 +5909,18 @@ TEST_CASE("gear: a pair designed and rated, its shifts fitted to a centre distan
     CHECK(bevelPair["rating"]["ratio"].get<double>() == Catch::Approx(2.0));
     CHECK(bevelPair["gear"]["tip"].get<double>() == Catch::Approx(65.3666).margin(1e-3));
     CHECK(bevelPair["table"][5][1] == "26.5651°");
+    // A spiral one: the mate takes the other hand; the overlap carries the contact.
+    const json spiralPair = call(server, "gear", {{"gear", {{"kind", "bevel"}, {"module", 3}, {"teeth", 20}, {"width", 18},
+                                                             {"helix_angle", 35}}},
+                                                  {"mate", {{"teeth", 40}, {"width", 18}}}, {"torque", 50}, {"speed", 1000}});
+    CHECK(spiralPair["rating"]["problems"].empty());
+    CHECK(spiralPair["rating"]["overlap_ratio"].get<double>() > 1.0);
     // A worm and its wheel: the mate takes the kind, the starts, q; the pair rates efficiency.
     const json wormPair = call(server, "gear", {{"gear", {{"kind", "worm"}, {"module", 2}, {"teeth", 2}, {"width", 60}}},
-                                                {"mate", {{"teeth", 40}, {"width", 14}}}, {"torque", 10}, {"speed", 1450}});
+                                                {"mate", {{"teeth", 40}, {"width", 14}}}, {"torque", 3}, {"speed", 1450}});
     CHECK(wormPair["rating"]["problems"].empty());
+    CHECK(wormPair["rating"]["worm"]["wear_safety"].get<double>() > 1.0);  // a bronze wheel unless told
+    CHECK(wormPair["rating"]["worm"]["power_loss"].get<double>() > 0.0);
     CHECK(wormPair["rating"]["centre_distance"].get<double>() == Catch::Approx(50.0));
     CHECK(wormPair["rating"]["worm"]["efficiency"].get<double>() > 0.7);
     CHECK_FALSE(wormPair["rating"]["worm"]["self_locking"].get<bool>());

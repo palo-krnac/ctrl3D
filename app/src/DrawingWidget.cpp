@@ -392,13 +392,20 @@ void DrawingWidget::paintSheet(QPainter& painter, const ctrl3d::geom::SheetPictu
         const QFontMetricsF fitted(sized);
         painter.setFont(sized);
         const QString text = QString::fromStdString(item.text);
-        const double width = fitted.horizontalAdvance(text);
+        const double wide = fitted.horizontalAdvance(text);
+        // The sheet is laid out with the PDF's Helvetica: a wider font here is drawn as narrow, so
+        // that a text keeps to its cell.
+        const double laidOut = ctrl3d::geom::textWidthOf(item.text, item.height) * scale;
+        const double squeeze = wide > laidOut && laidOut > 0.0 ? std::max(laidOut / wide, 0.7) : 1.0;
+        const double width = wide * squeeze;
         const double dx = item.align == 1 ? -width / 2.0 : item.align == 2 ? -width : 0.0;
         const double dy = item.valign == 1 ? pixels / 2.0 : item.valign == 2 ? pixels : 0.0;
         painter.save();
         painter.translate(at(item.points[0][0], item.points[0][1], item.view));
         painter.rotate(-item.angle);
-        painter.drawText(QPointF(dx, dy), text);
+        painter.translate(dx, dy);
+        painter.scale(squeeze, 1.0);
+        painter.drawText(QPointF(0.0, 0.0), text);
         painter.restore();
     }
 }
