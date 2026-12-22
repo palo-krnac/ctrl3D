@@ -4117,5 +4117,14 @@
  "Girder": "Trave principale",
  "Top notch": "Intaglio superiore",
  "Bottom notch": "Intaglio inferiore",
- "the girder is unknown": "la trave principale è sconosciuta"
+ "the girder is unknown": "la trave principale è sconosciuta",
+ "Both beams on the girder's web: %1 kN, across it %2 kN, use %3; the joint opposite: use %4": "Entrambe le travi sull'anima della principale: %1 kN, di traverso %2 kN, utilizzo %3; giunto opposto: utilizzo %4",
+ "Force along the beam opposite (+ pull)": "Forza lungo la trave opposta (+ trazione)",
+ "Its shear / force along it (+ pull):": "Il suo taglio / forza lungo di essa (+ trazione):",
+ "Shear of the beam opposite": "Taglio della trave opposta",
+ "The same beam on the web's other side too": "La stessa trave anche sull'altro lato dell'anima",
+ "a beam on the other side of the girder's web, if there is one, is not in this check": "Una trave sull'altro lato dell'anima della principale, se c'è, non è in questa verifica",
+ "the bolts through the girder's web hold both beams: the first one must be held while the second goes on": "I bulloni attraverso l'anima della principale reggono entrambe le travi: la prima va sostenuta mentre si monta la seconda",
+ "the joint of the beam opposite": "il giunto della trave opposta",
+ "the nuts of the bolts through the girder run into the web's bolts: a larger z or gauge": "I dadi dei bulloni della principale urtano quelli dell'anima: z o g maggiore"
 }

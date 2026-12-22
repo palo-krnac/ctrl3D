@@ -4117,5 +4117,14 @@
  "Girder": "Prievlak",
  "Top notch": "Horný výrez",
  "Bottom notch": "Dolný výrez",
- "the girder is unknown": "prievlak nie je známy"
+ "the girder is unknown": "prievlak nie je známy",
+ "Both beams on the girder's web: %1 kN, across it %2 kN, use %3; the joint opposite: use %4": "Oba nosníky na stojine prievlaku: %1 kN, naprieč %2 kN, využitie %3; spoj oproti: využitie %4",
+ "Force along the beam opposite (+ pull)": "Sila pozdĺž protiľahlého nosníka (+ ťah)",
+ "Its shear / force along it (+ pull):": "Jeho šmyk / sila pozdĺž neho (+ ťah):",
+ "Shear of the beam opposite": "Šmyk protiľahlého nosníka",
+ "The same beam on the web's other side too": "Rovnaký nosník aj z druhej strany stojiny",
+ "a beam on the other side of the girder's web, if there is one, is not in this check": "Ak je na druhej strane stojiny prievlaku ďalší nosník, v tomto posúdení nie je",
+ "the bolts through the girder's web hold both beams: the first one must be held while the second goes on": "Skrutky cez stojinu prievlaku držia oba nosníky: pri montáži druhého musí byť prvý podopretý",
+ "the joint of the beam opposite": "spoj protiľahlého nosníka",
+ "the nuts of the bolts through the girder run into the web's bolts: a larger z or gauge": "Matice skrutiek cez prievlak narážajú do skrutiek v stojine nosníka: zväčšite z alebo g"
 }

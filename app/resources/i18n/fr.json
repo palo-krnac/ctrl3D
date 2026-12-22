@@ -4117,5 +4117,14 @@
  "Girder": "Poutre principale",
  "Top notch": "Encoche haute",
  "Bottom notch": "Encoche basse",
- "the girder is unknown": "la poutre principale est inconnue"
+ "the girder is unknown": "la poutre principale est inconnue",
+ "Both beams on the girder's web: %1 kN, across it %2 kN, use %3; the joint opposite: use %4": "Les deux poutres sur l'âme de la principale : %1 kN, en travers %2 kN, taux %3 ; assemblage opposé : taux %4",
+ "Force along the beam opposite (+ pull)": "Effort le long de la poutre opposée (+ traction)",
+ "Its shear / force along it (+ pull):": "Son effort tranchant / le long (+ traction) :",
+ "Shear of the beam opposite": "Effort tranchant de la poutre opposée",
+ "The same beam on the web's other side too": "La même poutre aussi de l'autre côté de l'âme",
+ "a beam on the other side of the girder's web, if there is one, is not in this check": "Une poutre de l'autre côté de l'âme de la principale, s'il y en a une, n'est pas dans cette vérification",
+ "the bolts through the girder's web hold both beams: the first one must be held while the second goes on": "Les boulons à travers l'âme de la principale tiennent les deux poutres : la première doit être soutenue pendant la pose de la seconde",
+ "the joint of the beam opposite": "l'assemblage de la poutre opposée",
+ "the nuts of the bolts through the girder run into the web's bolts: a larger z or gauge": "Les écrous des boulons de la principale butent sur ceux de l'âme : z ou g plus grand"
 }

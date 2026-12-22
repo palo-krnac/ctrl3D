@@ -365,6 +365,77 @@ TEST_CASE("A beam on a girder's web: the notches and what they carry", "[joint]"
     CHECK(angles->parts.size() == cleatModel(CleatJoint{})->parts.size());
 }
 
+TEST_CASE("Two beams on one girder's web", "[joint]") {
+    CleatJoint a;
+    a.girder.on = true;
+    a.shear = 80.0;
+    a.axial = 60.0;
+    const auto alone = checkCleats(a);
+    REQUIRE(alone);
+    CHECK(alone->decides == "the girder's web bent out of its plane");
+    // The same pull from the other side: nothing is left to bend the web, the shears add up in it.
+    a.girder.both = true;
+    a.girder.otherShear = 80.0;
+    a.girder.otherAxial = 60.0;
+    auto c = checkCleats(a);
+    REQUIRE(c);
+    CHECK(c->girder->onWeb == 160.0);
+    CHECK(c->girder->across == 0.0);
+    CHECK(c->girder->webUse == Approx(160.0 / 440.43).epsilon(1e-4));
+    CHECK(c->VRd == Approx(alone->VRd));
+    CHECK(c->use < alone->use);
+    CHECK(c->girder->otherUse == Approx(c->use));
+    // Unlike forces: the difference bends the web, the worse side decides, whichever way round they are given.
+    a.girder.otherShear = 120.0;
+    a.girder.otherAxial = 20.0;
+    c = checkCleats(a);
+    CHECK(c->girder->webUse == Approx(40.0 / 68.548 + std::pow(200.0 / 440.43, 2.0)).epsilon(1e-3));
+    CHECK(c->use == Approx(c->girder->otherUse));
+    CleatJoint turned = a;
+    std::swap(turned.shear, turned.girder.otherShear);
+    std::swap(turned.axial, turned.girder.otherAxial);
+    CHECK(checkCleats(turned)->use == Approx(c->use));
+    // The web carries both even where neither joint is full.
+    FinPlateJoint thin;
+    thin.girder.on = thin.girder.both = true;
+    thin.girder.size = "300";
+    thin.girder.grade = "S235";
+    thin.bolts = 2;
+    thin.beamSize = "240";
+    thin.shear = thin.girder.otherShear = 60.0;
+    const auto f = checkFinPlate(thin);
+    REQUIRE(f);
+    CHECK(f->girder->webUse == Approx(120.0 / f->girder->webShear));
+
+    // The model: each part of the joint twice, the bolts through the web once and longer.
+    const auto one = cleatModel(CleatJoint{.girder = {.on = true}});
+    const auto two = cleatModel(a);
+    REQUIRE(one);
+    REQUIRE(two);
+    const auto placed = [](const JointModel& model, const std::string& start) {
+        std::size_t n = 0;
+        for (const JointPart& part : model.parts) if (part.name.rfind(start, 0) == 0) n += part.places.size();
+        return n;
+    };
+    CHECK(placed(*two, "IPE 300 beam") == 2);
+    CHECK(placed(*two, "IPE 400 girder") == 1);
+    CHECK(placed(*two, "Angle") == 4);
+    CHECK(placed(*one, "Hex bolt") == 9);
+    CHECK(placed(*two, "Hex bolt") == 12);
+    FinPlateJoint fin;
+    fin.girder.on = fin.girder.both = true;
+    const auto plates = finPlateModel(fin);
+    REQUIRE(plates);
+    CHECK(placed(*plates, "Fin plate") == 2);
+    CHECK(placed(*plates, "Hex bolt") == 6);
+    // The nuts in the angles opposite need their room.
+    a.z = 48.0;
+    a.g = 46.0;
+    CHECK_FALSE(cleatModel(a));
+    a.girder.both = false;
+    CHECK(cleatModel(a));
+}
+
 TEST_CASE("The end plate on a column: its flange, web and panel", "[joint]") {
     // The IPE 300 end plate on an unstiffened HEB column (S235, a beam on one side, β = 1).
     // HEB 300: Avc 4742.8, Vwp = 0.9·235·4742.8/√3 = 579.14 kN; the web in compression
@@ -1236,6 +1307,10 @@ TEST_CASE("The calculation of a joint: its checks are the check's own, translate
     cleatsGirder.shear = 80.0;
     cleatsGirder.girder.on = true;
     cleatsGirder.girder.size = "300";
+    CleatJoint twoBeams = cleatsGirder;
+    twoBeams.girder.both = true;
+    twoBeams.girder.otherShear = 100.0;
+    twoBeams.girder.otherAxial = 30.0;
     cleats.shear = cleatsPushed.shear = 100.0;
     cleats.axial = 60.0;
     cleatsPushed.axial = -60.0;
@@ -1281,7 +1356,7 @@ TEST_CASE("The calculation of a joint: its checks are the check's own, translate
         {jointReport(bolts), checkBolts(bolts)->worst},       {jointReport(weld), checkWeld(weld)->use},
         {jointReport(end), checkEndPlate(end)->worst},        {jointReport(fin), checkFinPlate(fin)->use},
         {jointReport(cleats), checkCleats(cleats)->use},
-        {jointReport(finGirder), checkFinPlate(finGirder)->use}, {jointReport(cleatsGirder), checkCleats(cleatsGirder)->use},
+        {jointReport(finGirder), checkFinPlate(finGirder)->use}, {jointReport(cleatsGirder), checkCleats(cleatsGirder)->use}, {jointReport(twoBeams), checkCleats(twoBeams)->use},
         {jointReport(finPushed), checkFinPlate(finPushed)->use}, {jointReport(cleatsPushed), checkCleats(cleatsPushed)->use},
         {jointReport(brace), checkBrace(brace)->use},         {jointReport(tube), checkBrace(tube)->use},
         {jointReport(single), checkBrace(single)->use},       {jointReport(pairs), checkBrace(pairs)->use},

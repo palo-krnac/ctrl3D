@@ -4117,5 +4117,14 @@
  "Girder": "Unterzug",
  "Top notch": "Obere Ausklinkung",
  "Bottom notch": "Untere Ausklinkung",
- "the girder is unknown": "der Unterzug ist unbekannt"
+ "the girder is unknown": "der Unterzug ist unbekannt",
+ "Both beams on the girder's web: %1 kN, across it %2 kN, use %3; the joint opposite: use %4": "Beide Träger am Steg des Unterzugs: %1 kN, quer dazu %2 kN, Ausnutzung %3; Anschluss gegenüber: Ausnutzung %4",
+ "Force along the beam opposite (+ pull)": "Kraft längs des Trägers gegenüber (+ Zug)",
+ "Its shear / force along it (+ pull):": "Seine Querkraft / Kraft längs (+ Zug):",
+ "Shear of the beam opposite": "Querkraft des Trägers gegenüber",
+ "The same beam on the web's other side too": "Gleicher Träger auch auf der anderen Stegseite",
+ "a beam on the other side of the girder's web, if there is one, is not in this check": "Ein Träger auf der anderen Seite des Unterzugstegs, falls vorhanden, ist nicht in diesem Nachweis",
+ "the bolts through the girder's web hold both beams: the first one must be held while the second goes on": "Die Schrauben durch den Unterzugsteg halten beide Träger: Der erste muss gehalten werden, während der zweite montiert wird",
+ "the joint of the beam opposite": "Anschluss des Trägers gegenüber",
+ "the nuts of the bolts through the girder run into the web's bolts: a larger z or gauge": "Die Muttern der Schrauben durch den Unterzug stoßen an die Stegschrauben: größeres z oder g"
 }
