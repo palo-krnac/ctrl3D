@@ -271,7 +271,8 @@ QString finGoverns(const std::string& what) {
         {"the gusset, gross and net", QT_TRANSLATE_NOOP("MainWindow", "the gusset, gross and net")},
         {"block tearing of the gusset", QT_TRANSLATE_NOOP("MainWindow", "block tearing of the gusset")},
         {"the gusset in buckling", QT_TRANSLATE_NOOP("MainWindow", "the gusset in buckling")},
-        {"the tongue plate in buckling", QT_TRANSLATE_NOOP("MainWindow", "the tongue plate in buckling")}};
+        {"the tongue plate in buckling", QT_TRANSLATE_NOOP("MainWindow", "the tongue plate in buckling")},
+        {"the brace in buckling", QT_TRANSLATE_NOOP("MainWindow", "the brace in buckling")}};
     for (const auto& [key, text] : names)
         if (what == key) return MainWindow::tr(text);
     return QString::fromStdString(what);
@@ -574,6 +575,17 @@ void MainWindow::showJointCheck() {
     brForm->addRow(tr("Gusset welded:"), brSupport);
     brForm->addRow(tr("Column / steel:"), pair(bracing, pair(bracing, brCol.kind, brCol.size), brColGrade));
     brForm->addRow(tr("Beam:"), pair(bracing, pair(bracing, brBeam.kind, brBeam.size), brBeamGrade));
+    auto* brLength = spin(bracing, 0.0, 100000.0, 0.0, QStringLiteral(" mm"));
+    brLength->setSpecialValueText(tr("not checked"));
+    brLength->setSingleStep(100.0);
+    brLength->setToolTip(tr("Between the nodes at the brace's two ends: its own buckling is checked with it"));
+    auto* brFactor = spin(bracing, 0.1, 3.0, 1.0, QString());
+    brFactor->setDecimals(2);
+    brFactor->setSingleStep(0.05);
+    auto* brPacks = new QSpinBox(bracing);
+    brPacks->setRange(0, 100);
+    brPacks->setToolTip(tr("Plates as thick as the gusset, bolted between the two angles along the brace"));
+    brForm->addRow(tr("Brace's length / its factor / packs:"), pair(bracing, pair(bracing, brLength, brFactor), brPacks));
     brForm->addRow(tr("Axial force (+ tension):"), brForce);
     brForm->addRow(brResult);
     tabs->addTab(bracing, tr("Bracing"));
@@ -922,6 +934,11 @@ void MainWindow::showJointCheck() {
         br.beamSize = brBeam.size->currentText().toStdString();
         br.beamGrade = brBeamGrade->currentText().toStdString();
         br.force = brForce->value();
+        br.length = brLength->value();
+        br.lengthFactor = brFactor->value();
+        br.packs = brPacks->value();
+        brFactor->setEnabled(br.length > 0.0);
+        brPacks->setEnabled(br.length > 0.0 && ofAngles && br.two);
         for (QWidget* field : std::initializer_list<QWidget*>{brTwo, brG}) field->setEnabled(ofAngles);
         brLong->setEnabled(br.braceKind == core::ToolboxKind::UnequalAngle);
         for (QWidget* field : std::initializer_list<QWidget*>{brColumns, brTt, brAt, brSlot}) field->setEnabled(!ofAngles);
@@ -942,6 +959,9 @@ void MainWindow::showJointCheck() {
             lines << tr("Gusset: section %1, block tearing %2, buckling %3 kN").arg(kn(c->gussetSection), kn(c->gussetBlock), kn(c->gussetBuckling));
             lines << (corner ? tr("Welds: to the column %1, to the beam %2 kN").arg(kn(c->columnWelds), kn(c->beamWelds))
                              : tr("Welds %1 kN, column's web %2").arg(kn(c->columnWelds), c->columnWeb > 0.0 ? kn(c->columnWeb) + QStringLiteral(" kN") : QStringLiteral("-")));
+            if (c->member > 0.0)
+                lines << tr("Brace in buckling: slenderness %1, reduction %2, Nb,Rd %3 kN")
+                             .arg(c->memberSlenderness, 0, 'f', 2).arg(c->memberChi, 0, 'f', 2).arg(kn(c->member));
             lines << tr("Tension NRd %1 kN: %2").arg(kn(c->tension), finGoverns(c->governsTension));
             lines << tr("Compression NRd %1 kN: %2").arg(kn(c->compression), finGoverns(c->governsCompression));
             lines << tr("Use %1").arg(percent(c->use));
@@ -1074,11 +1094,11 @@ void MainWindow::showJointCheck() {
                            epClass, epCol.kind, epCol.size, epColGrade, epBeta, fpBeam.kind, fpBeam.size, fpBeamGrade, fpPlateGrade, fpBolt, fpClass, waBeam.kind, waBeam.size, waBeamGrade, waAngle.kind, waAngle.size, waAngleGrade, waBolt, waClass, waCol.kind, waCol.size, waColGrade,
                            brBrace.kind, brBrace.size, brGrade, brBolt, brClass, brGussetGrade, brSupport, brCol.kind, brCol.size, brColGrade, brBeam.kind, brBeam.size, brBeamGrade})
         connect(box, &QComboBox::currentIndexChanged, &dialog, recheck);
-    for (QSpinBox* box : {rows, columns, planes, count, epInner, epShearRows, fpCount, waCount, brRows, brColumns, bsFlangeRows, bsWebRows, bsWebColumns}) connect(box, &QSpinBox::valueChanged, &dialog, recheck);
+    for (QSpinBox* box : {rows, columns, planes, count, epInner, epShearRows, fpCount, waCount, brRows, brColumns, brPacks, bsFlangeRows, bsWebRows, bsWebColumns}) connect(box, &QSpinBox::valueChanged, &dialog, recheck);
     for (QDoubleSpinBox* box : {t, e1, e2, p1, p2, width, shear, tension, throat, length, force, epT, epB, epW, epAf, epAw, epX,
                                 epEx, epD1, epP, epSigma, epMoment, epShear, epAs, bsFp1, bsFe1, bsWf, bsTfo, bsTfi, bsWp1, bsWp2, bsWe1, bsWe2, bsTwp, bsGap,
                                 bsMoment, bsShear, bsAxial, cbLp, cbBp, cbTp, cbAlpha, cbGrout, cbEa, cbWa, cbAf, cbAw, cbAxial, cbMoment, cbShear, cbLength, cbMomentZ, cbHef, cbCx, cbCy, cbDepth, fpP1, fpE1, fpE2, fpT, fpZ, fpE2b, fpA, fpShear, waP1, waE1, waZ, waG, waGap, waShear,
-                                brAngle, brP1, brP2, brE1, brE2, brG, brTg, brA, brTt, brAt, brSlot, brForce}) {
+                                brAngle, brP1, brP2, brE1, brE2, brG, brTg, brA, brTt, brAt, brSlot, brForce, brLength, brFactor}) {
         connect(box, &QDoubleSpinBox::valueChanged, &dialog, recheck);
     }
     connect(epFrame, &QComboBox::currentIndexChanged, &dialog, recheck);
