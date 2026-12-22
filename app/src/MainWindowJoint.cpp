@@ -257,6 +257,8 @@ QString finGoverns(const std::string& what) {
         {"block tearing of the angles", QT_TRANSLATE_NOOP("MainWindow", "block tearing of the angles")},
         {"the angles in bending", QT_TRANSLATE_NOOP("MainWindow", "the angles in bending")},
         {"the girder's web bent out of its plane", QT_TRANSLATE_NOOP("MainWindow", "the girder's web bent out of its plane")},
+        {"the plate pulled off the support", QT_TRANSLATE_NOOP("MainWindow", "the plate pulled off the support")},
+        {"the beam's web at the plate", QT_TRANSLATE_NOOP("MainWindow", "the beam's web at the plate")},
         {"the beam at its notch", QT_TRANSLATE_NOOP("MainWindow", "the beam at its notch")},
         {"the girder's web in shear", QT_TRANSLATE_NOOP("MainWindow", "the girder's web in shear")},
         {"bearing on the girder's web", QT_TRANSLATE_NOOP("MainWindow", "bearing on the girder's web")},
@@ -631,6 +633,38 @@ void MainWindow::showJointCheck() {
     waForm->addRow(waResult);
     tabs->addTab(cleats, tr("Web angles"));
 
+    // A header plate.
+    auto* header = new QWidget(tabs);
+    auto* hpForm = new QFormLayout(header);
+    const BeamPick hpBeam = beamPick(header);
+    auto* hpBeamGrade = grades(header);
+    auto* hpTp = spin(header, 3.0, 60.0, 10.0, QStringLiteral(" mm"));
+    auto* hpGrade = grades(header);
+    auto* hpBolt = boltSizeBox(header, QStringLiteral("M20"));
+    auto* hpClass = boltClassBox(header);
+    auto* hpCount = new QSpinBox(header);
+    hpCount->setRange(1, 12);
+    hpCount->setValue(3);
+    auto* hpP1 = spin(header, 10.0, 500.0, 70.0, QStringLiteral(" mm"));
+    auto* hpW = spin(header, 20.0, 500.0, 100.0, QStringLiteral(" mm"));
+    auto* hpE1 = spin(header, 5.0, 500.0, 40.0, QStringLiteral(" mm"));
+    auto* hpE2 = spin(header, 5.0, 500.0, 40.0, QStringLiteral(" mm"));
+    auto* hpA = spin(header, 2.0, 30.0, 4.0, QStringLiteral(" mm"));
+    auto* hpShear = spin(header, 0.0, 100000.0, 0.0, QStringLiteral(" kN"));
+    auto* hpAxial = spin(header, -100000.0, 100000.0, 0.0, QStringLiteral(" kN"));
+    auto* hpResult = resultLabel(header);
+    hpForm->addRow(tr("Beam:"), pair(header, pair(header, hpBeam.kind, hpBeam.size), hpBeamGrade));
+    hpForm->addRow(tr("Plate thickness / steel:"), pair(header, hpTp, hpGrade));
+    hpForm->addRow(tr("Bolt and class:"), pair(header, hpBolt, hpClass));
+    hpForm->addRow(tr("Bolt rows / pitch p1:"), pair(header, hpCount, hpP1));
+    hpForm->addRow(tr("Between the two lines of bolts w:"), hpW);
+    hpForm->addRow(tr("Edges: end e1 / side e2:"), pair(header, hpE1, hpE2));
+    hpForm->addRow(tr("Throat of the two welds to the web:"), hpA);
+    const SupportPick hpOn = supportPick(header, hpForm, 1);
+    hpForm->addRow(tr("Shear / force along the beam (+ pull):"), pair(header, hpShear, hpAxial));
+    hpForm->addRow(hpResult);
+    tabs->addTab(header, tr("Header plate"));
+
     // A brace on its gusset.
     auto* bracing = new QWidget(tabs);
     auto* brForm = new QFormLayout(bracing);
@@ -674,7 +708,7 @@ void MainWindow::showJointCheck() {
     const BeamPick brBeam = beamPick(bracing);
     auto* brBeamGrade = grades(bracing);
     auto* brBeamJoint = new QComboBox(bracing);
-    brBeamJoint->addItems({tr("Left out"), tr("Fin plate, as on its tab"), tr("Web angles, as on their tab")});
+    brBeamJoint->addItems({tr("Left out"), tr("Fin plate, as on its tab"), tr("Web angles, as on their tab"), tr("Header plate, as on its tab")});
     brBeamJoint->setToolTip(tr("Its plate or angles, bolts and the beam's shear are those of that tab; the beam and the column are the ones here"));
     auto* brForce = spin(bracing, -100000.0, 100000.0, 0.0, QStringLiteral(" kN"));
     auto* brResult = resultLabel(bracing);
@@ -846,6 +880,7 @@ void MainWindow::showJointCheck() {
     core::EndPlateJoint lastEnd;
     core::FinPlateJoint lastFin;
     core::CleatJoint lastCleats;
+    core::HeaderPlateJoint lastHeader;
     core::BraceJoint lastBrace;
     core::BeamSplice lastSplice;
     core::ColumnBase lastBase;
@@ -1051,6 +1086,39 @@ void MainWindow::showJointCheck() {
         } else {
             waResult->setText(tr("No room for the bolts: they are off a leg of the angle, the beam's end or the column's flange."));
         }
+        core::HeaderPlateJoint hp;
+        hp.beamKind = static_cast<core::ToolboxKind>(hpBeam.kind->currentData().toInt());
+        hp.beamSize = hpBeam.size->currentText().toStdString();
+        hp.beamGrade = hpBeamGrade->currentText().toStdString();
+        hp.plateGrade = hpGrade->currentText().toStdString();
+        hp.tp = hpTp->value();
+        hp.size = hpBolt->currentText().toStdString();
+        hp.boltClass = hpClass->currentText().toStdString();
+        hp.bolts = hpCount->value();
+        hp.p1 = hpP1->value();
+        hp.w = hpW->value();
+        hp.e1 = hpE1->value();
+        hp.e2 = hpE2->value();
+        hp.a = hpA->value();
+        takeSupport(hpOn, hp.column, hp.columnKind, hp.columnSize, hp.columnGrade, hp.girder);
+        hp.shear = hpShear->value();
+        hp.axial = hpAxial->value();
+        hpP1->setEnabled(hp.bolts > 1);
+        if (const auto c = core::checkHeaderPlate(hp)) {
+            const auto kn = [](double value) { return QString::number(value, 'f', 1); };
+            QStringList lines;
+            lines << tr("Plate %1 x %2 x %3 mm; bolts in shear %4 kN").arg(c->width, 0, 'f', 0).arg(c->height, 0, 'f', 0).arg(hp.tp, 0, 'g', 4).arg(kn(c->supportBolts));
+            lines << tr("Bearing: plate %1, column %2 kN").arg(kn(c->plateBearing), hp.column ? kn(c->columnBearing) : QStringLiteral("-"));
+            lines << tr("Plate: shear %1 kN, block tearing %2 kN, bending %3")
+                         .arg(kn(c->plateShear), kn(c->blockTearing), c->plateBending > 0.0 ? kn(c->plateBending) + QStringLiteral(" kN") : tr("not needed"));
+            girderLine(lines, c->girder);
+            lines << tr("Web in shear %1, welds %2 kN").arg(kn(c->webShear), kn(c->welds));
+            lines << tr("VRd %1 kN: %2").arg(c->VRd, 0, 'f', 1).arg(finGoverns(c->governs));
+            alongLines(lines, c->along, c->use, c->decides);
+            hpResult->setText(lines.join(QStringLiteral("<br>")) + QStringLiteral("<br>") + verdictOf(c->use, c->notes));
+        } else {
+            hpResult->setText(tr("No room for the bolts: they are off the plate or the column's flange, or on the beam's web."));
+        }
         core::BraceJoint br;
         br.braceKind = static_cast<core::ToolboxKind>(brBrace.kind->currentData().toInt());
         br.braceSize = brBrace.size->currentText().toStdString();
@@ -1101,6 +1169,7 @@ void MainWindow::showJointCheck() {
         }
         if (brBeamJoint->currentIndex() == 1) br.finPlate = fp;
         if (brBeamJoint->currentIndex() == 2) br.cleats = wa;
+        if (brBeamJoint->currentIndex() == 3) br.headerPlate = hp;
         brBeamJoint->setEnabled(br.support == core::BraceSupport::Corner);
         for (QWidget* field : {brBay, brStorey, brOther}) field->setEnabled(br.cross);
         for (QWidget* field : std::initializer_list<QWidget*>{brAngle, brLength, brSupport}) field->setEnabled(!br.cross);
@@ -1256,15 +1325,16 @@ void MainWindow::showJointCheck() {
         lastEnd = ep;
         lastFin = fp;
         lastCleats = wa;
+        lastHeader = hp;
         lastBrace = br;
         lastSplice = bs;
         lastBase = cb;
         QWidget* shown = shownPage();
-        model->setEnabled((shown == endPlate && core::checkEndPlate(ep)) || (shown == finPlate && core::checkFinPlate(fp)) || (shown == cleats && core::checkCleats(wa)) || (shown == bracing && core::checkBrace(br)) ||
+        model->setEnabled((shown == endPlate && core::checkEndPlate(ep)) || (shown == finPlate && core::checkFinPlate(fp)) || (shown == cleats && core::checkCleats(wa)) || (shown == header && core::checkHeaderPlate(hp)) || (shown == bracing && core::checkBrace(br)) ||
                           (shown == splice && core::checkBeamSplice(bs)) || (shown == base && core::checkColumnBase(cb)));
         report->setEnabled(model->isEnabled() || (shown == bolts && core::checkBolts(joint)) || (shown == welds && core::checkWeld(weld)));
         // Each result as tall as its wrapped text.
-        for (QLabel* label : {boltResult, weldResult, epResult, fpResult, waResult, brResult, bsResult, cbResult}) {
+        for (QLabel* label : {boltResult, weldResult, epResult, fpResult, waResult, hpResult, brResult, bsResult, cbResult}) {
             label->setMinimumHeight(label->heightForWidth(std::max(label->width(), label->minimumWidth())));
         }
         int needed = 0;
@@ -1279,18 +1349,19 @@ void MainWindow::showJointCheck() {
     };
     for (QComboBox* box : {size, cls, boltGrade, weldGrade, direction, cbCol.kind, cbCol.size, cbColGrade, cbPlateGrade, cbConcrete, cbAnchor, cbAnchorClass, cbWhere, bsBeam.kind, bsBeam.size, bsBeamGrade, bsPlateGrade, bsBolt, bsClass, epBeam.kind, epBeam.size, epBeamGrade, epPlateGrade, epBolt,
                            epClass, epCol.kind, epCol.size, epColGrade, epBeta, fpBeam.kind, fpBeam.size, fpBeamGrade, fpPlateGrade, fpBolt, fpClass, fpOn.on, fpOn.member.kind, fpOn.member.size, fpOn.grade, waBeam.kind, waBeam.size, waBeamGrade, waAngle.kind, waAngle.size, waAngleGrade, waBolt, waClass, waOn.on, waOn.member.kind, waOn.member.size, waOn.grade,
+                           hpBeam.kind, hpBeam.size, hpBeamGrade, hpGrade, hpBolt, hpClass, hpOn.on, hpOn.member.kind, hpOn.member.size, hpOn.grade,
                            brBrace.kind, brBrace.size, brGrade, brBolt, brClass, brGussetGrade, brSupport, brBeamJoint, brCol.kind, brCol.size, brColGrade, brBeam.kind, brBeam.size, brBeamGrade})
         connect(box, &QComboBox::currentIndexChanged, &dialog, recheck);
     for (QSpinBox* box : {rows, columns, planes, count, epInner, epShearRows, fpCount, waCount, brRows, brColumns, brPacks, bsFlangeRows, bsWebRows, bsWebColumns}) connect(box, &QSpinBox::valueChanged, &dialog, recheck);
     for (QDoubleSpinBox* box : {t, e1, e2, p1, p2, width, shear, tension, throat, length, force, epT, epB, epW, epAf, epAw, epX,
                                 epEx, epD1, epP, epSigma, epMoment, epShear, epAs, bsFp1, bsFe1, bsWf, bsTfo, bsTfi, bsWp1, bsWp2, bsWe1, bsWe2, bsTwp, bsGap,
-                                bsMoment, bsShear, bsAxial, cbLp, cbBp, cbTp, cbAlpha, cbGrout, cbEa, cbWa, cbAf, cbAw, cbAxial, cbMoment, cbShear, cbLength, cbMomentZ, cbHef, cbCx, cbCy, cbDepth, fpP1, fpE1, fpE2, fpT, fpZ, fpE2b, fpA, fpShear, fpAxial, fpOn.drop, fpOn.first, fpOn.top, fpOn.bottom, fpOn.length, fpOn.otherShear, fpOn.otherAxial, waP1, waE1, waZ, waG, waGap, waShear, waAxial, waOn.drop, waOn.first, waOn.top, waOn.bottom, waOn.length, waOn.otherShear, waOn.otherAxial,
+                                bsMoment, bsShear, bsAxial, cbLp, cbBp, cbTp, cbAlpha, cbGrout, cbEa, cbWa, cbAf, cbAw, cbAxial, cbMoment, cbShear, cbLength, cbMomentZ, cbHef, cbCx, cbCy, cbDepth, fpP1, fpE1, fpE2, fpT, fpZ, fpE2b, fpA, fpShear, fpAxial, fpOn.drop, fpOn.first, fpOn.top, fpOn.bottom, fpOn.length, fpOn.otherShear, fpOn.otherAxial, waP1, waE1, waZ, waG, waGap, waShear, waAxial, waOn.drop, waOn.first, waOn.top, waOn.bottom, waOn.length, waOn.otherShear, waOn.otherAxial, hpTp, hpP1, hpW, hpE1, hpE2, hpA, hpShear, hpAxial, hpOn.drop, hpOn.first, hpOn.top, hpOn.bottom, hpOn.length, hpOn.otherShear, hpOn.otherAxial,
                                 brAngle, brP1, brP2, brE1, brE2, brG, brTg, brA, brTt, brAt, brSlot, brForce, brLength, brFactor, brBay, brStorey, brOther}) {
         connect(box, &QDoubleSpinBox::valueChanged, &dialog, recheck);
     }
     connect(epFrame, &QComboBox::currentIndexChanged, &dialog, recheck);
     connect(epLength, &QDoubleSpinBox::valueChanged, &dialog, recheck);
-    for (QCheckBox* box : {thread, returned, epExtended, epColumn, epStiffeners, epWebPlate, waLong, fpOn.both, waOn.both, brTwo, brLong, brCross, bsInner, cbCracked}) connect(box, &QCheckBox::toggled, &dialog, recheck);
+    for (QCheckBox* box : {thread, returned, epExtended, epColumn, epStiffeners, epWebPlate, waLong, fpOn.both, waOn.both, hpOn.both, brTwo, brLong, brCross, bsInner, cbCracked}) connect(box, &QCheckBox::toggled, &dialog, recheck);
     connect(tabs, &QTabWidget::currentChanged, &dialog, recheck);
     recheck();
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
@@ -1325,6 +1396,7 @@ void MainWindow::showJointCheck() {
         auto model = shown == endPlate   ? core::endPlateModel(lastEnd, 0.0, error)
                      : shown == finPlate ? core::finPlateModel(lastFin, 0.0, error)
                      : shown == cleats   ? core::cleatModel(lastCleats, 0.0, error)
+                     : shown == header   ? core::headerPlateModel(lastHeader, 0.0, error)
                      : shown == bracing  ? core::braceModel(lastBrace, 0.0, error)
                      : shown == splice   ? core::beamSpliceModel(lastSplice, 0.0, error)
                                          : core::columnBaseModel(lastBase, 0.0, error);
@@ -1338,6 +1410,7 @@ void MainWindow::showJointCheck() {
                              : shown == endPlate ? core::jointReport(lastEnd, inWindow)
                              : shown == finPlate ? core::jointReport(lastFin, inWindow)
                              : shown == cleats   ? core::jointReport(lastCleats, inWindow)
+                             : shown == header   ? core::jointReport(lastHeader, inWindow)
                              : shown == bracing  ? core::jointReport(lastBrace, inWindow)
                              : shown == splice   ? core::jointReport(lastSplice, inWindow)
                                                  : core::jointReport(lastBase, inWindow);

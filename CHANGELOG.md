@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Kĺbová čelná doska: krátka doska privarená len na stojinu nosníka, na stĺp, na prievlak (aj z oboch strán) alebo na neznámu podperu (Zváranie – Posúdenie spoja, nová karta; MCP `header_plate_check`). Posúdia sa skrutky, otlačenie, šmyk, vytrhnutie bloku a ohyb dosky, stojina nosníka pri doske, zvary a sila pozdĺž nosníka; program upozorní, keď je doska na kĺb príliš tuhá alebo zvary slabšie než stojina. Model, výkres a protokol ako pri ostatných spojoch, aj v rohu a poli so stužidlom.
 - Dve stropnice oproti sebe na jednom prievlaku (Zváranie – Posúdenie spoja, „Rovnaký nosník aj z druhej strany stojiny“; MCP `girder.opposite`): každá s vlastným šmykom a silou pozdĺž nosníka. Stojina prievlaku sa posúdi na súčet šmykov, spoločné skrutky na otlačenie od oboch, z roviny ju ohýba len rozdiel ťahov. Model a výkres majú obe strany.
 - Spoj nosníka na nosník: stropnica na stojinu prievlaku styčníkovým plechom alebo uholníkmi (Zváranie – Posúdenie spoja, pole „Podpora nosníka“; MCP `girder`). Program sám navrhne vybratie hornej aj dolnej pásnice podľa výšok oboch nosníkov a posúdi oslabený nosník (šmyk, vytrhnutie bloku, ohyb, medze výrezu), stojinu prievlaku v šmyku, otlačení a pri sile pozdĺž nosníka aj v ohybe z roviny. V modeli aj na výkrese je prievlak a zaoblené výrezy s kótami.
 - Dlhý styčníkový plech (z nad tp / 0,15) sa posúdi aj na klopenie.

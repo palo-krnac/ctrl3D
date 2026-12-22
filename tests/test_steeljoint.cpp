@@ -436,6 +436,100 @@ TEST_CASE("Two beams on one girder's web", "[joint]") {
     CHECK(cleatModel(a));
 }
 
+TEST_CASE("A header plate on a column and on a girder", "[joint]") {
+    // Worked out apart from the program.
+    HeaderPlateJoint j;
+    j.shear = 80.0;
+    auto c = checkHeaderPlate(j);
+    REQUIRE(c);
+    CHECK(c->width == 180.0);
+    CHECK(c->height == 220.0);
+    CHECK(c->supportBolts == Approx(451.58).epsilon(1e-4));   // 0.8 x 6 x 94.08
+    CHECK(c->plateBearing == Approx(523.64).epsilon(1e-4));
+    CHECK(c->columnBearing == Approx(1050.55).epsilon(1e-4));
+    CHECK(c->plateShear == Approx(470.06).epsilon(1e-4));
+    CHECK(c->blockTearing == Approx(422.71).epsilon(1e-4));
+    CHECK(c->plateBending == 0.0);
+    CHECK(c->webShear == Approx(190.74).epsilon(1e-4));       // 0.9 hp tw
+    CHECK(c->welds == Approx(365.81).epsilon(1e-4));
+    CHECK(c->VRd == Approx(190.74).epsilon(1e-4));
+    CHECK(c->governs == "the web in shear");
+    CHECK(c->notes.empty());
+    const double alone = c->use;
+    j.axial = 60.0;
+    c = checkHeaderPlate(j);
+    CHECK(c->along.pull == Approx(123.32).epsilon(1e-4));
+    CHECK(c->along.governsPull == "the plate pulled off the support");
+    CHECK(c->along.push == Approx(365.81).epsilon(1e-4));
+    CHECK(c->use == Approx(0.51552).epsilon(1e-4));
+    for (const double small : {1e-6, -1e-6}) {
+        j.axial = small;
+        CHECK(checkHeaderPlate(j)->use == Approx(alone).epsilon(1e-6));
+    }
+    // Low and wide the plate bends; thick, on an unknown support, it is no pin; thin welds are named.
+    HeaderPlateJoint low;
+    low.bolts = 2;
+    low.p1 = 60.0;
+    low.w = 140.0;
+    low.tp = 15.0;
+    low.a = 3.0;
+    low.column = false;
+    c = checkHeaderPlate(low);
+    CHECK(c->plateBending == Approx(329.0).epsilon(1e-4));
+    CHECK(c->notes.size() == 4);
+    CHECK(c->columnBearing == 0.0);
+    // Off the plate, off the flange, on the web; on the welds or the root radius.
+    low = {};
+    low.w = 185.0;
+    CHECK_FALSE(checkHeaderPlate(low));
+    low.w = 25.0;
+    CHECK_FALSE(checkHeaderPlate(low));
+    low.w = 50.0;
+    CHECK_FALSE(headerPlateClash(low).empty());
+    CHECK_FALSE(headerPlateModel(low));
+
+    // A girder: no holes in the notched beam, the web bears for both beams.
+    HeaderPlateJoint g;
+    g.girder.on = true;
+    g.shear = 80.0;
+    c = checkHeaderPlate(g);
+    REQUIRE(c);
+    REQUIRE(c->girder);
+    CHECK(c->girder->notchTearing == 0.0);
+    CHECK(c->girder->notchShear == Approx(271.90).epsilon(1e-4));
+    CHECK(c->girder->webBearing == Approx(602.31).epsilon(1e-4));
+    g.girder.both = true;
+    g.girder.otherShear = 100.0;
+    c = checkHeaderPlate(g);
+    CHECK(c->girder->onWeb == 180.0);
+    CHECK(c->use == Approx(100.0 / 190.74).epsilon(1e-4));
+    const auto two = headerPlateModel(g);
+    REQUIRE(two);
+    CHECK(two->parts[0].places.size() == 2);
+    CHECK(two->parts[2].name == "Header plate 180 x 220 x 10");
+    CHECK(two->parts[2].places.size() == 2);
+
+    // In a braced corner the beam ends on the plate; the detail's weld is on it, not on the gusset.
+    BraceJoint corner;
+    corner.force = 50.0;
+    corner.headerPlate = HeaderPlateJoint{};
+    corner.headerPlate->shear = 80.0;
+    CHECK(braceInBay(corner).gap == 10.0);
+    CHECK(checkBrace(corner)->beamJoint == Approx(190.74).epsilon(1e-4));
+    const auto model = braceModel(corner);
+    REQUIRE(model);
+    bool detailed = false;
+    for (const JointView& view : model->views) {
+        if (view.radius <= 0.0) continue;
+        detailed = true;
+        REQUIRE(view.welds.size() == 1);
+        CHECK(view.welds[0].at[1] < 0.0);
+    }
+    CHECK(detailed);
+    corner.cross = true;
+    CHECK(braceModel(corner));
+}
+
 TEST_CASE("The end plate on a column: its flange, web and panel", "[joint]") {
     // The IPE 300 end plate on an unstiffened HEB column (S235, a beam on one side, β = 1).
     // HEB 300: Avc 4742.8, Vwp = 0.9·235·4742.8/√3 = 579.14 kN; the web in compression
@@ -1307,6 +1401,11 @@ TEST_CASE("The calculation of a joint: its checks are the check's own, translate
     cleatsGirder.shear = 80.0;
     cleatsGirder.girder.on = true;
     cleatsGirder.girder.size = "300";
+    HeaderPlateJoint header, headerGirder;
+    header.shear = headerGirder.shear = 80.0;
+    header.axial = 40.0;
+    headerGirder.axial = -20.0;
+    headerGirder.girder.on = true;
     CleatJoint twoBeams = cleatsGirder;
     twoBeams.girder.both = true;
     twoBeams.girder.otherShear = 100.0;
@@ -1357,6 +1456,7 @@ TEST_CASE("The calculation of a joint: its checks are the check's own, translate
         {jointReport(end), checkEndPlate(end)->worst},        {jointReport(fin), checkFinPlate(fin)->use},
         {jointReport(cleats), checkCleats(cleats)->use},
         {jointReport(finGirder), checkFinPlate(finGirder)->use}, {jointReport(cleatsGirder), checkCleats(cleatsGirder)->use}, {jointReport(twoBeams), checkCleats(twoBeams)->use},
+        {jointReport(header), checkHeaderPlate(header)->use}, {jointReport(headerGirder), checkHeaderPlate(headerGirder)->use},
         {jointReport(finPushed), checkFinPlate(finPushed)->use}, {jointReport(cleatsPushed), checkCleats(cleatsPushed)->use},
         {jointReport(brace), checkBrace(brace)->use},         {jointReport(tube), checkBrace(tube)->use},
         {jointReport(single), checkBrace(single)->use},       {jointReport(pairs), checkBrace(pairs)->use},
