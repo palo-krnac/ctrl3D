@@ -4065,5 +4065,22 @@
  "Its bolts / pitch / end distance": "Jeho šrouby / rozteč / koncová vzdálenost",
  "Shear of the beam at the column": "Smyk nosníku u sloupu",
  "The beam's joint is governed by": "O spoji nosníku rozhoduje",
- "the beam's joint to the column": "spoj nosníku se sloupem"
+ "the beam's joint to the column": "spoj nosníku se sloupem",
+ "Along the beam, pulled": "Podél nosníku, tah",
+ "Along the beam, pushed": "Podél nosníku, tlak",
+ "Along the beam: pulled %1 kN (%2), pushed %3 kN (%4)": "Podél nosníku: tah %1 kN (%2), tlak %3 kN (%4)",
+ "Beam to the column: use %1 with the shear %2 and %3 kN along the beam: %4": "Nosník na sloup: využití %1 při smyku %2 a síle podél nosníku %3 kN: %4",
+ "Force along the beam (+ pull)": "Síla podél nosníku (+ tah)",
+ "Shear / force along the beam (+ pull):": "Smyk / síla podél nosníku (+ tah):",
+ "block tearing of the beam's web": "blokové vytržení stojiny nosníku",
+ "the angles in buckling": "vybočení úhelníků",
+ "the angles pulled off the support": "ohyb úhelníků při tahu od podpory",
+ "the angles, gross and net": "úhelníky, plný a oslabený průřez",
+ "the column's flange in bending": "ohyb pásnice sloupu",
+ "the column's web behind the joint": "stojina sloupu za spojem",
+ "the gusset's welds hand the brace's level part to the beam: the beam's joint has only the forces given with it, so give it what the frame leads through": "Vodorovnou složku ztužidla přebírá nosník přes svary styčníku: spoj nosníku má jen síly zadané u něj, zadejte mu proto sílu, kterou přes něj vede rám",
+ "the plate in buckling": "vybočení plechu",
+ "the plate, gross and net": "plech, plný a oslabený průřez",
+ "the standard has no rule for a block torn out by both forces: their shares are added, on the safe side": "Pro blokové vytržení oběma silami norma pravidlo nemá: jejich podíly jsou sečteny, na straně bezpečnosti",
+ "the support's bolts, shear and pull": "šrouby na podpoře, smyk a tah"
 }

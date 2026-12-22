@@ -164,6 +164,20 @@ json sensorCheckJson(const core::sensor::AxisSetup& setup, const core::sensor::A
                 {"warnings", check.warnings}};
 }
 
+// A pinned joint under a force along its beam.
+json alongJson(const core::AlongCheck& along) {
+    json rows = json::array(), together = json::array();
+    for (const auto& row : along.rows) {
+        json one = {{"name", row.name}, {"clause", row.clause}};
+        if (row.pull > 0.0) one["pull"] = row.pull;
+        if (row.push > 0.0) one["push"] = row.push;
+        rows.push_back(std::move(one));
+    }
+    for (const auto& row : along.together) together.push_back({{"name", row.name}, {"use", row.use}, {"clause", row.clause}});
+    return json{{"N_t_Rd", along.pull}, {"governs_pull", along.governsPull}, {"N_c_Rd", along.push}, {"governs_push", along.governsPush},
+                {"parts", rows}, {"with_shear", together}};
+}
+
 json objectSchema(json properties = json::object(), json required = json::array()) {
     return {{"type", "object"},
             {"properties", std::move(properties)},
@@ -3511,7 +3525,9 @@ struct Server::Impl {
             "pinned joint) by EN 1993-1-8: 'bolt' and 'class', 'bolts' in the line at 'p1', the plate's 'tp', "
             "its edges 'e1' (top and bottom) and 'e2' (from the bolt line), 'plate_grade'; 'z' from the welds to "
             "the bolt line; the beam 'kind', 'size', 'beam_grade' and its end 'e2b' from the bolts; the weld "
-            "throat 'a'; the 'shear' kN. Answers the bolts with the eccentricity, bearing on the plate and the "
+            "throat 'a'; 'column' (true) with 'column_kind', 'column_size', 'column_grade' for a plate on a column's "
+            "flange, else the support is not checked; the 'shear' kN and 'axial' kN along the beam (+ pulls it off the "
+            "support), checked alone ('along_beam': N_t_Rd, N_c_Rd) and with the shear. Answers the bolts with the eccentricity, bearing on the plate and the "
             "web, the plate in shear, block tearing, bending, the web in shear, the welds, V_Rd, what governs, "
             "the use, 'carries' and notes. With 'model_folder' the joint is also "
             "written there as solid parts and an assembly in a new folder ('stub' mm of each member shown); "
@@ -3525,7 +3541,9 @@ struct Server::Impl {
                           {"p1", {{"type", "number"}}}, {"e1", {{"type", "number"}}}, {"e2", {{"type", "number"}}},
                           {"tp", {{"type", "number"}}}, {"plate_grade", {{"type", "string"}}}, {"z", {{"type", "number"}}},
                           {"kind", {{"type", "string"}}}, {"size", {{"type", "string"}}}, {"beam_grade", {{"type", "string"}}},
-                          {"e2b", {{"type", "number"}}}, {"a", {{"type", "number"}}}, {"shear", {{"type", "number"}}}}),
+                          {"e2b", {{"type", "number"}}}, {"a", {{"type", "number"}}}, {"shear", {{"type", "number"}}},
+                          {"axial", {{"type", "number"}}}, {"column", {{"type", "boolean"}}}, {"column_kind", {{"type", "string"}}},
+                          {"column_size", {{"type", "string"}}}, {"column_grade", {{"type", "string"}}}}),
             [this](const json& args) {
                 core::FinPlateJoint j;
                 if (args.contains("kind")) {
@@ -3533,6 +3551,15 @@ struct Server::Impl {
                     if (entry == nullptr) throw ParamError("Unknown 'kind'; toolbox_list names them");
                     j.beamKind = entry->kind;
                 }
+                if (args.contains("column_kind")) {
+                    const core::ToolboxEntry* entry = core::findToolboxKind(args.value("column_kind", std::string()));
+                    if (entry == nullptr) throw ParamError("Unknown 'column_kind'; toolbox_list names them");
+                    j.columnKind = entry->kind;
+                }
+                j.column = args.value("column", j.column);
+                j.columnSize = args.value("column_size", j.columnSize);
+                j.columnGrade = args.value("column_grade", j.columnGrade);
+                j.axial = args.value("axial", 0.0);
                 j.size = args.value("bolt", j.size);
                 j.boltClass = args.value("class", j.boltClass);
                 j.bolts = args.value("bolts", j.bolts);
@@ -3554,6 +3581,8 @@ struct Server::Impl {
                             {"block_tearing", c->blockTearing}, {"plate_bending", c->plateBending},
                             {"web_shear", c->webShear}, {"welds", c->welds}, {"V_Rd", c->VRd}, {"governs", c->governs},
                             {"use", c->use}, {"carries", c->use <= 1.0}, {"notes", c->notes}};
+                out["along_beam"] = alongJson(c->along);
+                out["decides"] = c->decides;
                 withJointModel(out, args, core::jointReport(j), [&](double stub, std::string* why) { return core::finPlateModel(j, stub, why); });
                 return out;
             });
@@ -3565,7 +3594,8 @@ struct Server::Impl {
             "'long_on_beam' for an unequal one; 'z' from the support to the web's bolts, 'g' from the web's face to "
             "the support's bolts, the 'gap' at the beam's end; the beam 'kind', 'size', 'beam_grade'; 'column' "
             "(true) with 'column_kind', 'column_size', 'column_grade', else the support is not checked; the "
-            "'shear' kN. Answers both bolt groups with their eccentricity, bearing on the web, the angles and the "
+            "'shear' kN and 'axial' kN along the beam (+ pulls it off the support), checked alone ('along_beam': "
+            "N_t_Rd, N_c_Rd) and with the shear. Answers both bolt groups with their eccentricity, bearing on the web, the angles and the "
             "column, the angles in shear, block tearing, bending, the web in shear, V_Rd, what governs, the use, "
             "'carries' and notes. With 'model_folder' the joint is also written there as solid parts and an "
             "assembly in a new folder ('stub' mm of each member shown); 'model' is its path for open_document. "
@@ -3581,7 +3611,7 @@ struct Server::Impl {
                           {"kind", {{"type", "string"}}}, {"size", {{"type", "string"}}}, {"beam_grade", {{"type", "string"}}},
                           {"column", {{"type", "boolean"}}}, {"column_kind", {{"type", "string"}}},
                           {"column_size", {{"type", "string"}}}, {"column_grade", {{"type", "string"}}},
-                          {"shear", {{"type", "number"}}}}),
+                          {"shear", {{"type", "number"}}}, {"axial", {{"type", "number"}}}}),
             [this](const json& args) {
                 core::CleatJoint j;
                 const auto kindOf = [&](const char* key, core::ToolboxKind& kind) {
@@ -3611,6 +3641,7 @@ struct Server::Impl {
                 j.columnSize = args.value("column_size", j.columnSize);
                 j.columnGrade = args.value("column_grade", j.columnGrade);
                 j.shear = args.value("shear", 0.0);
+                j.axial = args.value("axial", 0.0);
                 const auto c = core::checkCleats(j);
                 if (!c) throw ParamError("An unknown beam, column, angle, bolt, class or grade, or bolts off a leg, the beam's end or the column's flange");
                 json out = json{{"length", c->length}, {"Fv_Rd", c->FvRd}, {"web_bolts", c->webBolts}, {"support_bolts", c->supportBolts},
@@ -3619,6 +3650,8 @@ struct Server::Impl {
                             {"angle_shear", c->angleShear}, {"block_tearing", c->blockTearing}, {"angle_bending", c->angleBending},
                             {"web_shear", c->webShear}, {"V_Rd", c->VRd}, {"governs", c->governs},
                             {"use", c->use}, {"carries", c->use <= 1.0}, {"notes", c->notes}};
+                out["along_beam"] = alongJson(c->along);
+                out["decides"] = c->decides;
                 withJointModel(out, args, core::jointReport(j), [&](double stub, std::string* why) { return core::cleatModel(j, stub, why); });
                 return out;
             });
@@ -3639,7 +3672,7 @@ struct Server::Impl {
             "other brace carries (+ tension): two angles run through with a pack and a bolt at the crossing, of two tubes "
             "one is interrupted and bolted to a plate through the other; the model is the whole bay. In a corner or a "
             "bay 'beam_joint' adds how the beam is held by the column: {type: 'fin_plate' or 'web_angles', and as in "
-            "their own checks shear, bolts, bolt, class, p1, e1, z, for the plate e2, tp, a, grade, for the angles "
+            "their own checks shear, axial, bolts, bolt, class, p1, e1, z, for the plate e2, tp, a, grade, for the angles "
             "angle, g, grade}. Answers every "
             "resistance as the brace's force, N_t_Rd and N_c_Rd with what governs, the use by the force's sign, "
             "'carries' and notes. With 'model_folder' the joint is also written there as solid parts and an "
@@ -3704,7 +3737,7 @@ struct Server::Impl {
                     if (type == "fin_plate") {
                         core::FinPlateJoint f;
                         for (const auto& [key, to] : std::vector<std::pair<const char*, double*>>{
-                                 {"shear", &f.shear}, {"p1", &f.p1}, {"e1", &f.e1}, {"z", &f.z}, {"e2", &f.e2}, {"tp", &f.tp}, {"a", &f.a}})
+                                 {"shear", &f.shear}, {"axial", &f.axial}, {"p1", &f.p1}, {"e1", &f.e1}, {"z", &f.z}, {"e2", &f.e2}, {"tp", &f.tp}, {"a", &f.a}})
                             *to = given.value(key, *to);
                         f.bolts = given.value("bolts", f.bolts);
                         f.size = given.value("bolt", f.size);
@@ -3714,7 +3747,7 @@ struct Server::Impl {
                     } else if (type == "web_angles") {
                         core::CleatJoint a;
                         for (const auto& [key, to] : std::vector<std::pair<const char*, double*>>{
-                                 {"shear", &a.shear}, {"p1", &a.p1}, {"e1", &a.e1}, {"z", &a.z}, {"g", &a.g}})
+                                 {"shear", &a.shear}, {"axial", &a.axial}, {"p1", &a.p1}, {"e1", &a.e1}, {"z", &a.z}, {"g", &a.g}})
                             *to = given.value(key, *to);
                         a.bolts = given.value("bolts", a.bolts);
                         a.size = given.value("bolt", a.size);
@@ -3740,7 +3773,8 @@ struct Server::Impl {
                             {"N_c_Rd", c->compression}, {"governs_compression", c->governsCompression},
                             {"use", c->use}, {"carries", c->use <= 1.0}, {"notes", c->notes}};
                 if (j.finPlate || j.cleats)
-                    out["beam_joint"] = json{{"V_Rd", c->beamJoint}, {"shear", c->beamShear}, {"governs", c->governsBeam}};
+                    out["beam_joint"] = json{{"V_Rd", c->beamJoint}, {"shear", c->beamShear}, {"N_Rd", c->beamJointAlong}, {"axial", c->beamAxial},
+                                             {"use", c->beamJointUse}, {"governs", c->governsBeam}};
                 if (j.cross) {
                     out["cross"] = json{{"angle", core::braceInBay(j).angle}, {"length", c->at.diagonal}, {"length_in", c->lengthIn}, {"length_out", c->lengthOut},
                                         {"crossing", c->crossing}, {"crossing_pushed", c->crossingPushed}, {"centre_plate", c->centrePlate},

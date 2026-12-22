@@ -4065,5 +4065,22 @@
  "Its bolts / pitch / end distance": "Seine Schrauben / Abstand / Endabstand",
  "Shear of the beam at the column": "Querkraft des Trägers an der Stütze",
  "The beam's joint is governed by": "Für den Trägeranschluss maßgebend",
- "the beam's joint to the column": "der Anschluss des Trägers an die Stütze"
+ "the beam's joint to the column": "der Anschluss des Trägers an die Stütze",
+ "Along the beam, pulled": "Längs des Trägers, Zug",
+ "Along the beam, pushed": "Längs des Trägers, Druck",
+ "Along the beam: pulled %1 kN (%2), pushed %3 kN (%4)": "Längs des Trägers: Zug %1 kN (%2), Druck %3 kN (%4)",
+ "Beam to the column: use %1 with the shear %2 and %3 kN along the beam: %4": "Träger an Stütze: Ausnutzung %1 bei Querkraft %2 und %3 kN längs des Trägers: %4",
+ "Force along the beam (+ pull)": "Kraft längs des Trägers (+ Zug)",
+ "Shear / force along the beam (+ pull):": "Querkraft / Kraft längs des Trägers (+ Zug):",
+ "block tearing of the beam's web": "Blockversagen des Trägerstegs",
+ "the angles in buckling": "Knicken der Winkel",
+ "the angles pulled off the support": "Biegung der Winkel beim Abziehen vom Auflager",
+ "the angles, gross and net": "Winkel, Brutto- und Nettoquerschnitt",
+ "the column's flange in bending": "Biegung des Stützenflansches",
+ "the column's web behind the joint": "Stützensteg hinter dem Anschluss",
+ "the gusset's welds hand the brace's level part to the beam: the beam's joint has only the forces given with it, so give it what the frame leads through": "Den waagerechten Anteil der Strebe übernimmt der Träger über die Nähte des Knotenblechs: Der Trägeranschluss hat nur die bei ihm angegebenen Kräfte, geben Sie dort an, was der Rahmen durch ihn leitet",
+ "the plate in buckling": "Knicken des Blechs",
+ "the plate, gross and net": "Blech, Brutto- und Nettoquerschnitt",
+ "the standard has no rule for a block torn out by both forces: their shares are added, on the safe side": "Für das Blockversagen unter beiden Kräften hat die Norm keine Regel: ihre Anteile sind addiert, auf der sicheren Seite",
+ "the support's bolts, shear and pull": "Schrauben am Auflager, Abscheren und Zug"
 }

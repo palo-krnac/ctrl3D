@@ -185,6 +185,96 @@ TEST_CASE("A fin plate carries a beam's shear", "[joint]") {
     CHECK(shortPlate->VRd < c->VRd);
 }
 
+TEST_CASE("A force along the beam in a fin plate and in web angles", "[joint]") {
+    // Worked out apart from the program: bolt by bolt on the elastic group, the T-stubs and webs by hand.
+    const auto rowOf = [](const AlongCheck& along, const std::string& name) {
+        for (const AlongRow& row : along.rows) if (row.name == name) return row;
+        return AlongRow{};
+    };
+    const auto bothOf = [](const AlongCheck& along, const std::string& name) {
+        for (const TogetherRow& row : along.together) if (row.name == name) return row.use;
+        return -1.0;
+    };
+    FinPlateJoint j;
+    j.column = true;
+    j.shear = 80.0;
+    const double alone = checkFinPlate(j)->use;
+    CHECK(checkFinPlate(j)->along.together.empty());
+    j.axial = 60.0;
+    auto c = checkFinPlate(j);
+    REQUIRE(c);
+    CHECK(rowOf(c->along, "bearing on the plate").pull == Approx(261.82).epsilon(1e-4));
+    CHECK(rowOf(c->along, "bearing on the plate").push == Approx(432.0));
+    CHECK(rowOf(c->along, "the plate, gross and net").pull == Approx(399.17).epsilon(1e-4));
+    CHECK(rowOf(c->along, "block tearing of the plate").pull == Approx(355.17).epsilon(1e-4));
+    CHECK(rowOf(c->along, "block tearing of the beam's web").pull == Approx(252.17).epsilon(1e-4));
+    CHECK(rowOf(c->along, "the welds").pull == Approx(457.26).epsilon(1e-4));
+    CHECK(rowOf(c->along, "the column's web behind the joint").pull == Approx(437.6).epsilon(1e-3));
+    CHECK(rowOf(c->along, "the column's web behind the joint").push == Approx(409.9).epsilon(1e-3));
+    CHECK(c->along.pull == Approx(185.89).epsilon(1e-4));
+    CHECK(c->along.push == Approx(115.69).epsilon(1e-4));
+    CHECK(c->along.governsPush == "the plate in buckling");
+    CHECK(bothOf(c->along, "bolts in shear") == Approx(0.58897).epsilon(1e-4));
+    CHECK(bothOf(c->along, "bearing on the plate") == Approx(0.63491).epsilon(1e-4));
+    CHECK(bothOf(c->along, "the welds") == Approx(0.40909).epsilon(1e-4));
+    CHECK(bothOf(c->along, "the plate, gross and net") == Approx(0.34670).epsilon(1e-4));
+    CHECK(c->use == Approx(0.84734).epsilon(1e-4));
+    CHECK(c->decides == "bearing on the web");
+    j.axial = -60.0;
+    c = checkFinPlate(j);
+    CHECK(bothOf(c->along, "bearing on the web") == Approx(0.57378).epsilon(1e-4));
+    CHECK(c->use == Approx(0.65930).epsilon(1e-4));
+    // A force next to nothing changes next to nothing, either way; alone it is N / NRd.
+    for (const double small : {1e-6, -1e-6}) {
+        j.axial = small;
+        CHECK(checkFinPlate(j)->use == Approx(alone).epsilon(1e-6));
+    }
+    j.shear = 0.0;
+    j.axial = -50.0;
+    CHECK(checkFinPlate(j)->use == Approx(50.0 / 115.69).epsilon(1e-4));
+    j.columnSize = "205";
+    CHECK_FALSE(checkFinPlate(j));
+
+    CleatJoint a;
+    a.angleSize = "100 x 10";
+    a.z = 60.0;
+    a.g = 55.0;
+    a.shear = 80.0;
+    const double shearOnly = checkCleats(a)->use;
+    a.axial = 60.0;
+    auto k = checkCleats(a);
+    REQUIRE(k);
+    CHECK(k->along.pull == Approx(146.05).epsilon(1e-4));
+    CHECK(k->along.governsPull == "the angles pulled off the support");
+    CHECK(rowOf(k->along, "the column's flange in bending").pull == Approx(467.29).epsilon(1e-4));
+    CHECK(rowOf(k->along, "the column's web behind the joint").pull == Approx(421.1).epsilon(1e-3));
+    CHECK(rowOf(k->along, "block tearing of the angles").pull == Approx(710.35).epsilon(1e-4));
+    CHECK(k->along.push == Approx(306.72).epsilon(1e-4));
+    CHECK(bothOf(k->along, "the support's bolts, shear and pull") == Approx(0.51250).epsilon(1e-4));
+    CHECK(k->use == Approx(0.7712).epsilon(1e-4));
+    for (const double small : {1e-6, -1e-6}) {
+        a.axial = small;
+        CHECK(checkCleats(a)->use == Approx(shearOnly).epsilon(1e-6));
+    }
+    // In a braced corner: the same joint with the brace's members.
+    BraceJoint corner;
+    corner.force = 10.0;
+    corner.finPlate = FinPlateJoint{};
+    corner.finPlate->shear = 80.0;
+    corner.finPlate->axial = -60.0;
+    const auto held = checkBrace(corner);
+    REQUIRE(held);
+    CHECK(held->beamAxial == -60.0);
+    CHECK(held->beamJointAlong == Approx(115.69).epsilon(1e-4));
+    CHECK(held->use == Approx(0.65930).epsilon(1e-4));
+    CHECK(held->governsBeam == "the plate in buckling");
+    // The plate on its column, as solids: the column is there and nothing of it is cut.
+    const auto model = finPlateModel(*braceInBay(corner).finPlate);
+    REQUIRE(model);
+    CHECK(model->parts[1].name == "HEB 200 column");
+    CHECK(model->notes.empty());
+}
+
 TEST_CASE("The end plate on a column: its flange, web and panel", "[joint]") {
     // The IPE 300 end plate on an unstiffened HEB column (S235, a beam on one side, β = 1).
     // HEB 300: Avc 4742.8, Vwp = 0.9·235·4742.8/√3 = 579.14 kN; the web in compression
@@ -1042,10 +1132,15 @@ TEST_CASE("The calculation of a joint: its checks are the check's own, translate
     end.innerRows = 2;
     end.moment = 60.0;
     end.shear = 80.0;
-    FinPlateJoint fin;
-    fin.shear = 100.0;
-    CleatJoint cleats;
-    cleats.shear = 100.0;
+    FinPlateJoint fin, finPushed;
+    fin.shear = finPushed.shear = 100.0;
+    fin.axial = 40.0;
+    finPushed.axial = -50.0;
+    finPushed.column = true;
+    CleatJoint cleats, cleatsPushed;
+    cleats.shear = cleatsPushed.shear = 100.0;
+    cleats.axial = 60.0;
+    cleatsPushed.axial = -60.0;
     BraceJoint brace, tube;
     brace.force = 120.0;
     tube.braceKind = ToolboxKind::RoundTube;
@@ -1066,6 +1161,7 @@ TEST_CASE("The calculation of a joint: its checks are the check's own, translate
     tubesCrossed.finPlate->shear = 100.0;
     crossed.cleats = CleatJoint{};
     crossed.cleats->shear = 80.0;
+    crossed.cleats->axial = 30.0;
     BraceJoint single, pairs;
     single.rows = 1;
     single.length = pairs.length = 2500.0;
@@ -1087,6 +1183,7 @@ TEST_CASE("The calculation of a joint: its checks are the check's own, translate
         {jointReport(bolts), checkBolts(bolts)->worst},       {jointReport(weld), checkWeld(weld)->use},
         {jointReport(end), checkEndPlate(end)->worst},        {jointReport(fin), checkFinPlate(fin)->use},
         {jointReport(cleats), checkCleats(cleats)->use},
+        {jointReport(finPushed), checkFinPlate(finPushed)->use}, {jointReport(cleatsPushed), checkCleats(cleatsPushed)->use},
         {jointReport(brace), checkBrace(brace)->use},         {jointReport(tube), checkBrace(tube)->use},
         {jointReport(single), checkBrace(single)->use},       {jointReport(pairs), checkBrace(pairs)->use},
         {jointReport(crossed), checkBrace(crossed)->use},     {jointReport(tubesCrossed), checkBrace(tubesCrossed)->use},

@@ -678,6 +678,14 @@ TEST_CASE("the toolbox through the server: list, part, standard") {
     const json held = call(server, "brace_check", {{"beam_joint", {{"type", "fin_plate"}, {"shear", 90}}}});
     CHECK(held["beam_joint"]["V_Rd"] == call(server, "fin_plate_check", json::object())["V_Rd"]);
     CHECK(rpc(server, "tools/call", {{"name", "brace_check"}, {"arguments", {{"beam_joint", {{"type", "glue"}}}}}})["error"]["code"] == -32602);
+    const json pulled = call(server, "fin_plate_check", {{"shear", 80}, {"axial", 60}, {"column", true}, {"column_size", "200"}});
+    CHECK(pulled["along_beam"]["parts"].size() == 9);
+    CHECK(pulled["along_beam"]["with_shear"].size() == 7);
+    CHECK(pulled["use"].get<double>() > 80.0 / pulled["V_Rd"].get<double>());
+    CHECK(call(server, "web_angle_check", {{"axial", -40}})["along_beam"]["governs_push"] == "bearing on the web");
+    const json along = call(server, "brace_check", {{"beam_joint", {{"type", "fin_plate"}, {"shear", 80}, {"axial", 60}}}});
+    CHECK(along["beam_joint"]["use"] == pulled["use"]);
+    CHECK(along["beam_joint"]["N_Rd"] == pulled["along_beam"]["N_t_Rd"]);
     CHECK(rpc(server, "tools/call", {{"name", "brace_check"}, {"arguments", {{"angle", 5}}}})["error"]["code"] == -32602);
     CHECK(rpc(server, "tools/call", {{"name", "brace_check"}, {"arguments", {{"support", "wall"}}}})["error"]["code"] == -32602);
     CHECK(rpc(server, "tools/call", {{"name", "end_plate_check"}, {"arguments", {{"kind", "channel"}}}})["error"]["code"] == -32602);
