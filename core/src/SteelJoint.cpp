@@ -846,10 +846,11 @@ std::optional<GirderCheck> atGirder(const GirderSupport& g, const RolledDimensio
 
 // What the notch adds to a force along the beam, which acts at the bolts' middle: alone and with V.
 void notchAlong(std::vector<std::string>& notes, AlongCheck& along, const GirderCheck& c, const NotchSection& rest, const RolledDimensions& beam, double fy, double middle, double V, double N) {
-    along.rows.push_back({"the girder's web bent out of its plane", c.webOut, c.webOut, "Tab. 7.13"});
-    if (N != 0.0) notes.push_back("the girder's web under a force along the beam: yield lines as in Table 7.13, its flanges taken as free to turn");
+    // With a beam on each side the web has the two of them together (onGirdersWeb).
+    if (!c.both) along.rows.push_back({"the girder's web bent out of its plane", c.webOut, c.webOut, "Tab. 7.13"});
+    if (c.across > 0.0) notes.push_back("the girder's web under a force along the beam: yield lines as in Table 7.13, its flanges taken as free to turn");
     const bool both = V > 0.0 && N != 0.0;
-    if (both) along.together.push_back({"the girder's web bent out of its plane", std::fabs(N) / c.webOut + std::pow(V / c.webShear, 2.0), "Tab. 7.13"});
+    if (both && !c.both) along.together.push_back({"the girder's web bent out of its plane", std::fabs(N) / c.webOut + std::pow(V / c.webShear, 2.0), "Tab. 7.13"});
     if (rest.area <= 0.0) return;
     const double perN = 1000.0 * (1.0 / rest.area + std::fabs(middle - rest.middle) / rest.modulus) / (fy / kGammaM0);
     along.rows.push_back({"the beam at its notch", 1.0 / perN, 1.0 / perN, "EN 1993-1-1 6.2.9"});
@@ -867,9 +868,44 @@ void notchLimits(const GirderCheck& c, double& use, std::string& decides) {
     if (over > 1.0 && over > use) { use = std::min(over, 99.0); decides = "the notch's size"; }
 }
 
-}  // namespace
+// The loads the girder's web has from this beam (V, N) and, with one on each side, from the other.
+void loadGirder(GirderCheck& c, const GirderSupport& g, double V, double N) {
+    c.both = g.both;
+    c.onWeb = std::fabs(V) + (g.both ? std::fabs(g.otherShear) : 0.0);
+    c.across = std::fabs(N - (g.both ? g.otherAxial : 0.0));
+}
 
-std::optional<FinPlateCheck> checkFinPlate(const FinPlateJoint& j) {
+// The web between two beams: their shears add up in shear and in bearing, of their pulls only the
+// difference bends it.
+void onGirdersWeb(GirderCheck& c, double& use, std::string& decides) {
+    if (!c.both) return;
+    const double shear = c.onWeb / c.webShear;
+    const auto take = [&](double value, const char* name) {
+        c.webUse = std::max(c.webUse, std::min(value, 99.0));
+        if (std::min(value, 99.0) > use) { use = std::min(value, 99.0); decides = name; }
+    };
+    take(shear, "the girder's web in shear");
+    if (c.webBearing > 0.0) take(c.onWeb / c.webBearing, "bearing on the girder's web");
+    if (c.across > 0.0) take(c.across / c.webOut + shear * shear, "the girder's web bent out of its plane");
+}
+
+// The joint of the beam opposite is the same with that beam's forces; the worse of the two decides.
+template <class Joint, class Check>
+void withOpposite(const Joint& j, std::optional<Check>& c, std::optional<Check> (*check)(const Joint&)) {
+    if (!c || !c->girder || !j.girder.both) return;
+    Joint other = j;
+    std::swap(other.shear, other.girder.otherShear);
+    std::swap(other.axial, other.girder.otherAxial);
+    const auto o = check(other);
+    if (!o) return;
+    c->girder->otherUse = o->use;
+    c->girder->otherDecides = o->decides;
+    if (o->use > c->use) { c->use = o->use; c->decides = o->decides; }
+    for (const std::string& note : o->notes)
+        if (std::find(c->notes.begin(), c->notes.end(), note) == c->notes.end()) c->notes.push_back(note);
+}
+
+std::optional<FinPlateCheck> finPlateOf(const FinPlateJoint& j) {
     const BoltSize* size = findBoltSize(j.size);
     const BoltClass* cls = findBoltClass(j.boltClass);
     const SteelGrade* plateSteel = findSteelGrade(j.plateGrade);
@@ -892,6 +928,7 @@ std::optional<FinPlateCheck> checkFinPlate(const FinPlateJoint& j) {
     if (j.girder.on) {
         c.girder = atGirder(j.girder, *dims, *beamSteel, j.z - j.e2b, n, j.p1, j.e1, j.e2b, d0, j.tp + 2.0 * std::sqrt(2.0) * j.a, hp, false, rest);
         if (!c.girder) return std::nullopt;
+        loadGirder(*c.girder, j.girder, j.shear, j.axial);
     }
     // The beam's web over the first bolt and under the last: far, but for a notch.
     const double far = 30.0 * d0, over = c.girder && c.girder->top > 0.0 ? std::max(c.girder->first - c.girder->top, 0.0) : far;
@@ -943,8 +980,8 @@ std::optional<FinPlateCheck> checkFinPlate(const FinPlateJoint& j) {
         {c.welds, "the welds"}};
     if (c.girder) {
         for (const auto& [value, name] : {std::pair<double, const char*>{c.girder->notchTearing, "block tearing of the beam's web"},
-                                          {c.girder->notchBending, "the beam at its notch"}, {c.girder->webShear, "the girder's web in shear"},
-                                          {c.girder->webBearing, "bearing on the girder's web"}})
+                                          {c.girder->notchBending, "the beam at its notch"}, {c.girder->both ? 0.0 : c.girder->webShear, "the girder's web in shear"},
+                                          {c.girder->both ? 0.0 : c.girder->webBearing, "bearing on the girder's web"}})
             if (value > 0.0) all.push_back({value, name});
     }
     c.VRd = 1e18;
@@ -955,6 +992,7 @@ std::optional<FinPlateCheck> checkFinPlate(const FinPlateJoint& j) {
     if (c.girder) {
         if (!c.girder->clash.empty()) c.notes.push_back(c.girder->clash);
         c.notes.push_back("the girder itself, its bending and its torsion, is not in this check");
+        if (!c.girder->both) c.notes.push_back("a beam on the other side of the girder's web, if there is one, is not in this check");
         if (c.girder->length > 0.0) c.notes.push_back("the beam is taken as held against lateral-torsional buckling: a notch lowers its resistance to it");
     }
     if (hp < 0.6 * dims->h) c.notes.push_back("the plate under 0.6 h of the beam: the beam may twist at its end");
@@ -1000,11 +1038,22 @@ std::optional<FinPlateCheck> checkFinPlate(const FinPlateJoint& j) {
     }
     if (c.girder) notchAlong(c.notes, c.along, *c.girder, rest, *dims, fyb, c.girder->first + (n - 1) * j.p1 / 2.0, V, N);
     sumUp(c.along, V, N, c.VRd, c.governs, c.use, c.decides);
+    if (c.girder) onGirdersWeb(*c.girder, c.use, c.decides);
     if (c.girder) notchLimits(*c.girder, c.use, c.decides);
     return c;
 }
 
-std::optional<CleatCheck> checkCleats(const CleatJoint& j) {
+}  // namespace
+
+std::optional<FinPlateCheck> checkFinPlate(const FinPlateJoint& j) {
+    auto c = finPlateOf(j);
+    withOpposite(j, c, finPlateOf);
+    return c;
+}
+
+namespace {
+
+std::optional<CleatCheck> cleatsOf(const CleatJoint& j) {
     const BoltSize* size = findBoltSize(j.size);
     const BoltClass* cls = findBoltClass(j.boltClass);
     const SteelGrade* angleSteel = findSteelGrade(j.angleGrade);
@@ -1031,6 +1080,7 @@ std::optional<CleatCheck> checkCleats(const CleatJoint& j) {
         // Held between the angles' bolts, the holes left out of the yield lines along the rows.
         c.girder = atGirder(j.girder, *dims, *beamSteel, j.gap, n, j.p1, j.e1, e2b, d0, 2.0 * j.g + dims->tw - d0, (n - 1) * j.p1, true, rest);
         if (!c.girder) return std::nullopt;
+        loadGirder(*c.girder, j.girder, j.shear, j.axial);
     }
     const double fya = yieldOf(*angleSteel, ta), fua = angleSteel->fu;
     const double tw = dims->tw, fyb = yieldOf(*beamSteel, dims->tf), fuBeam = beamSteel->fu;
@@ -1085,8 +1135,8 @@ std::optional<CleatCheck> checkCleats(const CleatJoint& j) {
         {c.webShear, "the web in shear"}};
     if (c.girder) {
         for (const auto& [value, name] : {std::pair<double, const char*>{c.girder->notchTearing, "block tearing of the beam's web"},
-                                          {c.girder->notchBending, "the beam at its notch"}, {c.girder->webShear, "the girder's web in shear"},
-                                          {c.girder->webBearing, "bearing on the girder's web"}})
+                                          {c.girder->notchBending, "the beam at its notch"}, {c.girder->both ? 0.0 : c.girder->webShear, "the girder's web in shear"},
+                                          {c.girder->both ? 0.0 : c.girder->webBearing, "bearing on the girder's web"}})
             if (value > 0.0) all.push_back({value, name});
     }
     c.VRd = 1e18;
@@ -1097,6 +1147,7 @@ std::optional<CleatCheck> checkCleats(const CleatJoint& j) {
     if (c.girder) {
         if (!c.girder->clash.empty()) c.notes.push_back(c.girder->clash);
         c.notes.push_back("the girder itself, its bending and its torsion, is not in this check");
+        if (!c.girder->both) c.notes.push_back("a beam on the other side of the girder's web, if there is one, is not in this check");
         if (c.girder->length > 0.0) c.notes.push_back("the beam is taken as held against lateral-torsional buckling: a notch lowers its resistance to it");
     }
     if (hp < 0.6 * dims->h) c.notes.push_back("the angles under 0.6 h of the beam: the beam may twist at its end");
@@ -1156,7 +1207,17 @@ std::optional<CleatCheck> checkCleats(const CleatJoint& j) {
     }
     if (c.girder) notchAlong(c.notes, c.along, *c.girder, rest, *dims, fyb, c.girder->first + (n - 1) * j.p1 / 2.0, V, N);
     sumUp(c.along, V, N, c.VRd, c.governs, c.use, c.decides);
+    if (c.girder) onGirdersWeb(*c.girder, c.use, c.decides);
     if (c.girder) notchLimits(*c.girder, c.use, c.decides);
+    return c;
+}
+
+}  // namespace
+
+std::optional<CleatCheck> checkCleats(const CleatJoint& j) {
+    auto c = cleatsOf(j);
+    if (c && c->girder && j.girder.both) c->notes.push_back("the bolts through the girder's web hold both beams: the first one must be held while the second goes on");
+    withOpposite(j, c, cleatsOf);
     return c;
 }
 

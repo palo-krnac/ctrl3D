@@ -178,7 +178,7 @@ json alongJson(const core::AlongCheck& along) {
                 {"parts", rows}, {"with_shear", together}};
 }
 
-// A beam on a girder's web: 'girder' {kind, size, grade, drop, first, notch_top, notch_bottom, notch_length}.
+// A beam on a girder's web: 'girder' {kind, size, grade, drop, first, notch_top, notch_bottom, notch_length, opposite}.
 core::GirderSupport girderOf(const json& args) {
     core::GirderSupport g;
     if (!args.contains("girder")) return g;
@@ -197,13 +197,22 @@ core::GirderSupport girderOf(const json& args) {
     g.notchTop = in.value("notch_top", 0.0);
     g.notchBottom = in.value("notch_bottom", 0.0);
     g.notchLength = in.value("notch_length", 0.0);
+    if (in.contains("opposite")) {
+        const json& other = in["opposite"];
+        if (!other.is_object()) throw ParamError("'opposite' of the girder is {shear, axial}");
+        g.both = true;
+        g.otherShear = other.value("shear", 0.0);
+        g.otherAxial = other.value("axial", 0.0);
+    }
     return g;
 }
 json girderJson(const core::GirderCheck& on) {
-    return json{{"notch_top", on.top}, {"notch_bottom", on.bottom}, {"notch_length", on.length}, {"first", on.first}, {"height_left", on.left},
+    json out = {{"notch_top", on.top}, {"notch_bottom", on.bottom}, {"notch_length", on.length}, {"first", on.first}, {"height_left", on.left},
                 {"web_to_notch_end", on.reach}, {"fits", on.clash.empty()}, {"notch_shear", on.notchShear}, {"notch_tearing", on.notchTearing},
                 {"notch_bending", on.notchBending}, {"length_limit", on.lengthLimit}, {"depth_limit", on.depthLimit},
                 {"web_shear", on.webShear}, {"web_bearing", on.webBearing}, {"web_out_of_plane", on.webOut}};
+    if (on.both) out["both"] = {{"shear_on_web", on.onWeb}, {"across_web", on.across}, {"web_use", on.webUse}, {"opposite_use", on.otherUse}, {"opposite_decides", on.otherDecides}};
+    return out;
 }
 
 json objectSchema(json properties = json::object(), json required = json::array()) {
@@ -3556,7 +3565,7 @@ struct Server::Impl {
             "throat 'a'; 'column' (true) with 'column_kind', 'column_size', 'column_grade' for a plate on a column's "
             "flange, else the support is not checked; "
             "'girder' {kind, size, grade, drop (the beam's top under the girder's), first (beam's top to the first bolt), "
-            "notch_top, notch_bottom, notch_length} instead puts the joint on a girder's web: the notches past its "
+            "notch_top, notch_bottom, notch_length, opposite {shear, axial}: the same beam on the web's other side} instead puts the joint on a girder's web: the notches past its "
             "flanges are worked out unless given, the beam at its notch and the girder's web are checked; "
             "the 'shear' kN and 'axial' kN along the beam (+ pulls it off the "
             "support), checked alone ('along_beam': N_t_Rd, N_c_Rd) and with the shear. Answers the bolts with the eccentricity, bearing on the plate and the "
@@ -3629,7 +3638,7 @@ struct Server::Impl {
             "the support's bolts, the 'gap' at the beam's end; the beam 'kind', 'size', 'beam_grade'; 'column' "
             "(true) with 'column_kind', 'column_size', 'column_grade', else the support is not checked; the "
             "'girder' {kind, size, grade, drop (the beam's top under the girder's), first (beam's top to the first bolt), "
-            "notch_top, notch_bottom, notch_length} instead puts the joint on a girder's web: the notches past its "
+            "notch_top, notch_bottom, notch_length, opposite {shear, axial}: the same beam on the web's other side} instead puts the joint on a girder's web: the notches past its "
             "flanges are worked out unless given, the beam at its notch and the girder's web are checked; "
             "'shear' kN and 'axial' kN along the beam (+ pulls it off the support), checked alone ('along_beam': "
             "N_t_Rd, N_c_Rd) and with the shear. Answers both bolt groups with their eccentricity, bearing on the web, the angles and the "

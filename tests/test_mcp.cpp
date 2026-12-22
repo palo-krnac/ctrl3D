@@ -686,6 +686,10 @@ TEST_CASE("the toolbox through the server: list, part, standard") {
     const json onGirder = call(server, "fin_plate_check", {{"shear", 80}, {"girder", {{"size", "400"}, {"drop", 10}}}});
     CHECK(onGirder["girder"]["fits"] == true);
     CHECK(onGirder["girder"]["notch_top"] == 30.0);
+    CHECK_FALSE(onGirder["girder"].contains("both"));
+    const json twoBeams = call(server, "web_angle_check", {{"shear", 80}, {"girder", {{"opposite", {{"shear", 60}, {"axial", 10}}}}}});
+    CHECK(twoBeams["girder"]["both"]["shear_on_web"] == 140.0);
+    CHECK(twoBeams["girder"]["both"]["across_web"] == 10.0);
     CHECK(rpc(server, "tools/call", {{"name", "web_angle_check"}, {"arguments", {{"girder", "IPE 400"}}}})["error"]["code"] == -32602);
     const json along = call(server, "brace_check", {{"beam_joint", {{"type", "fin_plate"}, {"shear", 80}, {"axial", 60}}}});
     CHECK(along["beam_joint"]["use"] == pulled["use"]);

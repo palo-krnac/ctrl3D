@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Dve stropnice oproti sebe na jednom prievlaku (Zváranie – Posúdenie spoja, „Rovnaký nosník aj z druhej strany stojiny“; MCP `girder.opposite`): každá s vlastným šmykom a silou pozdĺž nosníka. Stojina prievlaku sa posúdi na súčet šmykov, spoločné skrutky na otlačenie od oboch, z roviny ju ohýba len rozdiel ťahov. Model a výkres majú obe strany.
 - Spoj nosníka na nosník: stropnica na stojinu prievlaku styčníkovým plechom alebo uholníkmi (Zváranie – Posúdenie spoja, pole „Podpora nosníka“; MCP `girder`). Program sám navrhne vybratie hornej aj dolnej pásnice podľa výšok oboch nosníkov a posúdi oslabený nosník (šmyk, vytrhnutie bloku, ohyb, medze výrezu), stojinu prievlaku v šmyku, otlačení a pri sile pozdĺž nosníka aj v ohybe z roviny. V modeli aj na výkrese je prievlak a zaoblené výrezy s kótami.
 - Dlhý styčníkový plech (z nad tp / 0,15) sa posúdi aj na klopenie.
 - Styčníkový plech aj spoj uholníkmi posúdia aj silu pozdĺž nosníka, ťah aj tlak, samu aj spolu so šmykom (Zváranie – Posúdenie spoja; MCP `axial`): skrutky a otlačenie po zložkách, plný a oslabený prierez, blokové vytrhnutie plechu aj stojiny nosníka, vybočenie v tlaku, zvary, pri uholníkoch ohyb ramien a pásnice stĺpa ako T-kus a skrutky v šmyku s ťahom, stojina stĺpa v ťahu a tlaku. Rovnako v poli a rohu so stužidlom.

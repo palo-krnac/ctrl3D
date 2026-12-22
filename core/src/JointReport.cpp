@@ -150,25 +150,36 @@ std::string stateName(const std::string& name, const Writer& tr) {
     QT_TRANSLATE_NOOP("Joint", "the support's bolts, shear and pull"),
     QT_TRANSLATE_NOOP("Joint", "the girder's web bent out of its plane"),
     QT_TRANSLATE_NOOP("Joint", "the beam at its notch"),
+    QT_TRANSLATE_NOOP("Joint", "the notch's size"),
 };
 
 // A beam on a girder's web: where it sits, its notches, and what they and the web carry.
 void girderLines(ReportSection& in, ReportSection& work, const GirderSupport& g, const GirderCheck& on, const Writer& tr) {
     in.lines.push_back({tr("Beam's top under the girder's"), "", given(g.drop), "mm", ""});
     in.lines.push_back({tr("First bolt under the beam's top"), "", num(on.first), "mm", ""});
+    if (on.both) {
+        in.lines.push_back({tr("Shear of the beam opposite"), "VEd,2", given(g.otherShear), "kN", ""});
+        in.lines.push_back({tr("Force along the beam opposite (+ pull)"), "NEd,2", given(g.otherAxial), "kN", ""});
+    }
     if (on.length <= 0.0) return;
     in.lines.push_back({tr("Notch: top / bottom / length"), "", num(on.top, 0) + " / " + num(on.bottom, 0) + " / " + num(on.length, 0), "mm", ""});
     work.lines.push_back({tr("Beam's height left at the notch"), "", num(on.left), "mm", ""});
     work.lines.push_back({tr("Girder's web to the notch's end"), "", num(on.reach), "mm", ""});
 }
 void girderChecks(JointReport& out, const GirderCheck& on, double V, const Writer& tr) {
-    const auto check = [&](const std::string& name, double resistance, const char* clause) {
-        if (resistance > 0.0) out.checks.push_back({name, num(V), num(resistance), "kN", std::min(V / resistance, 99.0), clause});
+    const auto check = [&](const std::string& name, double resistance, const char* clause, bool web = false) {
+        const double acting = web ? on.onWeb : V;  // the web has both beams
+        if (resistance > 0.0) out.checks.push_back({name, num(acting), num(resistance), "kN", std::min(acting / resistance, 99.0), clause});
     };
     check(tr("block tearing of the beam's web"), on.notchTearing, "3.10.2");
     check(tr("the beam at its notch"), on.notchBending, "EN 1993-1-1 6.2.8");
-    check(tr("the girder's web in shear"), on.webShear, "EN 1993-1-1 6.2.6");
-    check(tr("bearing on the girder's web"), on.webBearing, "Tab. 3.4");
+    check(tr("the girder's web in shear"), on.webShear, "EN 1993-1-1 6.2.6", true);
+    check(tr("bearing on the girder's web"), on.webBearing, "Tab. 3.4", true);
+    if (on.both && on.across > 0.0) {
+        const double use = std::min(on.across / on.webOut + std::pow(on.onWeb / on.webShear, 2.0), 99.0);
+        out.checks.push_back({tr("the girder's web bent out of its plane") + ", V + N", "", "", "", use, "Tab. 7.13"});
+    }
+    if (on.both) out.checks.push_back({tr("the joint of the beam opposite") + ": " + tr(on.otherDecides.c_str()), "", "", "", on.otherUse, "3.4 - 3.10"});
     if (on.length <= 0.0) return;
     const double deep = std::max(on.top, on.bottom);
     out.checks.push_back({tr("the notch's length"), num(on.length, 0), num(on.lengthLimit, 0), "mm", on.length / on.lengthLimit, "SCI P358"});
@@ -191,6 +202,9 @@ void alongChecks(JointReport& out, const AlongCheck& along, double axial, const 
 }
 
 const char* const kNotes[] = {
+    QT_TRANSLATE_NOOP("Joint", "a beam on the other side of the girder's web, if there is one, is not in this check"),
+    QT_TRANSLATE_NOOP("Joint", "the bolts through the girder's web hold both beams: the first one must be held while the second goes on"),
+    QT_TRANSLATE_NOOP("Joint", "the nuts of the bolts through the girder run into the web's bolts: a larger z or gauge"),
     QT_TRANSLATE_NOOP("Joint", "nothing is left of the beam between its notches"),
     QT_TRANSLATE_NOOP("Joint", "the notch is too small for the girder's flange"),
     QT_TRANSLATE_NOOP("Joint", "the joint is taller than the webs' flat between the notches and the root radii"),
@@ -292,6 +306,7 @@ const char* const kNotes[] = {
     QT_TRANSLATE_NOOP("Joint", "the column is unknown"),
     QT_TRANSLATE_NOOP("Joint", "the column or the anchor is unknown"),
     QT_TRANSLATE_NOOP("Joint", "the girder is unknown"),
+    QT_TRANSLATE_NOOP("Joint", "the nuts of the bolts through the girder run into the web's bolts: a larger z or gauge"),
     QT_TRANSLATE_NOOP("Joint", "the end plate does not fit the beam, or a size is unknown"),
     QT_TRANSLATE_NOOP("Joint", "the fin plate does not fit the beam, or a size is unknown"),
     QT_TRANSLATE_NOOP("Joint", "the foundation is not as deep as the anchors"),

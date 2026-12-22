@@ -217,6 +217,8 @@ struct GirderSupport {
     double drop = 0.0;                       // the beam's top under the girder's, mm (0: level)
     double notchTop = 0.0, notchBottom = 0.0, notchLength = 0.0;  // depths, and the length from the beam's end (0: worked out)
     double first = 0.0;                      // from the beam's top to the first bolt (0: worked out)
+    bool both = false;                       // the same beam and joint on the web's other side too,
+    double otherShear = 0.0, otherAxial = 0.0;  // with these forces, kN (+ pulls that beam off the web)
 };
 struct GirderCheck {
     double top = 0.0, bottom = 0.0, length = 0.0;  // the notches, mm
@@ -228,6 +230,11 @@ struct GirderCheck {
     double lengthLimit = 0.0, depthLimit = 0.0;  // mm: up to here the web beside the notch does not buckle (SCI P358)
     double webShear = 0.0, webBearing = 0.0; // kN: the girder's web round the joint, at the angles' bolts (0: none)
     double webOut = 0.0;                     // kN along the beam: the girder's web bent out of its plane
+    bool both = false;                       // a beam on each side: the web carries the two together,
+    double onWeb = 0.0, across = 0.0;        // kN: their shears' sum, and what of their pulls does not cancel out
+    double webUse = 0.0;                     // of the web under them
+    double otherUse = 0.0;                   // of the other beam's joint
+    std::string otherDecides;
 };
 
 // A fin plate: a plate welded to the support and bolted with one line of 'bolts' to the beam's

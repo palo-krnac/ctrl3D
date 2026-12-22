@@ -490,6 +490,8 @@ void MainWindow::showJointCheck() {
         BeamPick member;
         QComboBox* grade;
         QDoubleSpinBox *drop, *first, *top, *bottom, *length;
+        QCheckBox* both;
+        QDoubleSpinBox *otherShear, *otherAxial;
     };
     const auto supportPick = [&](QWidget* page, QFormLayout* form, int on) {
         SupportPick pick;
@@ -510,6 +512,11 @@ void MainWindow::showJointCheck() {
         form->addRow(tr("Column or girder / steel:"), pair(page, pair(page, pick.member.kind, pick.member.size), pick.grade));
         form->addRow(tr("Beam's top under the girder's / first bolt under it:"), pair(page, pick.drop, pick.first));
         form->addRow(tr("Notch: top / bottom / length:"), pair(page, pair(page, pick.top, pick.bottom), pick.length));
+        pick.both = new QCheckBox(tr("The same beam on the web's other side too"), page);
+        pick.otherShear = spin(page, 0.0, 100000.0, 0.0, QStringLiteral(" kN"));
+        pick.otherAxial = spin(page, -100000.0, 100000.0, 0.0, QStringLiteral(" kN"));
+        form->addRow(QString(), pick.both);
+        form->addRow(tr("Its shear / force along it (+ pull):"), pair(page, pick.otherShear, pick.otherAxial));
         // A usual section for what was picked, unless another was set.
         connect(pick.on, &QComboBox::currentIndexChanged, page, [pick](int index) {
             const auto is = [&](int kind, const char* size) { return pick.member.kind->currentIndex() == kind && pick.member.size->currentText() == QLatin1String(size); };
@@ -535,8 +542,13 @@ void MainWindow::showJointCheck() {
         girder.notchTop = pick.top->value();
         girder.notchBottom = pick.bottom->value();
         girder.notchLength = pick.length->value();
+        girder.both = girder.on && pick.both->isChecked();
+        girder.otherShear = pick.otherShear->value();
+        girder.otherAxial = pick.otherAxial->value();
         for (QWidget* field : {pick.member.kind, pick.member.size, pick.grade}) field->setEnabled(on > 0);
         for (QWidget* field : {pick.drop, pick.first, pick.top, pick.bottom, pick.length}) field->setEnabled(girder.on);
+        pick.both->setEnabled(girder.on);
+        for (QWidget* field : {pick.otherShear, pick.otherAxial}) field->setEnabled(girder.both);
     };
     const auto girderLine = [this](QStringList& lines, const std::optional<core::GirderCheck>& on) {
         if (!on) return;
@@ -547,6 +559,9 @@ void MainWindow::showJointCheck() {
         if (on->length > 0.0)
             lines << tr("Beam at the notch: shear %1, block tearing %2, bending %3 kN").arg(kn(on->notchShear), kn(on->notchTearing), kn(on->notchBending));
         lines << tr("Girder's web: shear %1, bearing %2 kN; out of its plane %3 kN").arg(kn(on->webShear), kn(on->webBearing), kn(on->webOut));
+        if (on->both)
+            lines << tr("Both beams on the girder's web: %1 kN, across it %2 kN, use %3; the joint opposite: use %4")
+                         .arg(on->onWeb, 0, 'f', 1).arg(on->across, 0, 'f', 1).arg(percent(on->webUse)).arg(percent(on->otherUse));
     };
     // Fin plate.
     auto* finPlate = new QWidget(tabs);
@@ -1269,13 +1284,13 @@ void MainWindow::showJointCheck() {
     for (QSpinBox* box : {rows, columns, planes, count, epInner, epShearRows, fpCount, waCount, brRows, brColumns, brPacks, bsFlangeRows, bsWebRows, bsWebColumns}) connect(box, &QSpinBox::valueChanged, &dialog, recheck);
     for (QDoubleSpinBox* box : {t, e1, e2, p1, p2, width, shear, tension, throat, length, force, epT, epB, epW, epAf, epAw, epX,
                                 epEx, epD1, epP, epSigma, epMoment, epShear, epAs, bsFp1, bsFe1, bsWf, bsTfo, bsTfi, bsWp1, bsWp2, bsWe1, bsWe2, bsTwp, bsGap,
-                                bsMoment, bsShear, bsAxial, cbLp, cbBp, cbTp, cbAlpha, cbGrout, cbEa, cbWa, cbAf, cbAw, cbAxial, cbMoment, cbShear, cbLength, cbMomentZ, cbHef, cbCx, cbCy, cbDepth, fpP1, fpE1, fpE2, fpT, fpZ, fpE2b, fpA, fpShear, fpAxial, fpOn.drop, fpOn.first, fpOn.top, fpOn.bottom, fpOn.length, waP1, waE1, waZ, waG, waGap, waShear, waAxial, waOn.drop, waOn.first, waOn.top, waOn.bottom, waOn.length,
+                                bsMoment, bsShear, bsAxial, cbLp, cbBp, cbTp, cbAlpha, cbGrout, cbEa, cbWa, cbAf, cbAw, cbAxial, cbMoment, cbShear, cbLength, cbMomentZ, cbHef, cbCx, cbCy, cbDepth, fpP1, fpE1, fpE2, fpT, fpZ, fpE2b, fpA, fpShear, fpAxial, fpOn.drop, fpOn.first, fpOn.top, fpOn.bottom, fpOn.length, fpOn.otherShear, fpOn.otherAxial, waP1, waE1, waZ, waG, waGap, waShear, waAxial, waOn.drop, waOn.first, waOn.top, waOn.bottom, waOn.length, waOn.otherShear, waOn.otherAxial,
                                 brAngle, brP1, brP2, brE1, brE2, brG, brTg, brA, brTt, brAt, brSlot, brForce, brLength, brFactor, brBay, brStorey, brOther}) {
         connect(box, &QDoubleSpinBox::valueChanged, &dialog, recheck);
     }
     connect(epFrame, &QComboBox::currentIndexChanged, &dialog, recheck);
     connect(epLength, &QDoubleSpinBox::valueChanged, &dialog, recheck);
-    for (QCheckBox* box : {thread, returned, epExtended, epColumn, epStiffeners, epWebPlate, waLong, brTwo, brLong, brCross, bsInner, cbCracked}) connect(box, &QCheckBox::toggled, &dialog, recheck);
+    for (QCheckBox* box : {thread, returned, epExtended, epColumn, epStiffeners, epWebPlate, waLong, fpOn.both, waOn.both, brTwo, brLong, brCross, bsInner, cbCracked}) connect(box, &QCheckBox::toggled, &dialog, recheck);
     connect(tabs, &QTabWidget::currentChanged, &dialog, recheck);
     recheck();
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);

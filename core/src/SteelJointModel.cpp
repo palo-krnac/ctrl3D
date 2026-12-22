@@ -145,6 +145,28 @@ JointPart washerPart(const BoltSize& bolt, const Fastener& row) {
 // The bolts of a joint, collected by length: head at 'point' with its outward direction n, the
 // plates 'grip' thick, a washer and the nut on the far side. Threads are left off: they would only
 // weigh the model down.
+// The bolt for a grip: its washer, its nut and two threads past it.
+double boltLength(const Fastener& row, double grip) {
+    const double least = grip + row.washer + row.nut + 2.0 * row.pitch;
+    for (const double each : {30, 35, 40, 45, 50, 55, 60, 65, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 180, 200, 220, 240, 260, 280, 300, 320, 340, 360, 380, 400})
+        if (each >= least) return each;
+    return std::ceil(least / 20.0) * 20.0;
+}
+
+// Two bolts at right angles in an angle's legs, nut against nut on the inside: 'toFirst' and
+// 'toSecond' are from the corner to them, the nuts standing on legs t thick. Each is a washer, a nut
+// and the shank's end past it.
+bool nutsMeet(const BoltSize& bolt, const Fastener& row, double t, double toFirst, double gripFirst, double toSecond, double gripSecond) {
+    const auto steps = [&](double grip) {
+        return std::array<std::array<double, 2>, 3>{{{row.washerOuter / 2.0, row.washer}, {bolt.acrossFlats / std::sqrt(3.0), row.washer + row.nut},
+                                                    {bolt.d / 2.0, boltLength(row, grip) - grip}}};
+    };
+    for (const auto& a : steps(gripFirst))
+        for (const auto& b : steps(gripSecond))
+            if (t + a[1] + 1.0 > toSecond - b[0] && t + b[1] + 1.0 > toFirst - a[0]) return true;
+    return false;
+}
+
 class BoltSet {
 public:
     BoltSet(const std::string& size, std::string strength)
@@ -152,13 +174,7 @@ public:
           m_nuts(nutPart(m_bolt, m_row)), m_washers(washerPart(m_bolt, m_row)) {}
 
     void add(const Vec& point, const Vec& n, double grip) {
-        const double least = grip + m_row.washer + m_row.nut + 2.0 * m_row.pitch;
-        double length = 0.0;
-        for (const double each : {30, 35, 40, 45, 50, 55, 60, 65, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 180, 200, 220, 240, 260, 280, 300, 320, 340, 360, 380, 400}) {
-            length = each;
-            if (each >= least) break;
-        }
-        length = std::max(length, std::ceil(least / 20.0) * 20.0 * (length < least ? 1.0 : 0.0));
+        const double length = boltLength(m_row, grip);
         const std::string name = "Hex bolt ISO 4014 - " + m_bolt.name + " x " + text(length) + " - " + m_strength;
         auto found = std::find_if(m_bolts.begin(), m_bolts.end(), [&](const JointPart& each) { return each.name == name; });
         if (found == m_bolts.end()) {
@@ -273,6 +289,20 @@ std::optional<JointPart> girderPart(const GirderSupport& g, const RolledDimensio
     if (!profile) return std::nullopt;
     extrude(girder.part, std::move(*profile), across, "Girder");
     return girder;
+}
+
+// The beam and its joint on the web's other side: the same parts turned about the middle of the
+// web, the beam half round upright and the rest half round the line across the beam, so that plates,
+// angles and bolts lie in line on both sides.
+Transform beamOpposite(double web) {
+    Transform t;
+    t.m = {-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, -web};
+    return t;
+}
+Transform jointOpposite(double web) {
+    Transform t;
+    t.m = {1, 0, 0, 0, 0, -1, 0, 0, 0, 0, -1, -web};
+    return t;
 }
 
 // The notches, the first bolt under the beam's top and the step between the two tops; those along
@@ -410,6 +440,8 @@ std::optional<JointModel> finPlateModel(const FinPlateJoint& j, double stub, std
     const auto& on = check->girder;
     if (on && !on->clash.empty()) return refuse<JointModel>(error, on->clash);
     const double axis = axisOver(on, s->h, j.bolts, j.p1);
+    // The girder's web between two beams (0: one beam).
+    const double between = on && j.girder.both ? rolledDimensions(j.girder.kind, j.girder.size)->tw : 0.0;
     if (!on && height > s->h - 2.0 * (s->tf + s->r)) return refuse<JointModel>(error, "the plate is taller than the beam's web between the root radii");
     if (j.z < j.e2b) return refuse<JointModel>(error, "the beam's end would run into the support: z is less than e2b");
     if (j.bolts > 1 && j.p1 < 2.2 * bolt->d0) return refuse<JointModel>(error, "the bolts are nearer each other than 2.2 d0");
@@ -424,6 +456,7 @@ std::optional<JointModel> finPlateModel(const FinPlateJoint& j, double stub, std
     for (int i = 0; i < j.bolts; ++i) holes.circles.push_back({{y(i), j.z}, bolt->d0 / 2.0});
     feature(beam.part, FeatureType::Cut, holes, s->tw, "Bolt holes");
     if (on) cutNotches(beam.part, *on, *s, axis, j.z - j.e2b);
+    if (between > 0.0) beam.places.push_back(beamOpposite(between));
     model.parts.push_back(std::move(beam));
     if (on) {
         auto girder = girderPart(j.girder, *s, axis);
@@ -457,9 +490,12 @@ std::optional<JointModel> finPlateModel(const FinPlateJoint& j, double stub, std
     plate.part.setName(plate.name);
     plate.plateFrom = "right";
     plate.grade = j.plateGrade;
+    if (between > 0.0) plate.places.push_back(jointOpposite(between));
     model.parts.push_back(std::move(plate));
     BoltSet bolts(j.size, j.boltClass);
     for (int i = 0; i < j.bolts; ++i) bolts.add({s->tw / 2.0 + j.tp, y(i), j.z}, {1, 0, 0}, j.tp + s->tw);
+    if (between > 0.0)
+        for (int i = 0; i < j.bolts; ++i) bolts.add({s->tw / 2.0 + j.tp, y(i), -between - j.z}, {1, 0, 0}, j.tp + s->tw);
     bolts.moveTo(model);
     {
         const double x = s->tw / 2.0 + j.tp;
@@ -467,11 +503,14 @@ std::optional<JointModel> finPlateModel(const FinPlateJoint& j, double stub, std
         std::vector<Vec3d> up = {{x, height / 2.0, 0}};
         for (int i = 0; i < j.bolts; ++i) up.push_back({x, y(i), j.z});
         up.push_back({x, -height / 2.0, 0});
-        side.dimensions.push_back({true, up, 0, false});
-        side.dimensions.push_back({true, {{x, height / 2.0, 0}, {x, -height / 2.0, 0}}, 1, false});
+        // Beside the plate; with a beam on the other side too, over the beam itself.
+        const bool near = between > 0.0;
+        if (near) up.front()[2] = up.back()[2] = j.z + j.e2;
+        side.dimensions.push_back({true, up, 0, near, near});
+        side.dimensions.push_back({true, {up.front(), up.back()}, 1, near, near});
         side.dimensions.push_back({false, {{x, height / 2.0, 0}, {x, y(0), j.z}, {x, height / 2.0, j.z + j.e2}}, 0, false});
         side.dimensions.push_back({false, {{x, -height / 2.0, 0}, {x, on ? axis - s->h / 2.0 + on->bottom : -s->h / 2.0, j.z - j.e2b}}, 0, true});
-        if (on) girderDimensions(side, *on, j.girder, *s, axis, j.z - j.e2b, {x, y(0), j.z}, 0);
+        if (on) girderDimensions(side, *on, j.girder, *s, axis, j.z - j.e2b, {x, y(0), j.z}, near ? 2 : 0);
         side.callouts.push_back({{x, y(j.bolts - 1), j.z}, boltsText(model), {-28.0, -20.0}});
         JointView end{on || j.column ? "front" : "back", false, {}, {}, {}};  // from the side the joint is seen from
         end.dimensions.push_back({false, {{s->tw / 2.0, height / 2.0, 0}, {x, height / 2.0, 0}}, 0, false});
@@ -494,6 +533,11 @@ std::string cleatClash(const CleatJoint& j) {
     if (j.g - corner < ta + angle->r || j.z - washer < ta + angle->r) return "a bolt's head or washer sits on the angle's root radius";
     // The heads on the support's leg stand up to here; the web's bolts, nuts and washers begin past it.
     if (j.z - std::max(corner, washer) < ta + row->head + 1.0) return "the web's bolts run into the heads of the support's bolts: a larger z";
+    if (j.girder.on && j.girder.both) {
+        // The nuts of the bolts through the girder's web stand in the angles opposite.
+        const auto girder = rolledDimensions(j.girder.kind, j.girder.size);
+        if (girder && nutsMeet(*bolt, *row, ta, j.g, 2.0 * ta + girder->tw, j.z, 2.0 * ta + s->tw)) return "the nuts of the bolts through the girder run into the web's bolts: a larger z or gauge";
+    }
     if (j.column && !j.girder.on) {
         const auto col = rolledDimensions(j.columnKind, j.columnSize);
         if (col && s->tw / 2.0 + j.g - washer < col->tw / 2.0 + col->r) return "the washers sit on the column's root radius: a larger gauge";
@@ -511,6 +555,8 @@ std::optional<JointModel> cleatModel(const CleatJoint& j, double stub, std::stri
     const auto& on = check->girder;
     if (on && !on->clash.empty()) return refuse<JointModel>(error, on->clash);
     const double axis = axisOver(on, s->h, j.bolts, j.p1);
+    // The girder's web between two beams (0: one beam).
+    const double between = on && j.girder.both ? rolledDimensions(j.girder.kind, j.girder.size)->tw : 0.0;
     if (j.bolts > 1 && j.p1 < 2.2 * bolt->d0) return refuse<JointModel>(error, "the bolts are nearer each other than 2.2 d0");
     const double height = 2.0 * j.e1 + (j.bolts - 1) * j.p1, face = s->tw / 2.0, ta = a->tw;
     const double onBeam = j.longOnBeam ? a->h : a->b, onSupport = j.longOnBeam ? a->b : a->h;
@@ -526,12 +572,15 @@ std::optional<JointModel> cleatModel(const CleatJoint& j, double stub, std::stri
     for (int i = 0; i < j.bolts; ++i) webHoles.circles.push_back({{y(i), j.z}, bolt->d0 / 2.0});
     feature(beam.part, FeatureType::Cut, webHoles, s->tw, "Bolt holes");
     if (on) cutNotches(beam.part, *on, *s, axis, j.gap);
+    if (between > 0.0) beam.places.push_back(beamOpposite(between));
     model.parts.push_back(std::move(beam));
     // One angle, its corner on the web's face at the support; the other is it turned half round the
     // beam's axis. The section's long leg stands along its second axis.
     const std::string angleName = "Angle L " + j.angleSize + " x " + text(height);
     JointPart cleat{angleName, steelPart(angleName), {Transform{}, Transform{}}};
     cleat.places[1].m = {-1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0};
+    if (between > 0.0)
+        for (int i = 0; i < 2; ++i) cleat.places.push_back(jointOpposite(between) * Transform(cleat.places[i]));
     // Grown along x × y of the sketch: up with the long leg on the support, down with it on the web.
     auto body = j.longOnBeam ? section(j.angleKind, j.angleSize, {face, height / 2.0, 0}, {1, 0, 0}, {0, 0, 1})
                              : section(j.angleKind, j.angleSize, {face, -height / 2.0, 0}, {0, 0, 1}, {1, 0, 0});
@@ -551,6 +600,8 @@ std::optional<JointModel> cleatModel(const CleatJoint& j, double stub, std::stri
 
     BoltSet bolts(j.size, j.boltClass);
     for (int i = 0; i < j.bolts; ++i) bolts.add({face + ta, y(i), j.z}, {1, 0, 0}, 2.0 * ta + s->tw);
+    if (between > 0.0)
+        for (int i = 0; i < j.bolts; ++i) bolts.add({face + ta, y(i), -between - j.z}, {1, 0, 0}, 2.0 * ta + s->tw);
     const double x = face + ta, top = height / 2.0;
     JointView side{"right", false, {}, {}, {}}, front{"front", false, {}, {}, {}};
     std::vector<Vec3d> up = {{x, top, onBeam}};
@@ -571,7 +622,7 @@ std::optional<JointModel> cleatModel(const CleatJoint& j, double stub, std::stri
         for (int i = 0; i < j.bolts; ++i)
             for (const double side1 : {-across, across}) {
                 holes.circles.push_back({{side1, y(i)}, bolt->d0 / 2.0});
-                bolts.add({side1, y(i), ta}, {0, 0, 1}, ta + web->tw);
+                bolts.add({side1, y(i), ta}, {0, 0, 1}, (between > 0.0 ? 2.0 : 1.0) * ta + web->tw);
             }
         feature(girder->part, FeatureType::Cut, std::move(holes), web->tw, "Bolt holes");
         model.parts.insert(model.parts.begin() + 1, std::move(*girder));
@@ -601,7 +652,7 @@ std::optional<JointModel> cleatModel(const CleatJoint& j, double stub, std::stri
     std::vector<std::string> named;
     for (const JointPart& each : model.parts)
         if (const std::string head = "Hex bolt ISO 4014 - "; each.name.rfind(head, 0) == 0) named.push_back(each.name.substr(head.size()));
-    side.callouts.push_back({{x, y(j.bolts - 1), j.z}, std::to_string(j.bolts) + "\xC3\x97 " + named.front(), {-30.0, -(j.e1 + s->h / 2.0 - top) / 5.0 - 8.0}});
+    side.callouts.push_back({{x, y(j.bolts - 1), j.z}, std::to_string((between > 0.0 ? 2 : 1) * j.bolts) + "\xC3\x97 " + named.front(), {-30.0, -(j.e1 + s->h / 2.0 - top) / 5.0 - 8.0}});
     // Its text under the girder, clear of its edge.
     const double under = on ? -(axis + s->h / 2.0 + j.girder.drop - rolledDimensions(j.girder.kind, j.girder.size)->h - y(j.bolts - 1)) / 5.0 + 8.0 : 24.0;
     if (on || j.column)

@@ -4117,5 +4117,14 @@
  "Girder": "Jácena",
  "Top notch": "Recorte superior",
  "Bottom notch": "Recorte inferior",
- "the girder is unknown": "la jácena es desconocida"
+ "the girder is unknown": "la jácena es desconocida",
+ "Both beams on the girder's web: %1 kN, across it %2 kN, use %3; the joint opposite: use %4": "Ambas vigas en el alma de la jácena: %1 kN, a través de ella %2 kN, aprovechamiento %3; unión opuesta: aprovechamiento %4",
+ "Force along the beam opposite (+ pull)": "Fuerza a lo largo de la viga opuesta (+ tracción)",
+ "Its shear / force along it (+ pull):": "Su cortante / fuerza a lo largo (+ tracción):",
+ "Shear of the beam opposite": "Cortante de la viga opuesta",
+ "The same beam on the web's other side too": "La misma viga también al otro lado del alma",
+ "a beam on the other side of the girder's web, if there is one, is not in this check": "Una viga al otro lado del alma de la jácena, si la hay, no está en esta comprobación",
+ "the bolts through the girder's web hold both beams: the first one must be held while the second goes on": "Los tornillos a través del alma de la jácena sujetan ambas vigas: la primera debe sostenerse mientras se monta la segunda",
+ "the joint of the beam opposite": "la unión de la viga opuesta",
+ "the nuts of the bolts through the girder run into the web's bolts: a larger z or gauge": "Las tuercas de los tornillos de la jácena chocan con los del alma: z o g mayor"
 }

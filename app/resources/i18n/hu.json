@@ -4117,5 +4117,14 @@
  "Girder": "Főtartó",
  "Top notch": "Felső kivágás",
  "Bottom notch": "Alsó kivágás",
- "the girder is unknown": "a főtartó ismeretlen"
+ "the girder is unknown": "a főtartó ismeretlen",
+ "Both beams on the girder's web: %1 kN, across it %2 kN, use %3; the joint opposite: use %4": "Mindkét gerenda a főtartó gerincén: %1 kN, keresztben %2 kN, kihasználtság %3; a szemközti kapcsolat: kihasználtság %4",
+ "Force along the beam opposite (+ pull)": "Erő a szemközti gerenda mentén (+ húzás)",
+ "Its shear / force along it (+ pull):": "Nyírása / erő a mentén (+ húzás):",
+ "Shear of the beam opposite": "A szemközti gerenda nyírása",
+ "The same beam on the web's other side too": "Ugyanilyen gerenda a gerinc másik oldalán is",
+ "a beam on the other side of the girder's web, if there is one, is not in this check": "A főtartó gerincének másik oldalán lévő gerenda, ha van, nincs ebben az ellenőrzésben",
+ "the bolts through the girder's web hold both beams: the first one must be held while the second goes on": "A főtartó gerincén átmenő csavarok mindkét gerendát tartják: az elsőt meg kell támasztani, amíg a második felkerül",
+ "the joint of the beam opposite": "a szemközti gerenda kapcsolata",
+ "the nuts of the bolts through the girder run into the web's bolts: a larger z or gauge": "A főtartón átmenő csavarok anyái a gerinc csavarjaiba ütköznek: nagyobb z vagy g"
 }
