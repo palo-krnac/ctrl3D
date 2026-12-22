@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <utility>
 
 namespace ctrl3d::core {
@@ -526,6 +527,13 @@ std::string braceClash(const BraceJoint& j) {
     if (at->tube) {
         if (at->tongueWidth < at->depth + 2.0 * j.at * std::sqrt(2.0)) return "the tongue plate is not wider than the tube with its welds";
         if (j.e1 + 10.0 < washer) return "the bolts run into the tube's end";
+        double h = 0.0, b = 0.0, t = 0.0;
+        if (j.cross && std::sscanf(j.braceSize.c_str(), "%lf x %lf x %lf", &h, &b, &t) >= 2) {
+            // The centre plate passes the tube beside its axis: its welds on the wall's flat, a round one's sides.
+            const double outside = j.tg + j.tt / 2.0 + j.a * std::sqrt(2.0);
+            const double flat = j.braceKind == ToolboxKind::RoundTube ? 0.4 * h : b / 2.0 - 2.0 * t;
+            if (outside > flat) return "the tube is too narrow for the centre plate beside its axis";
+        }
     } else {
         const auto angle = rolledDimensions(j.braceKind, j.braceSize);
         if (at->g - std::max(corner, washer) < angle->tw + angle->r) return "a bolt's head or washer sits on the angle's root radius";
@@ -533,7 +541,290 @@ std::string braceClash(const BraceJoint& j) {
     return {};
 }
 
+namespace {
+
+// Where the bolts of a brace's end lie: along it from the corner, and aside.
+std::vector<Point2> braceHoles(const BraceJoint& j, double first) {
+    std::vector<Point2> holes;
+    for (int i = 0; i < j.rows; ++i)
+        for (int k = 0; k < j.columns; ++k) holes.push_back({first + i * j.p1, (k - (j.columns - 1) / 2.0) * j.p2});
+    return holes;
+}
+
+JointPart gussetPart(const BraceJoint& j, const BraceGeometry& g, const std::vector<Point2>& holes) {
+    double width = 0.0, height = 0.0, low = 0.0;
+    for (const Point2& each : g.gusset) {
+        width = std::max(width, each.x);
+        height = std::max(height, each.y);
+        low = std::min(low, each.y);
+    }
+    const std::string name = "Gusset plate " + text(std::ceil(width)) + " x " + text(std::ceil(height - low)) + " x " + text(j.tg);
+    JointPart gusset{name, steelPart(name), {Transform{}}};
+    Sketch body = at({-j.tg / 2.0, 0, 0}, {0, 1, 0}, {0, 0, 1});
+    std::vector<Point2> turned;
+    for (const Point2& each : g.gusset) turned.push_back({each.y, each.x});
+    outline(body, turned);
+    const double turn = j.angle * kPi / 180.0, cosA = std::cos(turn), sinA = std::sin(turn);
+    for (const Point2& each : holes)
+        body.circles.push_back({{each.x * sinA + each.y * cosA, each.x * cosA - each.y * sinA}, boltOf(j.size)->d0 / 2.0});
+    extrude(gusset.part, std::move(body), j.tg, "Loose plate");
+    gusset.plateFrom = "right";
+    gusset.grade = j.gussetGrade;
+    gusset.corners = true;
+    return gusset;
+}
+
+// The plate in a tube's slot, drawn flat from its free end; tongueLay puts it on the gusset's face,
+// its x down the joint, its thickness across, its length along the brace from 'start'.
+JointPart tonguePart(const BraceJoint& j, const BraceGeometry& g, const std::vector<Point2>& holes) {
+    const double length = g.tubeEnd + g.slot - g.end;
+    const std::string name = "Tongue plate " + text(length) + " x " + text(g.tongueWidth) + " x " + text(j.tt);
+    JointPart tongue{name, steelPart(name), {}};
+    Sketch flat = level(0.0);
+    rectangle(flat, 0.0, -g.tongueWidth / 2.0, length, g.tongueWidth / 2.0);
+    for (const Point2& each : holes) flat.circles.push_back({{each.x - g.end, each.y}, boltOf(j.size)->d0 / 2.0});
+    extrude(tongue.part, std::move(flat), j.tt, "Loose plate");
+    tongue.plateFrom = "top";
+    tongue.grade = j.gussetGrade;
+    return tongue;
+}
+Transform tongueLay(double across, double start) {
+    Transform lay;
+    lay.m = {0, 1, 0, across, -1, 0, 0, 0, 0, 0, 1, start};
+    return lay;
+}
+
+// How high a tube's wall stands off its middle where a fillet 'leg' beyond x ends.
+double wallAt(const BraceJoint& j, double depth, double x) {
+    return j.braceKind == ToolboxKind::RoundTube ? std::sqrt(std::max(depth * depth / 4.0 - x * x, 0.0)) : depth / 2.0;
+}
+
+// A tube's end at z = 'end' slotted for the tongue, with its four fillets; 'way' into the tube.
+void tubeEnd(Document& part, const BraceJoint& j, const BraceGeometry& g, double middle, double end, double way) {
+    const double past = g.slot + 2.0, from = way > 0.0 ? end : end - g.slot;  // a little past the tongue
+    Sketch slit = at({0, 0, way > 0.0 ? end + past : end}, {1, 0, 0}, {0, 1, 0});
+    rectangle(slit, middle - j.tt / 2.0 - 0.5, -g.depth, middle + j.tt / 2.0 + 0.5, g.depth);
+    feature(part, FeatureType::Cut, std::move(slit), past, "Tube slot");
+    const double leg = j.at * std::sqrt(2.0);
+    // On a round tube the fillet starts where its far toe meets the wall.
+    const double wall = wallAt(j, g.depth, j.tt / 2.0 + leg);
+    for (const double side : {1.0, -1.0})
+        for (const double over : {1.0, -1.0}) {
+            Sketch weld = at({0, 0, from}, {1, 0, 0}, {0, 1, 0});
+            const double x = middle + side * j.tt / 2.0;
+            outline(weld, {{x, over * wall}, {x + side * leg, over * wall}, {x, over * (g.depth / 2.0 + leg)}});
+            extrude(part, std::move(weld), g.slot, "Weld");
+        }
+}
+
+// Two braces crossing in a bay: its columns, beams, gussets and both braces.
+std::optional<JointModel> crossModel(const BraceJoint& given, std::string* error) {
+    const BraceJoint j = braceInBay(given);
+    if (!checkBrace(given)) return refuse<JointModel>(error, "the brace does not fit its gusset, or a size is unknown");
+    if (const std::string clash = braceClash(given); !clash.empty()) return refuse<JointModel>(error, clash);
+    const BraceGeometry g = *braceGeometry(given);
+    const BoltSize* bolt = boltOf(j.size);
+    if ((j.rows > 1 && j.p1 < 2.2 * bolt->d0) || (j.columns > 1 && j.p2 < 2.2 * bolt->d0))
+        return refuse<JointModel>(error, "the bolts are nearer each other than 2.2 d0");
+    const double turn = j.angle * kPi / 180.0, cosA = std::cos(turn), sinA = std::sin(turn), face = j.tg / 2.0;
+    const double W = j.bay, H = j.storey, L = g.diagonal;
+    const Transform lean = Transform::rotation(1, 0, 0, -turn);
+    // The bay's half turns: about the upright axis through its middle, and about the one square to it.
+    const Transform about = Transform::translation(0, 0, W) * Transform::rotation(0, 1, 0, kPi);
+    const Transform over = Transform::translation(0, H, W) * Transform::rotation(1, 0, 0, kPi);
+    const std::vector<Transform> corners = {Transform{}, about, over, over * about};
+    const std::vector<Point2> holes = braceHoles(j, g.first);
+    const std::string braceName = beamName(j.braceKind, j.braceSize);
+    JointModel model;
+    model.large = true;
+    model.bars = "braces";
+    model.name = "Cross bracing " + braceName + " - " + text(W) + " x " + text(H);
+
+    const auto col = rolledDimensions(j.columnKind, j.columnSize);
+    const auto beam = rolledDimensions(j.beamKind, j.beamSize);
+    const double leg = j.a * std::sqrt(2.0), past = beam->h + 150.0;
+    const std::string columnName = beamName(j.columnKind, j.columnSize) + " column", beamTitle = beamName(j.beamKind, j.beamSize) + " beam";
+    JointPart column{columnName, steelPart(columnName), {Transform{}, about}};
+    auto upright = section(j.columnKind, j.columnSize, {0, H + past, -col->h / 2.0}, {1, 0, 0}, {0, 0, 1});
+    if (!upright) return refuse<JointModel>(error, "the column is unknown");
+    extrude(column.part, std::move(*upright), H + 2.0 * past, "Column");
+    JointPart lying{beamTitle, steelPart(beamTitle), {Transform{}, over}};
+    auto flat = section(j.beamKind, j.beamSize, {0, -beam->h / 2.0, j.gap}, {1, 0, 0}, {0, 1, 0});
+    if (!flat) return refuse<JointModel>(error, "the beam is unknown");
+    extrude(lying.part, std::move(*flat), W - 2.0 * j.gap, "Beam");
+    for (const double side : {1.0, -1.0}) {
+        for (const double from : {g.snipe, H - g.onColumn}) {
+            Sketch weld = at({0, from, 0}, {0, 0, 1}, {1, 0, 0});
+            outline(weld, {{0, side * face}, {0, side * (face + leg)}, {leg, side * face}});
+            extrude(column.part, std::move(weld), g.onColumn - g.snipe, "Weld");
+        }
+        for (const double from : {g.snipe, W - g.onBeam}) {
+            Sketch weld = at({0, 0, from}, {1, 0, 0}, {0, 1, 0});
+            outline(weld, {{side * face, 0}, {side * (face + leg), 0}, {side * face, leg}});
+            extrude(lying.part, std::move(weld), g.onBeam - g.snipe, "Weld");
+        }
+    }
+    model.parts.push_back(std::move(column));
+    model.parts.push_back(std::move(lying));
+    JointPart gusset = gussetPart(j, g, holes);
+    gusset.places = corners;
+    model.parts.push_back(std::move(gusset));
+
+    BoltSet bolts(j.size, j.boltClass);
+    // A bolt of the first brace by its place along and aside; the second's is that turned about.
+    const auto put = [&](double across, double aside, double along1) {
+        return Vec{across, along1 * sinA + aside * cosA, along1 * cosA - aside * sinA};
+    };
+    const auto pair = [&](double across, const Point2& at1, double grip) {
+        const Vec p = put(across, at1.y, at1.x);
+        bolts.add(p, {1, 0, 0}, grip);
+        bolts.add({-p[0], p[1], W - p[2]}, {-1, 0, 0}, grip);
+    };
+    if (g.tube) {
+        const double middle = face + j.tt / 2.0;
+        const auto tubeOf = [&](double from, double to) {
+            const std::string name = braceName + " brace x " + text(std::round((to - from) * 10.0) / 10.0);
+            JointPart bar{name, steelPart(name), {}};
+            auto profile = section(j.braceKind, j.braceSize, {middle, 0, from}, {0, 1, 0}, {-1, 0, 0});
+            extrude(bar.part, std::move(*profile), to - from, "Brace");
+            tubeEnd(bar.part, j, g, middle, from, 1.0);
+            tubeEnd(bar.part, j, g, middle, to, -1.0);
+            bar.plateFrom = "right";
+            bar.bar = bar.corners = true;
+            bar.grade = j.braceGrade;
+            return bar;
+        };
+        // The one that runs through, with the centre plate's slots and welds.
+        JointPart whole = tubeOf(g.tubeEnd, L - g.tubeEnd);
+        whole.places = {lean};
+        // The other's direction seen in this one's frame: aside and along.
+        const double sin2 = std::sin(2.0 * turn), cos2 = -std::cos(2.0 * turn);
+        const double reach = (g.depth / 2.0 + g.gussetWidth) / sin2 + 5.0, wide = g.gussetWidth / 2.0;
+        Sketch through = at({face + 0.5, 0, 0}, {0, 1, 0}, {0, 0, 1});
+        std::vector<Point2> window;
+        for (const auto& [a, w] : std::vector<std::pair<double, double>>{{-reach, -wide}, {reach, -wide}, {reach, wide}, {-reach, wide}})
+            window.push_back({a * sin2 - w * cos2, L / 2.0 + a * cos2 + w * sin2});
+        outline(through, window);
+        feature(whole.part, FeatureType::Cut, std::move(through), j.tg + 1.0, "Tube slot");
+        for (const double up : {1.0, -1.0})
+            for (const double side : {1.0, -1.0}) {
+                const double x = side * face, wall = wallAt(j, g.depth, std::max(std::fabs(x - middle), std::fabs(x + side * leg - middle)));
+                const double top = std::max(wallAt(j, g.depth, std::fabs(x - middle)), wall) + leg;
+                Sketch weld = at({0, 0, L / 2.0 + up * g.depth / 2.0 * cos2 / sin2 - g.centreSlot / 2.0}, {1, 0, 0}, {0, 1, 0});
+                outline(weld, {{x, up * wall}, {x + side * leg, up * wall}, {x, up * top}});
+                extrude(whole.part, std::move(weld), g.centreSlot, "Weld");
+            }
+        // The other in two halves, one part four times turned: its tongues at both ends alike.
+        const double inner = L / 2.0 - g.centreHalf - 10.0;
+        JointPart half = tubeOf(g.tubeEnd, inner);
+        const Transform second = about * lean, back = Transform::translation(0, 0, L) * Transform::rotation(1, 0, 0, kPi);
+        half.places = {second, second * back};
+        JointPart tongue = tonguePart(j, g, holes);
+        const Transform outer = tongueLay(face, g.end);
+        // The inner tongue: the outer one turned end for end about the half's middle.
+        const Transform inside = Transform::translation(0, 0, g.end + L / 2.0 - g.centreEnd) * Transform::rotation(1, 0, 0, kPi);
+        for (const Transform& each : {lean, lean * back, second, second * back, second * inside, second * back * inside})
+            tongue.places.push_back(each * outer);
+        const std::string centreName = "Centre plate " + text(2.0 * g.centreHalf) + " x " + text(g.gussetWidth) + " x " + text(j.tg);
+        JointPart centre{centreName, steelPart(centreName), {}};
+        Sketch sheet = level(0.0);
+        rectangle(sheet, -g.centreHalf, -wide, g.centreHalf, wide);
+        for (const Point2& each : braceHoles(j, g.centreFirst))
+            for (const double side : {1.0, -1.0}) sheet.circles.push_back({{side * each.x, each.y}, bolt->d0 / 2.0});
+        extrude(centre.part, std::move(sheet), j.tg, "Loose plate");
+        centre.places = {second * tongueLay(-face, L / 2.0)};
+        centre.plateFrom = "top";
+        centre.grade = j.gussetGrade;
+        for (JointPart* each : {&whole, &half, &tongue, &centre}) model.parts.push_back(std::move(*each));
+        for (const Point2& each : holes) {
+            pair(face + j.tt, each, j.tg + j.tt);
+            pair(face + j.tt, {L - each.x, each.y}, j.tg + j.tt);
+        }
+        for (const Point2& each : braceHoles(j, g.centreFirst))
+            for (const double side : {1.0, -1.0}) {
+                const Vec p = put(face + j.tt, each.y, L / 2.0 + side * each.x);
+                bolts.add({-p[0], p[1], W - p[2]}, {-1, 0, 0}, j.tg + j.tt);
+            }
+    } else {
+        const auto angle = rolledDimensions(j.braceKind, j.braceSize);
+        const double ta = angle->tw, length = L - 2.0 * g.end;
+        const std::string name = braceName + " brace x " + text(std::round(length * 10.0) / 10.0);
+        JointPart bar{name, steelPart(name), {lean, about * lean}};
+        const Vec out = {1, 0, 0}, down = {0, -1, 0};
+        const Vec& x = j.longOnGusset ? out : down;
+        const Vec& y = j.longOnGusset ? down : out;
+        auto profile = section(j.braceKind, j.braceSize, {face, g.g, cross(x, y)[2] > 0.0 ? g.end : L - g.end}, x, y);
+        extrude(bar.part, std::move(*profile), length, "Brace");
+        Sketch in = at({face + ta, 0, 0}, {0, 1, 0}, {0, 0, 1});
+        in.circles.push_back({{0.0, L / 2.0}, bolt->d0 / 2.0});
+        for (const Point2& each : holes)
+            for (const double along1 : {each.x, L - each.x}) in.circles.push_back({{each.y, along1}, bolt->d0 / 2.0});
+        feature(bar.part, FeatureType::Cut, std::move(in), ta, "Bolt holes");
+        bar.plateFrom = "right";
+        bar.bar = true;
+        bar.grade = j.braceGrade;
+        model.parts.push_back(std::move(bar));
+        const std::string packName = "Pack " + text(2.0 * j.e1) + " x " + text(2.0 * j.e1) + " x " + text(j.tg);
+        JointPart pack{packName, steelPart(packName), {lean * tongueLay(-face, L / 2.0)}};
+        Sketch square = level(0.0);
+        rectangle(square, -j.e1, -j.e1, j.e1, j.e1);
+        square.circles.push_back({{0.0, 0.0}, bolt->d0 / 2.0});
+        extrude(pack.part, std::move(square), j.tg, "Loose plate");
+        pack.plateFrom = "top";
+        pack.grade = j.gussetGrade;
+        model.parts.push_back(std::move(pack));
+        for (const Point2& each : holes) {
+            pair(face + ta, each, j.tg + ta);
+            pair(face + ta, {L - each.x, each.y}, j.tg + ta);
+        }
+        bolts.add(put(face + ta, 0.0, L / 2.0), {1, 0, 0}, j.tg + 2.0 * ta);
+    }
+    bolts.moveTo(model);
+    model.notes.push_back("the joint of the beam to the column is not in the model");
+
+    const auto on = [&](double along1, double aside) { const Vec p = put(face, aside, along1); return Vec3d{p[0], p[1], p[2]}; };
+    JointView side;
+    side.from = "right";
+    side.dimensions.push_back({false, {{face, -beam->h, 0}, {face, -beam->h, W}}, 0, true});
+    side.dimensions.push_back({true, {{face, 0, 0}, {face, H, 0}}, 0, false});
+    side.axes.push_back({on(0.0, 0.0), on(L, 0.0)});
+    side.axes.push_back({Vec3d{face, 0, W}, Vec3d{face, H, 0}});
+    // The corner and the crossing, larger.
+    JointView corner;
+    corner.from = "right";
+    corner.radius = 1.15 * std::hypot(g.onColumn, g.onBeam) / 1.4 + 60.0;
+    corner.about = {face, 0.42 * g.onColumn, 0.42 * g.onBeam};
+    corner.letter = 'A';
+    const double line = (j.columns - 1) * j.p2 / 2.0;
+    const double outer = std::max({g.gussetWidth / 2.0, g.tube ? g.tongueWidth / 2.0 : std::max(g.g, g.leg - g.g)});
+    JointDimension chain{false, {on(g.end, line)}, 0, true, false, true, outer - line};
+    for (int i = 0; i < j.rows; ++i) chain.points.push_back(on(g.first + i * j.p1, line));
+    chain.points.push_back(on(g.gussetEnd, line));
+    corner.dimensions.push_back(chain);
+    corner.dimensions.push_back({false, {on(0.0, 0.0), on(g.end, 0.0)}, 1, true, false, true, outer});
+    corner.welds.push_back({{face, g.onColumn * 0.8, 0}, fillet(j.a), fillet(j.a), false, {12.0, 14.0}});
+    corner.welds.push_back({{face, 0, g.onBeam * 0.35}, fillet(j.a), fillet(j.a), false, {-10.0, -18.0}});
+    JointView middle;
+    middle.from = "right";
+    middle.letter = 'B';
+    middle.about = {face, H / 2.0, W / 2.0};
+    middle.radius = g.tube ? g.centreHalf + 40.0 : std::max(2.0 * j.e1, 1.5 * g.leg);
+    if (g.tube) {
+        // The interrupted brace's bolts, from the crossing out.
+        const auto across1 = [&](double along1, double aside) { const Vec p = put(face, aside, along1); return Vec3d{-p[0], p[1], W - p[2]}; };
+        JointDimension half{false, {across1(L / 2.0 - g.centreHalf, line)}, 0, false, false, true, outer - line};
+        for (int i = j.rows - 1; i >= 0; --i) half.points.push_back(across1(L / 2.0 - g.centreFirst - i * j.p1, line));
+        half.points.push_back(across1(L / 2.0 - g.centreEnd, line));
+        middle.dimensions.push_back(half);
+    }
+    model.views = {side, corner, middle, {"isometric", false, {}, {}, {}, {}, {}}};
+    return model;
+}
+
+}  // namespace
+
 std::optional<JointModel> braceModel(const BraceJoint& j, double stub, std::string* error) {
+    if (j.cross) return crossModel(j, error);
     if (!checkBrace(j)) return refuse<JointModel>(error, "the brace does not fit its gusset, or a size is unknown");
     if (const std::string clash = braceClash(j); !clash.empty()) return refuse<JointModel>(error, clash);
     const BraceGeometry at0 = *braceGeometry(j);
@@ -554,27 +845,12 @@ std::optional<JointModel> braceModel(const BraceJoint& j, double stub, std::stri
     JointModel model;
     model.name = "Brace " + braceName + (j.support == BraceSupport::Unknown ? "" : " on " + beamName(j.columnKind, j.columnSize));
 
-    // The gusset.
-    double width = 0.0, height = 0.0, low = 0.0;
+    double height = 0.0, low = 0.0;
     for (const Point2& each : at0.gusset) {
-        width = std::max(width, each.x);
         height = std::max(height, each.y);
         low = std::min(low, each.y);
     }
-    const std::string gussetName = "Gusset plate " + text(std::ceil(width)) + " x " + text(std::ceil(height - low)) + " x " + text(j.tg);
-    JointPart gusset{gussetName, steelPart(gussetName), {Transform{}}};
-    Sketch body = at({-face, 0, 0}, {0, 1, 0}, {0, 0, 1});
-    std::vector<Point2> turned;
-    for (const Point2& each : at0.gusset) turned.push_back({each.y, each.x});
-    outline(body, turned);
-    for (const Point2& each : holes) {
-        const Vec p = put(0.0, each.y, each.x);
-        body.circles.push_back({{p[1], p[2]}, bolt->d0 / 2.0});
-    }
-    extrude(gusset.part, std::move(body), j.tg, "Loose plate");
-    gusset.plateFrom = "right";
-    gusset.grade = j.gussetGrade;
-    gusset.corners = true;
+    JointPart gusset = gussetPart(j, at0, holes);
     const double leg = j.a * std::sqrt(2.0);
     // Along a column's face from y0 to y1, both sides of the gusset.
     const auto uprightWelds = [&](Document& part, double y0, double y1) {
@@ -596,33 +872,10 @@ std::optional<JointModel> braceModel(const BraceJoint& j, double stub, std::stri
         reach = at0.tubeEnd + length;
         JointPart bar{braceName + " brace", steelPart(braceName + " brace"), {lean}};
         extrude(bar.part, *profile, length, "Brace");
-        Sketch slit = at({0, 0, at0.tubeEnd + at0.slot + 2.0}, {1, 0, 0}, {0, 1, 0});  // a little past the tongue
-        rectangle(slit, middle - j.tt / 2.0 - 0.5, -at0.depth, middle + j.tt / 2.0 + 0.5, at0.depth);
-        feature(bar.part, FeatureType::Cut, std::move(slit), at0.slot + 2.0, "Tube slot");
-        const double legT = j.at * std::sqrt(2.0);
-        // On a round tube the fillet starts where its far toe meets the wall.
-        const double wall = j.braceKind == ToolboxKind::RoundTube
-                                ? std::sqrt(std::max(std::pow(at0.depth / 2.0, 2.0) - std::pow(j.tt / 2.0 + legT, 2.0), 0.0)) : at0.depth / 2.0;
-        for (const double side : {1.0, -1.0})
-            for (const double over : {1.0, -1.0}) {
-                Sketch weld = at({0, 0, at0.tubeEnd}, {1, 0, 0}, {0, 1, 0});
-                const double x = middle + side * j.tt / 2.0, top = j.braceKind == ToolboxKind::RoundTube ? at0.depth / 2.0 + legT : wall + legT;
-                outline(weld, {{x, over * wall}, {x + side * legT, over * wall}, {x, over * top}});
-                extrude(bar.part, std::move(weld), at0.slot, "Weld");
-            }
+        tubeEnd(bar.part, j, at0, middle, at0.tubeEnd, 1.0);
         brace.push_back(std::move(bar));
-        const double length2 = at0.tubeEnd + at0.slot - at0.end;
-        const std::string named = "Tongue plate " + text(length2) + " x " + text(at0.tongueWidth) + " x " + text(j.tt);
-        JointPart tongue{named, steelPart(named), {}};
-        Sketch flat = level(0.0);
-        rectangle(flat, 0.0, -at0.tongueWidth / 2.0, length2, at0.tongueWidth / 2.0);
-        for (const Point2& each : holes) flat.circles.push_back({{each.x - at0.end, each.y}, bolt->d0 / 2.0});
-        extrude(tongue.part, std::move(flat), j.tt, "Loose plate");
-        Transform lay;  // its x down the joint, its thickness across, its length along
-        lay.m = {0, 1, 0, face, -1, 0, 0, 0, 0, 0, 1, at0.end};
-        tongue.places = {lean * lay};
-        tongue.plateFrom = "top";
-        tongue.grade = j.gussetGrade;
+        JointPart tongue = tonguePart(j, at0, holes);
+        tongue.places = {lean * tongueLay(face, at0.end)};
         brace.push_back(std::move(tongue));
         for (const Point2& each : holes) bolts.add(put(face + j.tt, each.y, each.x), {1, 0, 0}, j.tg + j.tt);
     } else {

@@ -292,7 +292,16 @@ struct BraceJoint {
     // between the gussets.
     double length = 0.0, lengthFactor = 1.0;
     int packs = 0;
+    // Two braces crossing in a bay, 'bay' wide between the columns' flanges and 'storey' high between
+    // the beams' (mm): they give the angle and the length, the corner is the support. Angles run
+    // through on the two faces of the gussets, a pack between them and a bolt through all three where
+    // they cross; of two tubes one runs through, with a plate welded through its slots that the two
+    // halves of the other are bolted to. 'otherForce' is what the other brace carries (+ tension).
+    bool cross = false;
+    double bay = 6000.0, storey = 4000.0, otherForce = 0.0;
 };
+// The joint with what the bay says of it (as given when it is not a cross).
+BraceJoint braceInBay(const BraceJoint& joint);
 // Where it all lies, mm: 'along' the brace from the point the system line meets the support at;
 // the gusset's outline in the plane of the joint (level away from the column, up).
 struct BraceGeometry {
@@ -306,6 +315,10 @@ struct BraceGeometry {
     std::vector<Point2> gusset;
     double whitmore = 0.0;                   // the width the bolts spread to by 30 degrees
     double strut = 0.0;                      // the gusset's free length behind it, the mean of three
+    // A cross: the braces' length between the corners; along a brace from the crossing the ends of
+    // the interrupted tube's tongue, its nearest bolts, the centre plate's end (a pack's half side),
+    // and how long the slot is in the tube that runs through.
+    double diagonal = 0.0, centreEnd = 0.0, centreFirst = 0.0, centreHalf = 0.0, centreSlot = 0.0;
 };
 std::optional<BraceGeometry> braceGeometry(const BraceJoint& joint);
 struct BraceCheck {
@@ -328,6 +341,11 @@ struct BraceCheck {
     // lap's eccentricity (6.3.3).
     double member = 0.0, memberSlenderness = 0.0, memberChi = 1.0;
     std::string memberClause;
+    // A cross: the buckling lengths in the plane of the bay and out of it (DIN 18800-2 Table 15), the
+    // brace through its hole or slot at the crossing pulled and pushed, the centre plate.
+    double lengthIn = 0.0, lengthOut = 0.0;
+    double crossing = 0.0, crossingPushed = 0.0;
+    double centrePlate = 0.0, centreBuckling = 0.0;
     double tension = 0.0, compression = 0.0; // kN, the joint's resistances (the brace's with its length)
     std::string governsTension, governsCompression;
     double use = 0.0;                        // by the force's sign

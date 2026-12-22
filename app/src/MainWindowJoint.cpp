@@ -272,6 +272,9 @@ QString finGoverns(const std::string& what) {
         {"block tearing of the gusset", QT_TRANSLATE_NOOP("MainWindow", "block tearing of the gusset")},
         {"the gusset in buckling", QT_TRANSLATE_NOOP("MainWindow", "the gusset in buckling")},
         {"the tongue plate in buckling", QT_TRANSLATE_NOOP("MainWindow", "the tongue plate in buckling")},
+        {"the brace at the crossing", QT_TRANSLATE_NOOP("MainWindow", "the brace at the crossing")},
+        {"the centre plate, gross and net", QT_TRANSLATE_NOOP("MainWindow", "the centre plate, gross and net")},
+        {"the centre plate in buckling", QT_TRANSLATE_NOOP("MainWindow", "the centre plate in buckling")},
         {"the brace in buckling", QT_TRANSLATE_NOOP("MainWindow", "the brace in buckling")}};
     for (const auto& [key, text] : names)
         if (what == key) return MainWindow::tr(text);
@@ -531,6 +534,11 @@ void MainWindow::showJointCheck() {
     auto* brTwo = new QCheckBox(tr("An angle on each side of the gusset"), bracing);
     auto* brLong = new QCheckBox(tr("The longer leg on the gusset"), bracing);
     brLong->setChecked(true);
+    auto* brCross = new QCheckBox(tr("Two braces crossing in a bay"), bracing);
+    brCross->setToolTip(tr("The bay gives the angle and the length; the model is the whole bay with its columns, beams and both braces"));
+    auto* brBay = spin(bracing, 500.0, 50000.0, 6000.0, QStringLiteral(" mm"));
+    auto* brStorey = spin(bracing, 500.0, 50000.0, 4000.0, QStringLiteral(" mm"));
+    for (QDoubleSpinBox* box : {brBay, brStorey}) box->setSingleStep(100.0);
     auto* brAngle = spin(bracing, 0.0, 75.0, 45.0, QStringLiteral("°"));
     auto* brBolt = boltSizeBox(bracing, QStringLiteral("M20"));
     auto* brClass = boltClassBox(bracing);
@@ -564,6 +572,8 @@ void MainWindow::showJointCheck() {
     auto* brResult = resultLabel(bracing);
     brForm->addRow(tr("Bracing member / steel:"), pair(bracing, pair(bracing, brBrace.kind, brBrace.size), brGrade));
     brForm->addRow(QString(), pair(bracing, brTwo, brLong));
+    brForm->addRow(QString(), brCross);
+    brForm->addRow(tr("Bay between the columns / between the beams:"), pair(bracing, brBay, brStorey));
     brForm->addRow(tr("Its angle from the level:"), brAngle);
     brForm->addRow(tr("Bolt and class:"), pair(bracing, brBolt, brClass));
     brForm->addRow(tr("Bolts along / across:"), pair(bracing, brRows, brColumns));
@@ -586,7 +596,9 @@ void MainWindow::showJointCheck() {
     brPacks->setRange(0, 100);
     brPacks->setToolTip(tr("Plates as thick as the gusset, bolted between the two angles along the brace"));
     brForm->addRow(tr("Brace's length / its factor / packs:"), pair(bracing, pair(bracing, brLength, brFactor), brPacks));
-    brForm->addRow(tr("Axial force (+ tension):"), brForce);
+    auto* brOther = spin(bracing, -100000.0, 100000.0, 0.0, QStringLiteral(" kN"));
+    brOther->setToolTip(tr("Pulled, the other brace holds the pushed one at the crossing; 0 when it carries nothing"));
+    brForm->addRow(tr("Axial force (+ tension) / in the other brace:"), pair(bracing, brForce, brOther));
     brForm->addRow(brResult);
     tabs->addTab(bracing, tr("Bracing"));
 
@@ -937,9 +949,25 @@ void MainWindow::showJointCheck() {
         br.length = brLength->value();
         br.lengthFactor = brFactor->value();
         br.packs = brPacks->value();
-        brFactor->setEnabled(br.length > 0.0);
+        br.cross = brCross->isChecked();
+        br.bay = brBay->value();
+        br.storey = brStorey->value();
+        br.otherForce = brOther->value();
+        if (br.cross) {
+            br.two = false;
+            br.support = core::BraceSupport::Corner;
+            // What the bay says, shown in the fields it takes the place of.
+            const core::BraceJoint whole = core::braceInBay(br);
+            for (const auto& [box, value] : {std::pair{brAngle, whole.angle}, std::pair{brLength, whole.length}}) {
+                const QSignalBlocker quiet(box);
+                box->setValue(value);
+            }
+        }
+        for (QWidget* field : {brBay, brStorey, brOther}) field->setEnabled(br.cross);
+        for (QWidget* field : std::initializer_list<QWidget*>{brAngle, brLength, brSupport}) field->setEnabled(!br.cross);
+        brFactor->setEnabled(br.length > 0.0 || br.cross);
         brPacks->setEnabled(br.length > 0.0 && ofAngles && br.two);
-        for (QWidget* field : std::initializer_list<QWidget*>{brTwo, brG}) field->setEnabled(ofAngles);
+        for (QWidget* field : std::initializer_list<QWidget*>{brTwo, brG}) field->setEnabled(ofAngles && !(field == brTwo && br.cross));
         brLong->setEnabled(br.braceKind == core::ToolboxKind::UnequalAngle);
         for (QWidget* field : std::initializer_list<QWidget*>{brColumns, brTt, brAt, brSlot}) field->setEnabled(!ofAngles);
         brP1->setEnabled(br.rows > 1);
@@ -962,6 +990,13 @@ void MainWindow::showJointCheck() {
             if (c->member > 0.0)
                 lines << tr("Brace in buckling: slenderness %1, reduction %2, Nb,Rd %3 kN")
                              .arg(c->memberSlenderness, 0, 'f', 2).arg(c->memberChi, 0, 'f', 2).arg(kn(c->member));
+            if (br.cross) {
+                lines << tr("Buckling lengths: in the plane %1, out of it %2 mm").arg(c->lengthIn, 0, 'f', 0).arg(c->lengthOut, 0, 'f', 0);
+                lines << (c->centrePlate > 0.0
+                              ? tr("Crossing: tube %1 (pushed %2), centre plate %3, its buckling %4 kN")
+                                    .arg(kn(c->crossing), kn(c->crossingPushed), kn(c->centrePlate), kn(c->centreBuckling))
+                              : tr("Crossing: the angle at its bolt %1 kN").arg(kn(c->crossing)));
+            }
             lines << tr("Tension NRd %1 kN: %2").arg(kn(c->tension), finGoverns(c->governsTension));
             lines << tr("Compression NRd %1 kN: %2").arg(kn(c->compression), finGoverns(c->governsCompression));
             lines << tr("Use %1").arg(percent(c->use));
@@ -1098,12 +1133,12 @@ void MainWindow::showJointCheck() {
     for (QDoubleSpinBox* box : {t, e1, e2, p1, p2, width, shear, tension, throat, length, force, epT, epB, epW, epAf, epAw, epX,
                                 epEx, epD1, epP, epSigma, epMoment, epShear, epAs, bsFp1, bsFe1, bsWf, bsTfo, bsTfi, bsWp1, bsWp2, bsWe1, bsWe2, bsTwp, bsGap,
                                 bsMoment, bsShear, bsAxial, cbLp, cbBp, cbTp, cbAlpha, cbGrout, cbEa, cbWa, cbAf, cbAw, cbAxial, cbMoment, cbShear, cbLength, cbMomentZ, cbHef, cbCx, cbCy, cbDepth, fpP1, fpE1, fpE2, fpT, fpZ, fpE2b, fpA, fpShear, waP1, waE1, waZ, waG, waGap, waShear,
-                                brAngle, brP1, brP2, brE1, brE2, brG, brTg, brA, brTt, brAt, brSlot, brForce, brLength, brFactor}) {
+                                brAngle, brP1, brP2, brE1, brE2, brG, brTg, brA, brTt, brAt, brSlot, brForce, brLength, brFactor, brBay, brStorey, brOther}) {
         connect(box, &QDoubleSpinBox::valueChanged, &dialog, recheck);
     }
     connect(epFrame, &QComboBox::currentIndexChanged, &dialog, recheck);
     connect(epLength, &QDoubleSpinBox::valueChanged, &dialog, recheck);
-    for (QCheckBox* box : {thread, returned, epExtended, epColumn, epStiffeners, epWebPlate, waLong, waColumn, brTwo, brLong, bsInner, cbCracked}) connect(box, &QCheckBox::toggled, &dialog, recheck);
+    for (QCheckBox* box : {thread, returned, epExtended, epColumn, epStiffeners, epWebPlate, waLong, waColumn, brTwo, brLong, brCross, bsInner, cbCracked}) connect(box, &QCheckBox::toggled, &dialog, recheck);
     connect(tabs, &QTabWidget::currentChanged, &dialog, recheck);
     recheck();
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
@@ -1124,6 +1159,11 @@ void MainWindow::showJointCheck() {
             QString plates = QString::fromStdString(joint.plates);
             plates[0] = plates[0].toUpper();
             named.sheets[1].name = plates.toStdString();
+        }
+        if (named.sheets.size() > 2) {
+            QString bars = QString::fromStdString(joint.bars);
+            bars[0] = bars[0].toUpper();
+            named.sheets[2].name = bars.toStdString();
         }
         made.setDrawing(std::move(named));
         return made;

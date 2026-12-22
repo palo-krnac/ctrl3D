@@ -566,7 +566,8 @@ void checkModel(const JointModel& model, std::size_t pieces, const std::vector<s
     const Document sheets = ctrl3d::geom::jointDrawing(drawer, model, path);
     const Drawing& drawing = sheets.drawing();
     const bool plates = std::any_of(model.parts.begin(), model.parts.end(), [](const JointPart& p) { return !p.plateFrom.empty(); });
-    CHECK(drawing.sheets.size() == (plates ? 2u : 1u));
+    const bool bars = std::any_of(model.parts.begin(), model.parts.end(), [](const JointPart& p) { return p.bar; });
+    CHECK(drawing.sheets.size() == (bars ? 3u : plates ? 2u : 1u));
     std::set<std::string> shown;
     for (std::size_t i = 0; i < drawing.sheets.size(); ++i) {
         const Sheet& sheet = drawing.sheets[i];
@@ -743,6 +744,46 @@ TEST_CASE("a brace on its gusset", "[joint]") {
     m.lengthFactor = 0.0;
     CHECK_FALSE(checkBrace(m));
 
+    // Two crossing in a bay 6 x 4 m: half the length in its plane; out of it by what the other pulls.
+    BraceJoint x;
+    x.cross = true;
+    x.force = -50.0;
+    c = checkBrace(x);
+    REQUIRE(c);
+    CHECK(c->at.diagonal == Catch::Approx(7211.10).epsilon(1e-6));
+    CHECK(c->lengthIn == Catch::Approx(3605.55).epsilon(1e-5));
+    CHECK(c->lengthOut == Catch::Approx(5099.02).epsilon(1e-5));  // L sqrt(1/2)
+    CHECK(c->member == Catch::Approx(32.95).epsilon(1e-3));
+    CHECK(c->crossing == Catch::Approx(272.36).epsilon(1e-3));
+    x.otherForce = 25.0;
+    CHECK(checkBrace(x)->member == Catch::Approx(47.87).epsilon(1e-3));
+    x.otherForce = 50.0;
+    c = checkBrace(x);
+    CHECK(c->lengthOut == Catch::Approx(3605.55).epsilon(1e-5));
+    CHECK(c->member == Catch::Approx(56.69).epsilon(1e-3));
+    x.otherForce = -25.0;  // both pushed: worse than alone
+    CHECK(checkBrace(x)->member < 32.9);
+    x.two = true;
+    CHECK_FALSE(checkBrace(x));
+    // Tubes, one interrupted: nothing but the other's pull holds the one that runs through.
+    x = {};
+    x.cross = true;
+    x.braceKind = ToolboxKind::SquareTube;
+    x.braceSize = "100 x 100 x 5";
+    x.rows = x.columns = 2;
+    x.bay = 5000.0;
+    x.storey = 3500.0;
+    x.force = -50.0;
+    c = checkBrace(x);
+    REQUIRE(c);
+    CHECK(c->lengthOut == Catch::Approx(c->at.diagonal));
+    CHECK(c->member == Catch::Approx(105.32).epsilon(1e-3));
+    x.otherForce = 50.0;
+    c = checkBrace(x);
+    CHECK(c->member == Catch::Approx(239.55).epsilon(1e-3));
+    CHECK(c->crossing == Catch::Approx(447.28).epsilon(1e-3));
+    CHECK(c->governsCompression == "the centre plate in buckling");
+
     // By the shorter leg an unequal angle counts as an equal one of that leg.
     BraceJoint u;
     u.braceKind = ToolboxKind::UnequalAngle;
@@ -884,6 +925,33 @@ TEST_CASE("The joints as solid models", "[joint]") {
     CHECK_FALSE(braceModel(brace, 0.0, &error));
     CHECK(braceClash(brace) == error);
 
+    // Two braces crossing in a bay: angles past each other, one tube through the other's plate.
+    BraceJoint cross;
+    cross.cross = true;
+    const auto angled = braceModel(cross, 0.0, &error);
+    REQUIRE(angled);
+    checkModel(*angled, 2 + 2 + 4 + 2 + 1 + 3 * 13, {"6000", "4000", "105", "a5"});
+    cross.braceKind = ToolboxKind::SquareTube;
+    cross.braceSize = "100 x 100 x 5";
+    cross.rows = cross.columns = 2;
+    cross.bay = 5000.0;
+    cross.storey = 3500.0;
+    const auto tubes = braceModel(cross, 0.0, &error);
+    REQUIRE(tubes);
+    checkModel(*tubes, 2 + 2 + 4 + 3 + 6 + 1 + 3 * 24, {"5000", "3500", "130"});
+    cross.braceKind = ToolboxKind::RoundTube;
+    cross.braceSize = "88.9 x 5";
+    cross.columns = 1;
+    cross.bay = 3000.0;
+    cross.storey = 4500.0;
+    const auto rounds = braceModel(cross, 0.0, &error);
+    REQUIRE(rounds);
+    checkModel(*rounds, 2 + 2 + 4 + 3 + 6 + 1 + 3 * 12, {"3000", "4500"});
+    cross.braceKind = ToolboxKind::SquareTube;
+    cross.braceSize = "50 x 50 x 5";
+    CHECK_FALSE(braceModel(cross, 0.0, &error));
+    CHECK(braceClash(cross) == error);
+
     BeamSplice splice;
     splice.webColumns = 2;
     const auto plain = beamSpliceModel(splice, 0.0, &error);
@@ -942,6 +1010,12 @@ TEST_CASE("The calculation of a joint: its checks are the check's own, translate
     tube.rows = 1;
     tube.force = -20.0;
     tube.length = 4000.0;
+    BraceJoint crossed, tubesCrossed;
+    crossed.cross = tubesCrossed.cross = true;
+    crossed.force = -20.0;
+    tubesCrossed.braceKind = ToolboxKind::SquareTube;
+    tubesCrossed.braceSize = "100 x 100 x 5";
+    tubesCrossed.force = 100.0;
     BraceJoint single, pairs;
     single.rows = 1;
     single.length = pairs.length = 2500.0;
@@ -965,6 +1039,7 @@ TEST_CASE("The calculation of a joint: its checks are the check's own, translate
         {jointReport(cleats), checkCleats(cleats)->use},
         {jointReport(brace), checkBrace(brace)->use},         {jointReport(tube), checkBrace(tube)->use},
         {jointReport(single), checkBrace(single)->use},       {jointReport(pairs), checkBrace(pairs)->use},
+        {jointReport(crossed), checkBrace(crossed)->use},     {jointReport(tubesCrossed), checkBrace(tubesCrossed)->use},
         {jointReport(splice), checkBeamSplice(splice)->worst}, {jointReport(base), checkColumnBase(base)->worst}};
     for (const auto& [report, worst] : all) {
         REQUIRE(report);
@@ -1016,6 +1091,8 @@ TEST_CASE("The calculation of a joint: its checks are the check's own, translate
     known(checkBrace(brace)->notes);
     known(checkBrace(tube)->notes);
     known(checkBrace(single)->notes);
+    known(checkBrace(crossed)->notes);
+    known(checkBrace(tubesCrossed)->notes);
     known(checkBrace(pairs)->notes);
     pairs.packs = 0;
     known(checkBrace(pairs)->notes);
@@ -1029,7 +1106,7 @@ TEST_CASE("The calculation of a joint: its checks are the check's own, translate
     splice.beamSize = "400";
     splice.wf = 100.0;
     end.webPlate = true;
-    for (auto model : {endPlateModel(end), finPlateModel(fin), cleatModel(cleats), braceModel(brace), braceModel(tube), beamSpliceModel(splice), columnBaseModel(base)}) {
+    for (auto model : {endPlateModel(end), finPlateModel(fin), cleatModel(cleats), braceModel(brace), braceModel(tube), braceModel(crossed), braceModel(tubesCrossed), beamSpliceModel(splice), columnBaseModel(base)}) {
         REQUIRE(model);
         nameJoint(*model, loud);
         CHECK(model->name.find('<') != std::string::npos);

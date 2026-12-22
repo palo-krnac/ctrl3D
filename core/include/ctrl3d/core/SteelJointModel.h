@@ -23,6 +23,7 @@ struct JointPart {
     // this steel. Empty: not one.
     std::string plateFrom, grade;
     std::string plateAlso;  // a second view, of an angle's other leg
+    bool bar = false;       // a long one: drawn on a sheet of its own kind, not with the plates
     bool corners = false;   // its outline slants: its corners are measured too
 };
 
@@ -61,12 +62,19 @@ struct JointView {
     std::vector<JointCallout> callouts;
     std::vector<JointAngle> angles;
     std::vector<std::array<Vec3d, 2>> axes;  // centre lines
+    // A detail of the first view, what lies in a circle round 'about', at a scale of its own (1 : this).
+    Vec3d about{};
+    double radius = 0.0;        // 0: not a detail
+    double denominator = 5.0;
+    char letter = 'A';
 };
 
 struct JointModel {
     std::string name;
     std::vector<JointPart> parts;
     std::vector<JointView> views;
+    bool large = false;         // a whole bay: a smaller scale, its details beside it
+    std::string bars = "bars";
     std::string plates = "plates";  // what the drawing's sheet of loose plates is called
     // What the model leaves open, for the user to know.
     std::vector<std::string> notes;

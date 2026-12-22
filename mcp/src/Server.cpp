@@ -3634,7 +3634,10 @@ struct Server::Impl {
             "'column_kind', 'column_size', 'column_grade', 'beam_kind', 'beam_size', 'beam_grade', 'hg' the welded edge "
             "on a column alone (0: worked out), 'clear', 'gap'; the 'force' kN, tension positive; the brace's 'length' mm "
             "between its nodes (0: its own buckling is not checked) with the buckling length factor 'k' (1), the 'packs' "
-            "between two angles. Answers every "
+            "between two angles. 'cross' (true) makes it two braces crossing in a bay 'bay' mm wide between the columns "
+            "and 'storey' mm high between the beams, which give the angle and the length; 'other_force' kN is what the "
+            "other brace carries (+ tension): two angles run through with a pack and a bolt at the crossing, of two tubes "
+            "one is interrupted and bolted to a plate through the other; the model is the whole bay. Answers every "
             "resistance as the brace's force, N_t_Rd and N_c_Rd with what governs, the use by the force's sign, "
             "'carries' and notes. With 'model_folder' the joint is also written there as solid parts and an "
             "assembly in a new folder ('stub' mm of each member shown); 'model' is its path for open_document. "
@@ -3655,6 +3658,8 @@ struct Server::Impl {
                           {"column_kind", {{"type", "string"}}}, {"column_size", {{"type", "string"}}}, {"column_grade", {{"type", "string"}}},
                           {"beam_kind", {{"type", "string"}}}, {"beam_size", {{"type", "string"}}}, {"beam_grade", {{"type", "string"}}},
                           {"hg", {{"type", "number"}}}, {"clear", {{"type", "number"}}}, {"gap", {{"type", "number"}}},
+                          {"cross", {{"type", "boolean"}}}, {"bay", {{"type", "number"}}}, {"storey", {{"type", "number"}}},
+                          {"other_force", {{"type", "number"}}},
                           {"length", {{"type", "number"}}}, {"k", {{"type", "number"}}}, {"packs", {{"type", "integer"}}},
                           {"force", {{"type", "number"}}}}),
             [this](const json& args) {
@@ -3680,11 +3685,13 @@ struct Server::Impl {
                 for (const auto& [key, to] : std::vector<std::pair<const char*, double*>>{
                          {"p1", &j.p1}, {"p2", &j.p2}, {"e1", &j.e1}, {"e2", &j.e2}, {"g", &j.g}, {"tg", &j.tg}, {"a", &j.a},
                          {"tt", &j.tt}, {"bt", &j.bt}, {"at", &j.at}, {"slot", &j.slot}, {"angle", &j.angle}, {"hg", &j.hg},
-                         {"clear", &j.clear}, {"gap", &j.gap}, {"force", &j.force}, {"length", &j.length}, {"k", &j.lengthFactor}})
+                         {"clear", &j.clear}, {"gap", &j.gap}, {"force", &j.force}, {"length", &j.length}, {"k", &j.lengthFactor},
+                         {"bay", &j.bay}, {"storey", &j.storey}, {"other_force", &j.otherForce}})
                     *to = args.value(key, *to);
                 j.rows = args.value("rows", j.rows);
                 j.columns = args.value("columns", j.columns);
                 j.packs = args.value("packs", j.packs);
+                j.cross = args.value("cross", j.cross);
                 j.two = args.value("two", j.two);
                 j.longOnGusset = args.value("long_on_gusset", j.longOnGusset);
                 const auto c = core::checkBrace(j);
@@ -3698,7 +3705,12 @@ struct Server::Impl {
                             {"N_t_Rd", c->tension}, {"governs_tension", c->governsTension},
                             {"N_c_Rd", c->compression}, {"governs_compression", c->governsCompression},
                             {"use", c->use}, {"carries", c->use <= 1.0}, {"notes", c->notes}};
-                if (j.length > 0.0)
+                if (j.cross) {
+                    out["cross"] = json{{"angle", core::braceInBay(j).angle}, {"length", c->at.diagonal}, {"length_in", c->lengthIn}, {"length_out", c->lengthOut},
+                                        {"crossing", c->crossing}, {"crossing_pushed", c->crossingPushed}, {"centre_plate", c->centrePlate},
+                                        {"centre_buckling", c->centreBuckling}, {"centre_first_bolt", c->at.centreFirst}, {"centre_half", c->at.centreHalf}};
+                }
+                if (c->member > 0.0)
                     out["member"] = json{{"Nb_Rd", c->member}, {"slenderness", c->memberSlenderness}, {"chi", c->memberChi}, {"clause", c->memberClause}};
                 if (c->at.tube) {
                     out["tongue"] = json{{"width", c->at.tongueWidth}, {"slot", c->at.slot}, {"section", c->tongueSection},
