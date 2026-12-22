@@ -287,6 +287,11 @@ struct BraceJoint {
     double gap = 10.0;                       // from the column to the beam's end
     double hg = 0.0;                         // the welded edge on a column or an unknown support (0: worked out)
     double force = 0.0;                      // kN (+ tension)
+    // The brace itself in compression: between the nodes at its two ends (mm, 0: not checked), the
+    // same joint at both; the buckling length over it, and how many packs hold two angles together
+    // between the gussets.
+    double length = 0.0, lengthFactor = 1.0;
+    int packs = 0;
 };
 // Where it all lies, mm: 'along' the brace from the point the system line meets the support at;
 // the gusset's outline in the plane of the joint (level away from the column, up).
@@ -317,7 +322,13 @@ struct BraceCheck {
     double columnWeb = 0.0;                  // the column's web behind the gusset (not in a corner)
     double lag = 1.0;                        // a tube's shear lag factor
     double slenderness = 0.0, chi = 1.0;     // the gusset's
-    double tension = 0.0, compression = 0.0; // kN, the joint's resistances
+    // The brace buckling between its nodes (0: no length given), with the clause it goes by: one
+    // angle held by two bolts or more by Annex BB.1.2, by one bolt with its eccentricity; two angles
+    // as one member when their packs are near enough (6.4.4), else one by one; a tube with half the
+    // lap's eccentricity (6.3.3).
+    double member = 0.0, memberSlenderness = 0.0, memberChi = 1.0;
+    std::string memberClause;
+    double tension = 0.0, compression = 0.0; // kN, the joint's resistances (the brace's with its length)
     std::string governsTension, governsCompression;
     double use = 0.0;                        // by the force's sign
     std::vector<std::string> notes;

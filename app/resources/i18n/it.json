@@ -4010,5 +4010,21 @@
  "Gusset: slenderness / reduction": "Fazzoletto: snellezza / riduzione",
  "Shear lag at the slot": "Shear lag all'intaglio",
  "Force along the column / along the beam": "Forza lungo la colonna / lungo la trave",
- "The joint in tension / in compression": "Il giunto in trazione / in compressione"
+ "The joint in tension / in compression": "Il giunto in trazione / in compressione",
+ "the brace in buckling": "instabilità del controvento",
+ "Between the nodes at the brace's two ends: its own buckling is checked with it": "Tra i nodi alle due estremità del controvento: con essa si verifica la sua instabilità",
+ "Plates as thick as the gusset, bolted between the two angles along the brace": "Piastre spesse come il fazzoletto, bullonate tra i due angolari lungo il controvento",
+ "Brace's length / its factor / packs:": "Lunghezza del controvento / coefficiente / imbottiture:",
+ "Brace in buckling: slenderness %1, reduction %2, Nb,Rd %3 kN": "Instabilità del controvento: snellezza %1, riduzione %2, Nb,Rd %3 kN",
+ "the brace's buckling takes half of the lap's eccentricity along its whole length": "l'instabilità del controvento considera metà dell'eccentricità della sovrapposizione su tutta la lunghezza",
+ "the packs are near enough: the two angles act as one member (6.4.4)": "le imbottiture sono abbastanza vicine: i due angolari lavorano come un'unica asta (6.4.4)",
+ "the packs are farther apart than 15 iv = %1 mm: the two angles buckle one by one (6.4.4)": "le imbottiture distano più di 15 iv = %1 mm: ogni angolare si instabilizza da solo (6.4.4)",
+ "the brace's buckling by Annex BB.1.2: the frame has to hold its ends from turning": "l'instabilità del controvento secondo l'appendice BB.1.2: il telaio deve impedire la rotazione delle estremità",
+ "one bolt does not hold the angle's end: its eccentricity is taken into the buckling (BB.1.2(2))": "un solo bullone non trattiene l'estremità dell'angolare: la sua eccentricità è nell'instabilità (BB.1.2(2))",
+ "Brace's length between the nodes / its factor": "Lunghezza del controvento tra i nodi / coefficiente",
+ "Packs between the two angles": "Imbottiture tra gli angolari",
+ "Brace: slenderness / reduction": "Controvento: snellezza / riduzione",
+ "a round tube is taken as cold formed (curve c); hot finished ones may use curve a": "un tubo tondo è considerato formato a freddo (curva c); per quelli finiti a caldo vale la curva a",
+ "class 4 round tube: shell buckling (EN 1993-1-6) is not checked; the full section is used, which overrates it": "tubo tondo di classe 4: l'instabilità del guscio (EN 1993-1-6) non è verificata; la sezione intera sovrastima la resistenza",
+ "class 4: effective area and moduli by EN 1993-1-5 4.4 (the bending strips placed by the plates' middles)": "classe 4: area e moduli efficaci secondo EN 1993-1-5 4.4 (le strisce in flessione poste a metà delle piastre)"
 }

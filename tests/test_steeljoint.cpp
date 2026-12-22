@@ -703,6 +703,46 @@ TEST_CASE("a brace on its gusset", "[joint]") {
     CHECK(c->governsCompression == "the tongue plate in buckling");
     CHECK(c->beamWelds == 0.0);
 
+    // The brace itself, 3 m between its nodes; worked out by hand. One angle by Annex BB.1.2:
+    // 0.35 + 0.7 * 2.047 about v-v; by one bolt with its eccentricity.
+    BraceJoint m;
+    CHECK(checkBrace(m)->member == 0.0);
+    m.length = 3000.0;
+    m.force = -50.0;
+    c = checkBrace(m);
+    CHECK(c->memberSlenderness == Catch::Approx(1.783).epsilon(1e-3));
+    CHECK(c->member == Catch::Approx(73.88).epsilon(1e-3));
+    CHECK(c->compression == Catch::Approx(c->member));
+    CHECK(c->governsCompression == "the brace in buckling");
+    CHECK(c->use == Catch::Approx(50.0 / c->member));
+    m.lengthFactor = 0.5;
+    CHECK(checkBrace(m)->member > 1.5 * c->member);
+    m.lengthFactor = 1.0;
+    m.rows = 1;
+    CHECK(checkBrace(m)->member == Catch::Approx(30.44).epsilon(1e-3));
+    // Two L 100 x 10: one member with packs nearer than 15 iv = 293 mm, else each by itself.
+    m = {};
+    m.two = true;
+    m.braceSize = "100 x 10";
+    m.length = 3000.0;
+    m.packs = 10;
+    c = checkBrace(m);
+    CHECK(c->member == Catch::Approx(508.2).epsilon(1e-3));
+    CHECK(c->memberClause == "EN 1993-1-1 6.4.4");
+    m.packs = 9;
+    const auto loose = checkBrace(m);
+    m.two = false;
+    CHECK(loose->member == Catch::Approx(2.0 * checkBrace(m)->member));
+    CHECK(loose->member < c->member);
+    // A tube, the lap's moment by 6.61 and 6.62.
+    m = {};
+    m.braceKind = ToolboxKind::SquareTube;
+    m.braceSize = "80 x 80 x 5";
+    m.length = 3000.0;
+    CHECK(checkBrace(m)->member == Catch::Approx(148.42).epsilon(1e-3));
+    m.lengthFactor = 0.0;
+    CHECK_FALSE(checkBrace(m));
+
     // By the shorter leg an unequal angle counts as an equal one of that leg.
     BraceJoint u;
     u.braceKind = ToolboxKind::UnequalAngle;
@@ -901,6 +941,13 @@ TEST_CASE("The calculation of a joint: its checks are the check's own, translate
     tube.angle = 35.0;
     tube.rows = 1;
     tube.force = -20.0;
+    tube.length = 4000.0;
+    BraceJoint single, pairs;
+    single.rows = 1;
+    single.length = pairs.length = 2500.0;
+    single.force = pairs.force = -20.0;
+    pairs.two = true;
+    pairs.packs = 12;
     BeamSplice splice;
     splice.moment = 60.0;
     splice.shear = 90.0;
@@ -917,6 +964,7 @@ TEST_CASE("The calculation of a joint: its checks are the check's own, translate
         {jointReport(end), checkEndPlate(end)->worst},        {jointReport(fin), checkFinPlate(fin)->use},
         {jointReport(cleats), checkCleats(cleats)->use},
         {jointReport(brace), checkBrace(brace)->use},         {jointReport(tube), checkBrace(tube)->use},
+        {jointReport(single), checkBrace(single)->use},       {jointReport(pairs), checkBrace(pairs)->use},
         {jointReport(splice), checkBeamSplice(splice)->worst}, {jointReport(base), checkColumnBase(base)->worst}};
     for (const auto& [report, worst] : all) {
         REQUIRE(report);
@@ -967,6 +1015,10 @@ TEST_CASE("The calculation of a joint: its checks are the check's own, translate
     known(checkCleats(cleats)->notes);
     known(checkBrace(brace)->notes);
     known(checkBrace(tube)->notes);
+    known(checkBrace(single)->notes);
+    known(checkBrace(pairs)->notes);
+    pairs.packs = 0;
+    known(checkBrace(pairs)->notes);
     known(checkBeamSplice(splice)->notes);
     known(checkColumnBase(base)->notes);
 

@@ -4010,5 +4010,21 @@
  "Gusset: slenderness / reduction": "Blacha węzłowa: smukłość / współczynnik wyboczenia",
  "Shear lag at the slot": "Efekt szerokiego pasa przy nacięciu",
  "Force along the column / along the beam": "Siła wzdłuż słupa / wzdłuż belki",
- "The joint in tension / in compression": "Połączenie na rozciąganie / na ściskanie"
+ "The joint in tension / in compression": "Połączenie na rozciąganie / na ściskanie",
+ "the brace in buckling": "wyboczenie stężenia",
+ "Between the nodes at the brace's two ends: its own buckling is checked with it": "Między węzłami na obu końcach stężenia: na jej podstawie sprawdza się jego wyboczenie",
+ "Plates as thick as the gusset, bolted between the two angles along the brace": "Blachy o grubości blachy węzłowej, przykręcone między kątownikami wzdłuż stężenia",
+ "Brace's length / its factor / packs:": "Długość stężenia / współczynnik / przewiązki:",
+ "Brace in buckling: slenderness %1, reduction %2, Nb,Rd %3 kN": "Wyboczenie stężenia: smukłość %1, współczynnik %2, Nb,Rd %3 kN",
+ "the brace's buckling takes half of the lap's eccentricity along its whole length": "wyboczenie stężenia uwzględnia połowę mimośrodu zakładki na całej długości",
+ "the packs are near enough: the two angles act as one member (6.4.4)": "przewiązki są dość blisko: oba kątowniki pracują jak jeden pręt (6.4.4)",
+ "the packs are farther apart than 15 iv = %1 mm: the two angles buckle one by one (6.4.4)": "przewiązki są dalej od siebie niż 15 iv = %1 mm: każdy kątownik wybacza się osobno (6.4.4)",
+ "the brace's buckling by Annex BB.1.2: the frame has to hold its ends from turning": "wyboczenie stężenia wg załącznika BB.1.2: rama musi zapobiegać obrotowi jego końców",
+ "one bolt does not hold the angle's end: its eccentricity is taken into the buckling (BB.1.2(2))": "jedna śruba nie utwierdza końca kątownika: jej mimośród ujęto w wyboczeniu (BB.1.2(2))",
+ "Brace's length between the nodes / its factor": "Długość stężenia między węzłami / współczynnik",
+ "Packs between the two angles": "Przewiązki między kątownikami",
+ "Brace: slenderness / reduction": "Stężenie: smukłość / współczynnik wyboczenia",
+ "a round tube is taken as cold formed (curve c); hot finished ones may use curve a": "rura okrągła przyjęta jako formowana na zimno (krzywa c); dla gorącowalcowanych można użyć krzywej a",
+ "class 4 round tube: shell buckling (EN 1993-1-6) is not checked; the full section is used, which overrates it": "rura okrągła klasy 4: wyboczenie powłoki (EN 1993-1-6) nie jest sprawdzane; pełny przekrój zawyża nośność",
+ "class 4: effective area and moduli by EN 1993-1-5 4.4 (the bending strips placed by the plates' middles)": "klasa 4: pole i wskaźniki efektywne wg EN 1993-1-5 4.4 (pasma zginane umieszczone w środkach ścianek)"
 }
