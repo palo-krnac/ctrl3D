@@ -856,7 +856,18 @@ double plateStrut(double b, double t, double fy, double length, double off, doub
 
 }  // namespace
 
-std::optional<BraceGeometry> braceGeometry(const BraceJoint& j) {
+BraceJoint braceInBay(const BraceJoint& joint) {
+    BraceJoint out = joint;
+    if (!joint.cross) return out;
+    out.support = BraceSupport::Corner;
+    out.angle = std::atan2(joint.storey, joint.bay) * 180.0 / kPi;
+    out.length = std::hypot(joint.storey, joint.bay);
+    return out;
+}
+
+std::optional<BraceGeometry> braceGeometry(const BraceJoint& given) {
+    const BraceJoint j = braceInBay(given);
+    if (j.cross && (j.two || j.bay <= 0.0 || j.storey <= 0.0)) return std::nullopt;
     const BoltSize* size = findBoltSize(j.size);
     if (size == nullptr || j.rows < 1 || j.columns < 1 || j.columns > 2 || j.e1 <= 0.0 || j.tg <= 0.0 || j.clear < 0.0) return std::nullopt;
     if ((j.rows > 1 && j.p1 <= size->d0) || (j.columns > 1 && j.p2 <= size->d0) || j.e1 <= size->d0 / 2.0 || j.e2 <= size->d0 / 2.0) return std::nullopt;
@@ -881,6 +892,7 @@ std::optional<BraceGeometry> braceGeometry(const BraceJoint& j) {
         if (out.g < angle->tw + size->d0 / 2.0 || out.leg - out.g <= size->d0 / 2.0) return std::nullopt;
         up = out.g;
         down = out.leg - out.g;
+        if (j.cross) up = down = std::max(up, down);  // its other end stands the other way up
     }
     const double turn = j.angle * kPi / 180.0, cosA = std::cos(turn), sinA = std::sin(turn);
     const auto place = [&](double along, double aside) { return Point2{along * cosA - aside * sinA, along * sinA + aside * cosA}; };
@@ -924,6 +936,20 @@ std::optional<BraceGeometry> braceGeometry(const BraceJoint& j) {
             out.slot = std::ceil(std::max(needed, h) / 10.0) * 10.0;
         }
     }
+    if (j.cross) {
+        const double sin2 = std::sin(2.0 * turn), cos2 = std::fabs(std::cos(2.0 * turn));  // of the angle between the two
+        out.diagonal = j.length;
+        if (out.tube) {
+            out.centreFirst = std::ceil(((out.depth / 2.0 + j.clear + out.tongueWidth / 2.0 * cos2) / sin2 + j.e1) / 5.0) * 5.0;
+            out.centreEnd = out.centreFirst - j.e1;
+            out.centreHalf = out.centreFirst + (j.rows - 1) * j.p1 + j.e1;
+            out.centreSlot = out.gussetWidth / sin2;
+            if (j.length / 2.0 - out.centreHalf - 10.0 - out.tubeEnd < 2.0 * out.slot + 50.0) return std::nullopt;
+        } else {
+            out.centreHalf = j.e1;
+            if (j.length / 2.0 < out.gussetEnd + 2.0 * j.e1) return std::nullopt;
+        }
+    }
     // The width at the row nearest the support, 30 degrees either side of the group (one row: off
     // its hole, over the end distance), as far as the gusset reaches.
     const double tan30 = std::tan(kPi / 6.0);
@@ -945,13 +971,12 @@ std::optional<BraceGeometry> braceGeometry(const BraceJoint& j) {
 
 namespace {
 
-// The brace between its nodes, pushed.
-void braceMember(const BraceJoint& j, const SectionValues& section, double off, BraceCheck& c) {
-    const double length = j.length * j.lengthFactor;
+// The brace between its nodes, pushed: its buckling lengths in the plane of the joint and out of it.
+void braceMember(const BraceJoint& j, const SectionValues& section, double off, double lengthIn, double length, BraceCheck& c) {
     if (c.at.tube) {
         // N with its moment, uniform along the tube, across the plane of the joint: 6.61 and 6.62.
         const auto uses = [&](double N) {
-            return checkMember(j.braceKind, j.braceSize, j.braceGrade, {.N = N, .Mz = N * off / 1000.0, .LcrY = length, .LcrZ = length});
+            return checkMember(j.braceKind, j.braceSize, j.braceGrade, {.N = N, .Mz = N * off / 1000.0, .LcrY = lengthIn, .LcrZ = length});
         };
         double lo = 0.0, hi = section.area * findSteelGrade(j.braceGrade)->fy40 / 1000.0;
         for (int i = 0; i < 50; ++i) {
@@ -1009,7 +1034,7 @@ void braceMember(const BraceJoint& j, const SectionValues& section, double off, 
     }
     const double pieces = j.two ? 2.0 : 1.0;
     if (j.two) c.notes.push_back("the packs are farther apart than 15 iv = " + fixed(held, 0) + " mm: the two angles buckle one by one (6.4.4)");
-    const double lv = slender(section.iv, length), la = slender(std::sqrt(Ialong / section.area), length), lo = slender(std::sqrt(Iout / section.area), length);
+    const double lv = slender(section.iv, length), la = slender(std::sqrt(Ialong / section.area), lengthIn), lo = slender(std::sqrt(Iout / section.area), length);
     if (j.rows > 1) {
         const double worst = std::max({0.35 + 0.7 * lv, 0.5 + 0.7 * la, 0.5 + 0.7 * lo});
         c.member = pieces * pushed(worst, section.area, 0.0, 0.0);
@@ -1027,9 +1052,36 @@ void braceMember(const BraceJoint& j, const SectionValues& section, double off, 
     c.notes.push_back("one bolt does not hold the angle's end: its eccentricity is taken into the buckling (BB.1.2(2))");
 }
 
+// The braces of a cross hold each other: out of the plane DIN 18800-2 Table 15, in it the crossing.
+void crossMember(const BraceJoint& j, const SectionValues& section, double off, BraceCheck& c) {
+    const double L = j.length * j.lengthFactor;
+    // What the other pulls (or pushes, negative) for each kN this one is pushed with.
+    const double share = std::fabs(j.force) > 1e-9 ? j.otherForce / std::fabs(j.force) : 0.0;
+    const double held = std::max(1.0 - (share > 0.0 ? 0.75 : 0.82) * share, 0.0);
+    // Both run through: the other's stiffness helps too. The other interrupted: only its pull does.
+    c.lengthIn = 0.5 * L;
+    c.lengthOut = std::max(L * std::sqrt(c.at.tube ? held : held / 2.0), 0.5 * L);
+    BraceCheck half = c;
+    braceMember(j, section, off, c.lengthIn, c.lengthOut, c);
+    c.notes.push_back("the buckling length out of the bay's plane by DIN 18800-2 Table 15: EN 1993-1-1 gives none for a cross");
+    if (!c.at.tube) return;
+    // The interrupted one pushed: held at the crossing if the other is stiff enough or pulls enough.
+    braceMember(j, section, off, c.lengthIn, 0.5 * L, half);
+    const double needs = 3.0 * L * L * (1.0 - share) / (4.0 * kPi * kPi * kE * section.Iz);
+    if (share < 1.0) half.member = std::min(half.member, 1.0 / needs / 1000.0);
+    if (half.member < c.member) {
+        c.member = half.member;
+        c.memberSlenderness = half.memberSlenderness;
+        c.memberChi = half.memberChi;
+        c.lengthOut = 0.5 * L;
+        c.notes.push_back("the interrupted brace governs: the other has to hold it at the crossing");
+    }
+}
+
 }  // namespace
 
-std::optional<BraceCheck> checkBrace(const BraceJoint& j) {
+std::optional<BraceCheck> checkBrace(const BraceJoint& givenJoint) {
+    const BraceJoint j = braceInBay(givenJoint);
     const auto geometry = braceGeometry(j);
     const BoltSize* size = findBoltSize(j.size);
     const BoltClass* cls = findBoltClass(j.boltClass);
@@ -1174,7 +1226,23 @@ std::optional<BraceCheck> checkBrace(const BraceJoint& j) {
             c.notes.push_back("the support itself is not in this check");
         }
     }
-    if (j.length > 0.0) braceMember(j, *section, off, c);
+    if (j.cross) {
+        crossMember(j, *section, off, c);
+        const double gone = tube ? 2.0 * (j.tg + 1.0) * t : d0 * t;
+        c.crossing = 0.9 * (section->area - gone) * fub / kGammaM2 / 1000.0;
+        if (tube) {
+            c.crossingPushed = (section->area - gone) * fyb / kGammaM0 / 1000.0;
+            // The plate through it, as the gusset: its width where the bolts have spread the force.
+            const double spread = std::min(at.gussetWidth, (j.columns - 1) * j.p2 + 2.0 * std::tan(kPi / 6.0) *
+                                                               (j.rows > 1 ? (j.rows - 1) * j.p1 : j.e1) + (j.rows > 1 ? 0.0 : d0));
+            c.centrePlate = std::min(spread * j.tg * fyg / kGammaM0, 0.9 * (spread - j.columns * d0) * j.tg * fug / kGammaM2) / 1000.0;
+            c.centreBuckling = plateStrut(spread, j.tg, fyg, 1.2 * (at.centreFirst - at.depth / 2.0 / std::sin(2.0 * j.angle * kPi / 180.0)), off);
+        } else {
+            c.notes.push_back("the bolt at the crossing holds the two braces together: it carries none of their force");
+        }
+    } else if (j.length > 0.0) {
+        braceMember(j, *section, off, j.length * j.lengthFactor, j.length * j.lengthFactor, c);
+    }
     const double inf = 1e18;
     const auto given = [&](double value) { return value > 0.0 ? value : inf; };
     const std::vector<std::pair<double, std::string>> always = {
@@ -1194,9 +1262,11 @@ std::optional<BraceCheck> checkBrace(const BraceJoint& j) {
     pulled.insert(pulled.end(), {{c.braceNet, tube ? "the tube at its slot" : "the angle, net"},
                                  {c.braceBlock, tube ? "block tearing of the tongue plate" : "block tearing of the angle"},
                                  {tube ? c.tongueSection : inf, "the tongue plate, gross and net"},
-                                 {c.gussetSection, "the gusset, gross and net"}, {c.gussetBlock, "block tearing of the gusset"}});
+                                 {c.gussetSection, "the gusset, gross and net"}, {c.gussetBlock, "block tearing of the gusset"},
+                                 {given(c.crossing), "the brace at the crossing"}, {given(c.centrePlate), "the centre plate, gross and net"}});
     pushed.insert(pushed.end(), {{c.gussetBuckling, "the gusset in buckling"}, {tube ? c.tongueBuckling : inf, "the tongue plate in buckling"},
-                                 {given(c.member), "the brace in buckling"}});
+                                 {given(c.member), "the brace in buckling"}, {given(c.crossingPushed), "the brace at the crossing"},
+                                 {given(c.centreBuckling), "the centre plate in buckling"}});
     least(pulled, c.tension, c.governsTension);
     least(pushed, c.compression, c.governsCompression);
     const double resistance = j.force < 0.0 ? c.compression : c.tension;

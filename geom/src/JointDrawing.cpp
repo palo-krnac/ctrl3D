@@ -204,6 +204,13 @@ core::Document jointDrawing(DrawingBuilder& builder, const core::JointModel& mod
         view.source = assembly;
         view.hiddenLines = each.hiddenLines;
         view.tangentLines = false;
+        if (each.radius > 0.0) {
+            view.kind = core::ViewKind::Detail;
+            view.detailRadius = each.radius;
+            view.scale = 1.0 / each.denominator;
+            view.letter = std::string(1, each.letter);
+            view.name = "Detail " + view.letter;
+        }
         wanted.push_back({each.from, view});
     }
     // The first view leads; what is seen square to it lies projected beside it, the rest free.
@@ -225,11 +232,17 @@ core::Document jointDrawing(DrawingBuilder& builder, const core::JointModel& mod
         view.id = drawing.nextViewId++;
         view.orientation = core::namedOrientation(from).value_or(core::ViewOrientation{});
         view.position = {150.0, 150.0};
-        if (!first.views.empty()) project(view, first.views.front());
+        if (view.kind == core::ViewKind::Detail) {
+            view.parent = first.views.front().id;
+            view.detailCentre = seenAt(first.views.front().orientation, model.views[first.views.size()].about);
+        } else if (!first.views.empty()) {
+            project(view, first.views.front());
+        }
         first.views.push_back(std::move(view));
     }
     using core::SheetFormat;
-    fit(0, {{SheetFormat::A3, 5.0}, {SheetFormat::A2, 5.0}, {SheetFormat::A3, 10.0}, {SheetFormat::A2, 10.0}, {SheetFormat::A1, 10.0}}, [&] {
+    const std::vector<Paper> bays = {{SheetFormat::A2, 20.0}, {SheetFormat::A2, 25.0}, {SheetFormat::A1, 20.0}, {SheetFormat::A1, 25.0}, {SheetFormat::A2, 50.0}, {SheetFormat::A1, 50.0}, {SheetFormat::A1, 100.0}};
+    fit(0, model.large ? bays : std::vector<Paper>{{SheetFormat::A3, 5.0}, {SheetFormat::A2, 5.0}, {SheetFormat::A3, 10.0}, {SheetFormat::A2, 10.0}, {SheetFormat::A1, 10.0}}, [&] {
         annotate(builder, drawing, 0, model.views);
         core::Sheet& sheet = drawing.sheets[0];
         for (std::size_t i = 0; i < model.views.size() && i < sheet.views.size(); ++i) {
@@ -250,12 +263,13 @@ core::Document jointDrawing(DrawingBuilder& builder, const core::JointModel& mod
         }
     });
 
+    for (const bool bars : {false, true}) {
     wanted.clear();
     std::vector<std::string> labels;
     std::vector<bool> cornered;  // measured to its outline's corners too
     int drawn = 0;  // parts
     for (const core::JointPart& part : model.parts) {
-        if (part.plateFrom.empty()) continue;
+        if (part.plateFrom.empty() || part.bar != bars) continue;
         core::DrawingView view;
         view.name = part.name;
         view.source = utf8Of(pathOf(assembly).parent_path() / pathOf(part.name + ".ctrl3d"));
@@ -271,9 +285,10 @@ core::Document jointDrawing(DrawingBuilder& builder, const core::JointModel& mod
     }
     if (!wanted.empty()) {
         core::Sheet plates = blank;
-        plates.name = "Plates";
-        plates.titleBlock.fields["title"] = model.name + " - " + model.plates;
+        plates.name = bars ? "Bars" : "Plates";
+        plates.titleBlock.fields["title"] = model.name + " - " + (bars ? model.bars : model.plates);
         if (drawn > 1) plates.titleBlock.fields["mass"] = "-";  // several parts: no one mass
+        const std::size_t index = drawing.sheets.size();
         drawing.sheets.push_back(plates);
         for (const auto& [from, given] : wanted) {
             core::DrawingView view = given;
@@ -282,13 +297,16 @@ core::Document jointDrawing(DrawingBuilder& builder, const core::JointModel& mod
             view.position = {150.0, 150.0};
             view.tangentLines = false;
             // An angle's other leg lies beside its first.
-            if (labels[drawing.sheets[1].views.size()].empty()) project(view, drawing.sheets[1].views.back());
-            drawing.sheets[1].views.push_back(std::move(view));
+            if (labels[drawing.sheets[index].views.size()].empty()) project(view, drawing.sheets[index].views.back());
+            drawing.sheets[index].views.push_back(std::move(view));
         }
-        fit(1, {{SheetFormat::A3, 1.0}, {SheetFormat::A3, 2.0}, {SheetFormat::A3, 5.0}, {SheetFormat::A2, 5.0}, {SheetFormat::A2, 10.0}}, [&] {
-            core::Sheet& sheet = drawing.sheets[1];
+        const std::vector<Paper> papers = bars ? std::vector<Paper>{{SheetFormat::A3, 10.0}, {SheetFormat::A2, 10.0}, {SheetFormat::A3, 20.0}, {SheetFormat::A2, 20.0}, {SheetFormat::A2, 25.0}, {SheetFormat::A1, 25.0}, {SheetFormat::A1, 50.0}}
+                                         : model.large ? std::vector<Paper>{{SheetFormat::A3, 2.0}, {SheetFormat::A2, 2.0}, {SheetFormat::A3, 5.0}, {SheetFormat::A2, 5.0}}
+                                         : std::vector<Paper>{{SheetFormat::A3, 1.0}, {SheetFormat::A3, 2.0}, {SheetFormat::A3, 5.0}, {SheetFormat::A2, 5.0}, {SheetFormat::A2, 10.0}};
+        fit(index, papers, [&] {
+            core::Sheet& sheet = drawing.sheets[index];
             sheet.annotations.clear();
-            const SheetPicture picture = builder.draw(drawing, 1);
+            const SheetPicture picture = builder.draw(drawing, index);
             for (const core::DrawingView& view : sheet.views) {
                 const ProjectedView* seen = builder.viewProjection(drawing, view);
                 const auto frame = picture.frames.find(view.id);
@@ -309,13 +327,17 @@ core::Document jointDrawing(DrawingBuilder& builder, const core::JointModel& mod
                     name.place = frame->second.fromPaper(box[0], box[3] + 9.0);
                     made.push_back(std::move(name));
                 }
-                for (core::Annotation& each : autoOrdinates(*seen, frame->second, view.id, {}, corners)) made.push_back(std::move(each));
+                for (core::Annotation& each : autoOrdinates(*seen, frame->second, view.id, {}, corners)) {
+                    // Of a slotted tube only what lies along it: its welds would crowd the other way.
+                    if (!bars || !corners || each.kind == core::AnnotationKind::OrdinateHorizontal) made.push_back(std::move(each));
+                }
                 for (core::Annotation& each : made) {
                     each.id = drawing.nextAnnotationId++;
                     sheet.annotations.push_back(std::move(each));
                 }
             }
         });
+    }
     }
     builder.anchorAnnotations(drawing);
     core::Document out(core::DocumentType::Drawing, model.name);
