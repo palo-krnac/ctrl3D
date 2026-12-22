@@ -943,6 +943,92 @@ std::optional<BraceGeometry> braceGeometry(const BraceJoint& j) {
     return out;
 }
 
+namespace {
+
+// The brace between its nodes, pushed.
+void braceMember(const BraceJoint& j, const SectionValues& section, double off, BraceCheck& c) {
+    const double length = j.length * j.lengthFactor;
+    if (c.at.tube) {
+        // N with its moment, uniform along the tube, across the plane of the joint: 6.61 and 6.62.
+        const auto uses = [&](double N) {
+            return checkMember(j.braceKind, j.braceSize, j.braceGrade, {.N = N, .Mz = N * off / 1000.0, .LcrY = length, .LcrZ = length});
+        };
+        double lo = 0.0, hi = section.area * findSteelGrade(j.braceGrade)->fy40 / 1000.0;
+        for (int i = 0; i < 50; ++i) {
+            const double N = (lo + hi) / 2.0;
+            (uses(N)->worst <= 1.0 ? lo : hi) = N;
+        }
+        const auto last = uses(std::max(lo, 1e-6));
+        c.member = lo;
+        c.memberSlenderness = std::max(last->lambdaY, last->lambdaZ);
+        c.memberChi = std::min(last->chiY, last->chiZ);
+        c.memberClause = "EN 1993-1-1 6.3.3";
+        c.notes.push_back("the brace's buckling takes half of the lap's eccentricity along its whole length");
+        for (const std::string& note : last->notes) c.notes.push_back(note);
+        return;
+    }
+    const auto angle = rolledDimensions(j.braceKind, j.braceSize);
+    const auto plain = checkMember(j.braceKind, j.braceSize, j.braceGrade, {.N = 1.0});
+    const double fy = plain->fy, full = plain->Aeff / section.area, lambda1 = kPi * std::sqrt(kE / fy);
+    const auto slender = [&](double radius, double over) { return over / radius / lambda1 * std::sqrt(full); };
+    const auto chiOf = [](double lambda) {
+        if (lambda <= 0.2) return 1.0;
+        const double phi = 0.5 * (1.0 + 0.34 * (lambda - 0.2) + lambda * lambda);  // curve b
+        return std::min(1.0, 1.0 / (phi + std::sqrt(phi * phi - lambda * lambda)));
+    };
+    // The section as the gusset sees it: along the leg on it, and off its face.
+    const bool longLeg = c.at.leg >= std::max(angle->h, angle->b) - 1e-9;
+    const double Ialong = longLeg ? section.Iy : section.Iz, Iout = longLeg ? section.Iz : section.Iy;
+    const double far = std::max(section.cy, section.cz), near = std::min(section.cy, section.cz);
+    const double along = longLeg ? far : near, out = longLeg ? near : far;  // the centroid from the heel
+    const double other = longLeg ? angle->b : angle->h, t = angle->tw;
+    // N / (χ Aeff fy) + the bending of a push off the centroid ('unit' N/mm² for each N), amplified.
+    const auto pushed = [&](double lambda, double area, double Ncr, double unit) {
+        const double chi = chiOf(lambda), Nb = chi * area * full * fy / kGammaM1;
+        c.memberSlenderness = lambda;
+        c.memberChi = chi;
+        double lo = 0.0, hi = unit > 0.0 ? std::min(Nb, 0.999 * Ncr) : Nb;
+        if (unit <= 0.0) return Nb / 1000.0;
+        for (int i = 0; i < 60; ++i) {
+            const double N = (lo + hi) / 2.0;
+            (N / Nb + N * unit / (1.0 - N / Ncr) / (fy / kGammaM0) <= 1.0 ? lo : hi) = N;
+        }
+        return lo / 1000.0;
+    };
+    const double aside = c.at.g - along;  // the bolts off the centroid, in the plane of the joint
+    const double held = 15.0 * section.iv;
+    if (j.two && j.length / (j.packs + 1) <= held) {
+        // One member of the two, the gusset's thickness between them.
+        const double area = 2.0 * section.area, across = 2.0 * (Iout + section.area * std::pow(out + j.tg / 2.0, 2.0)), inPlane = 2.0 * Ialong;
+        const double least = std::min(across, inPlane), radius = std::sqrt(least / area);
+        const double unit = j.rows > 1 ? 0.0 : std::fabs(aside) * std::max(along, c.at.leg - along) / inPlane;
+        c.member = pushed(slender(radius, length), area, kPi * kPi * kE * least / (length * length), unit);
+        c.memberClause = "EN 1993-1-1 6.4.4";
+        c.notes.push_back("the packs are near enough: the two angles act as one member (6.4.4)");
+        return;
+    }
+    const double pieces = j.two ? 2.0 : 1.0;
+    if (j.two) c.notes.push_back("the packs are farther apart than 15 iv = " + fixed(held, 0) + " mm: the two angles buckle one by one (6.4.4)");
+    const double lv = slender(section.iv, length), la = slender(std::sqrt(Ialong / section.area), length), lo = slender(std::sqrt(Iout / section.area), length);
+    if (j.rows > 1) {
+        const double worst = std::max({0.35 + 0.7 * lv, 0.5 + 0.7 * la, 0.5 + 0.7 * lo});
+        c.member = pieces * pushed(worst, section.area, 0.0, 0.0);
+        c.memberClause = "EN 1993-1-1 BB.1.2";
+        c.notes.push_back("the brace's buckling by Annex BB.1.2: the frame has to hold its ends from turning");
+        return;
+    }
+    // One bolt: the push in the gusset's middle, the angle bent about both axes.
+    const double ex = -(out + j.tg / 2.0), ey = aside, product = -std::fabs(section.Iyz), D = Ialong * Iout - product * product;
+    double unit = 0.0;
+    for (const auto& [x, y] : std::vector<std::pair<double, double>>{{0.0, 0.0}, {0.0, c.at.leg}, {t, c.at.leg}, {other, 0.0}, {other, t}})
+        unit = std::max(unit, std::fabs((ex * Ialong - ey * product) * (x - out) + (ey * Iout - ex * product) * (y - along)) / D);
+    c.member = pieces * pushed(std::max({lv, la, lo}), section.area, kPi * kPi * kE * section.Iv / (length * length), unit);
+    c.memberClause = "EN 1993-1-1 6.2.9, BB.1.2(2)";
+    c.notes.push_back("one bolt does not hold the angle's end: its eccentricity is taken into the buckling (BB.1.2(2))");
+}
+
+}  // namespace
+
 std::optional<BraceCheck> checkBrace(const BraceJoint& j) {
     const auto geometry = braceGeometry(j);
     const BoltSize* size = findBoltSize(j.size);
@@ -951,6 +1037,7 @@ std::optional<BraceCheck> checkBrace(const BraceJoint& j) {
     const SteelGrade* plateSteel = findSteelGrade(j.gussetGrade);
     const auto section = toolboxSection(j.braceKind, j.braceSize);
     if (!geometry || size == nullptr || cls == nullptr || braceSteel == nullptr || plateSteel == nullptr || !section || j.a <= 0.0) return std::nullopt;
+    if (j.length < 0.0 || j.lengthFactor <= 0.0 || j.packs < 0) return std::nullopt;
     BraceCheck c;
     c.at = *geometry;
     const BraceGeometry& at = c.at;
@@ -1087,6 +1174,7 @@ std::optional<BraceCheck> checkBrace(const BraceJoint& j) {
             c.notes.push_back("the support itself is not in this check");
         }
     }
+    if (j.length > 0.0) braceMember(j, *section, off, c);
     const double inf = 1e18;
     const auto given = [&](double value) { return value > 0.0 ? value : inf; };
     const std::vector<std::pair<double, std::string>> always = {
@@ -1107,13 +1195,14 @@ std::optional<BraceCheck> checkBrace(const BraceJoint& j) {
                                  {c.braceBlock, tube ? "block tearing of the tongue plate" : "block tearing of the angle"},
                                  {tube ? c.tongueSection : inf, "the tongue plate, gross and net"},
                                  {c.gussetSection, "the gusset, gross and net"}, {c.gussetBlock, "block tearing of the gusset"}});
-    pushed.insert(pushed.end(), {{c.gussetBuckling, "the gusset in buckling"}, {tube ? c.tongueBuckling : inf, "the tongue plate in buckling"}});
+    pushed.insert(pushed.end(), {{c.gussetBuckling, "the gusset in buckling"}, {tube ? c.tongueBuckling : inf, "the tongue plate in buckling"},
+                                 {given(c.member), "the brace in buckling"}});
     least(pulled, c.tension, c.governsTension);
     least(pushed, c.compression, c.governsCompression);
     const double resistance = j.force < 0.0 ? c.compression : c.tension;
     c.use = resistance > 0.0 ? std::fabs(j.force) / resistance : 99.0;
     if (const std::string clash = braceClash(j); !clash.empty()) c.notes.push_back(clash);
-    if (j.force < 0.0) c.notes.push_back("the brace's own buckling is not in this check");
+    if (j.force < 0.0 && j.length <= 0.0) c.notes.push_back("the brace's own buckling is not in this check");
     if (!both) c.notes.push_back("a lap: its bending is taken into the buckling, in tension it is left out");
     if (j.a < 3.0) c.notes.push_back("a throat under 3 mm (4.5.2)");
     return c;

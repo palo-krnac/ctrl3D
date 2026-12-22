@@ -668,6 +668,10 @@ TEST_CASE("the toolbox through the server: list, part, standard") {
     CHECK(brace["carries"] == true);
     const json tube = call(server, "brace_check", {{"brace_kind", "square_tube"}, {"brace", "80 x 80 x 5"}, {"rows", 2}, {"columns", 2}});
     CHECK(tube["tongue"]["width"].get<double>() == 130.0);
+    CHECK_FALSE(tube.contains("member"));
+    const json strut = call(server, "brace_check", {{"length", 3000}, {"force", -50}});
+    CHECK(strut["member"]["Nb_Rd"].get<double>() == Catch::Approx(73.88).epsilon(1e-3));
+    CHECK(strut["governs_compression"] == "the brace in buckling");
     CHECK(rpc(server, "tools/call", {{"name", "brace_check"}, {"arguments", {{"angle", 5}}}})["error"]["code"] == -32602);
     CHECK(rpc(server, "tools/call", {{"name", "brace_check"}, {"arguments", {{"support", "wall"}}}})["error"]["code"] == -32602);
     CHECK(rpc(server, "tools/call", {{"name", "end_plate_check"}, {"arguments", {{"kind", "channel"}}}})["error"]["code"] == -32602);

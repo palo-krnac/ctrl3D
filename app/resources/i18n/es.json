@@ -4010,5 +4010,21 @@
  "Gusset: slenderness / reduction": "Cartela: esbeltez / reducción",
  "Shear lag at the slot": "Retraso de cortante en la ranura",
  "Force along the column / along the beam": "Fuerza a lo largo del pilar / de la viga",
- "The joint in tension / in compression": "La unión a tracción / a compresión"
+ "The joint in tension / in compression": "La unión a tracción / a compresión",
+ "the brace in buckling": "pandeo de la riostra",
+ "Between the nodes at the brace's two ends: its own buckling is checked with it": "Entre los nudos de los dos extremos de la riostra: con ella se comprueba su pandeo",
+ "Plates as thick as the gusset, bolted between the two angles along the brace": "Chapas del espesor de la cartela, atornilladas entre los dos angulares a lo largo de la riostra",
+ "Brace's length / its factor / packs:": "Longitud de la riostra / coeficiente / forros:",
+ "Brace in buckling: slenderness %1, reduction %2, Nb,Rd %3 kN": "Pandeo de la riostra: esbeltez %1, reducción %2, Nb,Rd %3 kN",
+ "the brace's buckling takes half of the lap's eccentricity along its whole length": "el pandeo de la riostra toma la mitad de la excentricidad del solape en toda su longitud",
+ "the packs are near enough: the two angles act as one member (6.4.4)": "los forros están lo bastante cerca: los dos angulares trabajan como una sola barra (6.4.4)",
+ "the packs are farther apart than 15 iv = %1 mm: the two angles buckle one by one (6.4.4)": "los forros están a más de 15 iv = %1 mm: cada angular pandea por separado (6.4.4)",
+ "the brace's buckling by Annex BB.1.2: the frame has to hold its ends from turning": "el pandeo de la riostra según el anexo BB.1.2: el pórtico debe impedir el giro de sus extremos",
+ "one bolt does not hold the angle's end: its eccentricity is taken into the buckling (BB.1.2(2))": "un solo tornillo no sujeta el extremo del angular: su excentricidad se incluye en el pandeo (BB.1.2(2))",
+ "Brace's length between the nodes / its factor": "Longitud de la riostra entre nudos / coeficiente",
+ "Packs between the two angles": "Forros entre los angulares",
+ "Brace: slenderness / reduction": "Riostra: esbeltez / reducción",
+ "a round tube is taken as cold formed (curve c); hot finished ones may use curve a": "un tubo redondo se toma como conformado en frío (curva c); los acabados en caliente pueden usar la curva a",
+ "class 4 round tube: shell buckling (EN 1993-1-6) is not checked; the full section is used, which overrates it": "tubo redondo de clase 4: no se comprueba la abolladura de la lámina (EN 1993-1-6); se usa la sección completa, que sobrestima la resistencia",
+ "class 4: effective area and moduli by EN 1993-1-5 4.4 (the bending strips placed by the plates' middles)": "clase 4: área y módulos eficaces según EN 1993-1-5 4.4 (las bandas en flexión situadas en el centro de las chapas)"
 }

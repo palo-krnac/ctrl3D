@@ -4010,5 +4010,21 @@
  "Gusset: slenderness / reduction": "Csomólemez: karcsúság / csökkentő tényező",
  "Shear lag at the slot": "Nyírási késlekedés a hasítéknál",
  "Force along the column / along the beam": "Erő az oszlop / a gerenda mentén",
- "The joint in tension / in compression": "A kapcsolat húzásra / nyomásra"
+ "The joint in tension / in compression": "A kapcsolat húzásra / nyomásra",
+ "the brace in buckling": "a merevítőrúd kihajlása",
+ "Between the nodes at the brace's two ends: its own buckling is checked with it": "A merevítőrúd két végének csomópontjai között: ezzel ellenőrzi a rúd kihajlását",
+ "Plates as thick as the gusset, bolted between the two angles along the brace": "A csomólemezzel azonos vastagságú lemezek a két szögacél közé csavarozva a rúd mentén",
+ "Brace's length / its factor / packs:": "A rúd hossza / tényezője / betétlemezek:",
+ "Brace in buckling: slenderness %1, reduction %2, Nb,Rd %3 kN": "A merevítőrúd kihajlása: karcsúság %1, csökkentő tényező %2, Nb,Rd %3 kN",
+ "the brace's buckling takes half of the lap's eccentricity along its whole length": "a merevítőrúd kihajlása az átlapolás külpontosságának felével számol a teljes hosszon",
+ "the packs are near enough: the two angles act as one member (6.4.4)": "a betétlemezek elég közel vannak: a két szögacél egy rúdként dolgozik (6.4.4)",
+ "the packs are farther apart than 15 iv = %1 mm: the two angles buckle one by one (6.4.4)": "a betétlemezek távolabb vannak egymástól, mint 15 iv = %1 mm: a szögacélok külön hajlanak ki (6.4.4)",
+ "the brace's buckling by Annex BB.1.2: the frame has to hold its ends from turning": "a merevítőrúd kihajlása a BB.1.2 melléklet szerint: a keretnek meg kell akadályoznia a végek elfordulását",
+ "one bolt does not hold the angle's end: its eccentricity is taken into the buckling (BB.1.2(2))": "egy csavar nem fogja be a szögacél végét: a külpontossága a kihajlásban szerepel (BB.1.2(2))",
+ "Brace's length between the nodes / its factor": "A rúd hossza a csomópontok között / tényezője",
+ "Packs between the two angles": "Betétlemezek a szögacélok között",
+ "Brace: slenderness / reduction": "Merevítőrúd: karcsúság / csökkentő tényező",
+ "a round tube is taken as cold formed (curve c); hot finished ones may use curve a": "a kör cső hidegen alakítottnak számít (c görbe); melegen alakítottra az a görbe használható",
+ "class 4 round tube: shell buckling (EN 1993-1-6) is not checked; the full section is used, which overrates it": "4. osztályú kör cső: a héjhorpadás (EN 1993-1-6) nincs ellenőrizve; a teljes keresztmetszet túlbecsüli az ellenállást",
+ "class 4: effective area and moduli by EN 1993-1-5 4.4 (the bending strips placed by the plates' middles)": "4. osztály: hatékony terület és modulusok az EN 1993-1-5 4.4 szerint (a hajlított sávok a lemezek közepénél)"
 }
