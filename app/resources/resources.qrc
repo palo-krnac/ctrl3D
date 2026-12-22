@@ -359,5 +359,10 @@
     <file alias="washer.png">toolbox/washer.png</file>
     <file alias="wide_beam_a.png">toolbox/wide_beam_a.png</file>
     <file alias="wide_beam_b.png">toolbox/wide_beam_b.png</file>
+    <file alias="wide_beam_m.png">toolbox/wide_beam_m.png</file>
+    <file alias="i_beam_n.png">toolbox/i_beam_n.png</file>
+    <file alias="square_tube_hot.png">toolbox/square_tube_hot.png</file>
+    <file alias="rect_tube_hot.png">toolbox/rect_tube_hot.png</file>
+    <file alias="flat_bar.png">toolbox/flat_bar.png</file>
   </qresource>
 </RCC>

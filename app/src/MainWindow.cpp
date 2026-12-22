@@ -26,6 +26,7 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
+#include <QGroupBox>
 #include <QEventLoop>
 #include <QFileDialog>
 #include <QDir>
@@ -403,6 +404,12 @@ void MainWindow::styleRibbonBar(QToolBar* bar) {
     const int labels = std::clamp(m_settings.ribbonLabels, 0, 2);
     bar->setIconSize(labels == 2 ? QSize(26, 26) : QSize(22, 22));
     bar->setToolButtonStyle(labels == 0 ? Qt::ToolButtonIconOnly : labels == 1 ? Qt::ToolButtonTextBesideIcon : Qt::ToolButtonTextUnderIcon);
+    // Buttons with a menu of their own are widgets on the bar: they do not follow it by themselves.
+    for (QToolButton* button : bar->findChildren<QToolButton*>()) {
+        if (button->menu() == nullptr) continue;
+        button->setIconSize(bar->iconSize());
+        button->setToolButtonStyle(bar->toolButtonStyle());
+    }
 }
 
 void MainWindow::styleRibbon() {
@@ -945,6 +952,11 @@ QWidget* MainWindow::buildRibbon() {
                                            "cuts and number of pieces"));
     connect(cutListAction, &QAction::triggered, this, &MainWindow::showCutList);
     weldments->addAction(cutListAction);
+    QAction* jointAction = makeAction("joint-check", "list-check", tr("Joint Check"),
+                                      tr("Bolts and fillet welds checked by EN 1993-1-8: shear, bearing, "
+                                         "tension, the plate, the spacings; the welds along or across"));
+    connect(jointAction, &QAction::triggered, this, &MainWindow::showJointCheck);
+    weldments->addAction(jointAction);
 
     QToolBar* evaluate = addRibbonTab(tr("Evaluate"));
     evaluate->addAction(m_dimensionAction);  // outside a sketch it measures the model
@@ -1071,6 +1083,24 @@ QWidget* MainWindow::buildLeftPanel() {
 }
 
 namespace {
+// A profile's table values, as the steel tables print them (cm, cm², cm⁴, cm⁶).
+QString sectionText(const ctrl3d::core::SectionValues& v, bool tables) {
+    const auto n = [](double value, int digits) { return QLocale().toString(value, 'f', digits); };
+    QStringList lines;
+    lines << MainWindow::tr("A %1 cm², G %2 kg/m, AL %3 m²/m").arg(n(v.area / 100.0, 2), n(v.mass, 2), n(v.surface, 3));
+    lines << MainWindow::tr("Iy %1 cm⁴, Wel,y %2 cm³, Wpl,y %3 cm³, iy %4 cm")
+                 .arg(n(v.Iy / 1e4, 1), n(v.Wely / 1e3, 1), n(v.Wply / 1e3, 1), n(v.iy / 10.0, 2));
+    lines << MainWindow::tr("Iz %1 cm⁴, Wel,z %2 cm³, Wpl,z %3 cm³, iz %4 cm")
+                 .arg(n(v.Iz / 1e4, 1), n(v.Welz / 1e3, 1), n(v.Wplz / 1e3, 1), n(v.iz / 10.0, 2));
+    if (tables) {
+        QString torsion = MainWindow::tr("It %1 cm⁴").arg(n(v.It / 1e4, 2));
+        if (v.Wt > 0.0) torsion += MainWindow::tr(", Wt %1 cm³").arg(n(v.Wt / 1e3, 1));
+        if (v.Iw > 0.0) torsion += MainWindow::tr(", Iw %1 cm⁶").arg(n(v.Iw / 1e6, 1));
+        lines << torsion + MainWindow::tr(", Avz %1 cm²").arg(n(v.Avz / 100.0, 2));
+    }
+    return lines.join(QLatin1Char('\n'));
+}
+
 QString toolboxName(ctrl3d::core::ToolboxKind kind) {
     using ctrl3d::core::ToolboxKind;
     switch (kind) {
@@ -1102,12 +1132,17 @@ QString toolboxName(ctrl3d::core::ToolboxKind kind) {
         case ToolboxKind::IBeam:            return MainWindow::tr("I-beam IPE");
         case ToolboxKind::WideBeamA:        return MainWindow::tr("Wide flange beam HEA");
         case ToolboxKind::WideBeamB:        return MainWindow::tr("Wide flange beam HEB");
+        case ToolboxKind::WideBeamM:        return MainWindow::tr("Wide flange beam HEM");
+        case ToolboxKind::IBeamN:           return MainWindow::tr("I-beam IPN");
         case ToolboxKind::Channel:          return MainWindow::tr("Channel UPE");
         case ToolboxKind::ChannelN:         return MainWindow::tr("Channel UPN");
         case ToolboxKind::EqualAngle:       return MainWindow::tr("Equal angle L");
         case ToolboxKind::UnequalAngle:     return MainWindow::tr("Unequal angle L");
         case ToolboxKind::SquareTube:       return MainWindow::tr("Square hollow section");
         case ToolboxKind::RectTube:         return MainWindow::tr("Rectangular hollow section");
+        case ToolboxKind::HotSquareTube:    return MainWindow::tr("Square hollow section, hot finished");
+        case ToolboxKind::HotRectTube:      return MainWindow::tr("Rectangular hollow section, hot finished");
+        case ToolboxKind::FlatBar:          return MainWindow::tr("Flat bar FL");
         case ToolboxKind::RoundTube:        return MainWindow::tr("Round tube");
         case ToolboxKind::StepperMotor:     return MainWindow::tr("Stepper motor NEMA");
         case ToolboxKind::ServoMotor:       return MainWindow::tr("Servo motor");
@@ -1205,6 +1240,145 @@ void MainWindow::insertToolboxPart(int kindIndex) {
     }
     auto* name = new QLabel(&dialog);
     form->addRow(tr("Designation:"), name);
+    // A profile shows its table values.
+    auto* values = new QLabel(&dialog);
+    values->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    values->hide();
+    form->addRow(values);
+    // A profile can be checked for what it is to carry (EN 1993-1-1).
+    auto* check = new QGroupBox(tr("Check (EN 1993-1-1)"), &dialog);
+    check->setCheckable(true);
+    check->setChecked(false);
+    auto* checkForm = new QFormLayout(check);
+    auto* grade = new QComboBox(check);
+    for (const SteelGrade& each : steelGrades()) grade->addItem(QString::fromStdString(each.name));
+    grade->setCurrentIndex(2);  // S355
+    checkForm->addRow(tr("Steel:"), grade);
+    const auto loadSpin = [&](const QString& suffix, double low, double high) {
+        auto* spin = new QDoubleSpinBox(check);
+        spin->setRange(low, high);
+        spin->setDecimals(1);
+        spin->setSuffix(suffix);
+        spin->setKeyboardTracking(false);
+        return spin;
+    };
+    auto* lcrY = loadSpin(QStringLiteral(" mm"), 0.0, 100000.0);
+    auto* lcrZ = loadSpin(QStringLiteral(" mm"), 0.0, 100000.0);
+    lcrY->setValue(3000.0);
+    lcrZ->setValue(3000.0);
+    auto* axial = loadSpin(QStringLiteral(" kN"), -100000.0, 100000.0);
+    auto* bendY = loadSpin(QStringLiteral(" kN·m"), -100000.0, 100000.0);
+    auto* bendZ = loadSpin(QStringLiteral(" kN·m"), -100000.0, 100000.0);
+    auto* shear = loadSpin(QStringLiteral(" kN"), -100000.0, 100000.0);
+    checkForm->addRow(tr("Buckling length Lcr,y / Lcr,z:"), [&] {
+        auto* row = new QWidget(check);
+        auto* lay = new QHBoxLayout(row);
+        lay->setContentsMargins(0, 0, 0, 0);
+        lay->addWidget(lcrY);
+        lay->addWidget(lcrZ);
+        return row;
+    }());
+    checkForm->addRow(tr("Axial force N (+ compression):"), axial);
+    checkForm->addRow(tr("Bending My / Mz:"), [&] {
+        auto* row = new QWidget(check);
+        auto* lay = new QHBoxLayout(row);
+        lay->setContentsMargins(0, 0, 0, 0);
+        lay->addWidget(bendY);
+        lay->addWidget(bendZ);
+        return row;
+    }());
+    checkForm->addRow(tr("Shear Vz:"), shear);
+    // Lateral torsional buckling: the length between the holds of the compressed flange, the moment's shape.
+    auto* lcrLT = loadSpin(QStringLiteral(" mm"), 0.0, 100000.0);
+    lcrLT->setSpecialValueText(tr("held all along"));
+    auto* shape = new QComboBox(check);
+    shape->addItem(tr("Uniform moment (C1 1.0)"), 1.0);
+    shape->addItem(tr("Uniform load (C1 1.13)"), 1.13);
+    shape->addItem(tr("Load at the middle (C1 1.35)"), 1.35);
+    shape->addItem(tr("Moment falling to nothing (C1 1.77)"), 1.77);
+    checkForm->addRow(tr("Lateral hold spacing Lcr,LT:"), lcrLT);
+    checkForm->addRow(tr("Moment shape:"), shape);
+    auto* level = new QComboBox(check);
+    level->addItem(tr("At the shear centre"), 0);
+    level->addItem(tr("On the top flange"), 1);
+    level->addItem(tr("Hanging from the bottom flange"), -1);
+    checkForm->addRow(tr("Load acts:"), level);
+    auto* verdict = new QLabel(check);
+    verdict->setWordWrap(true);
+    verdict->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    checkForm->addRow(verdict);
+    check->hide();
+    form->addRow(check);
+    QDialog* host = &dialog;
+    const auto recheck = [=] {
+        for (QWidget* w : check->findChildren<QWidget*>()) {
+            if (w != check) w->setVisible(check->isChecked());
+        }
+        if (!check->isChecked()) {
+            host->adjustSize();
+            return;
+        }
+        MemberLoads loads;
+        loads.N = axial->value();
+        loads.My = bendY->value();
+        loads.Mz = bendZ->value();
+        loads.Vz = shear->value();
+        loads.LcrY = lcrY->value();
+        loads.LcrZ = lcrZ->value();
+        loads.LcrLT = lcrLT->value();
+        loads.C1 = shape->currentData().toDouble();
+        loads.loadLevel = level->currentData().toInt();
+        const auto c = checkMember(kind, size->currentText().toStdString(), grade->currentText().toStdString(), loads);
+        if (!c) {
+            verdict->clear();
+            return;
+        }
+        const auto pct = [](double use) { return QStringLiteral("%1 %").arg(use * 100.0, 0, 'f', 0); };
+        QStringList lines;
+        lines << tr("Class %1, fy %2 N/mm²").arg(c->sectionClass).arg(c->fy, 0, 'f', 0);
+        if (c->sectionClass == 4) {
+            lines << tr("Effective section: Aeff %1 cm², Weff,y %2 cm³, Weff,z %3 cm³")
+                         .arg(c->Aeff / 100.0, 0, 'f', 2).arg(c->WeffY / 1e3, 0, 'f', 1).arg(c->WeffZ / 1e3, 0, 'f', 1);
+        }
+        lines << tr("Npl,Rd %1 kN; Nb,Rd y %2 kN (χ %3, curve %4), z %5 kN (χ %6, curve %7)")
+                     .arg(c->NplRd, 0, 'f', 0).arg(c->NbRdY, 0, 'f', 0).arg(c->chiY, 0, 'f', 3)
+                     .arg(c->curveY == '0' ? QStringLiteral("a0") : QString(QChar(c->curveY)))
+                     .arg(c->NbRdZ, 0, 'f', 0).arg(c->chiZ, 0, 'f', 3)
+                     .arg(c->curveZ == '0' ? QStringLiteral("a0") : QString(QChar(c->curveZ)));
+        lines << tr("Mc,y,Rd %1 kN·m, Mc,z,Rd %2 kN·m, Vpl,Rd %3 kN").arg(c->McRdY, 0, 'f', 1).arg(c->McRdZ, 0, 'f', 1).arg(c->VplRd, 0, 'f', 0);
+        if (c->NbRdV > 0.0) {
+            lines << tr("Nb,Rd v %1 kN (χ %2, λ %3, curve b)").arg(c->NbRdV, 0, 'f', 0).arg(c->chiV, 0, 'f', 3).arg(c->lambdaV, 0, 'f', 3);
+        }
+        if (c->rhoShear > 0.0) lines << tr("Shear over half Vpl,Rd: ρ %1, Mc,y,Rd lowered").arg(c->rhoShear, 0, 'f', 3);
+        if (c->McrLT > 0.0) {
+            lines << tr("Mcr %1 kN·m, λLT %2, χLT %3 (curve %4), Mb,Rd %5 kN·m")
+                         .arg(c->McrLT, 0, 'f', 1).arg(c->lambdaLT, 0, 'f', 3).arg(c->chiLT, 0, 'f', 3)
+                         .arg(QString(QChar(c->curveLT))).arg(c->MbRd, 0, 'f', 1);
+        }
+        lines << tr("Use: axial %1, bending y %2, bending z %3, shear %4, together %5")
+                     .arg(pct(c->useAxial), pct(c->useBendingY), pct(c->useBendingZ), pct(c->useShear), pct(c->useTogether));
+        if (c->McrLT > 0.0) lines << tr("Use in lateral torsional buckling %1").arg(pct(c->useLTB));
+        if (c->use661 > 0.0 || c->use662 > 0.0) {
+            lines << tr("Annex B: kyy %1, kyz %2, kzy %3, kzz %4; (6.61) %5, (6.62) %6")
+                         .arg(c->kyy, 0, 'f', 3).arg(c->kyz, 0, 'f', 3).arg(c->kzy, 0, 'f', 3).arg(c->kzz, 0, 'f', 3)
+                         .arg(pct(c->use661), pct(c->use662));
+        }
+        QString text = lines.join(QStringLiteral("<br>"));
+        text += c->worst <= 1.0 ? QStringLiteral("<br><b style=\"color:#1b7a2e\">%1</b>").arg(tr("It carries it."))
+                                : QStringLiteral("<br><b style=\"color:#b00020\">%1</b>").arg(tr("It does not carry it."));
+        for (const std::string& note : c->notes) text += QStringLiteral("<br><i>%1</i>").arg(QString::fromStdString(note).toHtmlEscaped());
+        verdict->setText(text);
+        // The notes wrapped on whole lines: the label as tall as its text at its width.
+        verdict->setMinimumHeight(verdict->heightForWidth(std::max(verdict->width(), 400)));
+        host->adjustSize();
+    };
+    connect(check, &QGroupBox::toggled, &dialog, recheck);
+    connect(grade, &QComboBox::currentIndexChanged, &dialog, recheck);
+    connect(shape, &QComboBox::currentIndexChanged, &dialog, recheck);
+    connect(level, &QComboBox::currentIndexChanged, &dialog, recheck);
+    for (QDoubleSpinBox* spin : {lcrY, lcrZ, axial, bendY, bendZ, shear, lcrLT}) {
+        connect(spin, &QDoubleSpinBox::valueChanged, &dialog, recheck);
+    }
     // A drive says what it can do, for choosing one by the load.
     auto* drive = new QLabel(&dialog);
     drive->setWordWrap(true);
@@ -1214,6 +1388,11 @@ void MainWindow::insertToolboxPart(int kindIndex) {
     const auto rename = [=] {
         name->setText(QString::fromStdString(
             toolboxDesignation(standard, kind, size->currentText().toStdString(), chosenLength())));
+        const auto section = toolboxSection(kind, size->currentText().toStdString());
+        values->setVisible(section.has_value());
+        if (section) values->setText(sectionText(*section, true));
+        check->setVisible(section.has_value());
+        recheck();
         const auto data = toolboxDriveData(kind, size->currentText().toStdString(), chosenLength());
         drive->setVisible(data.has_value());
         if (data) {
@@ -9594,6 +9773,46 @@ bool MainWindow::askMember(std::map<std::string, double>& params) {
     auto* miter = new QCheckBox(tr("Mitre the corners"), &dialog);
     miter->setChecked(value(ctrl3d::geom::kParamMiter, 1.0) != 0.0);
     form->addRow(miter);
+    // What the profile carries: its section values, as the fields stand.
+    auto* values = new QLabel(&dialog);
+    values->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    form->addRow(values);
+    const auto revalue = [=] {
+        ctrl3d::core::MemberProfile profile;
+        profile.kind = static_cast<ctrl3d::core::MemberKind>(kind->currentIndex());
+        profile.width = width->value();
+        profile.height = height->value();
+        profile.wall = wall->value();
+        const auto section = ctrl3d::core::memberSection(profile);
+        values->setText(section ? sectionText(ctrl3d::core::sectionValues(*section), false) : QString());
+    };
+    for (LengthSpin* each : {width, height, wall}) connect(each, &LengthSpin::valueChanged, &dialog, revalue);
+    connect(kind, &QComboBox::currentIndexChanged, &dialog, revalue);
+    // The standard sizes of a tube or an angle (EN 10219, EN 10056) fill the fields; any size stays typable.
+    auto* standard = new QComboBox(&dialog);
+    standard->setMaxVisibleItems(20);
+    form->insertRow(1, tr("Standard size:"), standard);
+    const auto standards = [](int chosen) {
+        using ctrl3d::core::ToolboxKind;
+        std::vector<std::string> all;
+        const auto add = [&](ToolboxKind k) {
+            for (const std::string& each : ctrl3d::core::toolboxSizes(k)) all.push_back(each);
+        };
+        if (chosen == 0) {
+            add(ToolboxKind::SquareTube);
+            add(ToolboxKind::RectTube);
+            add(ToolboxKind::HotSquareTube);
+            add(ToolboxKind::HotRectTube);
+        } else if (chosen == 3) {
+            add(ToolboxKind::FlatBar);
+        } else if (chosen == 1) {
+            add(ToolboxKind::RoundTube);
+        } else if (chosen == 2) {
+            add(ToolboxKind::EqualAngle);
+            add(ToolboxKind::UnequalAngle);
+        }
+        return all;
+    };
     // Only the sizes the profile has can be edited.
     const auto refresh = [=] {
         const int chosen = kind->currentIndex();
@@ -9601,9 +9820,71 @@ bool MainWindow::askMember(std::map<std::string, double>& params) {
         widthLabel->setText(round ? tr("Diameter:") : tr("Width:"));
         height->setEnabled(!round);
         wall->setEnabled(chosen <= 2);
+        const QSignalBlocker quiet(standard);
+        standard->clear();
+        standard->addItem(tr("Custom"));
+        for (const std::string& each : standards(chosen)) {
+            if (standard->findText(QString::fromStdString(each)) < 0) standard->addItem(QString::fromStdString(each));
+        }
+        standard->setEnabled(standard->count() > 1);
     };
     connect(kind, &QComboBox::currentIndexChanged, &dialog, refresh);
+    connect(standard, &QComboBox::currentIndexChanged, &dialog, [=](int index) {
+        if (index <= 0) return;
+        // "150 x 150 x 5", "48.3 x 3.2", "50 x 5" (an equal angle), "100 x 50 x 6".
+        std::vector<double> n;
+        for (const QString& part : standard->itemText(index).split(QLatin1Char('x'))) n.push_back(part.trimmed().toDouble());
+        const int chosen = kind->currentIndex();
+        // Filled together: one field at a time would read as a size typed by hand.
+        const QSignalBlocker quietWidth(width), quietHeight(height), quietWall(wall);
+        if (chosen == 1 && n.size() == 2) {
+            width->setValue(n[0]);
+            wall->setValue(n[1]);
+        } else if (chosen == 3 && n.size() == 2) {
+            width->setValue(n[0]);
+            height->setValue(n[1]);
+        } else if (n.size() == 3) {
+            width->setValue(n[0]);
+            height->setValue(n[1]);
+            wall->setValue(n[2]);
+        } else if (n.size() == 2) {
+            width->setValue(n[0]);
+            height->setValue(n[0]);
+            wall->setValue(n[1]);
+        }
+        revalue();
+    });
     refresh();
+    revalue();
+    // The sizes already set, if they are a standard one.
+    for (int i = 1; i < standard->count(); ++i) {
+        std::vector<double> n;
+        for (const QString& part : standard->itemText(i).split(QLatin1Char('x'))) n.push_back(part.trimmed().toDouble());
+        const bool roundTube = kind->currentIndex() == 1, flat = kind->currentIndex() == 3;
+        const double w = n[0], h = roundTube ? height->value() : (n.size() == 3 || flat ? n[1] : n[0]);
+        const double t = flat ? wall->value() : n.back();
+        if (std::fabs(w - width->value()) < 1e-6 && std::fabs(h - height->value()) < 1e-6 && std::fabs(t - wall->value()) < 1e-6) {
+            const QSignalBlocker quiet(standard);
+            standard->setCurrentIndex(i);
+            break;
+        }
+    }
+    // Typing a size by hand makes it custom.
+    for (LengthSpin* each : {width, height, wall}) {
+        connect(each, &LengthSpin::valueChanged, &dialog, [=] {
+            if (standard->currentIndex() <= 0) return;
+            std::vector<double> n;
+            for (const QString& part : standard->currentText().split(QLatin1Char('x'))) n.push_back(part.trimmed().toDouble());
+            const bool roundTube = kind->currentIndex() == 1, flat = kind->currentIndex() == 3;
+            const double w = n[0], h = roundTube ? height->value() : (n.size() == 3 || flat ? n[1] : n[0]);
+            const double t = flat ? wall->value() : n.back();
+            if (std::fabs(w - width->value()) > 1e-6 || std::fabs(h - height->value()) > 1e-6 ||
+                std::fabs(t - wall->value()) > 1e-6) {
+                const QSignalBlocker quiet(standard);
+                standard->setCurrentIndex(0);
+            }
+        });
+    }
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);

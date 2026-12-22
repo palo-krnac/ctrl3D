@@ -166,6 +166,11 @@ TEST_CASE("Rolled sections have the area the tables give", "[toolbox]") {
     CHECK(toolboxDesignation(Standard::Iso, ToolboxKind::ChannelN, "120", 0) == "UPN 120");
     CHECK(areaOf(ToolboxKind::SquareTube, "40 x 40 x 3") == Approx(4.21).epsilon(0.02));
     CHECK(areaOf(ToolboxKind::RoundTube, "48.3 x 3.2") == Approx(4.53).epsilon(0.005));
+    // The usual EN 10219 range: the cross sections of the tables (cm²).
+    CHECK(areaOf(ToolboxKind::SquareTube, "150 x 150 x 5") == Approx(28.7).epsilon(0.02));
+    CHECK(areaOf(ToolboxKind::SquareTube, "300 x 300 x 12.5") == Approx(140.0).epsilon(0.02));
+    CHECK(areaOf(ToolboxKind::RectTube, "200 x 100 x 6") == Approx(33.6).epsilon(0.02));
+    CHECK(areaOf(ToolboxKind::RoundTube, "168.3 x 6.3") == Approx(32.1).epsilon(0.005));
     CHECK(toolboxDesignation(Standard::Iso, ToolboxKind::IBeam, "200", 0) == "IPE 200");
     CHECK(toolboxDesignation(Standard::Din, ToolboxKind::PillowBlock, "205", 0) == "UCP 205");
 }
@@ -299,4 +304,193 @@ TEST_CASE("A drawing's build leaves threads out and notes them") {
     const auto measured = ctrl3d::geom::measuredThreads(*kernel, built.shape, built.threads);
     REQUIRE(measured.size() == 1);
     CHECK(measured.front().length == Approx(mark.length).epsilon(0.02));
+}
+
+TEST_CASE("Profiles carry the values of the steel tables", "[toolbox]") {
+    // EN 10365 (IPE 200): A 28.48 cm², G 22.4 kg/m, Iy 1943 cm⁴, Wel,y 194.3, Wpl,y 220.6 cm³, iy 8.26 cm,
+    // Iz 142.4 cm⁴, Wpl,z 44.61 cm³, It 6.98 cm⁴, Iw 12.99 x 10³ cm⁶, Avz 14.0 cm², AL 0.768 m²/m.
+    const auto ipe = toolboxSection(ToolboxKind::IBeam, "200");
+    REQUIRE(ipe);
+    CHECK(ipe->area / 100.0 == Approx(28.48).epsilon(0.005));
+    CHECK(ipe->mass == Approx(22.4).epsilon(0.005));
+    CHECK(ipe->Iy / 1e4 == Approx(1943.0).epsilon(0.005));
+    CHECK(ipe->Wely / 1e3 == Approx(194.3).epsilon(0.005));
+    CHECK(ipe->Wply / 1e3 == Approx(220.6).epsilon(0.005));
+    CHECK(ipe->iy / 10.0 == Approx(8.26).epsilon(0.005));
+    CHECK(ipe->Iz / 1e4 == Approx(142.4).epsilon(0.005));
+    CHECK(ipe->Wplz / 1e3 == Approx(44.61).epsilon(0.005));
+    CHECK(ipe->It / 1e4 == Approx(6.98).epsilon(0.02));
+    CHECK(ipe->Iw / 1e9 == Approx(12.99).epsilon(0.01));
+    CHECK(ipe->Avz / 100.0 == Approx(14.0).epsilon(0.01));
+    CHECK(ipe->surface == Approx(0.768).epsilon(0.01));
+    // HEB 300 and the HEM added: A 149.1 and 303.1 cm², Iy 25170 and 59200 cm⁴.
+    CHECK(toolboxSection(ToolboxKind::WideBeamB, "300")->Iy / 1e4 == Approx(25170.0).epsilon(0.005));
+    CHECK(toolboxSection(ToolboxKind::WideBeamM, "300")->area / 100.0 == Approx(303.1).epsilon(0.005));
+    CHECK(toolboxSection(ToolboxKind::IBeam, "600")->Iy / 1e4 == Approx(92080.0).epsilon(0.005));
+    // EN 10219-2 (SHS 100 x 100 x 5): A 18.4 cm², I 270 cm⁴, Wel 54.0, Wpl 64.6 cm³, It 439 cm⁴, Wt 81.0 cm³.
+    const auto shs = toolboxSection(ToolboxKind::SquareTube, "100 x 100 x 5");
+    REQUIRE(shs);
+    CHECK(shs->area / 100.0 == Approx(18.4).epsilon(0.01));
+    CHECK(shs->Iy / 1e4 == Approx(270.0).epsilon(0.01));
+    CHECK(shs->Iz == Approx(shs->Iy).epsilon(1e-6));
+    CHECK(shs->Wely / 1e3 == Approx(54.0).epsilon(0.01));
+    CHECK(shs->Wply / 1e3 == Approx(64.6).epsilon(0.01));
+    CHECK(shs->It / 1e4 == Approx(439.0).epsilon(0.01));
+    CHECK(shs->Wt / 1e3 == Approx(81.0).epsilon(0.015));
+    // RHS 200 x 100 x 6: y-y across the 200; a little under two sharp-cornered rectangles.
+    const auto rhs = toolboxSection(ToolboxKind::RectTube, "200 x 100 x 6");
+    const double sharpY = (100.0 * 200.0 * 200.0 * 200.0 - 88.0 * 188.0 * 188.0 * 188.0) / 12.0;
+    const double sharpZ = (200.0 * 100.0 * 100.0 * 100.0 - 188.0 * 88.0 * 88.0 * 88.0) / 12.0;
+    CHECK(rhs->Iy < sharpY);
+    CHECK(rhs->Iy > 0.93 * sharpY);
+    CHECK(rhs->Iz < sharpZ);
+    CHECK(rhs->Iz > 0.93 * sharpZ);
+    CHECK(rhs->Wply > rhs->Wely);
+    // CHS 168.3 x 6.3: I 1053 cm⁴, It = 2 I.
+    const auto chs = toolboxSection(ToolboxKind::RoundTube, "168.3 x 6.3");
+    CHECK(chs->Iy / 1e4 == Approx(1053.0).epsilon(0.01));
+    CHECK(chs->It == Approx(2.0 * chs->Iy));
+    // An angle: the centroid off the corner (L 50 x 5: e 14.0 mm), not a screw.
+    CHECK(toolboxSection(ToolboxKind::EqualAngle, "50 x 5")->cz == Approx(14.0).epsilon(0.02));
+    CHECK_FALSE(toolboxSection(ToolboxKind::HexBolt, "M8"));
+    // IPN 200 (DIN 1025-1, flanges 14 %): A 33.4 cm², Iy 2140 cm⁴, Iz 117 cm⁴.
+    const auto ipn = toolboxSection(ToolboxKind::IBeamN, "200");
+    REQUIRE(ipn);
+    CHECK(ipn->area / 100.0 == Approx(33.4).epsilon(0.01));
+    CHECK(ipn->Iy / 1e4 == Approx(2140.0).epsilon(0.01));
+    CHECK(ipn->Iz / 1e4 == Approx(117.0).epsilon(0.02));
+    // FL 100 x 10: the plain rectangle, strong axis across the width.
+    const auto fl = toolboxSection(ToolboxKind::FlatBar, "100 x 10");
+    REQUIRE(fl);
+    CHECK(fl->area == Approx(1000.0).epsilon(1e-6));
+    CHECK(fl->Iy == Approx(10.0 * 100.0 * 100.0 * 100.0 / 12.0).epsilon(1e-4));
+    CHECK(fl->Iz == Approx(100.0 * 1000.0 / 12.0).epsilon(1e-4));
+    CHECK(fl->Wply == Approx(10.0 * 100.0 * 100.0 / 4.0).epsilon(1e-4));
+    // EN 10210 SHS 100 x 100 x 5 (hot finished, tighter corners): A 18.7 cm², more than the cold one.
+    const auto hot = toolboxSection(ToolboxKind::HotSquareTube, "100 x 100 x 5");
+    REQUIRE(hot);
+    CHECK(hot->area / 100.0 == Approx(18.7).epsilon(0.01));
+    CHECK(hot->Iy > shs->Iy);
+    CHECK(toolboxDesignation(Standard::Iso, ToolboxKind::HotRectTube, "200 x 100 x 8", 0) == "EN 10210 - 200 x 100 x 8");
+}
+
+
+TEST_CASE("A profile is checked by EN 1993-1-1", "[toolbox]") {
+    // IPE 200, S235, 3 m between holds both ways, 150 kN of compression: class 1, curve a (y) and b (z),
+    // λz 1.43, χz 0.371, Nb,z,Rd 248 kN; Mc,y,Rd = Wpl,y fy = 51.8 kN·m; Vpl,Rd = Avz fy / √3 = 190 kN.
+    MemberLoads loads;
+    loads.N = 150.0;
+    loads.LcrY = loads.LcrZ = 3000.0;
+    const auto c = checkMember(ToolboxKind::IBeam, "200", "S235", loads);
+    REQUIRE(c);
+    CHECK(c->sectionClass == 1);
+    CHECK(c->curveY == 'a');
+    CHECK(c->curveZ == 'b');
+    CHECK(c->lambdaZ == Approx(1.43).epsilon(0.005));
+    CHECK(c->chiZ == Approx(0.371).epsilon(0.01));
+    CHECK(c->NbRdZ == Approx(248.0).epsilon(0.01));
+    CHECK(c->McRdY == Approx(51.8).epsilon(0.01));
+    CHECK(c->VplRd == Approx(190.0).epsilon(0.01));
+    CHECK(c->useAxial == Approx(150.0 / c->NbRdZ));
+    CHECK(c->worst < 1.0);
+    // Twice that does not hold; S355 helps less than its strength (buckling).
+    loads.N = 300.0;
+    CHECK(checkMember(ToolboxKind::IBeam, "200", "S235", loads)->worst > 1.0);
+    const auto strong = checkMember(ToolboxKind::IBeam, "200", "S355", loads);
+    CHECK(strong->NbRdZ < 248.0 * 355.0 / 235.0);
+    // Bending alone: the plastic modulus of a class 1 section, the elastic one of a class 3.
+    MemberLoads bending;
+    bending.My = 40.0;
+    bending.Vz = 50.0;
+    CHECK(checkMember(ToolboxKind::IBeam, "200", "S235", bending)->useBendingY == Approx(40.0 / 51.8).epsilon(0.01));
+    // A hot finished hollow section buckles on curve a, a cold formed one on c.
+    CHECK(checkMember(ToolboxKind::HotSquareTube, "100 x 100 x 5", "S355", loads)->curveY == 'a');
+    CHECK(checkMember(ToolboxKind::SquareTube, "100 x 100 x 5", "S355", loads)->curveY == 'c');
+    CHECK_FALSE(checkMember(ToolboxKind::IBeam, "200", "S999", loads));
+    // Lateral torsional buckling, IPE 200 S235 held every 3 m, a uniform moment: by hand
+    // Mcr = π²EIz/L² sqrt(Iw/Iz + L²GIt/(π²EIz)) = 53.1 kN·m, λLT 0.988, curve b (h/b 2),
+    // φ 0.966, χLT 0.707, Mb,Rd 36.7 kN·m.
+    MemberLoads beam;
+    beam.My = 30.0;
+    beam.LcrLT = 3000.0;
+    const auto lt = checkMember(ToolboxKind::IBeam, "200", "S235", beam);
+    REQUIRE(lt);
+    CHECK(lt->McrLT == Approx(53.1).epsilon(0.01));
+    CHECK(lt->lambdaLT == Approx(0.988).epsilon(0.01));
+    CHECK(lt->curveLT == 'b');
+    CHECK(lt->chiLT == Approx(0.707).epsilon(0.01));
+    CHECK(lt->MbRd == Approx(36.7).epsilon(0.015));
+    CHECK(lt->useLTB == Approx(30.0 / lt->MbRd));
+    CHECK(lt->worst < 1.0);
+    // A uniform load (C1 1.13) carries more; held all along, the full Mc,Rd.
+    beam.C1 = 1.13;
+    CHECK(checkMember(ToolboxKind::IBeam, "200", "S235", beam)->MbRd > lt->MbRd);
+    beam.LcrLT = 0.0;
+    CHECK(checkMember(ToolboxKind::IBeam, "200", "S235", beam)->MbRd == Approx(lt->McRdY));
+    // A load on the top flange lowers Mcr (C2 0.454 for a uniform load), one hanging below raises it.
+    MemberLoads top;
+    top.My = 20.0;
+    top.LcrLT = 3000.0;
+    top.C1 = 1.13;
+    const double centre = checkMember(ToolboxKind::IBeam, "200", "S235", top)->McrLT;
+    top.loadLevel = 1;
+    CHECK(checkMember(ToolboxKind::IBeam, "200", "S235", top)->McrLT < centre);
+    top.loadLevel = -1;
+    CHECK(checkMember(ToolboxKind::IBeam, "200", "S235", top)->McrLT > centre);
+    // Compression and bending, Annex B by hand (N 100 kN, My 15 kN·m, 3 m every way, uniform moment):
+    // χy 0.956 -> nY 0.156, kyy 1.029; χz 0.371 -> nZ 0.403, λz 1.43, kzy max(0.923, 0.946) = 0.946;
+    // (6.61) 0.156 + 1.029·15/36.65 = 0.578, (6.62) 0.403 + 0.946·15/36.65 = 0.791.
+    MemberLoads both;
+    both.N = 100.0;
+    both.My = 15.0;
+    both.LcrY = both.LcrZ = both.LcrLT = 3000.0;
+    const auto b2 = checkMember(ToolboxKind::IBeam, "200", "S235", both);
+    REQUIRE(b2);
+    CHECK(b2->kyy == Approx(1.029).epsilon(0.005));
+    CHECK(b2->kzy == Approx(0.946).epsilon(0.005));
+    CHECK(b2->use661 == Approx(0.578).epsilon(0.01));
+    CHECK(b2->use662 == Approx(0.791).epsilon(0.01));
+    CHECK(b2->useTogether == Approx(b2->use662));
+    // 6.2.8: IPE 200 S235 with 150 kN of shear (Vpl,Rd 190): ρ = (2·150/190 - 1)² = 0.335,
+    // Aw = (200 - 17)·5.6, My,V,Rd = (Wpl - ρ Aw²/4tw) fy = 48.15 kN·m.
+    MemberLoads sheared;
+    sheared.My = 20.0;
+    sheared.Vz = 150.0;
+    const auto sv = checkMember(ToolboxKind::IBeam, "200", "S235", sheared);
+    CHECK(sv->rhoShear == Approx(0.335).epsilon(0.01));
+    CHECK(sv->McRdY == Approx(48.15).epsilon(0.01));
+    // An angle buckles about v-v: L 100 x 10 has iv 1.95 cm, and curve b.
+    const auto ell = toolboxSection(ToolboxKind::EqualAngle, "100 x 10");
+    REQUIRE(ell);
+    CHECK(ell->iv / 10.0 == Approx(1.95).epsilon(0.02));
+    MemberLoads strut;
+    strut.N = 50.0;
+    strut.LcrY = strut.LcrZ = 1500.0;
+    const auto st = checkMember(ToolboxKind::EqualAngle, "100 x 10", "S235", strut);
+    CHECK(st->curveY == 'b');
+    CHECK(st->NbRdV < st->NbRdY);
+    CHECK(st->useAxial == Approx(50.0 / st->NbRdV));
+    // Class 4: SHS 300 x 300 x 8 cold formed, S355 (c/t 34.5 over 42ε 34.2): ρ by hand
+    // λp = 34.5 / (28.4·0.814·2) = 0.746, ρ = (0.746 - 0.22) / 0.746² = 0.945.
+    MemberLoads squash;
+    squash.N = 1000.0;
+    const auto c4 = checkMember(ToolboxKind::SquareTube, "300 x 300 x 8", "S355", squash);
+    REQUIRE(c4);
+    CHECK(c4->sectionClass == 4);
+    const double eps355 = std::sqrt(235.0 / 355.0), lp = 34.5 / (28.4 * eps355 * 2.0);
+    const double rho = (lp - 0.22) / (lp * lp);
+    const auto full = toolboxSection(ToolboxKind::SquareTube, "300 x 300 x 8");
+    CHECK(c4->Aeff == Approx(full->area - 4.0 * (1.0 - rho) * 276.0 * 8.0).epsilon(1e-3));
+    CHECK(c4->NplRd == Approx(c4->Aeff * 355.0 / 1000.0));
+    MemberLoads bent;
+    bent.My = 100.0;
+    const auto c4b = checkMember(ToolboxKind::SquareTube, "300 x 300 x 8", "S355", bent);
+    CHECK(c4b->sectionClass == 4);  // the flange in compression, whatever the webs are
+    CHECK(c4b->WeffY < full->Wely);
+    CHECK(c4b->WeffY > 0.9 * full->Wely);
+    CHECK(c4b->WeffZ == Approx(c4b->WeffY).epsilon(1e-9));  // square: the same both ways
+    // Over 5 m the same moment does not hold.
+    beam.C1 = 1.0;
+    beam.LcrLT = 6000.0;
+    CHECK(checkMember(ToolboxKind::IBeam, "200", "S235", beam)->worst > 1.0);
 }

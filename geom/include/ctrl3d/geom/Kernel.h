@@ -3,6 +3,7 @@
 #include <optional>
 #include "ctrl3d/core/SheetMetal.h"
 #include <array>
+#include <functional>
 #include <cmath>
 #include <cstdint>
 #include <map>
@@ -172,7 +173,11 @@ public:
     // the slice's two side faces: those lying where the angle about Z is 'side' or 'side' + 2 pi /
     // count, turned by 'twist' radians per millimetre above 'z0' (a helical gear's slice). Quicker
     // than a union where the slice carries curved sides; null where the kernel cannot.
-    virtual Shape ringOfCopies(const Shape& /*slice*/, int /*count*/, double /*side*/, double /*twist*/, double /*z0*/) {
+    // With 'turnAt' the sides turn by turnAt(r, z) radians at radius r and height z instead of
+    // twist (z - z0): a spiral bevel gear's sides, lofted between turned points, lie only near
+    // them, and each is told by the other side, its copy one step on.
+    virtual Shape ringOfCopies(const Shape& /*slice*/, int /*count*/, double /*side*/, double /*twist*/, double /*z0*/,
+                               const std::function<double(double, double)>& /*turnAt*/ = {}) {
         return {};
     }
     // A union of shapes that only touch the body (along faces lying in each other): quicker than

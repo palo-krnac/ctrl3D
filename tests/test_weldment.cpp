@@ -25,12 +25,16 @@ TEST_CASE("The section of every kind of bar", "[weldment]") {
     MemberProfile tube;
     const auto hollow = memberSection(tube);
     REQUIRE(hollow);
-    CHECK(area(hollow->outer) - area(hollow->holes[0]) == Approx(40.0 * 40.0 - 34.0 * 34.0));
+    // Rounded as rolled (outside 2t, inside t): 40 x 40 x 3 as the table, 4.21 cm².
+    CHECK(area(hollow->outer) - area(hollow->holes[0]) ==
+          Approx(40.0 * 40.0 - 34.0 * 34.0 - (4.0 - 3.14159265358979) * (36.0 - 9.0)));
 
     MemberProfile angle{MemberKind::Angle, 50.0, 30.0, 4.0};
     const auto ell = memberSection(angle);
     REQUIRE(ell);
-    CHECK(area(ell->outer) == Approx(50.0 * 4.0 + 26.0 * 4.0));
+    // The root rounded 1.3 t (filled in), the two toes half that (cut off).
+    const double corner = 1.0 - 3.14159265358979 / 4.0;
+    CHECK(area(ell->outer) == Approx(50.0 * 4.0 + 26.0 * 4.0 + corner * 5.2 * 5.2 - 2.0 * corner * 2.0 * 2.0));
 
     MemberProfile pipe{MemberKind::RoundTube, 30.0, 0.0, 2.0};
     const auto ring = memberSection(pipe);
@@ -124,7 +128,7 @@ TEST_CASE("A structural member builds a mitred frame", "[weldment]") {
     }
     REQUIRE(result.errors.empty());
     // Mitred bars fill the frame exactly: section area times the sketched length.
-    const double section = 40.0 * 40.0 - 34.0 * 34.0;
+    const double section = 40.0 * 40.0 - 34.0 * 34.0 - (4.0 - 3.14159265358979) * (36.0 - 9.0);  // corners rounded
     CHECK(kernel->volume(result.shape) == Approx(section * 2000.0).epsilon(1e-6));
 
     // A brace across the middle is trimmed to the frame.

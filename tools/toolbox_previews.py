@@ -7,6 +7,7 @@ part is rendered. Run it after adding a kind, from the top of the repository:
 
     python3 tools/toolbox_previews.py build/full/cli/ctrl3d-cli
     python3 tools/toolbox_previews.py build/full/cli/ctrl3d-cli --piping   (the piping parts only)
+    python3 tools/toolbox_previews.py build/full/cli/ctrl3d-cli --only flat_bar,i_beam_n   (those kinds only)
 
 The pictures are written uncompressed; pack them afterwards, for example
 with ImageMagick: mogrify -strip -define png:compression-level=9 *.png
@@ -21,7 +22,8 @@ TYPICAL = {
     "flange_unit_2": "205", "take_up_unit": "205", "i_beam": "100", "wide_beam_a": "100",
     "wide_beam_b": "100", "channel": "100", "channel_n": "100", "equal_angle": "50 x 5",
     "unequal_angle": "60 x 40 x 5", "square_tube": "40 x 40 x 3", "rect_tube": "60 x 40 x 3",
-    "round_tube": "48.3 x 3.2", "external_circlip": "20", "internal_circlip": "20",
+    "round_tube": "48.3 x 3.2", "wide_beam_m": "100", "i_beam_n": "100", "square_tube_hot": "50 x 50 x 4",
+    "rect_tube_hot": "80 x 40 x 4", "flat_bar": "60 x 10", "external_circlip": "20", "internal_circlip": "20",
     "stepper_motor": "NEMA 23", "servo_motor": "60 - 400 W", "planetary_gearbox": "60 - i 5",
 }
 LENGTHS = {"set_screw": 16, "set_screw_cone": 16, "hex_bolt_partial": 50, "stepper_motor": 56}
@@ -38,13 +40,15 @@ def run(cli, messages):
     return [json.loads(line) for line in out.strip().split("\n")]
 
 
-def main():
+def main(only=None):
     cli = sys.argv[1] if len(sys.argv) > 1 else "build/full/cli/ctrl3d-cli"
     folder = os.path.join("app", "resources", "toolbox")
     os.makedirs(folder, exist_ok=True)
     kinds = run(cli, [call(1, "toolbox_list", {})])[-1]["result"]["structuredContent"]["kinds"]
     for entry in kinds:
         kind, sizes = entry["kind"], entry["sizes"]
+        if only and kind not in only:
+            continue
         size = TYPICAL.get(kind) or ("M8" if "M8" in sizes else "8" if "8" in sizes else sizes[len(sizes) // 2])
         if size not in sizes:
             size = sizes[len(sizes) // 2]
@@ -61,7 +65,8 @@ def main():
                                            "floor": False, "perspective": False}))
         result = run(cli, messages)[-1]["result"]
         print(kind, size, "failed: " + result["content"][0]["text"] if result.get("isError") else "ok")
-    pictures_of_piping(cli, folder)
+    if not only:
+        pictures_of_piping(cli, folder)
 
 
 # The piping parts in a typical size: piping_<kind>.png.
@@ -135,5 +140,7 @@ def pictures_of_piping(cli, folder):
 if __name__ == "__main__":
     if len(sys.argv) > 2 and sys.argv[2] == "--piping":
         pictures_of_piping(sys.argv[1], os.path.join("app", "resources", "toolbox"))
+    elif len(sys.argv) > 3 and sys.argv[2] == "--only":
+        main(sys.argv[3].split(","))
     else:
         main()

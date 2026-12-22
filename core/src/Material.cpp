@@ -3,8 +3,9 @@
 
 namespace ctrl3d::core {
 
-const std::vector<Material>& materialLibrary() {
-    static const std::vector<Material> library = {
+namespace {
+std::vector<Material>& library() {
+    static std::vector<Material> library = {
         {"steel", "Oceľ", 7850.0, 0xFF8A9099},
         {"stainless", "Nehrdzavejúca oceľ", 7900.0, 0xFFB4B9BF},
         {"cast-iron", "Liatina", 7200.0, 0xFF5E6266},
@@ -21,12 +22,22 @@ const std::vector<Material>& materialLibrary() {
         {"rubber", "Guma", 1200.0, 0xFF2A2A2A},
         {"pe", "Polyetylén (PE)", 955.0, 0xFF2B2D30},
         {"pvc", "PVC", 1400.0, 0xFF8E9399},
+        {"concrete", "Betón", 2400.0, 0xFFB5B3AD},
         {"wood", "Drevo (buk)", 720.0, 0xFFB98D5E},
         {"mineral-wool", "Minerálna vlna", 100.0, 0xFFD8C27A},
         {"elastomer", "Izolácia z kaučuku (elastomér)", 60.0, 0xFF1F2124},
         {"pu-foam", "Polyuretánová pena (PUR)", 50.0, 0xFFE4DBB2},
     };
     return library;
+}
+}  // namespace
+
+const std::vector<Material>& materialLibrary() { return library(); }
+
+void nameMaterials(const std::function<std::string(const std::string& id)>& name) {
+    for (Material& material : library()) {
+        if (std::string own = name(material.id); !own.empty()) material.name = std::move(own);
+    }
 }
 
 const Material* findMaterial(const std::string& id) {

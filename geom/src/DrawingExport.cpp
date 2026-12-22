@@ -167,7 +167,7 @@ struct Glyph {
 // Letters of Western and Central Europe and a few signs drawings use, as Helvetica names them.
 const Glyph kGlyphs[] = {
     {0x00A7, "section", 'S'}, {0x00B0, "degree", 'o'}, {0x00B1, "plusminus", '+'}, {0x00B2, "twosuperior", '2'},
-    {0x00B3, "threesuperior", '3'}, {0x00B5, "mu", 'u'}, {0x00D7, "multiply", '+'}, {0x00F7, "divide", '+'},
+    {0x00B3, "threesuperior", '3'}, {0x00B7, "periodcentered", '.'}, {0x00B5, "mu", 'u'}, {0x00D7, "multiply", '+'}, {0x00F7, "divide", '+'},
     {0x2300, "Oslash", 'O'}, {0x2205, "Oslash", 'O'}, {0x2013, "endash", 'n'}, {0x2014, "emdash", 'm'},
     {0x2026, "ellipsis", 'm'}, {0x2264, "lessequal", '<'}, {0x2265, "greaterequal", '>'}, {0x00AB, "guillemotleft", 'n'},
     {0x00BB, "guillemotright", 'n'}, {0x201E, "quotedblbase", '"'}, {0x201C, "quotedblleft", '"'},
@@ -221,6 +221,8 @@ const GreekGlyph kGreek[] = {
     {0x039C, 'M', 889}, {0x039D, 'N', 722}, {0x039E, 'X', 645}, {0x039F, 'O', 722}, {0x03A0, 'P', 768},
     {0x03A1, 'R', 556}, {0x03A3, 'S', 592}, {0x03A4, 'T', 611}, {0x03A5, 'U', 690}, {0x03A6, 'F', 763},
     {0x03A7, 'C', 722}, {0x03A8, 'Y', 795}, {0x03A9, 'W', 768},
+    // Signs of formulas: the root, square to, minus.
+    {0x221A, '\xD6', 549}, {0x22A5, '^', 658}, {0x2212, '-', 549},
 };
 
 const GreekGlyph* greekOf(char32_t code) {
