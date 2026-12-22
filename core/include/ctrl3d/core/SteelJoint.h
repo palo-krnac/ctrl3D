@@ -208,6 +208,28 @@ struct AlongCheck {
     std::string governsPull, governsPush;
 };
 
+// A girder that carries the beam's end on its web. The beam's flanges are cut back (notched) where
+// they would run into the girder's; the joint sits in the web that is left.
+struct GirderSupport {
+    bool on = false;
+    ToolboxKind kind = ToolboxKind::IBeam;
+    std::string size = "400", grade = "S235";
+    double drop = 0.0;                       // the beam's top under the girder's, mm (0: level)
+    double notchTop = 0.0, notchBottom = 0.0, notchLength = 0.0;  // depths, and the length from the beam's end (0: worked out)
+    double first = 0.0;                      // from the beam's top to the first bolt (0: worked out)
+};
+struct GirderCheck {
+    double top = 0.0, bottom = 0.0, length = 0.0;  // the notches, mm
+    double reach = 0.0;                      // from the girder's web to the notch's end
+    double first = 0.0;                      // from the beam's top to the first bolt
+    double left = 0.0;                       // the beam's height left over the notch
+    std::string clash;                       // why the joint does not fit ("": it does)
+    double notchShear = 0.0, notchTearing = 0.0, notchBending = 0.0;  // kN, the notched beam (0: no notch)
+    double lengthLimit = 0.0, depthLimit = 0.0;  // mm: up to here the web beside the notch does not buckle (SCI P358)
+    double webShear = 0.0, webBearing = 0.0; // kN: the girder's web round the joint, at the angles' bolts (0: none)
+    double webOut = 0.0;                     // kN along the beam: the girder's web bent out of its plane
+};
+
 // A fin plate: a plate welded to the support and bolted with one line of 'bolts' to the beam's
 // web, a simple (pinned) joint carrying a shear. The bolt group with the eccentricity z, bearing on
 // the plate and the web, the plate in shear, block tearing (3.10.2) and bending, the web in
@@ -225,6 +247,7 @@ struct FinPlateJoint {
     bool column = false;                     // onto a column's flange, in line with its web; else an unknown support
     ToolboxKind columnKind = ToolboxKind::WideBeamB;
     std::string columnSize = "200", columnGrade = "S235";
+    GirderSupport girder;                    // onto a girder's web instead ('column' is then left out)
     double shear = 0.0;                      // kN
     double axial = 0.0;                      // kN along the beam, + pulls it off the support
 };
@@ -236,6 +259,7 @@ struct FinPlateCheck {
     double webShear = 0.0, welds = 0.0;
     double VRd = 0.0;
     std::string governs;
+    std::optional<GirderCheck> girder;
     AlongCheck along;
     double use = 0.0;
     std::string decides;                     // what the use is of
@@ -262,6 +286,7 @@ struct CleatJoint {
     bool column = true;                      // onto a column's flange; else an unknown support
     ToolboxKind columnKind = ToolboxKind::WideBeamB;
     std::string columnSize = "200", columnGrade = "S235";
+    GirderSupport girder;                    // onto a girder's web instead ('column' is then left out)
     double shear = 0.0;                      // kN
     double axial = 0.0;                      // kN along the beam, + pulls it off the support
 };
@@ -275,6 +300,7 @@ struct CleatCheck {
     double webShear = 0.0;                   // kN, the beam's web, gross and net
     double VRd = 0.0;
     std::string governs;
+    std::optional<GirderCheck> girder;
     AlongCheck along;
     double use = 0.0;
     std::string decides;                     // what the use is of

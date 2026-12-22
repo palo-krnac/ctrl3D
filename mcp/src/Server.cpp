@@ -178,6 +178,34 @@ json alongJson(const core::AlongCheck& along) {
                 {"parts", rows}, {"with_shear", together}};
 }
 
+// A beam on a girder's web: 'girder' {kind, size, grade, drop, first, notch_top, notch_bottom, notch_length}.
+core::GirderSupport girderOf(const json& args) {
+    core::GirderSupport g;
+    if (!args.contains("girder")) return g;
+    const json& in = args["girder"];
+    if (!in.is_object()) throw ParamError("'girder' is {kind, size, grade, drop, first, notch_top, notch_bottom, notch_length}");
+    g.on = true;
+    if (in.contains("kind")) {
+        const core::ToolboxEntry* entry = core::findToolboxKind(in.value("kind", std::string()));
+        if (entry == nullptr) throw ParamError("Unknown 'kind' of the girder; toolbox_list names them");
+        g.kind = entry->kind;
+    }
+    g.size = in.value("size", g.size);
+    g.grade = in.value("grade", g.grade);
+    g.drop = in.value("drop", 0.0);
+    g.first = in.value("first", 0.0);
+    g.notchTop = in.value("notch_top", 0.0);
+    g.notchBottom = in.value("notch_bottom", 0.0);
+    g.notchLength = in.value("notch_length", 0.0);
+    return g;
+}
+json girderJson(const core::GirderCheck& on) {
+    return json{{"notch_top", on.top}, {"notch_bottom", on.bottom}, {"notch_length", on.length}, {"first", on.first}, {"height_left", on.left},
+                {"web_to_notch_end", on.reach}, {"fits", on.clash.empty()}, {"notch_shear", on.notchShear}, {"notch_tearing", on.notchTearing},
+                {"notch_bending", on.notchBending}, {"length_limit", on.lengthLimit}, {"depth_limit", on.depthLimit},
+                {"web_shear", on.webShear}, {"web_bearing", on.webBearing}, {"web_out_of_plane", on.webOut}};
+}
+
 json objectSchema(json properties = json::object(), json required = json::array()) {
     return {{"type", "object"},
             {"properties", std::move(properties)},
@@ -3526,7 +3554,11 @@ struct Server::Impl {
             "its edges 'e1' (top and bottom) and 'e2' (from the bolt line), 'plate_grade'; 'z' from the welds to "
             "the bolt line; the beam 'kind', 'size', 'beam_grade' and its end 'e2b' from the bolts; the weld "
             "throat 'a'; 'column' (true) with 'column_kind', 'column_size', 'column_grade' for a plate on a column's "
-            "flange, else the support is not checked; the 'shear' kN and 'axial' kN along the beam (+ pulls it off the "
+            "flange, else the support is not checked; "
+            "'girder' {kind, size, grade, drop (the beam's top under the girder's), first (beam's top to the first bolt), "
+            "notch_top, notch_bottom, notch_length} instead puts the joint on a girder's web: the notches past its "
+            "flanges are worked out unless given, the beam at its notch and the girder's web are checked; "
+            "the 'shear' kN and 'axial' kN along the beam (+ pulls it off the "
             "support), checked alone ('along_beam': N_t_Rd, N_c_Rd) and with the shear. Answers the bolts with the eccentricity, bearing on the plate and the "
             "web, the plate in shear, block tearing, bending, the web in shear, the welds, V_Rd, what governs, "
             "the use, 'carries' and notes. With 'model_folder' the joint is also "
@@ -3542,7 +3574,7 @@ struct Server::Impl {
                           {"tp", {{"type", "number"}}}, {"plate_grade", {{"type", "string"}}}, {"z", {{"type", "number"}}},
                           {"kind", {{"type", "string"}}}, {"size", {{"type", "string"}}}, {"beam_grade", {{"type", "string"}}},
                           {"e2b", {{"type", "number"}}}, {"a", {{"type", "number"}}}, {"shear", {{"type", "number"}}},
-                          {"axial", {{"type", "number"}}}, {"column", {{"type", "boolean"}}}, {"column_kind", {{"type", "string"}}},
+                          {"axial", {{"type", "number"}}}, {"girder", {{"type", "object"}}}, {"column", {{"type", "boolean"}}}, {"column_kind", {{"type", "string"}}},
                           {"column_size", {{"type", "string"}}}, {"column_grade", {{"type", "string"}}}}),
             [this](const json& args) {
                 core::FinPlateJoint j;
@@ -3560,6 +3592,7 @@ struct Server::Impl {
                 j.columnSize = args.value("column_size", j.columnSize);
                 j.columnGrade = args.value("column_grade", j.columnGrade);
                 j.axial = args.value("axial", 0.0);
+                j.girder = girderOf(args);
                 j.size = args.value("bolt", j.size);
                 j.boltClass = args.value("class", j.boltClass);
                 j.bolts = args.value("bolts", j.bolts);
@@ -3583,6 +3616,7 @@ struct Server::Impl {
                             {"use", c->use}, {"carries", c->use <= 1.0}, {"notes", c->notes}};
                 out["along_beam"] = alongJson(c->along);
                 out["decides"] = c->decides;
+                if (c->girder) out["girder"] = girderJson(*c->girder);
                 withJointModel(out, args, core::jointReport(j), [&](double stub, std::string* why) { return core::finPlateModel(j, stub, why); });
                 return out;
             });
@@ -3594,6 +3628,9 @@ struct Server::Impl {
             "'long_on_beam' for an unequal one; 'z' from the support to the web's bolts, 'g' from the web's face to "
             "the support's bolts, the 'gap' at the beam's end; the beam 'kind', 'size', 'beam_grade'; 'column' "
             "(true) with 'column_kind', 'column_size', 'column_grade', else the support is not checked; the "
+            "'girder' {kind, size, grade, drop (the beam's top under the girder's), first (beam's top to the first bolt), "
+            "notch_top, notch_bottom, notch_length} instead puts the joint on a girder's web: the notches past its "
+            "flanges are worked out unless given, the beam at its notch and the girder's web are checked; "
             "'shear' kN and 'axial' kN along the beam (+ pulls it off the support), checked alone ('along_beam': "
             "N_t_Rd, N_c_Rd) and with the shear. Answers both bolt groups with their eccentricity, bearing on the web, the angles and the "
             "column, the angles in shear, block tearing, bending, the web in shear, V_Rd, what governs, the use, "
@@ -3609,7 +3646,7 @@ struct Server::Impl {
                           {"angle_grade", {{"type", "string"}}}, {"long_on_beam", {{"type", "boolean"}}},
                           {"z", {{"type", "number"}}}, {"g", {{"type", "number"}}}, {"gap", {{"type", "number"}}},
                           {"kind", {{"type", "string"}}}, {"size", {{"type", "string"}}}, {"beam_grade", {{"type", "string"}}},
-                          {"column", {{"type", "boolean"}}}, {"column_kind", {{"type", "string"}}},
+                          {"girder", {{"type", "object"}}}, {"column", {{"type", "boolean"}}}, {"column_kind", {{"type", "string"}}},
                           {"column_size", {{"type", "string"}}}, {"column_grade", {{"type", "string"}}},
                           {"shear", {{"type", "number"}}}, {"axial", {{"type", "number"}}}}),
             [this](const json& args) {
@@ -3642,6 +3679,7 @@ struct Server::Impl {
                 j.columnGrade = args.value("column_grade", j.columnGrade);
                 j.shear = args.value("shear", 0.0);
                 j.axial = args.value("axial", 0.0);
+                j.girder = girderOf(args);
                 const auto c = core::checkCleats(j);
                 if (!c) throw ParamError("An unknown beam, column, angle, bolt, class or grade, or bolts off a leg, the beam's end or the column's flange");
                 json out = json{{"length", c->length}, {"Fv_Rd", c->FvRd}, {"web_bolts", c->webBolts}, {"support_bolts", c->supportBolts},
@@ -3652,6 +3690,7 @@ struct Server::Impl {
                             {"use", c->use}, {"carries", c->use <= 1.0}, {"notes", c->notes}};
                 out["along_beam"] = alongJson(c->along);
                 out["decides"] = c->decides;
+                if (c->girder) out["girder"] = girderJson(*c->girder);
                 withJointModel(out, args, core::jointReport(j), [&](double stub, std::string* why) { return core::cleatModel(j, stub, why); });
                 return out;
             });
