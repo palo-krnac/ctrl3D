@@ -4050,5 +4050,20 @@
  "Cross bracing": "Stężenie krzyżowe",
  "Bay between the columns / between the beams": "Pole między słupami / między belkami",
  "Force in the other brace (+ tension)": "Siła w drugim stężeniu (+ rozciąganie)",
- "Buckling length in the plane / out of it": "Długość wyboczeniowa w płaszczyźnie / z płaszczyzny"
+ "Buckling length in the plane / out of it": "Długość wyboczeniowa w płaszczyźnie / z płaszczyzny",
+ "Left out": "Pominięte",
+ "Fin plate, as on its tab": "Blacha węzłowa, jak na swojej karcie",
+ "Web angles, as on their tab": "Kątowniki środnika, jak na swojej karcie",
+ "Its plate or angles, bolts and the beam's shear are those of that tab; the beam and the column are the ones here": "Blacha lub kątowniki, śruby i ścinanie belki pochodzą z tamtej karty; belka i słup są te, które są tutaj",
+ "Beam to the column:": "Belka do słupa:",
+ "Beam to the column: VRd %1 kN for %2 kN: %3": "Belka do słupa: VRd %1 kN dla %2 kN: %3",
+ "the beam's joint to the column is checked for its shear: a force along the beam is not in it": "połączenie belki ze słupem sprawdzono na ścinanie: siły wzdłuż belki w nim nie ma",
+ "the beam's joint to the column does not fit the beam or the column": "połączenie belki ze słupem nie mieści się na belce lub słupie",
+ "slots %1 mm wide, in the middle %2 mm": "nacięcia szerokości %1 mm, w środku %2 mm",
+ "slots %1 mm wide": "nacięcia szerokości %1 mm",
+ "Beam to the column": "Belka do słupa",
+ "Its bolts / pitch / end distance": "Jego śruby / rozstaw / odległość od końca",
+ "Shear of the beam at the column": "Ścinanie belki przy słupie",
+ "The beam's joint is governed by": "O połączeniu belki decyduje",
+ "the beam's joint to the column": "połączenie belki ze słupem"
 }

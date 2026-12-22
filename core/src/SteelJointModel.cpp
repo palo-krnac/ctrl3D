@@ -617,6 +617,68 @@ void tubeEnd(Document& part, const BraceJoint& j, const BraceGeometry& g, double
         }
 }
 
+// Into the model; pieces of a part already there join it.
+void join(JointModel& model, JointPart part) {
+    const auto same = std::find_if(model.parts.begin(), model.parts.end(), [&](const JointPart& each) { return each.name == part.name; });
+    if (same == model.parts.end()) model.parts.push_back(std::move(part));
+    else same->places.insert(same->places.end(), part.places.begin(), part.places.end());
+}
+
+// The joint of the beam to the column in the brace's frame: the beam's top at y = 0.
+std::optional<JointModel> beamJointModel(const BraceJoint& j, std::string* error) {
+    return j.finPlate ? finPlateModel(*j.finPlate, 0.0, error) : cleatModel(*j.cleats, 0.0, error);
+}
+// Its holes: in the beam's web at both ends (or, 'width' 0, the near one), in the column's flange at
+// the beams' heights.
+void beamJointHoles(const BraceJoint& j, double width, const std::vector<double>& middles, Document& beam, Document& column) {
+    const auto s = rolledDimensions(j.beamKind, j.beamSize);
+    const int bolts = j.finPlate ? j.finPlate->bolts : j.cleats->bolts;
+    const double p1 = j.finPlate ? j.finPlate->p1 : j.cleats->p1, z = j.finPlate ? j.finPlate->z : j.cleats->z;
+    const double hole = boltOf(j.finPlate ? j.finPlate->size : j.cleats->size)->d0 / 2.0;
+    const auto y = [&](int i) { return ((bolts - 1) / 2.0 - i) * p1; };
+    Sketch web = at({s->tw / 2.0, 0, 0}, {0, 1, 0}, {0, 0, 1});
+    for (int i = 0; i < bolts; ++i) {
+        web.circles.push_back({{-s->h / 2.0 + y(i), z}, hole});
+        if (width > 0.0) web.circles.push_back({{-s->h / 2.0 + y(i), width - z}, hole});
+    }
+    feature(beam, FeatureType::Cut, std::move(web), s->tw, "Web holes");
+    if (!j.cleats) return;
+    Sketch flange = at({0, 0, 0}, {1, 0, 0}, {0, 1, 0});
+    const double across = s->tw / 2.0 + j.cleats->g;
+    for (const double middle : middles)
+        for (int i = 0; i < bolts; ++i)
+            for (const double x : {-across, across}) flange.circles.push_back({{x, middle + y(i)}, hole});
+    feature(column, FeatureType::Cut, std::move(flange), rolledDimensions(j.columnKind, j.columnSize)->tf, "Flange holes");
+}
+// Its plate or angles and bolts at each of the corners, and a detail of it.
+void joinBeamJoint(JointModel& model, const BraceJoint& j, JointModel made, const std::vector<Transform>& corners, double denominator, char letter) {
+    const double h = rolledDimensions(j.beamKind, j.beamSize)->h;
+    const Transform down = Transform::translation(0, -h / 2.0, 0);
+    made.parts.erase(made.parts.begin(), made.parts.begin() + (j.cleats ? 2 : 1));  // the beam and the column are ours
+    for (JointPart& part : made.parts) {
+        std::vector<Transform> places;
+        for (const Transform& corner : corners)
+            for (const Transform& each : part.places) places.push_back(corner * down * each);
+        part.places = std::move(places);
+        join(model, std::move(part));
+    }
+    JointView detail = made.views.front();
+    const auto lower = [&](Vec3d& p) { p[1] -= h / 2.0; };
+    for (JointDimension& each : detail.dimensions) {
+        std::for_each(each.points.begin(), each.points.end(), lower);
+        if (!each.vertical && !each.before) {  // over a detail stands its letter
+            each.before = true;
+            each.row = 1;
+        }
+    }
+    for (JointCallout& each : detail.callouts) lower(each.at);
+    detail.about = {0, -h / 2.0, 0.1 * h};
+    detail.radius = 0.62 * h;
+    detail.denominator = denominator;
+    detail.letter = letter;
+    model.views.insert(model.views.end() - 1, std::move(detail));
+}
+
 // Two braces crossing in a bay: its columns, beams, gussets and both braces.
 std::optional<JointModel> crossModel(const BraceJoint& given, std::string* error) {
     const BraceJoint j = braceInBay(given);
@@ -626,6 +688,12 @@ std::optional<JointModel> crossModel(const BraceJoint& given, std::string* error
     const BoltSize* bolt = boltOf(j.size);
     if ((j.rows > 1 && j.p1 < 2.2 * bolt->d0) || (j.columns > 1 && j.p2 < 2.2 * bolt->d0))
         return refuse<JointModel>(error, "the bolts are nearer each other than 2.2 d0");
+    std::optional<JointModel> beamJoint;
+    if (j.finPlate || j.cleats) {
+        if (checkBrace(given)->beamJoint <= 0.0) return refuse<JointModel>(error, "the beam's joint to the column does not fit the beam or the column");
+        beamJoint = beamJointModel(j, error);
+        if (!beamJoint) return std::nullopt;
+    }
     const double turn = j.angle * kPi / 180.0, cosA = std::cos(turn), sinA = std::sin(turn), face = j.tg / 2.0;
     const double W = j.bay, H = j.storey, L = g.diagonal;
     const Transform lean = Transform::rotation(1, 0, 0, -turn);
@@ -664,6 +732,7 @@ std::optional<JointModel> crossModel(const BraceJoint& given, std::string* error
             extrude(lying.part, std::move(weld), g.onBeam - g.snipe, "Weld");
         }
     }
+    if (beamJoint) beamJointHoles(j, W, {-beam->h / 2.0, H + beam->h / 2.0}, lying.part, column.part);
     model.parts.push_back(std::move(column));
     model.parts.push_back(std::move(lying));
     JointPart gusset = gussetPart(j, g, holes);
@@ -682,7 +751,7 @@ std::optional<JointModel> crossModel(const BraceJoint& given, std::string* error
     };
     if (g.tube) {
         const double middle = face + j.tt / 2.0;
-        const auto tubeOf = [&](double from, double to) {
+        const auto tubeOf = [&](double from, double to, bool whole) {
             const std::string name = braceName + " brace x " + text(std::round((to - from) * 10.0) / 10.0);
             JointPart bar{name, steelPart(name), {}};
             auto profile = section(j.braceKind, j.braceSize, {middle, 0, from}, {0, 1, 0}, {-1, 0, 0});
@@ -691,11 +760,13 @@ std::optional<JointModel> crossModel(const BraceJoint& given, std::string* error
             tubeEnd(bar.part, j, g, middle, to, -1.0);
             bar.plateFrom = "right";
             bar.bar = bar.corners = true;
+            bar.remark = whole && j.tt != j.tg ? "slots " + text(j.tt + 1.0) + " mm wide, in the middle " + text(j.tg + 1.0) + " mm"
+                                               : "slots " + text(j.tt + 1.0) + " mm wide";
             bar.grade = j.braceGrade;
             return bar;
         };
         // The one that runs through, with the centre plate's slots and welds.
-        JointPart whole = tubeOf(g.tubeEnd, L - g.tubeEnd);
+        JointPart whole = tubeOf(g.tubeEnd, L - g.tubeEnd, true);
         whole.places = {lean};
         // The other's direction seen in this one's frame: aside and along.
         const double sin2 = std::sin(2.0 * turn), cos2 = -std::cos(2.0 * turn);
@@ -716,7 +787,7 @@ std::optional<JointModel> crossModel(const BraceJoint& given, std::string* error
             }
         // The other in two halves, one part four times turned: its tongues at both ends alike.
         const double inner = L / 2.0 - g.centreHalf - 10.0;
-        JointPart half = tubeOf(g.tubeEnd, inner);
+        JointPart half = tubeOf(g.tubeEnd, inner, false);
         const Transform second = about * lean, back = Transform::translation(0, 0, L) * Transform::rotation(1, 0, 0, kPi);
         half.places = {second, second * back};
         JointPart tongue = tonguePart(j, g, holes);
@@ -780,7 +851,7 @@ std::optional<JointModel> crossModel(const BraceJoint& given, std::string* error
         bolts.add(put(face + ta, 0.0, L / 2.0), {1, 0, 0}, j.tg + 2.0 * ta);
     }
     bolts.moveTo(model);
-    model.notes.push_back("the joint of the beam to the column is not in the model");
+    if (!beamJoint) model.notes.push_back("the joint of the beam to the column is not in the model");
 
     const auto on = [&](double along1, double aside) { const Vec p = put(face, aside, along1); return Vec3d{p[0], p[1], p[2]}; };
     JointView side;
@@ -818,15 +889,23 @@ std::optional<JointModel> crossModel(const BraceJoint& given, std::string* error
         middle.dimensions.push_back(half);
     }
     model.views = {side, corner, middle, {"isometric", false, {}, {}, {}, {}, {}}};
+    if (beamJoint) joinBeamJoint(model, j, std::move(*beamJoint), corners, 5.0, 'C');
     return model;
 }
 
 }  // namespace
 
-std::optional<JointModel> braceModel(const BraceJoint& j, double stub, std::string* error) {
-    if (j.cross) return crossModel(j, error);
+std::optional<JointModel> braceModel(const BraceJoint& given, double stub, std::string* error) {
+    if (given.cross) return crossModel(given, error);
+    const BraceJoint j = braceInBay(given);
     if (!checkBrace(j)) return refuse<JointModel>(error, "the brace does not fit its gusset, or a size is unknown");
     if (const std::string clash = braceClash(j); !clash.empty()) return refuse<JointModel>(error, clash);
+    std::optional<JointModel> beamJoint;
+    if (j.finPlate || j.cleats) {
+        if (checkBrace(j)->beamJoint <= 0.0) return refuse<JointModel>(error, "the beam's joint to the column does not fit the beam or the column");
+        beamJoint = beamJointModel(j, error);
+        if (!beamJoint) return std::nullopt;
+    }
     const BraceGeometry at0 = *braceGeometry(j);
     const BoltSize* bolt = boltOf(j.size);
     if ((j.rows > 1 && j.p1 < 2.2 * bolt->d0) || (j.columns > 1 && j.p2 < 2.2 * bolt->d0))
@@ -926,8 +1005,9 @@ std::optional<JointModel> braceModel(const BraceJoint& j, double stub, std::stri
                 outline(weld, {{side * face, 0}, {side * (face + leg), 0}, {side * face, leg}});
                 extrude(level1.part, std::move(weld), at0.onBeam - at0.snipe, "Weld");
             }
+            if (beamJoint) beamJointHoles(j, 0.0, {-beam->h / 2.0}, level1.part, model.parts.back().part);
             model.parts.push_back(std::move(level1));
-            model.notes.push_back("the joint of the beam to the column is not in the model");
+            if (!beamJoint) model.notes.push_back("the joint of the beam to the column is not in the model");
         }
     } else {
         model.notes.push_back("the support is not known: the plate's welded edge lies on the plane z = 0");
@@ -979,6 +1059,7 @@ std::optional<JointModel> braceModel(const BraceJoint& j, double stub, std::stri
     side.callouts.push_back({last, boltsText(model), {-18.0, corner ? -last[1] / 5.0 - 14.0 : -20.0}});
     JointView front{"front", false, {}, {}, {}, {}, {}};
     model.views = {side, front, {"isometric", false, {}, {}, {}, {}, {}}};
+    if (beamJoint) joinBeamJoint(model, j, std::move(*beamJoint), {Transform{}}, 5.0, 'A');
     return model;
 }
 

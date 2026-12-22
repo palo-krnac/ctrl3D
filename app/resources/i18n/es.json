@@ -4050,5 +4050,20 @@
  "Cross bracing": "Arriostramiento en cruz",
  "Bay between the columns / between the beams": "Vano entre pilares / entre vigas",
  "Force in the other brace (+ tension)": "Fuerza en la otra riostra (+ tracción)",
- "Buckling length in the plane / out of it": "Longitud de pandeo en el plano / fuera de él"
+ "Buckling length in the plane / out of it": "Longitud de pandeo en el plano / fuera de él",
+ "Left out": "Omitido",
+ "Fin plate, as on its tab": "Chapa de aleta, como en su pestaña",
+ "Web angles, as on their tab": "Angulares de alma, como en su pestaña",
+ "Its plate or angles, bolts and the beam's shear are those of that tab; the beam and the column are the ones here": "La chapa o los angulares, los tornillos y el cortante son los de esa pestaña; la viga y el pilar son los de aquí",
+ "Beam to the column:": "Viga al pilar:",
+ "Beam to the column: VRd %1 kN for %2 kN: %3": "Viga al pilar: VRd %1 kN para %2 kN: %3",
+ "the beam's joint to the column is checked for its shear: a force along the beam is not in it": "la unión de la viga al pilar se comprueba a cortante: no incluye una fuerza a lo largo de la viga",
+ "the beam's joint to the column does not fit the beam or the column": "la unión de la viga al pilar no cabe en la viga o en el pilar",
+ "slots %1 mm wide, in the middle %2 mm": "ranuras de %1 mm, en el centro %2 mm",
+ "slots %1 mm wide": "ranuras de %1 mm",
+ "Beam to the column": "Viga al pilar",
+ "Its bolts / pitch / end distance": "Sus tornillos / paso / distancia al extremo",
+ "Shear of the beam at the column": "Cortante de la viga en el pilar",
+ "The beam's joint is governed by": "En la unión de la viga manda",
+ "the beam's joint to the column": "la unión de la viga al pilar"
 }

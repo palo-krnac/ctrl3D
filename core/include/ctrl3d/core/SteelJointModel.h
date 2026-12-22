@@ -23,6 +23,7 @@ struct JointPart {
     // this steel. Empty: not one.
     std::string plateFrom, grade;
     std::string plateAlso;  // a second view, of an angle's other leg
+    std::string remark;     // written after its name on its sheet
     bool bar = false;       // a long one: drawn on a sheet of its own kind, not with the plates
     bool corners = false;   // its outline slants: its corners are measured too
 };

@@ -858,6 +858,28 @@ double plateStrut(double b, double t, double fy, double length, double off, doub
 
 BraceJoint braceInBay(const BraceJoint& joint) {
     BraceJoint out = joint;
+    if (!joint.cross && joint.support != BraceSupport::Corner) {
+        out.finPlate.reset();
+        out.cleats.reset();
+    }
+    if (out.finPlate) {
+        out.finPlate->beamKind = joint.beamKind;
+        out.finPlate->beamSize = joint.beamSize;
+        out.finPlate->beamGrade = joint.beamGrade;
+        out.finPlate->e2b = out.finPlate->z - joint.gap;
+        out.cleats.reset();
+    }
+    if (out.cleats) {
+        CleatJoint& c = *out.cleats;
+        c.beamKind = joint.beamKind;
+        c.beamSize = joint.beamSize;
+        c.beamGrade = joint.beamGrade;
+        c.gap = joint.gap;
+        c.column = true;
+        c.columnKind = joint.columnKind;
+        c.columnSize = joint.columnSize;
+        c.columnGrade = joint.columnGrade;
+    }
     if (!joint.cross) return out;
     out.support = BraceSupport::Corner;
     out.angle = std::atan2(joint.storey, joint.bay) * 180.0 / kPi;
@@ -1200,7 +1222,17 @@ std::optional<BraceCheck> checkBrace(const BraceJoint& givenJoint) {
         c.beamWelds = 2.0 * j.a * std::max(level - 2.0 * j.a, 0.0) * weldOf(beamSteel, j.beamGrade) / root3 / cosA / 1000.0;
         c.gussetEdge = std::min(up / sinA, level / cosA) * j.tg * fyg / (root3 * kGammaM0) / 1000.0;
         c.notes.push_back("the system line meets the corner of the column's flange and the beam: the frame carries its distance from their axes");
-        c.notes.push_back("the joint of the beam to the column carries the brace's force on: it is not in this check");
+        if (!j.finPlate && !j.cleats) {
+            c.notes.push_back("the joint of the beam to the column carries the brace's force on: it is not in this check");
+        } else {
+            const auto fin = j.finPlate && j.finPlate->e2b > d0 / 2.0 ? checkFinPlate(*j.finPlate) : std::nullopt;
+            const auto cleats = j.cleats ? checkCleats(*j.cleats) : std::nullopt;
+            c.beamShear = std::fabs(j.finPlate ? j.finPlate->shear : j.cleats->shear);
+            if (fin) { c.beamJoint = fin->VRd; c.governsBeam = fin->governs; }
+            if (cleats) { c.beamJoint = cleats->VRd; c.governsBeam = cleats->governs; }
+            c.notes.push_back(c.beamJoint > 0.0 ? "the beam's joint to the column is checked for its shear: a force along the beam is not in it"
+                                                : "the beam's joint to the column does not fit the beam or the column");
+        }
     } else {
         // 4.5.3.2: across the welds the level part, along them the upright one.
         const double area = 2.0 * j.a * std::max(at.onColumn - 2.0 * j.a, 0.0);
@@ -1271,6 +1303,7 @@ std::optional<BraceCheck> checkBrace(const BraceJoint& givenJoint) {
     least(pushed, c.compression, c.governsCompression);
     const double resistance = j.force < 0.0 ? c.compression : c.tension;
     c.use = resistance > 0.0 ? std::fabs(j.force) / resistance : 99.0;
+    if (j.finPlate || j.cleats) c.use = std::max(c.use, c.beamJoint > 0.0 ? c.beamShear / c.beamJoint : 99.0);
     if (const std::string clash = braceClash(j); !clash.empty()) c.notes.push_back(clash);
     if (j.force < 0.0 && j.length <= 0.0) c.notes.push_back("the brace's own buckling is not in this check");
     if (!both) c.notes.push_back("a lap: its bending is taken into the buckling, in tension it is left out");

@@ -212,6 +212,8 @@ const char* const kNotes[] = {
     QT_TRANSLATE_NOOP("Joint", "the buckling length out of the bay's plane by DIN 18800-2 Table 15: EN 1993-1-1 gives none for a cross"),
     QT_TRANSLATE_NOOP("Joint", "the interrupted brace governs: the other has to hold it at the crossing"),
     QT_TRANSLATE_NOOP("Joint", "the bolt at the crossing holds the two braces together: it carries none of their force"),
+    QT_TRANSLATE_NOOP("Joint", "the beam's joint to the column is checked for its shear: a force along the beam is not in it"),
+    QT_TRANSLATE_NOOP("Joint", "the beam's joint to the column does not fit the beam or the column"),
     // Why a joint cannot be modelled.
     QT_TRANSLATE_NOOP("Joint", "the tube is too narrow for the centre plate beside its axis"),
     QT_TRANSLATE_NOOP("Joint", "the brace does not fit its gusset, or a size is unknown"),
@@ -271,6 +273,8 @@ const char* const kNames[] = {
     QT_TRANSLATE_NOOP("Joint", "Angle %1"),
     QT_TRANSLATE_NOOP("Joint", "Grout"),
     QT_TRANSLATE_NOOP("Joint", "Foundation"),
+    QT_TRANSLATE_NOOP("Joint", "slots %1 mm wide, in the middle %2 mm"),
+    QT_TRANSLATE_NOOP("Joint", "slots %1 mm wide"),
     QT_TRANSLATE_NOOP("Joint", "plates"),
     QT_TRANSLATE_NOOP("Joint", "braces"),
     QT_TRANSLATE_NOOP("Joint", "angles"),
@@ -360,6 +364,7 @@ void nameJoint(JointModel& model, const Translate& translate) {
     model.bars = nameIn(model.bars, translate);
     for (JointPart& each : model.parts) {
         each.name = nameIn(each.name, translate);
+        each.remark = nameIn(each.remark, translate);
         each.part.setName(each.name);
         std::vector<std::pair<FeatureId, std::string>> named;
         for (const Feature& feature : each.part.features()) {
@@ -605,6 +610,20 @@ std::optional<JointReport> jointReport(const BraceJoint& given1, const Translate
     if (tube) work.lines.push_back({tr("Shear lag at the slot"), "U", num(c->lag, 2), "", "AISC 360 D3.1"});
     if (j.cross) work.lines.push_back({tr("Buckling length in the plane / out of it"), "Lcr", num(c->lengthIn, 0) + " / " + num(c->lengthOut, 0), "mm", "DIN 18800-2 Tab. 15"});
     if (j.length > 0.0) work.lines.push_back({tr("Brace: slenderness / reduction"), "λ / χ", num(c->memberSlenderness, 2) + " / " + num(c->memberChi, 2), "", c->memberClause});
+    if (j.finPlate) {
+        const FinPlateJoint& f = *j.finPlate;
+        in.lines.push_back({tr("Beam to the column"), "", tr("Fin plate") + " " + given(f.tp) + " mm - " + f.plateGrade, "", ""});
+        in.lines.push_back({tr("Its bolts / pitch / end distance"), "", std::to_string(f.bolts) + "× " + f.size + " - " + f.boltClass + " / " + given(f.p1) + " / " + given(f.e1), "mm", ""});
+    }
+    if (j.cleats) {
+        const CleatJoint& a = *j.cleats;
+        in.lines.push_back({tr("Beam to the column"), "", "2× " + nameOf(a.angleKind, a.angleSize) + " - " + a.angleGrade, "", ""});
+        in.lines.push_back({tr("Its bolts / pitch / end distance"), "", std::to_string(3 * a.bolts) + "× " + a.size + " - " + a.boltClass + " / " + given(a.p1) + " / " + given(a.e1), "mm", ""});
+    }
+    if (j.finPlate || j.cleats) {
+        in.lines.push_back({tr("Shear of the beam at the column"), "VEd", given(c->beamShear), "kN", ""});
+        if (c->beamJoint > 0.0) work.lines.push_back({tr("The beam's joint is governed by"), "", tr(c->governsBeam.c_str()), "", ""});
+    }
     if (corner) work.lines.push_back({tr("Force along the column / along the beam"), "V / H",
         num(std::fabs(j.force) * std::sin(j.angle * 0.017453292519943295)) + " / " + num(std::fabs(j.force) * std::cos(j.angle * 0.017453292519943295)), "kN", ""});
     work.lines.push_back({tr("The joint in tension / in compression"), "NRd", num(c->tension) + " / " + num(c->compression), "kN", ""});
@@ -637,6 +656,9 @@ std::optional<JointReport> jointReport(const BraceJoint& given1, const Translate
     check(corner ? tr("the gusset's welds to the column") : tr("the gusset's welds"), c->columnWelds, corner ? "4.5.3.3" : "4.5.3.2");
     check(tr("the gusset's welds to the beam"), c->beamWelds, "4.5.3.3");
     check(tr("the gusset along its welds"), c->gussetEdge, "EN 1993-1-1 6.2.1");
+    if (j.finPlate || j.cleats)
+        out.checks.push_back({tr("the beam's joint to the column"), num(c->beamShear), num(c->beamJoint), "kN",
+                              c->beamJoint > 0.0 ? c->beamShear / c->beamJoint : 99.0, "3.4 - 3.10"});
     check(tr("the column's web behind the gusset"), c->columnWeb, j.force < 0.0 ? "6.2.6.2" : "6.2.6.3");
     finish(out, tr, translate, c->use, c->notes);
     return out;
