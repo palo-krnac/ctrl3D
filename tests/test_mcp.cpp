@@ -675,6 +675,9 @@ TEST_CASE("the toolbox through the server: list, part, standard") {
     const json crossed = call(server, "brace_check", {{"cross", true}, {"bay", 6000}, {"storey", 4000}, {"force", -50}, {"other_force", 50}});
     CHECK(crossed["cross"]["length_out"].get<double>() == Catch::Approx(3605.55).epsilon(1e-5));
     CHECK(crossed["member"]["Nb_Rd"].get<double>() == Catch::Approx(56.69).epsilon(1e-3));
+    const json held = call(server, "brace_check", {{"beam_joint", {{"type", "fin_plate"}, {"shear", 90}}}});
+    CHECK(held["beam_joint"]["V_Rd"] == call(server, "fin_plate_check", json::object())["V_Rd"]);
+    CHECK(rpc(server, "tools/call", {{"name", "brace_check"}, {"arguments", {{"beam_joint", {{"type", "glue"}}}}}})["error"]["code"] == -32602);
     CHECK(rpc(server, "tools/call", {{"name", "brace_check"}, {"arguments", {{"angle", 5}}}})["error"]["code"] == -32602);
     CHECK(rpc(server, "tools/call", {{"name", "brace_check"}, {"arguments", {{"support", "wall"}}}})["error"]["code"] == -32602);
     CHECK(rpc(server, "tools/call", {{"name", "end_plate_check"}, {"arguments", {{"kind", "channel"}}}})["error"]["code"] == -32602);

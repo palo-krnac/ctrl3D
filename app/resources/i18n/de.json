@@ -4050,5 +4050,20 @@
  "Cross bracing": "Kreuzverband",
  "Bay between the columns / between the beams": "Feld zwischen den Stützen / Trägern",
  "Force in the other brace (+ tension)": "Kraft in der anderen Strebe (+ Zug)",
- "Buckling length in the plane / out of it": "Knicklänge in der Ebene / aus der Ebene"
+ "Buckling length in the plane / out of it": "Knicklänge in der Ebene / aus der Ebene",
+ "Left out": "Weggelassen",
+ "Fin plate, as on its tab": "Fahnenblech, wie auf seiner Karte",
+ "Web angles, as on their tab": "Stegwinkel, wie auf ihrer Karte",
+ "Its plate or angles, bolts and the beam's shear are those of that tab; the beam and the column are the ones here": "Blech oder Winkel, Schrauben und Querkraft kommen von jener Karte; Träger und Stütze sind die hier",
+ "Beam to the column:": "Träger an Stütze:",
+ "Beam to the column: VRd %1 kN for %2 kN: %3": "Träger an Stütze: VRd %1 kN für %2 kN: %3",
+ "the beam's joint to the column is checked for its shear: a force along the beam is not in it": "der Anschluss des Trägers an die Stütze ist auf Querkraft nachgewiesen: Eine Kraft längs des Trägers ist nicht enthalten",
+ "the beam's joint to the column does not fit the beam or the column": "der Anschluss des Trägers passt nicht zum Träger oder zur Stütze",
+ "slots %1 mm wide, in the middle %2 mm": "Schlitze %1 mm breit, in der Mitte %2 mm",
+ "slots %1 mm wide": "Schlitze %1 mm breit",
+ "Beam to the column": "Träger an Stütze",
+ "Its bolts / pitch / end distance": "Seine Schrauben / Abstand / Endabstand",
+ "Shear of the beam at the column": "Querkraft des Trägers an der Stütze",
+ "The beam's joint is governed by": "Für den Trägeranschluss maßgebend",
+ "the beam's joint to the column": "der Anschluss des Trägers an die Stütze"
 }

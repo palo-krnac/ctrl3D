@@ -4050,5 +4050,20 @@
  "Cross bracing": "Krížové stužidlo",
  "Bay between the columns / between the beams": "Pole medzi stĺpmi / medzi nosníkmi",
  "Force in the other brace (+ tension)": "Sila v druhom stužidle (+ ťah)",
- "Buckling length in the plane / out of it": "Vzperná dĺžka v rovine / z roviny"
+ "Buckling length in the plane / out of it": "Vzperná dĺžka v rovine / z roviny",
+ "Left out": "Vynechaný",
+ "Fin plate, as on its tab": "Styčníkový plech podľa svojej karty",
+ "Web angles, as on their tab": "Uholníky podľa svojej karty",
+ "Its plate or angles, bolts and the beam's shear are those of that tab; the beam and the column are the ones here": "Plech alebo uholníky, skrutky a šmyk nosníka sa berú z tej karty; nosník a stĺp sú tie, čo sú tu",
+ "Beam to the column:": "Nosník na stĺp:",
+ "Beam to the column: VRd %1 kN for %2 kN: %3": "Nosník na stĺp: VRd %1 kN pre %2 kN: %3",
+ "the beam's joint to the column is checked for its shear: a force along the beam is not in it": "spoj nosníka so stĺpom je posúdený na šmyk: sila pozdĺž nosníka v ňom nie je",
+ "the beam's joint to the column does not fit the beam or the column": "spoj nosníka so stĺpom sa na nosník alebo stĺp nezmestí",
+ "slots %1 mm wide, in the middle %2 mm": "drážky široké %1 mm, v strede %2 mm",
+ "slots %1 mm wide": "drážky široké %1 mm",
+ "Beam to the column": "Nosník na stĺp",
+ "Its bolts / pitch / end distance": "Jeho skrutky / rozostup / koncová vzdialenosť",
+ "Shear of the beam at the column": "Šmyk nosníka pri stĺpe",
+ "The beam's joint is governed by": "O spoji nosníka rozhoduje",
+ "the beam's joint to the column": "spoj nosníka so stĺpom"
 }

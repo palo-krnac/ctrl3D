@@ -784,6 +784,31 @@ TEST_CASE("a brace on its gusset", "[joint]") {
     CHECK(c->crossing == Catch::Approx(447.28).epsilon(1e-3));
     CHECK(c->governsCompression == "the centre plate in buckling");
 
+    // The beam's joint in the corner: the same answer as on its own, with this beam, column and gap.
+    BraceJoint held;
+    held.force = 20.0;
+    held.beamSize = "330";
+    held.finPlate = FinPlateJoint{};
+    held.finPlate->shear = 90.0;
+    c = checkBrace(held);
+    REQUIRE(c);
+    FinPlateJoint alone;
+    alone.beamSize = "330";
+    CHECK(c->beamJoint == Catch::Approx(checkFinPlate(alone)->VRd));
+    CHECK(c->use == Catch::Approx(90.0 / c->beamJoint));
+    held.finPlate.reset();
+    held.cleats = CleatJoint{};
+    held.columnSize = "240";
+    CleatJoint angles;
+    angles.beamSize = "330";
+    angles.columnSize = "240";
+    CHECK(checkBrace(held)->beamJoint == Catch::Approx(checkCleats(angles)->VRd));
+    held.gap = 60.0;  // the beam's end past its bolts
+    CHECK(checkBrace(held)->use == 99.0);
+    held.support = BraceSupport::Column;  // no beam there
+    CHECK(checkBrace(held)->beamJoint == 0.0);
+    CHECK(checkBrace(held)->use < 1.0);
+
     // By the shorter leg an unequal angle counts as an equal one of that leg.
     BraceJoint u;
     u.braceKind = ToolboxKind::UnequalAngle;
@@ -947,6 +972,26 @@ TEST_CASE("The joints as solid models", "[joint]") {
     const auto rounds = braceModel(cross, 0.0, &error);
     REQUIRE(rounds);
     checkModel(*rounds, 2 + 2 + 4 + 3 + 6 + 1 + 3 * 12, {"3000", "4500"});
+    // The beams held by fin plates, by web angles: at every corner, their bolts among the others.
+    BraceJoint held;
+    held.cross = true;
+    held.finPlate = FinPlateJoint{};
+    const auto plated = braceModel(held, 0.0, &error);
+    REQUIRE(plated);
+    CHECK(plated->notes.empty());
+    checkModel(*plated, 2 + 2 + 4 + 2 + 1 + 4 + 3 * (13 + 12), {"6000", "70", "220"});
+    held.finPlate.reset();
+    held.cleats = CleatJoint{};
+    const auto angledBeams = braceModel(held, 0.0, &error);
+    REQUIRE(angledBeams);
+    checkModel(*angledBeams, 2 + 2 + 4 + 2 + 1 + 8 + 3 * (13 + 36), {"6000", "70", "220"});
+    held.cross = false;
+    const auto one1 = braceModel(held, 0.0, &error);
+    REQUIRE(one1);
+    checkModel(*one1, 4 + 2 + 3 * (3 + 9), {"70", "222,74"});
+    held.cleats->bolts = 6;  // taller than the web
+    CHECK_FALSE(braceModel(held, 0.0, &error));
+
     cross.braceKind = ToolboxKind::SquareTube;
     cross.braceSize = "50 x 50 x 5";
     CHECK_FALSE(braceModel(cross, 0.0, &error));
@@ -1016,6 +1061,11 @@ TEST_CASE("The calculation of a joint: its checks are the check's own, translate
     tubesCrossed.braceKind = ToolboxKind::SquareTube;
     tubesCrossed.braceSize = "100 x 100 x 5";
     tubesCrossed.force = 100.0;
+    tubesCrossed.tt = 8.0;
+    tubesCrossed.finPlate = FinPlateJoint{};
+    tubesCrossed.finPlate->shear = 100.0;
+    crossed.cleats = CleatJoint{};
+    crossed.cleats->shear = 80.0;
     BraceJoint single, pairs;
     single.rows = 1;
     single.length = pairs.length = 2500.0;
@@ -1114,6 +1164,7 @@ TEST_CASE("The calculation of a joint: its checks are the check's own, translate
             INFO(part.name);
             CHECK(part.name.find('<') != std::string::npos);
             CHECK(part.part.name() == part.name);
+            CHECK((part.remark.empty() || part.remark.find('<') != std::string::npos));
             for (const Feature& feature : part.part.features()) {
                 INFO(feature.name);
                 if (feature.type == FeatureType::Extrude || feature.type == FeatureType::Cut) CHECK(feature.name.find('<') != std::string::npos);

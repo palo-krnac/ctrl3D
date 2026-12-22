@@ -299,8 +299,12 @@ struct BraceJoint {
     // halves of the other are bolted to. 'otherForce' is what the other brace carries (+ tension).
     bool cross = false;
     double bay = 6000.0, storey = 4000.0, otherForce = 0.0;
+    // How the beam is held by the column in a corner: a fin plate or web angles (or neither: left
+    // out). The beam, the column and the gap at the beam's end are the brace's own.
+    std::optional<FinPlateJoint> finPlate;
+    std::optional<CleatJoint> cleats;
 };
-// The joint with what the bay says of it (as given when it is not a cross).
+// The joint with what the bay says of it, and its beam's joint with the brace's beam and column.
 BraceJoint braceInBay(const BraceJoint& joint);
 // Where it all lies, mm: 'along' the brace from the point the system line meets the support at;
 // the gusset's outline in the plane of the joint (level away from the column, up).
@@ -348,7 +352,10 @@ struct BraceCheck {
     double centrePlate = 0.0, centreBuckling = 0.0;
     double tension = 0.0, compression = 0.0; // kN, the joint's resistances (the brace's with its length)
     std::string governsTension, governsCompression;
-    double use = 0.0;                        // by the force's sign
+    // The beam's joint to the column: its shear, what it carries, what governs it.
+    double beamShear = 0.0, beamJoint = 0.0;
+    std::string governsBeam;
+    double use = 0.0;                        // by the force's sign, or the beam's joint
     std::vector<std::string> notes;
 };
 std::optional<BraceCheck> checkBrace(const BraceJoint& joint);

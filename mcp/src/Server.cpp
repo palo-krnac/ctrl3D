@@ -3637,7 +3637,10 @@ struct Server::Impl {
             "between two angles. 'cross' (true) makes it two braces crossing in a bay 'bay' mm wide between the columns "
             "and 'storey' mm high between the beams, which give the angle and the length; 'other_force' kN is what the "
             "other brace carries (+ tension): two angles run through with a pack and a bolt at the crossing, of two tubes "
-            "one is interrupted and bolted to a plate through the other; the model is the whole bay. Answers every "
+            "one is interrupted and bolted to a plate through the other; the model is the whole bay. In a corner or a "
+            "bay 'beam_joint' adds how the beam is held by the column: {type: 'fin_plate' or 'web_angles', and as in "
+            "their own checks shear, bolts, bolt, class, p1, e1, z, for the plate e2, tp, a, grade, for the angles "
+            "angle, g, grade}. Answers every "
             "resistance as the brace's force, N_t_Rd and N_c_Rd with what governs, the use by the force's sign, "
             "'carries' and notes. With 'model_folder' the joint is also written there as solid parts and an "
             "assembly in a new folder ('stub' mm of each member shown); 'model' is its path for open_document. "
@@ -3658,7 +3661,7 @@ struct Server::Impl {
                           {"column_kind", {{"type", "string"}}}, {"column_size", {{"type", "string"}}}, {"column_grade", {{"type", "string"}}},
                           {"beam_kind", {{"type", "string"}}}, {"beam_size", {{"type", "string"}}}, {"beam_grade", {{"type", "string"}}},
                           {"hg", {{"type", "number"}}}, {"clear", {{"type", "number"}}}, {"gap", {{"type", "number"}}},
-                          {"cross", {{"type", "boolean"}}}, {"bay", {{"type", "number"}}}, {"storey", {{"type", "number"}}},
+                          {"beam_joint", {{"type", "object"}}}, {"cross", {{"type", "boolean"}}}, {"bay", {{"type", "number"}}}, {"storey", {{"type", "number"}}},
                           {"other_force", {{"type", "number"}}},
                           {"length", {{"type", "number"}}}, {"k", {{"type", "number"}}}, {"packs", {{"type", "integer"}}},
                           {"force", {{"type", "number"}}}}),
@@ -3694,6 +3697,37 @@ struct Server::Impl {
                 j.cross = args.value("cross", j.cross);
                 j.two = args.value("two", j.two);
                 j.longOnGusset = args.value("long_on_gusset", j.longOnGusset);
+                if (args.contains("beam_joint")) {
+                    const json& given = args["beam_joint"];
+                    if (!given.is_object()) throw ParamError("'beam_joint' is an object with a 'type'");
+                    const std::string type = given.value("type", std::string());
+                    if (type == "fin_plate") {
+                        core::FinPlateJoint f;
+                        for (const auto& [key, to] : std::vector<std::pair<const char*, double*>>{
+                                 {"shear", &f.shear}, {"p1", &f.p1}, {"e1", &f.e1}, {"z", &f.z}, {"e2", &f.e2}, {"tp", &f.tp}, {"a", &f.a}})
+                            *to = given.value(key, *to);
+                        f.bolts = given.value("bolts", f.bolts);
+                        f.size = given.value("bolt", f.size);
+                        f.boltClass = given.value("class", f.boltClass);
+                        f.plateGrade = given.value("grade", f.plateGrade);
+                        j.finPlate = f;
+                    } else if (type == "web_angles") {
+                        core::CleatJoint a;
+                        for (const auto& [key, to] : std::vector<std::pair<const char*, double*>>{
+                                 {"shear", &a.shear}, {"p1", &a.p1}, {"e1", &a.e1}, {"z", &a.z}, {"g", &a.g}})
+                            *to = given.value(key, *to);
+                        a.bolts = given.value("bolts", a.bolts);
+                        a.size = given.value("bolt", a.size);
+                        a.boltClass = given.value("class", a.boltClass);
+                        a.angleGrade = given.value("grade", a.angleGrade);
+                        a.angleSize = given.value("angle", a.angleSize);
+                        const auto unequal = core::toolboxSizes(core::ToolboxKind::UnequalAngle);
+                        if (std::find(unequal.begin(), unequal.end(), a.angleSize) != unequal.end()) a.angleKind = core::ToolboxKind::UnequalAngle;
+                        j.cleats = a;
+                    } else {
+                        throw ParamError("'beam_joint' type is fin_plate or web_angles");
+                    }
+                }
                 const auto c = core::checkBrace(j);
                 if (!c) throw ParamError("An unknown size, class or grade, an angle out of 15-75 degrees (0-75 on a column), or bolts off the brace or the gusset");
                 json out = json{{"Fv_Rd", c->FvRd}, {"bolts", c->bolts}, {"brace_bearing", c->braceBearing}, {"gusset_bearing", c->gussetBearing},
@@ -3705,6 +3739,8 @@ struct Server::Impl {
                             {"N_t_Rd", c->tension}, {"governs_tension", c->governsTension},
                             {"N_c_Rd", c->compression}, {"governs_compression", c->governsCompression},
                             {"use", c->use}, {"carries", c->use <= 1.0}, {"notes", c->notes}};
+                if (j.finPlate || j.cleats)
+                    out["beam_joint"] = json{{"V_Rd", c->beamJoint}, {"shear", c->beamShear}, {"governs", c->governsBeam}};
                 if (j.cross) {
                     out["cross"] = json{{"angle", core::braceInBay(j).angle}, {"length", c->at.diagonal}, {"length_in", c->lengthIn}, {"length_out", c->lengthOut},
                                         {"crossing", c->crossing}, {"crossing_pushed", c->crossingPushed}, {"centre_plate", c->centrePlate},

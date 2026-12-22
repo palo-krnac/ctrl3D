@@ -4050,5 +4050,20 @@
  "Cross bracing": "Keresztmerevítés",
  "Bay between the columns / between the beams": "Mező az oszlopok / a gerendák között",
  "Force in the other brace (+ tension)": "Erő a másik rúdban (+ húzás)",
- "Buckling length in the plane / out of it": "Kihajlási hossz síkban / síkra merőlegesen"
+ "Buckling length in the plane / out of it": "Kihajlási hossz síkban / síkra merőlegesen",
+ "Left out": "Kihagyva",
+ "Fin plate, as on its tab": "Bekötő lemez, a saját lapja szerint",
+ "Web angles, as on their tab": "Gerincszögacélok, a saját lapjuk szerint",
+ "Its plate or angles, bolts and the beam's shear are those of that tab; the beam and the column are the ones here": "A lemez vagy a szögacélok, a csavarok és a nyíróerő arról a lapról jön; a gerenda és az oszlop az itteni",
+ "Beam to the column:": "Gerenda az oszlophoz:",
+ "Beam to the column: VRd %1 kN for %2 kN: %3": "Gerenda az oszlophoz: VRd %1 kN, terhelés %2 kN: %3",
+ "the beam's joint to the column is checked for its shear: a force along the beam is not in it": "a gerenda és az oszlop kapcsolata nyírásra van ellenőrizve: a gerenda menti erő nincs benne",
+ "the beam's joint to the column does not fit the beam or the column": "a gerenda és az oszlop kapcsolata nem fér a gerendára vagy az oszlopra",
+ "slots %1 mm wide, in the middle %2 mm": "hasítékok %1 mm szélesek, középen %2 mm",
+ "slots %1 mm wide": "hasítékok %1 mm szélesek",
+ "Beam to the column": "Gerenda az oszlophoz",
+ "Its bolts / pitch / end distance": "Csavarjai / osztás / végtávolság",
+ "Shear of the beam at the column": "A gerenda nyíróereje az oszlopnál",
+ "The beam's joint is governed by": "A gerendakapcsolatnál mértékadó",
+ "the beam's joint to the column": "a gerenda és az oszlop kapcsolata"
 }

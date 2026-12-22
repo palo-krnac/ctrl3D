@@ -23,6 +23,10 @@
 #include <QLocale>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QAbstractSpinBox>
+#include <QScreen>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QSettings>
 #include <QSpinBox>
 #include <QStandardPaths>
@@ -280,6 +284,18 @@ QString finGoverns(const std::string& what) {
         if (what == key) return MainWindow::tr(text);
     return QString::fromStdString(what);
 }
+
+// The wheel over a field that is not being edited scrolls the page, it does not change the number.
+class WheelScrolls : public QObject {
+public:
+    using QObject::QObject;
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        auto* field = qobject_cast<QWidget*>(watched);
+        if (event->type() != QEvent::Wheel || field == nullptr || field->hasFocus()) return false;
+        event->ignore();
+        return true;
+    }
+};
 
 }  // namespace
 
@@ -568,6 +584,9 @@ void MainWindow::showJointCheck() {
     auto* brColGrade = grades(bracing);
     const BeamPick brBeam = beamPick(bracing);
     auto* brBeamGrade = grades(bracing);
+    auto* brBeamJoint = new QComboBox(bracing);
+    brBeamJoint->addItems({tr("Left out"), tr("Fin plate, as on its tab"), tr("Web angles, as on their tab")});
+    brBeamJoint->setToolTip(tr("Its plate or angles, bolts and the beam's shear are those of that tab; the beam and the column are the ones here"));
     auto* brForce = spin(bracing, -100000.0, 100000.0, 0.0, QStringLiteral(" kN"));
     auto* brResult = resultLabel(bracing);
     brForm->addRow(tr("Bracing member / steel:"), pair(bracing, pair(bracing, brBrace.kind, brBrace.size), brGrade));
@@ -585,6 +604,7 @@ void MainWindow::showJointCheck() {
     brForm->addRow(tr("Gusset welded:"), brSupport);
     brForm->addRow(tr("Column / steel:"), pair(bracing, pair(bracing, brCol.kind, brCol.size), brColGrade));
     brForm->addRow(tr("Beam:"), pair(bracing, pair(bracing, brBeam.kind, brBeam.size), brBeamGrade));
+    brForm->addRow(tr("Beam to the column:"), brBeamJoint);
     auto* brLength = spin(bracing, 0.0, 100000.0, 0.0, QStringLiteral(" mm"));
     brLength->setSpecialValueText(tr("not checked"));
     brLength->setSingleStep(100.0);
@@ -710,6 +730,26 @@ void MainWindow::showJointCheck() {
     cbForm->addRow(cbResult);
     tabs->addTab(base, tr("Column base"));
     tabs->setMinimumWidth(tabs->tabBar()->sizeHint().width() + 12);  // every tab in sight, in any language
+    // A page taller than the screen scrolls; the buttons stay in sight.
+    for (int i = 0; i < tabs->count(); ++i) {
+        QWidget* page = tabs->widget(i);
+        const QString title = tabs->tabText(i);
+        tabs->removeTab(i);
+        auto* scroll = new QScrollArea(tabs);
+        scroll->setFrameShape(QFrame::NoFrame);
+        scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        scroll->setWidgetResizable(true);
+        scroll->setWidget(page);
+        tabs->insertTab(i, scroll, title);
+    }
+    tabs->setCurrentIndex(0);
+    auto* wheel = new WheelScrolls(&dialog);
+    for (QWidget* field : tabs->findChildren<QWidget*>()) {
+        if (qobject_cast<QAbstractSpinBox*>(field) == nullptr && qobject_cast<QComboBox*>(field) == nullptr) continue;
+        field->setFocusPolicy(Qt::StrongFocus);
+        field->installEventFilter(wheel);
+    }
+    const auto shownPage = [tabs] { return static_cast<QScrollArea*>(tabs->currentWidget())->widget(); };
 
     // What the tabs hold, for the 3D model.
     core::BoltedJoint lastBolts;
@@ -963,6 +1003,9 @@ void MainWindow::showJointCheck() {
                 box->setValue(value);
             }
         }
+        if (brBeamJoint->currentIndex() == 1) br.finPlate = fp;
+        if (brBeamJoint->currentIndex() == 2) br.cleats = wa;
+        brBeamJoint->setEnabled(br.support == core::BraceSupport::Corner);
         for (QWidget* field : {brBay, brStorey, brOther}) field->setEnabled(br.cross);
         for (QWidget* field : std::initializer_list<QWidget*>{brAngle, brLength, brSupport}) field->setEnabled(!br.cross);
         brFactor->setEnabled(br.length > 0.0 || br.cross);
@@ -997,6 +1040,8 @@ void MainWindow::showJointCheck() {
                                     .arg(kn(c->crossing), kn(c->crossingPushed), kn(c->centrePlate), kn(c->centreBuckling))
                               : tr("Crossing: the angle at its bolt %1 kN").arg(kn(c->crossing)));
             }
+            if (c->beamJoint > 0.0)
+                lines << tr("Beam to the column: VRd %1 kN for %2 kN: %3").arg(kn(c->beamJoint), kn(c->beamShear), finGoverns(c->governsBeam));
             lines << tr("Tension NRd %1 kN: %2").arg(kn(c->tension), finGoverns(c->governsTension));
             lines << tr("Compression NRd %1 kN: %2").arg(kn(c->compression), finGoverns(c->governsCompression));
             lines << tr("Use %1").arg(percent(c->use));
@@ -1115,7 +1160,7 @@ void MainWindow::showJointCheck() {
         lastBrace = br;
         lastSplice = bs;
         lastBase = cb;
-        QWidget* shown = tabs->currentWidget();
+        QWidget* shown = shownPage();
         model->setEnabled((shown == endPlate && core::checkEndPlate(ep)) || (shown == finPlate && core::checkFinPlate(fp)) || (shown == cleats && core::checkCleats(wa)) || (shown == bracing && core::checkBrace(br)) ||
                           (shown == splice && core::checkBeamSplice(bs)) || (shown == base && core::checkColumnBase(cb)));
         report->setEnabled(model->isEnabled() || (shown == bolts && core::checkBolts(joint)) || (shown == welds && core::checkWeld(weld)));
@@ -1123,11 +1168,19 @@ void MainWindow::showJointCheck() {
         for (QLabel* label : {boltResult, weldResult, epResult, fpResult, waResult, brResult, bsResult, cbResult}) {
             label->setMinimumHeight(label->heightForWidth(std::max(label->width(), label->minimumWidth())));
         }
+        int needed = 0;
+        for (int i = 0; i < tabs->count(); ++i) {
+            auto* scroll = static_cast<QScrollArea*>(tabs->widget(i));
+            needed = std::max(needed, scroll->widget()->sizeHint().height());
+            scroll->setMinimumWidth(scroll->widget()->minimumSizeHint().width() + scroll->verticalScrollBar()->sizeHint().width());
+        }
+        const int room = (screen() != nullptr ? screen()->availableGeometry().height() : 1000) - 160;
+        for (int i = 0; i < tabs->count(); ++i) tabs->widget(i)->setMinimumHeight(std::min(needed, std::max(room, 300)));
         dialog.adjustSize();
     };
     for (QComboBox* box : {size, cls, boltGrade, weldGrade, direction, cbCol.kind, cbCol.size, cbColGrade, cbPlateGrade, cbConcrete, cbAnchor, cbAnchorClass, cbWhere, bsBeam.kind, bsBeam.size, bsBeamGrade, bsPlateGrade, bsBolt, bsClass, epBeam.kind, epBeam.size, epBeamGrade, epPlateGrade, epBolt,
                            epClass, epCol.kind, epCol.size, epColGrade, epBeta, fpBeam.kind, fpBeam.size, fpBeamGrade, fpPlateGrade, fpBolt, fpClass, waBeam.kind, waBeam.size, waBeamGrade, waAngle.kind, waAngle.size, waAngleGrade, waBolt, waClass, waCol.kind, waCol.size, waColGrade,
-                           brBrace.kind, brBrace.size, brGrade, brBolt, brClass, brGussetGrade, brSupport, brCol.kind, brCol.size, brColGrade, brBeam.kind, brBeam.size, brBeamGrade})
+                           brBrace.kind, brBrace.size, brGrade, brBolt, brClass, brGussetGrade, brSupport, brBeamJoint, brCol.kind, brCol.size, brColGrade, brBeam.kind, brBeam.size, brBeamGrade})
         connect(box, &QComboBox::currentIndexChanged, &dialog, recheck);
     for (QSpinBox* box : {rows, columns, planes, count, epInner, epShearRows, fpCount, waCount, brRows, brColumns, brPacks, bsFlangeRows, bsWebRows, bsWebColumns}) connect(box, &QSpinBox::valueChanged, &dialog, recheck);
     for (QDoubleSpinBox* box : {t, e1, e2, p1, p2, width, shear, tension, throat, length, force, epT, epB, epW, epAf, epAw, epX,
@@ -1169,7 +1222,7 @@ void MainWindow::showJointCheck() {
         return made;
     };
     const auto jointOf = [&](std::string* error) {
-        QWidget* shown = tabs->currentWidget();
+        QWidget* shown = shownPage();
         auto model = shown == endPlate   ? core::endPlateModel(lastEnd, 0.0, error)
                      : shown == finPlate ? core::finPlateModel(lastFin, 0.0, error)
                      : shown == cleats   ? core::cleatModel(lastCleats, 0.0, error)
@@ -1180,7 +1233,7 @@ void MainWindow::showJointCheck() {
         return model;
     };
     connect(report, &QPushButton::clicked, &dialog, [&] {
-        QWidget* shown = tabs->currentWidget();
+        QWidget* shown = shownPage();
         const auto written = shown == bolts      ? core::jointReport(lastBolts, inWindow)
                              : shown == welds    ? core::jointReport(lastWeld, inWindow)
                              : shown == endPlate ? core::jointReport(lastEnd, inWindow)

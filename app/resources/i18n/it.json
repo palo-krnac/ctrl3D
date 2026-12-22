@@ -4050,5 +4050,20 @@
  "Cross bracing": "Controvento a croce",
  "Bay between the columns / between the beams": "Campo tra le colonne / tra le travi",
  "Force in the other brace (+ tension)": "Forza nell'altro controvento (+ trazione)",
- "Buckling length in the plane / out of it": "Lunghezza di libera inflessione nel piano / fuori piano"
+ "Buckling length in the plane / out of it": "Lunghezza di libera inflessione nel piano / fuori piano",
+ "Left out": "Omesso",
+ "Fin plate, as on its tab": "Piastra d'anima, come nella sua scheda",
+ "Web angles, as on their tab": "Angolari d'anima, come nella loro scheda",
+ "Its plate or angles, bolts and the beam's shear are those of that tab; the beam and the column are the ones here": "La piastra o gli angolari, i bulloni e il taglio sono quelli di quella scheda; la trave e la colonna sono quelle qui",
+ "Beam to the column:": "Trave alla colonna:",
+ "Beam to the column: VRd %1 kN for %2 kN: %3": "Trave alla colonna: VRd %1 kN per %2 kN: %3",
+ "the beam's joint to the column is checked for its shear: a force along the beam is not in it": "il giunto trave-colonna è verificato a taglio: una forza lungo la trave non è compresa",
+ "the beam's joint to the column does not fit the beam or the column": "il giunto trave-colonna non sta sulla trave o sulla colonna",
+ "slots %1 mm wide, in the middle %2 mm": "intagli larghi %1 mm, al centro %2 mm",
+ "slots %1 mm wide": "intagli larghi %1 mm",
+ "Beam to the column": "Trave alla colonna",
+ "Its bolts / pitch / end distance": "I suoi bulloni / passo / distanza dall'estremità",
+ "Shear of the beam at the column": "Taglio della trave alla colonna",
+ "The beam's joint is governed by": "Il giunto della trave è governato da",
+ "the beam's joint to the column": "il giunto trave-colonna"
 }

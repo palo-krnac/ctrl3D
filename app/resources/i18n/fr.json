@@ -4050,5 +4050,20 @@
  "Cross bracing": "Contreventement en croix",
  "Bay between the columns / between the beams": "Travée entre poteaux / entre poutres",
  "Force in the other brace (+ tension)": "Effort dans l'autre diagonale (+ traction)",
- "Buckling length in the plane / out of it": "Longueur de flambement dans le plan / hors plan"
+ "Buckling length in the plane / out of it": "Longueur de flambement dans le plan / hors plan",
+ "Left out": "Omis",
+ "Fin plate, as on its tab": "Gousset d'âme, comme dans son onglet",
+ "Web angles, as on their tab": "Cornières d'âme, comme dans leur onglet",
+ "Its plate or angles, bolts and the beam's shear are those of that tab; the beam and the column are the ones here": "La plaque ou les cornières, les boulons et l'effort tranchant viennent de cet onglet ; la poutre et le poteau sont ceux d'ici",
+ "Beam to the column:": "Poutre au poteau :",
+ "Beam to the column: VRd %1 kN for %2 kN: %3": "Poutre au poteau : VRd %1 kN pour %2 kN : %3",
+ "the beam's joint to the column is checked for its shear: a force along the beam is not in it": "l'assemblage poutre-poteau est vérifié à l'effort tranchant : un effort le long de la poutre n'y est pas",
+ "the beam's joint to the column does not fit the beam or the column": "l'assemblage poutre-poteau ne va pas sur la poutre ou le poteau",
+ "slots %1 mm wide, in the middle %2 mm": "fentes de %1 mm, au milieu %2 mm",
+ "slots %1 mm wide": "fentes de %1 mm",
+ "Beam to the column": "Poutre au poteau",
+ "Its bolts / pitch / end distance": "Ses boulons / pas / pince",
+ "Shear of the beam at the column": "Effort tranchant de la poutre au poteau",
+ "The beam's joint is governed by": "L'assemblage de la poutre est gouverné par",
+ "the beam's joint to the column": "l'assemblage de la poutre au poteau"
 }
