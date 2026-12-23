@@ -151,6 +151,9 @@ void alongChecks(JointReport& out, const AlongCheck& along, double axial, const 
 }
 
 const char* const kNotes[] = {
+    QT_TRANSLATE_NOOP("Joint", "the diagonal stiffeners are too slender to count (over 14 ε)"),
+    QT_TRANSLATE_NOOP("Joint", "diagonal stiffeners count only between level ones"),
+    QT_TRANSLATE_NOOP("Joint", "the diagonal stiffeners are to be welded to the flanges as strong as they are themselves"),
     QT_TRANSLATE_NOOP("Joint", "the lower column is smaller than the upper one"),
     QT_TRANSLATE_NOOP("Joint", "the flange bolts are too near the flange's edge: a smaller gauge"),
     QT_TRANSLATE_NOOP("Joint", "the flange bolts sit on the column's root radius: a larger gauge"),
@@ -232,7 +235,7 @@ const char* const kNotes[] = {
     QT_TRANSLATE_NOOP("Joint", "a bolt row sits on the beam's bottom flange inside the haunch"),
     QT_TRANSLATE_NOOP("Joint", "an unstiffened column that ends over the joint"),
     QT_TRANSLATE_NOOP("Joint", "an unstiffened column that runs on past the joint"),
-    QT_TRANSLATE_NOOP("Joint", "the stiffeners taken as welded to both flanges and the web, level with the beam's flanges; their welds to the flanges are not in this check"),
+    QT_TRANSLATE_NOOP("Joint", "the stiffeners taken as welded to both flanges and the web, level with the beam's flanges"),
     QT_TRANSLATE_NOOP("Joint", "the welds are weaker than the joint (6.2.3(4)): size them for Mj,Rd"),
     QT_TRANSLATE_NOOP("Joint", "one bolt cannot take the moment V z: give two at least"),
     QT_TRANSLATE_NOOP("Joint", "welds under 0.5 tp: the plate is stronger than its welds"),
@@ -393,6 +396,7 @@ const char* const kNames[] = {
     QT_TRANSLATE_NOOP("Joint", "Column"),
     QT_TRANSLATE_NOOP("Joint", "Bolt holes"),
     QT_TRANSLATE_NOOP("Joint", "Web plate"),
+    QT_TRANSLATE_NOOP("Joint", "Diagonal stiffener"),
     QT_TRANSLATE_NOOP("Joint", "Stiffener"),
     QT_TRANSLATE_NOOP("Joint", "Loose plate"),
     QT_TRANSLATE_NOOP("Joint", "Brace"),
@@ -562,6 +566,7 @@ std::optional<JointReport> jointReport(const EndPlateJoint& j, const Translate& 
     in.lines.push_back({tr("First row from the flange / pitch"), "", given(j.d1) + " / " + given(j.p), "mm", ""});
     in.lines.push_back({tr("Weld throats, flange / web"), "af / aw", given(j.af) + " / " + given(j.aw), "mm", ""});
     if (withColumn && j.stiffeners) in.lines.push_back({tr("Stiffeners level with the beam's flanges"), "as", given(j.as), "mm", ""});
+    if (withColumn && j.diagonal > 0.0) in.lines.push_back({tr("Diagonal stiffeners in the web panel"), "", given(j.diagonal), "mm", "6.2.6.1"});
     if (withColumn && j.webPlate) in.lines.push_back({tr("A web plate"), "", tr("yes"), "", "6.2.6.1(6)"});
     if (withColumn) in.lines.push_back({tr("Beams at the column"), "β", given(j.beta), "", "Tab. 5.4"});
     if (j.haunchDepth > 0.0) {
@@ -628,8 +633,10 @@ std::optional<JointReport> jointReport(const EndPlateJoint& j, const Translate& 
         const auto& w = one.welds;
         if (w.flangeRd > 0.0) out.checks.push_back({named(tr("Flange welds")), num(w.flangeEd), num(w.flangeRd), "kN", w.flangeEd / w.flangeRd, "4.5.3.2"});
         if (w.webStress > 0.0) out.checks.push_back({named(tr("Web welds")), num(w.webStress), num(w.fuw), "N/mm²", w.webStress / w.fuw, "4.5.3.2"});
-        if (w.stiffenerRd > 0.0)
+        if (w.stiffenerRd > 0.0) {
             out.checks.push_back({named(tr("Stiffener welds")), num(w.stiffenerForce), num(w.stiffenerRd), "kN", w.stiffenerForce / w.stiffenerRd, "4.5.3.3"});
+            out.checks.push_back({named(tr("Stiffener welds to the flange")), num(w.stiffenerForce), num(w.stiffenerFlangeRd), "kN", w.stiffenerForce / w.stiffenerFlangeRd, "4.5.3.2"});
+        }
     };
     checksOf(*c, j.shear, j.axial, "");
     if (wind) checksOf(c->turned.front(), j.shearUp, j.axialUp, tr("Wind") + ": ");

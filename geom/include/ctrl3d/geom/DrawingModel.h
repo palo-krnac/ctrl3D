@@ -295,6 +295,8 @@ private:
         std::vector<std::string> cutMaterials;  // the material id of each solid a section cuts, in order
         std::vector<std::array<core::Vec3d, 2>> trails;  // an exploded view's: each moved part's middle, from and to
         std::map<std::string, Shape> rowShapes;  // an assembly: the first component of each parts list row, placed
+        mutable std::pair<std::shared_ptr<void>, std::optional<std::array<double, 6>>> box;  // of this shape
+        mutable std::map<std::string, ProjectedView> alone;  // each of them seen by itself, for its balloon
         std::map<core::ComponentId, Shape> components;  // an assembly: each top-level component, placed
         std::map<std::string, std::string> properties;  // its document's own
         // What it was made from: its files and when each was written (empty: not known), so a

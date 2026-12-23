@@ -1453,8 +1453,13 @@ void drawAnnotations(SheetPicture& picture, const core::Sheet& sheet,
             }
             const Vec way = mul(sub(b, a), 1.0 / run);
             // Its outline: a straight edge along it, off it by no more than its radius.
-            bool outlined = false;
+            // Found once for a projection: a large assembly has thousands of axes and edges.
+            signed char& kept = axis.outlined[view.hiddenLines ? 1 : 0];
+            bool outlined = kept > 0;
             for (const ProjectedEdge& edge : look.edges) {
+                if (kept >= 0) {
+                    break;
+                }
                 if (edge.round || edge.points.size() != 2 || edge.kind == ProjectedEdge::Kind::Smooth ||
                     edge.kind == ProjectedEdge::Kind::HiddenSmooth ||
                     (edge.kind == ProjectedEdge::Kind::Hidden && !view.hiddenLines)) {
@@ -1477,6 +1482,7 @@ void drawAnnotations(SheetPicture& picture, const core::Sheet& sheet,
                     break;
                 }
             }
+            kept = outlined ? 1 : 0;
             if (!outlined) {
                 continue;
             }

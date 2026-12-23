@@ -4,7 +4,9 @@
 #include <cmath>
 
 #include "StudyForm.h"
+#include "StudyParts.h"
 #include "ctrl3d/core/SteelFrame.h"
+#include "ctrl3d/core/SteelHall.h"
 
 namespace ctrl3d::core {
 
@@ -169,6 +171,55 @@ ReportFigure swayFigure(const PortalFrame& f, const PortalCheck& c, const Writer
     return out;
 }
 
+}  // namespace
+
+std::vector<SteelField> portalFields(PortalFrame& f) {
+    const auto crane = [&f] { return f.crane.height > 0.0; };
+    return Form()
+        .group(FIELD("Geometry"))
+        .number("span", FIELD("Span between the columns' axes"), f.span, "mm", 3000, 60000, 0)
+        .number("eaves", FIELD("Height to where the axes meet at the eaves"), f.eaves, "mm", 1500, 20000, 0)
+        .number("slope", FIELD("Roof's slope"), f.slope, "°", 0, 45)
+        .number("spacing", FIELD("Between the frames"), f.spacing, "mm", 1000, 15000, 0)
+        .whole("bays", FIELD("Bays along the hall"), f.bays, 1, 60)
+        .group(FIELD("Sections"))
+        .profile("column", FIELD("Columns"), f.columnKind, f.columnSize, beamKinds())
+        .profile("rafter", FIELD("Rafters"), f.rafterKind, f.rafterSize, beamKinds())
+        .grade("grade", f.grade)
+        .number("haunch_depth", FIELD("Haunch at the eaves: depth"), f.haunchDepth, "mm", 0, 2000, 0)
+        .number("haunch_length", FIELD("Haunch at the eaves: length"), f.haunchLength, "mm", 0, 10000, 0).when([&f] { return f.haunchDepth > 0.0; })
+        .number("ridge_depth", FIELD("Haunch at the ridge: depth"), f.ridgeDepth, "mm", 0, 2000, 0)
+        .number("ridge_length", FIELD("Haunch at the ridge: length"), f.ridgeLength, "mm", 0, 10000, 0).when([&f] { return f.ridgeDepth > 0.0; })
+        .flag("fixed_base", FIELD("Bases fixed in the foundations"), f.fixedBase)
+        .group(FIELD("What holds the members sideways"))
+        .number("purlins", FIELD("Purlins at most so far apart"), f.purlins, "mm", 300, 6000, 0)
+        .whole("fly_every", FIELD("Fly braces at every purlin number (0: none)"), f.flyEvery, 0, 20)
+        .whole("column_holds", FIELD("Holds of both flanges along a column"), f.columnHolds, 0, 10)
+        .group(FIELD("Actions"))
+        .number("roof", FIELD("Roof with its purlins"), f.roof, "kN/m²", 0, 5, 2)
+        .number("services", FIELD("Hung under the roof"), f.services, "kN/m²", 0, 5, 2)
+        .number("wall", FIELD("Walls with their rails"), f.wall, "kN/m²", 0, 5, 2)
+        .number("imposed", FIELD("People on the roof, category H"), f.imposed, "kN/m²", 0, 5, 2)
+        .number("snow", FIELD("Snow on the ground, sk"), f.snow, "kN/m²", 0, 10, 2)
+        .number("exposure", FIELD("Snow: exposure and thermal factor, Ce Ct"), f.exposure, "", 0.5, 1.5, 2)
+        .number("wind", FIELD("Wind's basic speed, vb"), f.wind, "m/s", 0, 60)
+        .choice("terrain", FIELD("Terrain"), f.terrain, {{"0", FIELD("0: the sea and its coast")}, {"1", FIELD("I: lakes, flat land without obstacles")}, {"2", FIELD("II: low plants, single obstacles")}, {"3", FIELD("III: villages, suburbs, forest")}, {"4", FIELD("IV: towns")}})
+        .number("inside_pressure", FIELD("Wind's pressure inside, cpi"), f.insidePressure, "", 0, 0.9, 2)
+        .number("inside_suction", FIELD("Wind's suction inside, cpi"), f.insideSuction, "", -0.9, 0, 2)
+        .group(FIELD("Crane"))
+        .number("crane_height", FIELD("Runway's bracket over the base (0: no crane)"), f.crane.height, "mm", 0, 20000, 0)
+        .number("crane_off", FIELD("Runway off the column's axis"), f.crane.off, "mm", 0, 3000, 0).when(crane)
+        .number("crane_most", FIELD("Runway's reaction at the crab"), f.crane.most, "kN", 0, 5000).when(crane)
+        .number("crane_least", FIELD("Runway's reaction at the far column"), f.crane.least, "kN", 0, 5000).when(crane)
+        .number("crane_across", FIELD("Level force on each column"), f.crane.across, "kN", 0, 1000).when(crane)
+        .group(FIELD("Limits"))
+        .number("sway_limit", FIELD("Sway at the eaves: height divided by"), f.swayLimit, "", 50, 1000, 0)
+        .number("sag_limit", FIELD("Sag at the ridge: span divided by"), f.sagLimit, "", 50, 1000, 0)
+        .take();
+}
+
+namespace {
+
 class PortalStudy : public SteelStudy {
 public:
     PortalFrame frame;
@@ -180,50 +231,10 @@ public:
                "its columns and rafters in section and stability by EN 1993-1-1, sway and sag, and its corner, ridge and base joints found and checked by EN 1993-1-8.";
     }
     std::vector<SteelField> fields() override {
-        PortalFrame& f = frame;
-        const auto crane = [&f] { return f.crane.height > 0.0; };
-        return Form()
-            .group(FIELD("Geometry"))
-            .number("span", FIELD("Span between the columns' axes"), f.span, "mm", 3000, 60000, 0)
-            .number("eaves", FIELD("Height to where the axes meet at the eaves"), f.eaves, "mm", 1500, 20000, 0)
-            .number("slope", FIELD("Roof's slope"), f.slope, "°", 0, 45)
-            .number("spacing", FIELD("Between the frames"), f.spacing, "mm", 1000, 15000, 0)
-            .whole("bays", FIELD("Bays along the hall"), f.bays, 1, 60)
-            .group(FIELD("Sections"))
-            .profile("column", FIELD("Columns"), f.columnKind, f.columnSize, beamKinds())
-            .profile("rafter", FIELD("Rafters"), f.rafterKind, f.rafterSize, beamKinds())
-            .grade("grade", f.grade)
-            .number("haunch_depth", FIELD("Haunch at the eaves: depth"), f.haunchDepth, "mm", 0, 2000, 0)
-            .number("haunch_length", FIELD("Haunch at the eaves: length"), f.haunchLength, "mm", 0, 10000, 0).when([&f] { return f.haunchDepth > 0.0; })
-            .number("ridge_depth", FIELD("Haunch at the ridge: depth"), f.ridgeDepth, "mm", 0, 2000, 0)
-            .number("ridge_length", FIELD("Haunch at the ridge: length"), f.ridgeLength, "mm", 0, 10000, 0).when([&f] { return f.ridgeDepth > 0.0; })
-            .flag("fixed_base", FIELD("Bases fixed in the foundations"), f.fixedBase)
-            .group(FIELD("What holds the members sideways"))
-            .number("purlins", FIELD("Purlins at most so far apart"), f.purlins, "mm", 300, 6000, 0)
-            .whole("fly_every", FIELD("Fly braces at every purlin number (0: none)"), f.flyEvery, 0, 20)
-            .whole("column_holds", FIELD("Holds of both flanges along a column"), f.columnHolds, 0, 10)
-            .group(FIELD("Actions"))
-            .number("roof", FIELD("Roof with its purlins"), f.roof, "kN/m²", 0, 5, 2)
-            .number("services", FIELD("Hung under the roof"), f.services, "kN/m²", 0, 5, 2)
-            .number("wall", FIELD("Walls with their rails"), f.wall, "kN/m²", 0, 5, 2)
-            .number("imposed", FIELD("People on the roof, category H"), f.imposed, "kN/m²", 0, 5, 2)
-            .number("snow", FIELD("Snow on the ground, sk"), f.snow, "kN/m²", 0, 10, 2)
-            .number("exposure", FIELD("Snow: exposure and thermal factor, Ce Ct"), f.exposure, "", 0.5, 1.5, 2)
-            .number("wind", FIELD("Wind's basic speed, vb"), f.wind, "m/s", 0, 60)
-            .choice("terrain", FIELD("Terrain"), f.terrain, {{"0", FIELD("0: the sea and its coast")}, {"1", FIELD("I: lakes, flat land without obstacles")}, {"2", FIELD("II: low plants, single obstacles")}, {"3", FIELD("III: villages, suburbs, forest")}, {"4", FIELD("IV: towns")}})
-            .number("inside_pressure", FIELD("Wind's pressure inside, cpi"), f.insidePressure, "", 0, 0.9, 2)
-            .number("inside_suction", FIELD("Wind's suction inside, cpi"), f.insideSuction, "", -0.9, 0, 2)
-            .group(FIELD("Crane"))
-            .number("crane_height", FIELD("Runway's bracket over the base (0: no crane)"), f.crane.height, "mm", 0, 20000, 0)
-            .number("crane_off", FIELD("Runway off the column's axis"), f.crane.off, "mm", 0, 3000, 0).when(crane)
-            .number("crane_most", FIELD("Runway's reaction at the crab"), f.crane.most, "kN", 0, 5000).when(crane)
-            .number("crane_least", FIELD("Runway's reaction at the far column"), f.crane.least, "kN", 0, 5000).when(crane)
-            .number("crane_across", FIELD("Level force on each column"), f.crane.across, "kN", 0, 1000).when(crane)
-            .group(FIELD("Limits"))
-            .number("sway_limit", FIELD("Sway at the eaves: height divided by"), f.swayLimit, "", 50, 1000, 0)
-            .number("sag_limit", FIELD("Sag at the ridge: span divided by"), f.sagLimit, "", 50, 1000, 0)
-            .take();
+        return portalFields(frame);
     }
+    bool hasModel() const override { return true; }
+    std::optional<JointModel> model(std::string* error) override { return portalModel(frame, error); }
     bool canDesign() const override { return true; }
     bool design() override {
         const auto found = designPortal(frame);
@@ -304,6 +315,12 @@ public:
 
 }  // namespace
 
+std::optional<JointReport> portalReport(const PortalFrame& frame, const Translate& translate) {
+    PortalStudy study;
+    study.frame = frame;
+    return study.report(translate);
+}
+
 std::string fieldText(const SteelField& f) {
     switch (f.kind) {
         case SteelField::Kind::Number: {
@@ -371,17 +388,30 @@ std::optional<JointModel> SteelStudy::model(std::string* error) {
 
 std::vector<std::unique_ptr<SteelStudy>> steelStudies() {
     std::vector<std::unique_ptr<SteelStudy>> all;
+    addHallStudy(all);
     all.push_back(std::make_unique<PortalStudy>());
+    addPartStudies(all);
     return all;
 }
 
-const std::vector<const char*>& hallNoteTexts() {
-    static const std::vector<const char*> all(std::begin(kNotes), std::end(kNotes));
+namespace {
+struct Texts {
+    std::vector<const char*> names, notes;
+};
+const Texts& texts() {
+    static const Texts all = [] {
+        Texts out;
+        out.notes.assign(std::begin(kNotes), std::end(kNotes));
+        addPartNotes(out.notes);
+        addHallNames(out.names, out.notes);
+        addModelNames(out.names, out.notes);
+        return out;
+    }();
     return all;
 }
-const std::vector<const char*>& hallNameTexts() {
-    static const std::vector<const char*> all;
-    return all;
-}
+}  // namespace
+
+const std::vector<const char*>& hallNoteTexts() { return texts().notes; }
+const std::vector<const char*>& hallNameTexts() { return texts().names; }
 
 }  // namespace ctrl3d::core

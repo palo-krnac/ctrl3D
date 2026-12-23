@@ -1,0 +1,73 @@
+#pragma once
+
+// The wind bracing of a hall: the girder in the roof between two frames that takes the wind on the
+// gables and holds the rafters straight (EN 1993-1-1 5.3.3), and the crossed diagonals in the walls
+// that take it down. The diagonals work in tension alone.
+
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "ctrl3d/core/SteelFrame.h"
+
+namespace ctrl3d::core {
+
+struct HallBracing {
+    double span = 18000.0, eaves = 6000.0, slope = 6.0, spacing = 6000.0;  // as of the frame
+    int bays = 6;
+    int braced = 2;              // how many bays are braced
+    int panels = 6;              // of the roof's girder over the whole span, even
+    int tiers = 1;               // of the wall's crosses one over the other
+    double wind = 26.0;
+    int terrain = 2;
+    bool friction = true;        // of the wind along the roof and walls (7.5)
+    // The rafter's and the column's design forces, what the bracing has to steady.
+    double rafterMoment = 280.0, rafterAxial = 60.0, rafterHeight = 450.0;  // kN·m, kN, mm
+    double columnAxial = 135.0;  // kN
+    double crane = 0.0;          // kN, a crane's pull along the hall on one wall
+    std::string grade = "S235";
+    ToolboxKind roofKind = ToolboxKind::EqualAngle, wallKind = ToolboxKind::EqualAngle, postKind = ToolboxKind::SquareTube;
+    std::string roofSize = "70 x 7", wallSize = "80 x 8", postSize = "100 x 100 x 4";
+    std::string bolt = "M20", boltClass = "8.8";
+    double gammaQ = 1.5, gammaCrane = 1.35;
+    double swayLimit = 400.0;    // of the wall: height divided by
+};
+struct BracingBar {
+    std::string name;            // "Roof diagonal"
+    double length = 0.0;         // mm
+    double force = 0.0;          // kN, + pulls
+    double resistance = 0.0;     // of the bar
+    std::string clause;
+    double use = 0.0;
+    int bolts = 0;               // found at its ends, one behind the other (0: none does)
+    double jointResistance = 0.0, useJoint = 0.0;
+    double gusset = 10.0;        // mm, its plate's thickness
+};
+struct BracingCheck {
+    WindPressure pressure;
+    double gable = 0.0;          // kN/m², of both gables together
+    double rubbing = 0.0;        // kN, the whole hall's friction
+    double windLoad = 0.0;       // kN/m on one girder, design
+    double steady = 0.0;         // kN/m, what holding the rafters straight adds
+    double bow = 0.0, sag = 0.0; // mm: e0, the girder's own deflection
+    double reaction = 0.0;       // kN at each eaves
+    double sway = 0.0;           // kN, the columns' leaning adds to one wall
+    double wallForce = 0.0;      // kN, on top of one braced bay of the wall
+    double columnMore = 0.0;     // kN in the columns of the braced bay
+    double drift = 0.0, useDrift = 0.0;  // mm at the eaves (characteristic)
+    std::vector<BracingBar> bars;
+    // The girder in plan, for a picture: nodes (mm along the roof, across the bay) and bars with forces.
+    struct Drawn {
+        double x0, y0, x1, y1, force;
+    };
+    std::vector<Drawn> plan;
+    double worst = 0.0;
+    std::string decides;
+    std::vector<std::string> notes;
+};
+std::optional<BracingCheck> checkBracing(const HallBracing& bracing);
+std::optional<HallBracing> designBracing(const HallBracing& bracing);
+// The joint at the end of a diagonal of it, for the brace's own check.
+BraceJoint bracingJoint(const HallBracing& bracing, const BracingBar& bar, bool roof);
+
+}  // namespace ctrl3d::core

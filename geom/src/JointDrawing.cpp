@@ -250,6 +250,8 @@ core::Document jointDrawing(DrawingBuilder& builder, const core::JointModel& mod
         view.source = assembly;
         view.hiddenLines = each.hiddenLines;
         view.tangentLines = false;
+        // A whole hall's bolts are dots at its scale: no centre lines on them.
+        if (model.large && each.radius <= 0.0) view.centreMarks = view.centreLines = false;
         if (each.radius > 0.0) {
             view.kind = core::ViewKind::Detail;
             view.detailRadius = each.radius;
