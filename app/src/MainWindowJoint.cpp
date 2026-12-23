@@ -262,6 +262,11 @@ QString finGoverns(const std::string& what) {
         {"the beam at its notch", QT_TRANSLATE_NOOP("MainWindow", "the beam at its notch")},
         {"the girder's web in shear", QT_TRANSLATE_NOOP("MainWindow", "the girder's web in shear")},
         {"bearing on the girder's web", QT_TRANSLATE_NOOP("MainWindow", "bearing on the girder's web")},
+        {"the joint does not fit", QT_TRANSLATE_NOOP("MainWindow", "the joint does not fit")},
+        {"the column's web in shear", QT_TRANSLATE_NOOP("MainWindow", "the column's web in shear")},
+        {"bearing on the column's web", QT_TRANSLATE_NOOP("MainWindow", "bearing on the column's web")},
+        {"the column's web bent out of its plane", QT_TRANSLATE_NOOP("MainWindow", "the column's web bent out of its plane")},
+        {"the beam at its trimmed flanges", QT_TRANSLATE_NOOP("MainWindow", "the beam at its trimmed flanges")},
         {"the notch's size", QT_TRANSLATE_NOOP("MainWindow", "the notch's size")},
         {"the plate, gross and net", QT_TRANSLATE_NOOP("MainWindow", "the plate, gross and net")},
         {"block tearing of the beam's web", QT_TRANSLATE_NOOP("MainWindow", "block tearing of the beam's web")},
@@ -492,13 +497,14 @@ void MainWindow::showJointCheck() {
         BeamPick member;
         QComboBox* grade;
         QDoubleSpinBox *drop, *first, *top, *bottom, *length;
+        QDoubleSpinBox *trim, *trimLength;
         QCheckBox* both;
         QDoubleSpinBox *otherShear, *otherAxial;
     };
     const auto supportPick = [&](QWidget* page, QFormLayout* form, int on) {
         SupportPick pick;
         pick.on = new QComboBox(page);
-        pick.on->addItems({tr("An unknown support"), tr("A column's flange"), tr("A girder's web")});
+        pick.on->addItems({tr("An unknown support"), tr("A column's flange"), tr("A girder's web"), tr("A column's web, between its flanges")});
         pick.on->setCurrentIndex(on);
         pick.member = beamPick(page);
         pick.member.kind->setCurrentIndex(2);  // HEB
@@ -509,11 +515,14 @@ void MainWindow::showJointCheck() {
         pick.top = spin(page, 0.0, 1000.0, 0.0, QStringLiteral(" mm"));
         pick.bottom = spin(page, 0.0, 1000.0, 0.0, QStringLiteral(" mm"));
         pick.length = spin(page, 0.0, 2000.0, 0.0, QStringLiteral(" mm"));
-        for (QDoubleSpinBox* each : {pick.first, pick.top, pick.bottom, pick.length}) each->setSpecialValueText(tr("worked out"));
+        pick.trim = spin(page, 0.0, 1000.0, 0.0, QStringLiteral(" mm"));
+        pick.trimLength = spin(page, 0.0, 2000.0, 0.0, QStringLiteral(" mm"));
+        for (QDoubleSpinBox* each : {pick.first, pick.top, pick.bottom, pick.length, pick.trim, pick.trimLength}) each->setSpecialValueText(tr("worked out"));
         form->addRow(tr("Beam's support:"), pick.on);
         form->addRow(tr("Column or girder / steel:"), pair(page, pair(page, pick.member.kind, pick.member.size), pick.grade));
         form->addRow(tr("Beam's top under the girder's / first bolt under it:"), pair(page, pick.drop, pick.first));
         form->addRow(tr("Notch: top / bottom / length:"), pair(page, pair(page, pick.top, pick.bottom), pick.length));
+        form->addRow(tr("Beam's flanges between the column's: width / length:"), pair(page, pick.trim, pick.trimLength));
         pick.both = new QCheckBox(tr("The same beam on the web's other side too"), page);
         pick.otherShear = spin(page, 0.0, 100000.0, 0.0, QStringLiteral(" kN"));
         pick.otherAxial = spin(page, -100000.0, 100000.0, 0.0, QStringLiteral(" kN"));
@@ -525,9 +534,15 @@ void MainWindow::showJointCheck() {
             if (index == 2 && is(2, "200")) {
                 pick.member.kind->setCurrentIndex(0);
                 pick.member.size->setCurrentText(QStringLiteral("400"));
+            } else if (index == 2 && is(2, "300")) {
+                pick.member.kind->setCurrentIndex(0);
+                pick.member.size->setCurrentText(QStringLiteral("400"));
             } else if (index == 1 && is(0, "400")) {
                 pick.member.kind->setCurrentIndex(2);
                 pick.member.size->setCurrentText(QStringLiteral("200"));
+            } else if (index == 3 && (is(0, "400") || is(2, "200"))) {
+                pick.member.kind->setCurrentIndex(2);
+                pick.member.size->setCurrentText(QStringLiteral("300"));
             }
         });
         return pick;
@@ -538,23 +553,37 @@ void MainWindow::showJointCheck() {
         size = girder.size = pick.member.size->currentText().toStdString();
         grade = girder.grade = pick.grade->currentText().toStdString();
         column = on == 1;
-        girder.on = on == 2;
+        girder.on = on >= 2;
+        girder.upright = on == 3;
         girder.drop = pick.drop->value();
         girder.first = pick.first->value();
         girder.notchTop = pick.top->value();
         girder.notchBottom = pick.bottom->value();
-        girder.notchLength = pick.length->value();
+        girder.notchLength = girder.upright ? pick.trimLength->value() : pick.length->value();
+        girder.trim = pick.trim->value();
         girder.both = girder.on && pick.both->isChecked();
         girder.otherShear = pick.otherShear->value();
         girder.otherAxial = pick.otherAxial->value();
         for (QWidget* field : {pick.member.kind, pick.member.size, pick.grade}) field->setEnabled(on > 0);
-        for (QWidget* field : {pick.drop, pick.first, pick.top, pick.bottom, pick.length}) field->setEnabled(girder.on);
+        for (QWidget* field : {pick.drop, pick.top, pick.bottom, pick.length}) field->setEnabled(on == 2);
+        for (QWidget* field : {pick.trim, pick.trimLength}) field->setEnabled(on == 3);
+        pick.first->setEnabled(girder.on);
         pick.both->setEnabled(girder.on);
         for (QWidget* field : {pick.otherShear, pick.otherAxial}) field->setEnabled(girder.both);
     };
     const auto girderLine = [this](QStringList& lines, const std::optional<core::GirderCheck>& on) {
         if (!on) return;
         const auto kn = [](double value) { return value > 0.0 ? QString::number(value, 'f', 1) : QStringLiteral("-"); };
+        if (on->upright) {
+            lines << (on->length > 0.0 ? tr("Beam's flanges trimmed to %1 mm over %2 mm, bending there %3 kN; first bolt %4 mm under the beam's top")
+                                             .arg(on->trim, 0, 'f', 0).arg(on->length, 0, 'f', 0).arg(kn(on->notchBending)).arg(on->first, 0, 'f', 0)
+                                       : tr("The beam goes between the column's flanges whole; first bolt %1 mm under the beam's top").arg(on->first, 0, 'f', 0));
+            lines << tr("Column's web: shear %1, bearing %2 kN; out of its plane %3 kN").arg(kn(on->webShear), kn(on->webBearing), kn(on->webOut));
+            if (on->both)
+                lines << tr("Both beams on the column's web: %1 kN, across it %2 kN, use %3; the joint opposite: use %4")
+                             .arg(on->onWeb, 0, 'f', 1).arg(on->across, 0, 'f', 1).arg(percent(on->webUse)).arg(percent(on->otherUse));
+            return;
+        }
         lines << (on->length > 0.0 ? tr("Notch: top %1, bottom %2, length %3 mm; first bolt %4 mm under the beam's top")
                                          .arg(on->top, 0, 'f', 0).arg(on->bottom, 0, 'f', 0).arg(on->length, 0, 'f', 0).arg(on->first, 0, 'f', 0)
                                    : tr("No notch is needed; first bolt %1 mm under the beam's top").arg(on->first, 0, 'f', 0));

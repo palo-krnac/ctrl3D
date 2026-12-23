@@ -690,6 +690,11 @@ TEST_CASE("the toolbox through the server: list, part, standard") {
     const json twoBeams = call(server, "web_angle_check", {{"shear", 80}, {"girder", {{"opposite", {{"shear", 60}, {"axial", 10}}}}}});
     CHECK(twoBeams["girder"]["both"]["shear_on_web"] == 140.0);
     CHECK(twoBeams["girder"]["both"]["across_web"] == 10.0);
+    const json onWeb = call(server, "web_angle_check", {{"shear", 80}, {"axial", 40}, {"column_web", json::object()}});
+    CHECK(onWeb["column_web"]["fits"] == true);
+    CHECK(onWeb["column_web"]["trim_length"] == 0.0);
+    CHECK_FALSE(onWeb.contains("girder"));
+    CHECK(rpc(server, "tools/call", {{"name", "web_angle_check"}, {"arguments", {{"girder", json::object()}, {"column_web", json::object()}}}})["error"]["code"] == -32602);
     const json header = call(server, "header_plate_check", {{"shear", 80}, {"axial", 60}});
     CHECK(header["governs"] == "the web in shear");
     CHECK(header["along_beam"]["governs_pull"] == "the plate pulled off the support");
