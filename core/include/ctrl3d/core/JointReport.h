@@ -27,6 +27,7 @@ struct ReportCheck {
 };
 struct JointReport {
     std::string title;     // "Joint calculation"
+    std::string standard = "EN 1993-1-8";
     std::string subtitle;  // "End plate IPE 300 on HEB 200"
     std::vector<ReportSection> sections;
     std::string checksHeading, actingHeading, resistanceHeading, useHeading, clauseHeading;
@@ -51,6 +52,7 @@ std::optional<JointReport> jointReport(const CleatJoint& joint, const Translate&
 std::optional<JointReport> jointReport(const BraceJoint& joint, const Translate& translate = {});
 std::optional<JointReport> jointReport(const BeamSplice& splice, const Translate& translate = {});
 std::optional<JointReport> jointReport(const ColumnBase& base, const Translate& translate = {});
+std::optional<JointReport> jointReport(const ColumnUnderBeams& column, const Translate& translate = {});
 
 // A note of a check in another language, its numbers kept; as it is when it is not known.
 std::string jointNote(const std::string& note, const Translate& translate);

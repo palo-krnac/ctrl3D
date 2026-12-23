@@ -695,6 +695,12 @@ TEST_CASE("the toolbox through the server: list, part, standard") {
     CHECK(onWeb["column_web"]["trim_length"] == 0.0);
     CHECK_FALSE(onWeb.contains("girder"));
     CHECK(rpc(server, "tools/call", {{"name", "web_angle_check"}, {"arguments", {{"girder", json::object()}, {"column_web", json::object()}}}})["error"]["code"] == -32602);
+    const json column = call(server, "column_check", {{"above", 300}, {"beams", {{"flange_a", {{"shear", 80}}}, {"web_a", {{"shear", 60}, {"off", 120}}}}}, {"over", 3500}});
+    CHECK(column["below"]["N"] == 440.0);
+    CHECK(column["Mz"].get<double>() == Catch::Approx(60 * 0.1245));
+    CHECK(column.contains("over"));
+    CHECK(column["carries"] == true);
+    CHECK(rpc(server, "tools/call", {{"name", "column_check"}, {"arguments", {{"beams", {{"left", 5}}}}}})["error"]["code"] == -32602);
     const json header = call(server, "header_plate_check", {{"shear", 80}, {"axial", 60}});
     CHECK(header["governs"] == "the web in shear");
     CHECK(header["along_beam"]["governs_pull"] == "the plate pulled off the support");

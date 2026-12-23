@@ -154,6 +154,10 @@ std::string stateName(const std::string& name, const Writer& tr) {
     QT_TRANSLATE_NOOP("Joint", "the beam's web at the plate"),
     QT_TRANSLATE_NOOP("Joint", "the notch's size"),
     QT_TRANSLATE_NOOP("Joint", "the joint does not fit"),
+    QT_TRANSLATE_NOOP("Joint", "the column below the beams in buckling"),
+    QT_TRANSLATE_NOOP("Joint", "the column's section under the beams"),
+    QT_TRANSLATE_NOOP("Joint", "the column over the beams in buckling"),
+    QT_TRANSLATE_NOOP("Joint", "the column's section over the beams"),
     QT_TRANSLATE_NOOP("Joint", "the column's web in shear"),
     QT_TRANSLATE_NOOP("Joint", "bearing on the column's web"),
     QT_TRANSLATE_NOOP("Joint", "the column's web bent out of its plane"),
@@ -214,6 +218,10 @@ void alongChecks(JointReport& out, const AlongCheck& along, double axial, const 
 }
 
 const char* const kNotes[] = {
+    QT_TRANSLATE_NOOP("Joint", "the section is of class 4: its effective area and moduli by EN 1993-1-5"),
+    QT_TRANSLATE_NOOP("Joint", "the column is pulled: its joints and its base have to hold that"),
+    QT_TRANSLATE_NOOP("Joint", "the frame is taken as braced, the column held at each floor both ways; in one that sways the buckling factors are over 1"),
+    QT_TRANSLATE_NOOP("Joint", "beams on both sides turn the column least when both are loaded: check the case with one side unloaded too"),
     QT_TRANSLATE_NOOP("Joint", "the column itself, its compression and bending, is not in this check"),
     QT_TRANSLATE_NOOP("Joint", "a beam on the other side of the column's web, if there is one, is not in this check"),
     QT_TRANSLATE_NOOP("Joint", "the beam is taken as held against lateral-torsional buckling: trimmed flanges lower its resistance to it"),
@@ -941,6 +949,64 @@ std::optional<JointReport> jointReport(const ColumnBase& j, const Translate& tra
         out.checks.push_back({tr("concrete, tension and shear"), "", "", "", a.concrete, "EN 1992-4 7.2.3"});
     }
     finish(out, tr, translate, c->worst, c->notes);
+    return out;
+}
+
+std::optional<JointReport> jointReport(const ColumnUnderBeams& j, const Translate& translate) {
+    const auto c = checkColumnUnderBeams(j);
+    if (!c) return std::nullopt;
+    const Writer tr(translate);
+    const std::string column = nameOf(j.kind, j.size);
+    JointReport out = start(tr, tr("Column under its beams") + " " + column);
+    ReportSection in{tr("Given"), {}};
+    in.lines.push_back({tr("Column"), "", column + " - " + j.grade, "", ""});
+    in.lines.push_back({tr("From the storeys above (+ compression)"), "NEd,0", given(j.above), "kN", ""});
+    const auto beam = [&](const std::string& name, const ColumnBeam& b) {
+        if (b.shear != 0.0) in.lines.push_back({name + ": " + tr("reaction / off the column's face"), "VEd / e", given(b.shear) + " kN / " + given(b.off) + " mm", "", b.off == 100.0 ? "NCCI SN005" : ""});
+    };
+    beam(tr("Beam on flange A"), j.flangeA);
+    beam(tr("Beam on flange B"), j.flangeB);
+    beam(tr("Beam on the web, side A"), j.webA);
+    beam(tr("Beam on the web, side B"), j.webB);
+    if (j.momentY != 0.0 || j.momentZ != 0.0) in.lines.push_back({tr("Other moments at the floor, strong / weak axis"), "", given(j.momentY) + " / " + given(j.momentZ), "kN·m", ""});
+    in.lines.push_back({tr("Column's length below the beams / over them"), "", given(j.below) + " / " + (j.over > 0.0 ? given(j.over) : "-"), "mm", ""});
+    in.lines.push_back({tr("Buckling length factors, strong / weak axis"), "", given(j.factorY) + " / " + given(j.factorZ), "", ""});
+    ReportSection work{tr("Worked out"), {}};
+    work.lines.push_back({tr("Moments of the beams at the floor, strong / weak axis"), "My / Mz", num(std::fabs(c->My)) + " / " + num(std::fabs(c->Mz)), "kN·m", "NCCI SN005"});
+    if (c->over) work.lines.push_back({tr("Of them below the beams, by the stiffness of the two lengths"), "", num(100.0 * c->share, 0), "%", ""});
+    ReportSection partial = factors(tr, false);
+    partial.lines.resize(1);  // γM2 has no part in it
+    out.sections = {in, partial, work};
+    const auto length = [&](const ColumnLength& one, const std::string& heading, const std::string& section) {
+        const MemberCheck& m = one.member;
+        ReportSection s{heading, {}};
+        s.lines.push_back({tr("Forces: axial / moments, strong and weak axis"), "NEd / My / Mz", num(one.N) + " / " + num(std::fabs(one.My)) + " / " + num(std::fabs(one.Mz)), "kN, kN·m", ""});
+        s.lines.push_back({tr("Section class"), "", std::to_string(m.sectionClass), "", "EN 1993-1-1 5.5"});
+        s.lines.push_back({tr("Resistance of the section: axial / moments"), "Npl / My / Mz", num(m.NplRd) + " / " + num(m.McRdY) + " / " + num(m.McRdZ), "kN, kN·m", "EN 1993-1-1 6.2"});
+        if (one.N > 0.0) {
+            s.lines.push_back({tr("Slenderness, strong / weak axis"), "λ", num(m.lambdaY, 2) + " / " + num(m.lambdaZ, 2), "", "EN 1993-1-1 6.3.1"});
+            s.lines.push_back({tr("Buckling reduction") + ", " + tr("buckling curves") + " " + m.curveY + " / " + m.curveZ, "χy / χz", num(m.chiY, 3) + " / " + num(m.chiZ, 3), "", "EN 1993-1-1 6.3.1"});
+        }
+        if (one.My != 0.0) s.lines.push_back({tr("Lateral-torsional buckling: reduction / moment"), "χLT / Mb,Rd", num(m.chiLT, 3) + " / " + num(m.MbRd), "kN·m", "EN 1993-1-1 6.3.2.3"});
+        out.sections.push_back(std::move(s));
+        const std::string where = ", " + section;
+        out.checks.push_back({tr("the column's section") + where, "", "", "", std::min(one.section, 99.0), "EN 1993-1-1 6.2.9"});
+        if (one.N > 0.0) {
+            out.checks.push_back({tr("buckling about the strong axis") + where, num(one.N), num(m.NbRdY), "kN", one.N / m.NbRdY, "EN 1993-1-1 6.3.1"});
+            out.checks.push_back({tr("buckling about the weak axis") + where, num(one.N), num(m.NbRdZ), "kN", one.N / m.NbRdZ, "EN 1993-1-1 6.3.1"});
+        }
+        if (one.My != 0.0) out.checks.push_back({tr("lateral-torsional buckling") + where, num(std::fabs(one.My)), num(m.MbRd), "kN·m", std::fabs(one.My) / m.MbRd, "EN 1993-1-1 6.3.2"});
+        if (m.use661 > 0.0) {
+            out.checks.push_back({tr("buckling with both moments") + where, "", "", "", m.use661, "EN 1993-1-1 (6.61)"});
+            out.checks.push_back({tr("buckling with both moments") + where, "", "", "", m.use662, "EN 1993-1-1 (6.62)"});
+        }
+    };
+    length(c->below, tr("Below the beams"), tr("below the beams"));
+    if (c->over) length(*c->over, tr("Over the beams"), tr("over the beams"));
+    finish(out, tr, translate, c->use, c->notes);
+    out.title = tr("Column calculation");
+    out.standard = "EN 1993-1-1";
+    out.notes.erase(out.notes.begin());  // every clause here names its standard
     return out;
 }
 

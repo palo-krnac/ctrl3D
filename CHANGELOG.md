@@ -5,6 +5,8 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Posúdenie samotného stĺpa pod nosníkmi (Zváranie – Posúdenie spoja, nová karta „Stĺp“; MCP `column_check`): nosníky na oboch pásniciach a na oboch stranách stojiny pôsobia 100 mm od líca stĺpa, ich momenty sa delia medzi časť pod podlažím a nad ním podľa tuhosti. Každá časť sa posúdi v priereze pri nosníkoch (6.2.9) a na vzper s oboma momentmi vrátane klopenia (6.61, 6.62). Nosník aj stĺp sa dajú prevziať z karty spoja, protokol je v PDF.
+- Zmena šírky a dĺžky zrezaných pásnic v okne spoja sa prejaví hneď.
 - Nosník na stojinu stĺpa medzi jeho pásnice, z jednej alebo z oboch strán: styčníkový plech, uholníky aj kĺbová čelná doska (Zváranie – Posúdenie spoja, podpora „Stojina stĺpa“; v MCP `column_web`). Program zistí, či sa nosník medzi pásnice zmestí, a ak nie, zreže mu pásnice a posúdi ho aj v tom mieste. Stojina stĺpa sa posúdi v šmyku, na otlačenie a na ohyb z roviny. Výkres má rez A–A tesne vedľa pásnice a pohľad zhora.
 - Kĺbový spoj (styčníkový plech, uholníky, čelná doska), ktorého diely sa na seba nezmestia, už nedostane „Vyhovuje“ s poznámkou, ale nevyhovie.
 - Kĺbová čelná doska: krátka doska privarená len na stojinu nosníka, na stĺp, na prievlak (aj z oboch strán) alebo na neznámu podperu (Zváranie – Posúdenie spoja, nová karta; MCP `header_plate_check`). Posúdia sa skrutky, otlačenie, šmyk, vytrhnutie bloku a ohyb dosky, stojina nosníka pri doske, zvary a sila pozdĺž nosníka; program upozorní, keď je doska na kĺb príliš tuhá alebo zvary slabšie než stojina. Model, výkres a protokol ako pri ostatných spojoch, aj v rohu a poli so stužidlom.

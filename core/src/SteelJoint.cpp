@@ -2410,4 +2410,84 @@ std::optional<ColumnBaseCheck> checkColumnBase(const ColumnBase& j) {
     return c;
 }
 
+namespace {
+
+// An I or H section under N and both moments (6.2.9.1): plastic, or the plain sum in classes 3 and 4.
+double sectionUse(const RolledDimensions& s, double area, const MemberCheck& m, double N, double My, double Mz) {
+    const double n = std::fabs(N) / m.NplRd, y = std::fabs(My) / m.McRdY, z = std::fabs(Mz) / m.McRdZ;
+    if (m.sectionClass > 2) return n + y + z;
+    if (n >= 1.0) return n;
+    const double a = std::min((area - 2.0 * s.b * s.tf) / area, 0.5);
+    const double leftY = std::min(1.0, (1.0 - n) / (1.0 - 0.5 * a));
+    const double leftZ = n <= a ? 1.0 : 1.0 - std::pow((n - a) / (1.0 - a), 2.0);
+    // (6.41) grows as the square: its root is what the moments are of what they may be.
+    const double beta = std::max(5.0 * n, 1.0), qy = y / leftY, qz = z / leftZ;
+    if (qy <= 0.0 && qz <= 0.0) return n;
+    double low = 0.0, high = qy + qz;  // the moments over this lie on the curve
+    for (int i = 0; i < 60; ++i) {
+        const double t = (low + high) / 2.0;
+        (std::pow(qy / t, 2.0) + std::pow(qz / t, beta) > 1.0 ? low : high) = t;
+    }
+    return std::max(n, high);
+}
+
+}  // namespace
+
+std::optional<ColumnUnderBeamsCheck> checkColumnUnderBeams(const ColumnUnderBeams& j) {
+    const auto dims = isIorH(j.kind) ? rolledDimensions(j.kind, j.size) : std::nullopt;
+    const auto values = toolboxSection(j.kind, j.size);
+    if (!dims || !values || findSteelGrade(j.grade) == nullptr) return std::nullopt;
+    if (j.below <= 0.0 || j.over < 0.0 || j.factorY <= 0.0 || j.factorZ <= 0.0) return std::nullopt;
+    ColumnUnderBeamsCheck c;
+    c.armA = dims->h / 2.0 + j.flangeA.off;
+    c.armB = dims->h / 2.0 + j.flangeB.off;
+    c.armWebA = dims->tw / 2.0 + j.webA.off;
+    c.armWebB = dims->tw / 2.0 + j.webB.off;
+    c.beams = j.flangeA.shear + j.flangeB.shear + j.webA.shear + j.webB.shear;
+    c.My = (j.flangeA.shear * c.armA - j.flangeB.shear * c.armB) / 1000.0 + j.momentY;
+    c.Mz = (j.webA.shear * c.armWebA - j.webB.shear * c.armWebB) / 1000.0 + j.momentZ;
+    c.share = j.over > 0.0 ? j.over / (j.below + j.over) : 1.0;
+    const auto lengthOf = [&](double N, double share, double length) -> std::optional<ColumnLength> {
+        ColumnLength one;
+        one.N = N;
+        one.My = c.My * share;
+        one.Mz = c.Mz * share;
+        MemberLoads loads;
+        loads.N = N;
+        loads.My = one.My;
+        loads.Mz = one.Mz;
+        loads.Vz = one.My / (length / 1000.0);
+        loads.LcrY = j.factorY * length;
+        loads.LcrZ = j.factorZ * length;
+        loads.LcrLT = length;
+        loads.C1 = 1.77;  // the moment falls to nothing at the next floor
+        const auto member = checkMember(j.kind, j.size, j.grade, loads);
+        if (!member) return std::nullopt;
+        one.member = *member;
+        one.section = sectionUse(*dims, values->area, *member, N, one.My, one.Mz);
+        return one;
+    };
+    const auto below = lengthOf(j.above + c.beams, c.share, j.below);
+    if (!below) return std::nullopt;
+    c.below = *below;
+    const auto take = [&](double use, const char* name) {
+        if (use > c.use) { c.use = std::min(use, 99.0); c.decides = name; }
+    };
+    c.decides = "the column below the beams in buckling";
+    take(c.below.member.worst, "the column below the beams in buckling");
+    take(c.below.section, "the column's section under the beams");
+    if (j.over > 0.0) {
+        c.over = lengthOf(j.above, 1.0 - c.share, j.over);
+        if (!c.over) return std::nullopt;
+        take(c.over->member.worst, "the column over the beams in buckling");
+        take(c.over->section, "the column's section over the beams");
+    }
+    if (c.below.member.sectionClass == 4 || (c.over && c.over->member.sectionClass == 4)) c.notes.push_back("the section is of class 4: its effective area and moduli by EN 1993-1-5");
+    if (c.below.N < 0.0 || (c.over && c.over->N < 0.0)) c.notes.push_back("the column is pulled: its joints and its base have to hold that");
+    c.notes.push_back("the frame is taken as braced, the column held at each floor both ways; in one that sways the buckling factors are over 1");
+    if (j.flangeA.shear * j.flangeB.shear > 0.0 || j.webA.shear * j.webB.shear > 0.0)
+        c.notes.push_back("beams on both sides turn the column least when both are loaded: check the case with one side unloaded too");
+    return c;
+}
+
 }  // namespace ctrl3d::core

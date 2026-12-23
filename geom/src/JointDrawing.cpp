@@ -549,7 +549,7 @@ std::vector<SheetPicture> jointReportPages(const core::JointReport& report, cons
     std::string who;
     for (const std::string& each : {header.company, header.author, header.date})
         if (!each.empty()) who += (who.empty() ? "" : "  |  ") + each;
-    out.text(Pages::kLeft, report.title + " - EN 1993-1-8" + (who.empty() ? "" : "  |  " + who), 2.4, 0, kGrey);
+    out.text(Pages::kLeft, report.title + " - " + report.standard + (who.empty() ? "" : "  |  " + who), 2.4, 0, kGrey);
     out.y -= 7.0;
     // The answer first.
     const bool good = report.worst <= 1.0;

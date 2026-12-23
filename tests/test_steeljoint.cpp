@@ -612,6 +612,72 @@ TEST_CASE("A beam on a column's web, between its flanges", "[joint]") {
     }
 }
 
+TEST_CASE("A column under its beams", "[joint]") {
+    // Worked out apart from the program.
+    ColumnUnderBeams j;                  // HEB 200 S235
+    j.above = 300.0;
+    j.flangeA.shear = 80.0;
+    j.webA.shear = 60.0;
+    j.webB.shear = 20.0;
+    j.over = 3500.0;
+    auto c = checkColumnUnderBeams(j);
+    REQUIRE(c);
+    CHECK(c->beams == 160.0);
+    CHECK(c->My == Approx(16.0));        // 80 (100 + 100)
+    CHECK(c->Mz == Approx(4.18));        // 40 (4.5 + 100)
+    CHECK(c->share == Approx(3500.0 / 7500.0));
+    CHECK(c->below.N == 460.0);
+    CHECK(c->below.My == Approx(7.467).epsilon(1e-3));
+    CHECK(c->below.member.NbRdY == Approx(1623.5).epsilon(1e-3));
+    CHECK(c->below.member.NbRdZ == Approx(1167.9).epsilon(1e-3));
+    CHECK(c->below.member.use661 == Approx(0.3295).epsilon(1e-3));
+    CHECK(c->below.member.use662 == Approx(0.4619).epsilon(1e-3));
+    CHECK(c->below.section == Approx(0.2507).epsilon(1e-3));
+    REQUIRE(c->over);
+    CHECK(c->over->N == 300.0);
+    CHECK(c->over->member.use662 == Approx(0.3089).epsilon(1e-3));
+    CHECK(c->over->section == Approx(0.1635).epsilon(1e-3));
+    CHECK(c->use == Approx(0.4619).epsilon(1e-3));
+    CHECK(c->decides == "the column below the beams in buckling");
+    CHECK(c->notes.size() == 2);
+    // It ends under a roof: the length below has all of the moments; the beams even out.
+    j.over = 0.0;
+    c = checkColumnUnderBeams(j);
+    CHECK_FALSE(c->over);
+    CHECK(c->share == 1.0);
+    j.flangeB = j.flangeA;
+    j.webB = j.webA;
+    c = checkColumnUnderBeams(j);
+    CHECK(c->My == Approx(0.0));
+    CHECK(c->below.section == Approx(c->below.N / c->below.member.NplRd));
+    // Short and pressed together the section decides; pulled there is no buckling.
+    j.flangeB.shear = 0.0;
+    j.above = 1500.0;
+    j.below = 500.0;
+    c = checkColumnUnderBeams(j);
+    CHECK(c->decides == "the column's section under the beams");
+    j.above = -500.0;
+    c = checkColumnUnderBeams(j);
+    CHECK(c->below.N < 0.0);
+    CHECK(c->below.member.use662 == 0.0);
+    CHECK(c->notes.size() == 3);
+    j.above = 900.0;
+    j.below = 4000.0;
+    j.over = 3000.0;
+    const auto report = jointReport(j);
+    REQUIRE(report);
+    CHECK(report->worst == Approx(checkColumnUnderBeams(j)->use));
+    double most = 0.0;
+    for (const ReportCheck& check : report->checks) most = std::max(most, check.use);
+    CHECK(most == Approx(report->worst));
+    CHECK(report->standard == "EN 1993-1-1");
+    j.size = "205";
+    CHECK_FALSE(checkColumnUnderBeams(j));
+    j.size = "200";
+    j.below = 0.0;
+    CHECK_FALSE(checkColumnUnderBeams(j));
+}
+
 TEST_CASE("The end plate on a column: its flange, web and panel", "[joint]") {
     // The IPE 300 end plate on an unstiffened HEB column (S235, a beam on one side, β = 1).
     // HEB 300: Avc 4742.8, Vwp = 0.9·235·4742.8/√3 = 579.14 kN; the web in compression
@@ -1601,6 +1667,10 @@ TEST_CASE("The calculation of a joint: its checks are the check's own, translate
     known(checkBrace(pairs)->notes);
     known(checkBeamSplice(splice)->notes);
     known(checkColumnBase(base)->notes);
+    ColumnUnderBeams pulled;
+    pulled.above = -400.0;
+    pulled.flangeA.shear = pulled.flangeB.shear = 50.0;
+    known(checkColumnUnderBeams(pulled)->notes);
 
     // The parts' names and their features': all of them known, their numbers kept.
     std::string error;
