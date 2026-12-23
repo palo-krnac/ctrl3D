@@ -127,6 +127,16 @@ struct EndPlateJoint {
     // braced (kb = 8) or not (kb = 25).
     double beamLength = 0.0;
     bool braced = false;
+    // A portal frame's corner: a haunch under the beam, 'haunchDepth' under its bottom flange at the
+    // plate (0: none) and 'haunchLength' along from it, made of a web and a flange as wide as the
+    // beam's (0 thick: as the beam's); the beam rising from the column by 'slope' degrees; the force
+    // along it kN (+ compression), given at the plate square to it; the column ending 'columnTop' mm
+    // over the beam's top (0: it runs on) under a plate 'cap' thick (0: none); two stiffeners in the
+    // beam where the haunch ends. The moment pulls the top.
+    double haunchDepth = 0.0, haunchLength = 0.0, haunchTf = 0.0, haunchTw = 0.0;
+    double slope = 0.0, axial = 0.0;
+    double columnTop = 0.0, cap = 0.0;
+    bool tipStiffeners = false;
 };
 // What limits a bolt row of an end plate.
 enum class EndPlateLimit { Plate, BeamWeb, Group, GroupWeb, StiffRow, Compression, ColumnFlange, ColumnWeb, ColumnGroup,
@@ -181,8 +191,25 @@ struct EndPlateCheck {
         double use = 0.0, useAtMj = 0.0;      // the worst at the moment and at Mj,Rd
     } welds;
     double useMoment = 0.0, useShear = 0.0, worst = 0.0;
+    double depth = 0.0;             // mm, the beam with its haunch at the plate
+    double momentThere = 0.0;       // kN·m, less what the axial force brings about the compression's centre
+    double FcEd = 0.0, useCompression = 0.0;  // kN, the push on the bottom flange, the use of it
+    // Where the haunch ends its flange pushes into the beam's web (6.2.6.7(2)): the angle between the
+    // two flanges, the push across and what the web (with stiffeners) carries; the haunch's welds to
+    // the beam's flange along its length.
+    double haunchAngle = 0.0, tipForce = 0.0, tipRd = 0.0, useTip = 0.0;
+    double haunchWeldForce = 0.0, haunchWeldRd = 0.0, useHaunchWeld = 0.0;
+    std::string clash;              // why the corner does not fit ("": it does)
     std::vector<std::string> notes;
 };
+// The haunch in the plane of the joint: u along z from the plate, v up from the beam's axis there.
+struct HaunchShape {
+    double top = 0.0, under = 0.0, foot = 0.0;  // the beam's top and bottom and the haunch's, at the plate
+    double tb = 0.0;                // its flange's thickness measured straight up
+    double inner = 0.0;             // where its flange's inner side meets the beam
+    double tan = 0.0;               // of the beam's slope
+};
+HaunchShape haunchShape(const EndPlateJoint& joint, const RolledDimensions& beam);
 std::optional<EndPlateCheck> checkEndPlate(const EndPlateJoint& joint);
 
 // Figure 6.11: α of a bolt row by a stiffener or a flange, from λ1 = m1/(m1 + e) and
@@ -659,6 +686,11 @@ struct ColumnSplice {
     double af = 6.0, aw = 4.0;
     // kN (+ compression), kN·m about the strong and the weak axis, kN along the web and across it.
     double axial = 0.0, momentY = 0.0, momentZ = 0.0, shearZ = 0.0, shearY = 0.0;
+    // Of a braced column: mm between the floors that hold it (0: its buckling is not counted) and the
+    // splice above the lower one. The compression bows it by the imperfection its buckling curve
+    // stands for (EN 1993-1-1 5.3.2(11)), a half sine wave about one axis at a time, and makes the
+    // given moments larger.
+    double length = 0.0, above = 500.0;
 };
 struct SpliceRow {
     std::string name;
@@ -675,6 +707,9 @@ struct ColumnSpliceCheck {
     double webForce = 0.0, webMoment = 0.0;  // kN, kN·m in the web's
     bool pulled = false;                     // something parts: not all of the section stays pressed
     double m = 0.0, FtRd = 0.0;              // end plates: mm, kN, the T-stub of one side's two bolts
+    // From the column's buckling, at the splice, each about one axis: kN·m, the kN of shear with it,
+    // the bow e0 mm, and how much larger the given moments get, 1 / (1 - N / Ncr).
+    double bowY = 0.0, bowZ = 0.0, bowShearZ = 0.0, bowShearY = 0.0, e0Y = 0.0, e0Z = 0.0, growY = 1.0, growZ = 1.0;
     std::vector<SpliceRow> rows;
     std::string clash;                       // why it does not fit ("": it does)
     double use = 0.0;
