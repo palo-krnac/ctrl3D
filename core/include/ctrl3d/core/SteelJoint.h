@@ -591,4 +591,42 @@ struct ColumnBaseCheck {
 };
 std::optional<ColumnBaseCheck> checkColumnBase(const ColumnBase& base);
 
+// A column of a braced frame under its beams, in simple construction: the beams' reactions act off
+// its faces (NCCI SN005: 100 mm unless given), what they turn it with is shared by its lengths
+// below and above the floor as their stiffness, and falls to nothing at the next floor. Each length
+// is checked where the beams are (EN 1993-1-1 6.2.9) and in buckling with both moments (6.3.3).
+struct ColumnBeam {
+    double shear = 0.0;                      // kN, its reaction (0: no beam)
+    double off = 100.0;                      // mm, from the column's face to the line it acts on
+};
+struct ColumnUnderBeams {
+    ToolboxKind kind = ToolboxKind::WideBeamB;
+    std::string size = "200", grade = "S235";
+    double above = 0.0;                      // kN from the storeys above (+ compression)
+    ColumnBeam flangeA, flangeB;             // on the two flanges: they bend it about the strong axis
+    ColumnBeam webA, webB;                   // on the web's two sides: about the weak one
+    double momentY = 0.0, momentZ = 0.0;     // kN·m at the floor besides, turning as the beams A do
+    double below = 4000.0;                   // mm, the column's length to the next floor or the base
+    double over = 0.0;                       // and up to the floor above (0: the column ends here)
+    double factorY = 1.0, factorZ = 1.0;     // the buckling lengths over these
+};
+struct ColumnLength {
+    double N = 0.0, My = 0.0, Mz = 0.0;      // kN, kN·m where the beams are
+    double section = 0.0;                    // the use of the section there (6.2.9)
+    MemberCheck member;                      // and of the length in buckling
+};
+struct ColumnUnderBeamsCheck {
+    double beams = 0.0;                      // kN, the reactions together
+    double armA = 0.0, armB = 0.0;           // mm from the column's axis, the beams on the flanges
+    double armWebA = 0.0, armWebB = 0.0;     // and on the web
+    double My = 0.0, Mz = 0.0;               // kN·m at the floor, both lengths together
+    double share = 1.0;                      // of them in the length below
+    ColumnLength below;
+    std::optional<ColumnLength> over;
+    double use = 0.0;
+    std::string decides;
+    std::vector<std::string> notes;
+};
+std::optional<ColumnUnderBeamsCheck> checkColumnUnderBeams(const ColumnUnderBeams& column);
+
 }  // namespace ctrl3d::core

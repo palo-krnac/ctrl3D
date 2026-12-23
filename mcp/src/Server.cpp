@@ -3480,6 +3480,59 @@ struct Server::Impl {
                 return out;
             });
 
+        add("column_check",
+            "Checks an I or H column of a braced frame under its beams (simple construction) by EN 1993-1-1: 'kind', "
+            "'size', 'column_grade'; 'above' kN from the storeys above (+ compression); 'beams' {flange_a, flange_b, "
+            "web_a, web_b}, each {shear kN, off mm from the column's face to the line the reaction acts on (100 unless "
+            "given, NCCI SN005)}; 'moment_y', 'moment_z' kN·m at the floor besides, turning as the beams a; 'below' mm "
+            "the length to the next floor or the base, 'over' to the floor above (0: the column ends here); "
+            "'factor_y', 'factor_z' of the buckling lengths. The moments are shared by the two lengths as their "
+            "stiffness. Answers for each length N, My, Mz, the class, the section's use at the beams (6.2.9), the "
+            "buckling resistances, Mb,Rd and the uses by 6.61 and 6.62 (Annex B), what decides, 'carries' and notes. "
+            "'report' writes the calculation as a PDF there, for a 'project' by an 'author'.",
+            objectSchema({{"kind", {{"type", "string"}}}, {"size", {{"type", "string"}}}, {"column_grade", {{"type", "string"}}},
+                          {"above", {{"type", "number"}}}, {"beams", {{"type", "object"}}}, {"moment_y", {{"type", "number"}}},
+                          {"moment_z", {{"type", "number"}}}, {"below", {{"type", "number"}}}, {"over", {{"type", "number"}}},
+                          {"factor_y", {{"type", "number"}}}, {"factor_z", {{"type", "number"}}}, {"report", {{"type", "string"}}},
+                          {"project", {{"type", "string"}}}, {"author", {{"type", "string"}}}}),
+            [this](const json& args) {
+                core::ColumnUnderBeams j;
+                if (args.contains("kind")) {
+                    const core::ToolboxEntry* entry = core::findToolboxKind(args.value("kind", std::string()));
+                    if (entry == nullptr) throw ParamError("Unknown 'kind'; toolbox_list names them");
+                    j.kind = entry->kind;
+                }
+                j.size = args.value("size", j.size);
+                j.grade = args.value("column_grade", j.grade);
+                j.above = args.value("above", 0.0);
+                const json beams = args.value("beams", json::object());
+                for (const auto& [name, beam] : beams.items()) {
+                    core::ColumnBeam* on = name == "flange_a" ? &j.flangeA : name == "flange_b" ? &j.flangeB : name == "web_a" ? &j.webA : name == "web_b" ? &j.webB : nullptr;
+                    if (on == nullptr || !beam.is_object()) throw ParamError("'beams' is {flange_a, flange_b, web_a, web_b}, each {shear, off}");
+                    on->shear = beam.value("shear", 0.0);
+                    on->off = beam.value("off", on->off);
+                }
+                j.momentY = args.value("moment_y", 0.0);
+                j.momentZ = args.value("moment_z", 0.0);
+                j.below = args.value("below", j.below);
+                j.over = args.value("over", j.over);
+                j.factorY = args.value("factor_y", j.factorY);
+                j.factorZ = args.value("factor_z", j.factorZ);
+                const auto c = core::checkColumnUnderBeams(j);
+                if (!c) throw ParamError("Not an I or H column of the toolbox, an unknown grade, or a length or factor of nothing");
+                const auto lengthJson = [](const core::ColumnLength& one) {
+                    const auto& m = one.member;
+                    return json{{"N", one.N}, {"My", one.My}, {"Mz", one.Mz}, {"class", m.sectionClass}, {"section_use", one.section},
+                                {"Nb_Rd_y", m.NbRdY}, {"Nb_Rd_z", m.NbRdZ}, {"chi_y", m.chiY}, {"chi_z", m.chiZ}, {"Mb_Rd", m.MbRd}, {"Mc_Rd_z", m.McRdZ},
+                                {"use_6_61", m.use661}, {"use_6_62", m.use662}, {"member_use", m.worst}};
+                };
+                json out = {{"beams", c->beams}, {"My", c->My}, {"Mz", c->Mz}, {"share_below", c->share}, {"below", lengthJson(c->below)},
+                            {"use", c->use}, {"decides", c->decides}, {"carries", c->use <= 1.0}, {"notes", c->notes}};
+                if (c->over) out["over"] = lengthJson(*c->over);
+                withJointModel(out, args, core::jointReport(j));
+                return out;
+            });
+
         add("column_base_check",
             "Checks a column base by EN 1993-1-8 (6.2.5, 6.2.6.9-12, 6.2.8, 6.3.4) with EN 1992-1-1 6.7: the "
             "column 'kind', 'size', 'column_grade'; the plate 'lp' (along the web) x 'bp' x 'tp', 'plate_grade'; "
