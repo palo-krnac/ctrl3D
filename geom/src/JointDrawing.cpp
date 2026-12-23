@@ -546,6 +546,47 @@ void putPicture(Pages& out, const core::Drawing& drawing, DrawingBuilder& builde
 
 }  // namespace
 
+double figureItems(const core::ReportFigure& figure, double x, double y, double wide, double high, std::vector<DrawingItem>& items) {
+    constexpr double kText = 2.2;
+    std::array<double, 4> box{1e300, 1e300, -1e300, -1e300};
+    const auto take = [&](const core::Point2& p) { box = {std::min(box[0], p.x), std::min(box[1], p.y), std::max(box[2], p.x), std::max(box[3], p.y)}; };
+    for (const auto& line : figure.lines)
+        for (const auto& p : line.points) take(p);
+    for (const auto& label : figure.labels) take(label.at);
+    if (box[0] > box[2]) return 0.0;
+    // Room for the labels past the lines.
+    const double across = std::max(box[2] - box[0], 1e-9), up = std::max(box[3] - box[1], 1e-9), margin = 8.0;
+    const double k = std::min((wide - 2.0 * margin) / across, (high - 8.0) / up);
+    const double x0 = x + (wide - across * k) / 2.0, y0 = y + 4.0;
+    const auto at = [&](const core::Point2& p) { return std::array<double, 2>{x0 + (p.x - box[0]) * k, y0 + (p.y - box[1]) * k}; };
+    using Pen = core::ReportFigure::Pen;
+    const auto colour = [](Pen pen) { return pen == Pen::Good ? 0x1f5fa8 : pen == Pen::Bad ? 0xb0402a : pen == Pen::Fill ? 0xe9eef5 : pen == Pen::Light ? 0x666666 : -1; };
+    for (const auto& line : figure.lines) {
+        DrawingItem item;
+        item.kind = DrawingItem::Kind::Polyline;
+        item.pen = line.dashed ? DrawingItem::Pen::Hidden : DrawingItem::Pen::Thin;
+        for (const auto& p : line.points) item.points.push_back(at(p));
+        item.filled = line.pen == Pen::Fill;
+        item.colour = colour(line.pen);
+        item.width = line.pen == Pen::Heavy ? 0.5 : line.pen == Pen::Fill ? 0.05 : line.pen == Pen::Light ? 0.13 : 0.25;
+        if (item.filled && !item.points.empty()) item.points.push_back(item.points.front());
+        items.push_back(std::move(item));
+    }
+    for (const auto& label : figure.labels) {
+        DrawingItem item;
+        item.kind = DrawingItem::Kind::Text;
+        item.pen = DrawingItem::Pen::Text;
+        item.points = {at(label.at)};
+        item.text = label.text;
+        item.height = kText;
+        item.align = label.align;
+        item.valign = 1;
+        item.colour = colour(label.pen == Pen::Heavy ? Pen::Light : label.pen);
+        items.push_back(std::move(item));
+    }
+    return up * k + 8.0;
+}
+
 std::vector<SheetPicture> jointReportPages(const core::JointReport& report, const ReportHeader& header,
                                            const core::Drawing* drawing, DrawingBuilder* builder) {
     constexpr double kText = 2.3, kPitch = 4.6;
@@ -573,6 +614,19 @@ std::vector<SheetPicture> jointReportPages(const core::JointReport& report, cons
     out.text(Pages::kRight - 3.0, report.useHeading + " " + percentText(report.worst), 3.0, 2, good ? kGood : kBad);
     out.y -= 8.0;
     if (drawing != nullptr && builder != nullptr) putPicture(out, *drawing, *builder);
+    for (const core::ReportFigure& figure : report.figures) {
+        std::vector<DrawingItem> items;
+        const double high = figureItems(figure, Pages::kLeft, 0.0, Pages::kRight - Pages::kLeft, 72.0, items);
+        if (high <= 0.0) continue;
+        out.need(high + 12.0);
+        out.text(Pages::kLeft, figure.caption, 2.3, 0, kGrey);
+        out.y -= 2.0;
+        for (DrawingItem& item : items) {
+            for (auto& p : item.points) p[1] += out.y - high;
+            out.pages.back().items.push_back(std::move(item));
+        }
+        out.y -= high + 7.0;
+    }
 
     const auto heading = [&](const std::string& text) {
         out.need(kPitch * 3.0 + 4.0);

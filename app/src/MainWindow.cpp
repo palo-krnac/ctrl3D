@@ -957,6 +957,11 @@ QWidget* MainWindow::buildRibbon() {
                                          "tension, the plate, the spacings; the welds along or across"));
     connect(jointAction, &QAction::triggered, this, &MainWindow::showJointCheck);
     weldments->addAction(jointAction);
+    QAction* steelAction = makeAction("steel-structures", "building-warehouse", tr("Steel Structures"),
+                                      tr("A hall and what belongs to it: the frame with its snow and wind, purlins, "
+                                         "bracing, trusses, crane runways, stairs; checked, modelled and drawn"));
+    connect(steelAction, &QAction::triggered, this, &MainWindow::showSteelStructures);
+    weldments->addAction(steelAction);
 
     QToolBar* evaluate = addRibbonTab(tr("Evaluate"));
     evaluate->addAction(m_dimensionAction);  // outside a sketch it measures the model

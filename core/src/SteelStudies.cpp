@@ -1,0 +1,387 @@
+#include "ctrl3d/core/SteelStudy.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include "StudyForm.h"
+#include "ctrl3d/core/SteelFrame.h"
+
+namespace ctrl3d::core {
+
+using namespace writing;
+
+namespace {
+
+constexpr double kPi = 3.14159265358979323846;
+
+const char* const kNotes[] = {
+    QT_TRANSLATE_NOOP("Joint", "the frame itself with a tenth more for its plates and bolts, the roof and the walls"),
+    QT_TRANSLATE_NOOP("Joint", "what hangs under the roof"),
+    QT_TRANSLATE_NOOP("Joint", "people on the roof, category H"),
+    QT_TRANSLATE_NOOP("Joint", "snow over the whole roof"),
+    QT_TRANSLATE_NOOP("Joint", "snow drifted off the left side"),
+    QT_TRANSLATE_NOOP("Joint", "snow drifted off the right side"),
+    QT_TRANSLATE_NOOP("Joint", "wind from the left: the roof's near side %1, its far side %2, %3 inside"),
+    QT_TRANSLATE_NOOP("Joint", "wind from the right: the roof's near side %1, its far side %2, %3 inside"),
+    QT_TRANSLATE_NOOP("Joint", "wind along the ridge, %1 inside"),
+    QT_TRANSLATE_NOOP("Joint", "pressed"),
+    QT_TRANSLATE_NOOP("Joint", "sucked"),
+    QT_TRANSLATE_NOOP("Joint", "pressure"),
+    QT_TRANSLATE_NOOP("Joint", "suction"),
+    QT_TRANSLATE_NOOP("Joint", "crane, its crab at the left column, pushing to the %1"),
+    QT_TRANSLATE_NOOP("Joint", "crane, its crab at the right column, pushing to the %1"),
+    QT_TRANSLATE_NOOP("Joint", "right"),
+    QT_TRANSLATE_NOOP("Joint", "left"),
+    QT_TRANSLATE_NOOP("Joint", "the frame buckles under %1"),
+    QT_TRANSLATE_NOOP("Joint", "the frame sways (αcr under 10): second order counts, and it is in the forces"),
+    QT_TRANSLATE_NOOP("Joint", "αcr is near 1: a stiffer frame is wanted"),
+    QT_TRANSLATE_NOOP("Joint", "the haunches are cut from the rafter's own section: its flange and web thickness"),
+    QT_TRANSLATE_NOOP("Joint", "the frame is the first one behind the gable: it has the most of the wind's edge zones"),
+    QT_TRANSLATE_NOOP("Joint", "the corner zones F do not reach this frame"),
+    QT_TRANSLATE_NOOP("Joint", "no fly braces between the haunch and the ridge: the bottom flange is free all that way"),
+    QT_TRANSLATE_NOOP("Joint", "the haunch's underside at the column and its thin end have to be held sideways"),
+    QT_TRANSLATE_NOOP("Joint", "the bases are taken as pinned; what they really hold makes the sway smaller"),
+    QT_TRANSLATE_NOOP("Joint", "the bases are taken as fixed: the foundations have to take their moments"),
+    QT_TRANSLATE_NOOP("Joint", "not in it: drifts against a higher building, earthquake, temperature, vehicles running into the columns, fire"),
+    QT_TRANSLATE_NOOP("Joint", "none of the bolts and plates tried carries the corner: a deeper haunch"),
+    QT_TRANSLATE_NOOP("Joint", "none of the bolts and plates tried carries the ridge: a haunch there"),
+    QT_TRANSLATE_NOOP("Joint", "none of the anchors and plates tried carries the base"),
+};
+// What the checks are called; the lookup is by their English text.
+[[maybe_unused]] const char* const kUses[] = {
+    QT_TRANSLATE_NOOP("Joint", "Column"),
+    QT_TRANSLATE_NOOP("Joint", "Rafter"),
+    QT_TRANSLATE_NOOP("Joint", "Bending with the axial force"),
+    QT_TRANSLATE_NOOP("Joint", "Haunch: bending with the axial force"),
+    QT_TRANSLATE_NOOP("Joint", "Shear"),
+    QT_TRANSLATE_NOOP("Joint", "Buckling sideways with bending, (6.62)"),
+    QT_TRANSLATE_NOOP("Joint", "Buckling in the frame's plane: second order forces with Mb,Rd"),
+    QT_TRANSLATE_NOOP("Joint", "Lateral-torsional buckling"),
+    QT_TRANSLATE_NOOP("Joint", "Buckling sideways"),
+    QT_TRANSLATE_NOOP("Joint", "Haunch: its pressed flange buckling sideways"),
+    QT_TRANSLATE_NOOP("Joint", "yes"),
+    QT_TRANSLATE_NOOP("Joint", "no"),
+    QT_TRANSLATE_NOOP("Joint", "Steel"),
+    QT_TRANSLATE_NOOP("Joint", "Bolts"),
+    QT_TRANSLATE_NOOP("Joint", "Bolts' class"),
+};
+
+#define FIELD(text) QT_TRANSLATE_NOOP("Joint", text)
+constexpr const char* kEurocode3 = QT_TRANSLATE_NOOP("Joint", "Clauses without a standard are those of EN 1993-1-1.");
+
+std::string metres(double mm, int decimals = 2) { return num(mm / 1000.0, decimals); }
+
+// --- The portal frame ------------------------------------------------------------------------
+
+std::string plateText(const EndPlateJoint& j) {
+    const int rows = j.innerRows + j.shearRows + (j.extended ? 1 : 0);
+    return std::to_string(2 * rows) + "\xC3\x97 " + j.size + " " + j.boltClass + ", " + given(j.bp) + " x " + given(j.tp);
+}
+
+// Bending moments off the frame's line, on the side they pull; the largest and the least of all.
+ReportFigure momentFigure(const PortalFrame& f, const PortalCheck& c, const Writer& tr) {
+    ReportFigure out;
+    out.caption = tr("Bending moments of all combinations, drawn on the side they pull, kN·m");
+    const FrameCombination* first = nullptr;
+    std::vector<std::array<double, 2>> range;
+    double most = 1.0;
+    for (const FrameCombination& each : c.combinations) {
+        if (each.service) continue;
+        if (first == nullptr) {
+            first = &each;
+            range.assign(each.stations.size(), {1e300, -1e300});
+        }
+        for (std::size_t i = 0; i < range.size(); ++i) {
+            range[i] = {std::min(range[i][0], each.stations[i].M), std::max(range[i][1], each.stations[i].M)};
+            most = std::max(most, std::fabs(each.stations[i].M));
+        }
+    }
+    if (first == nullptr) return out;
+    if (f.crane.height <= 0.0) {  // the wind came from one side only: the other is its mirror
+        for (std::size_t i = 0, k = range.size() - 1; i < k; ++i, --k) {
+            const std::array<double, 2> both = {std::min(range[i][0], range[k][0]), std::max(range[i][1], range[k][1])};
+            range[i] = range[k] = both;
+        }
+    }
+    const double scale = 0.16 * f.span / most;
+    ReportFigure::Line steel;
+    std::array<ReportFigure::Line, 2> curve;
+    const auto off = [&](std::size_t i, double M) {
+        // The inside is to the right of the way from the left base over the ridge to the right one.
+        const FrameStation &a = first->stations[i - i % 2], &b = first->stations[i - i % 2 + 1], &at = first->stations[i];
+        const double dx = b.x - a.x, dy = b.y - a.y, L = std::hypot(dx, dy);
+        return Point2{at.x + dy / L * M * scale, at.y - dx / L * M * scale};
+    };
+    for (std::size_t i = 0; i < range.size(); ++i) {
+        steel.points.push_back({first->stations[i].x, first->stations[i].y});
+        for (std::size_t k = 0; k < 2; ++k) curve[k].points.push_back(off(i, range[i][k]));
+    }
+    for (std::size_t k = 0; k < 2; ++k) {
+        ReportFigure::Line area = curve[k];
+        for (std::size_t i = range.size(); i-- > 0;) area.points.push_back(steel.points[i]);
+        area.pen = ReportFigure::Pen::Fill;
+        out.lines.push_back(area);
+    }
+    for (std::size_t k = 0; k < 2; ++k) {
+        curve[k].pen = k == 0 ? ReportFigure::Pen::Bad : ReportFigure::Pen::Good;
+        out.lines.push_back(curve[k]);
+    }
+    out.lines.push_back(steel);
+    // The values at the haunch, at the ridge and the largest between.
+    const auto label = [&](std::size_t i, double M) {
+        if (std::fabs(M) < 0.02 * most) return;
+        const Point2 at = off(i, M + (M > 0.0 ? 0.13 : -0.13) * most);
+        out.labels.push_back({at, num(std::fabs(M), 0), 1, M < 0.0 ? ReportFigure::Pen::Bad : ReportFigure::Pen::Good});
+    };
+    std::size_t corner = 0, field = 0, up = 0;
+    for (std::size_t i = 0; i < range.size() / 2; ++i) {
+        if (range[i][0] < range[corner][0]) corner = i;
+        if (range[i][1] > range[field][1] && first->stations[i].x > 0.2 * f.span) field = i;
+        if (range[i][0] < range[up][0] && first->stations[i].x > 0.35 * f.span) up = i;
+    }
+    label(corner, range[corner][0]);
+    label(corner, range[corner][1]);
+    label(field, range[field][1]);
+    if (up > 0) label(up, range[up][0]);
+    if (f.fixedBase) label(0, range[0][0]), label(0, range[0][1]);
+    return out;
+}
+
+ReportFigure swayFigure(const PortalFrame& f, const PortalCheck& c, const Writer& tr) {
+    ReportFigure out;
+    const int id = c.useSway > c.useSag ? c.swayCombination : c.sagCombination;
+    if (id < 0) return out;
+    const FrameCombination& each = c.combinations[static_cast<std::size_t>(id)];
+    out.caption = tr("The frame moved, enlarged") + ": " + each.name;
+    double most = 1e-9;
+    for (const auto& m : each.moved) most = std::max(most, std::hypot(m[0], m[1]));
+    ReportFigure::Line steel, moved;
+    steel.pen = ReportFigure::Pen::Light;
+    steel.dashed = true;
+    for (std::size_t i = 0; i < each.stations.size(); ++i) {
+        const FrameStation& s = each.stations[i];
+        steel.points.push_back({s.x, s.y});
+        moved.points.push_back({s.x + each.moved[i][0] / most * 0.07 * f.span, s.y + each.moved[i][1] / most * 0.07 * f.span});
+    }
+    out.lines = {steel, moved};
+    out.labels.push_back({{0.0, f.eaves + 0.06 * f.span}, num(each.sway, 0) + " mm", 1, ReportFigure::Pen::Light});
+    out.labels.push_back({{f.span / 2.0, c.height + 0.05 * f.span}, num(std::fabs(each.sag), 0) + " mm", 1, ReportFigure::Pen::Light});
+    return out;
+}
+
+class PortalStudy : public SteelStudy {
+public:
+    PortalFrame frame;
+
+    const char* id() const override { return "portal_frame"; }
+    const char* title() const override { return FIELD("Portal frame"); }
+    const char* about() const override {
+        return "A hall's portal frame: actions by EN 1991-1-1, -1-3 and -1-4, combinations by EN 1990 (6.10), second order forces on the imperfect frame, "
+               "its columns and rafters in section and stability by EN 1993-1-1, sway and sag, and its corner, ridge and base joints found and checked by EN 1993-1-8.";
+    }
+    std::vector<SteelField> fields() override {
+        PortalFrame& f = frame;
+        const auto crane = [&f] { return f.crane.height > 0.0; };
+        return Form()
+            .group(FIELD("Geometry"))
+            .number("span", FIELD("Span between the columns' axes"), f.span, "mm", 3000, 60000, 0)
+            .number("eaves", FIELD("Height to where the axes meet at the eaves"), f.eaves, "mm", 1500, 20000, 0)
+            .number("slope", FIELD("Roof's slope"), f.slope, "°", 0, 45)
+            .number("spacing", FIELD("Between the frames"), f.spacing, "mm", 1000, 15000, 0)
+            .whole("bays", FIELD("Bays along the hall"), f.bays, 1, 60)
+            .group(FIELD("Sections"))
+            .profile("column", FIELD("Columns"), f.columnKind, f.columnSize, beamKinds())
+            .profile("rafter", FIELD("Rafters"), f.rafterKind, f.rafterSize, beamKinds())
+            .grade("grade", f.grade)
+            .number("haunch_depth", FIELD("Haunch at the eaves: depth"), f.haunchDepth, "mm", 0, 2000, 0)
+            .number("haunch_length", FIELD("Haunch at the eaves: length"), f.haunchLength, "mm", 0, 10000, 0).when([&f] { return f.haunchDepth > 0.0; })
+            .number("ridge_depth", FIELD("Haunch at the ridge: depth"), f.ridgeDepth, "mm", 0, 2000, 0)
+            .number("ridge_length", FIELD("Haunch at the ridge: length"), f.ridgeLength, "mm", 0, 10000, 0).when([&f] { return f.ridgeDepth > 0.0; })
+            .flag("fixed_base", FIELD("Bases fixed in the foundations"), f.fixedBase)
+            .group(FIELD("What holds the members sideways"))
+            .number("purlins", FIELD("Purlins at most so far apart"), f.purlins, "mm", 300, 6000, 0)
+            .whole("fly_every", FIELD("Fly braces at every purlin number (0: none)"), f.flyEvery, 0, 20)
+            .whole("column_holds", FIELD("Holds of both flanges along a column"), f.columnHolds, 0, 10)
+            .group(FIELD("Actions"))
+            .number("roof", FIELD("Roof with its purlins"), f.roof, "kN/m²", 0, 5, 2)
+            .number("services", FIELD("Hung under the roof"), f.services, "kN/m²", 0, 5, 2)
+            .number("wall", FIELD("Walls with their rails"), f.wall, "kN/m²", 0, 5, 2)
+            .number("imposed", FIELD("People on the roof, category H"), f.imposed, "kN/m²", 0, 5, 2)
+            .number("snow", FIELD("Snow on the ground, sk"), f.snow, "kN/m²", 0, 10, 2)
+            .number("exposure", FIELD("Snow: exposure and thermal factor, Ce Ct"), f.exposure, "", 0.5, 1.5, 2)
+            .number("wind", FIELD("Wind's basic speed, vb"), f.wind, "m/s", 0, 60)
+            .choice("terrain", FIELD("Terrain"), f.terrain, {{"0", FIELD("0: the sea and its coast")}, {"1", FIELD("I: lakes, flat land without obstacles")}, {"2", FIELD("II: low plants, single obstacles")}, {"3", FIELD("III: villages, suburbs, forest")}, {"4", FIELD("IV: towns")}})
+            .number("inside_pressure", FIELD("Wind's pressure inside, cpi"), f.insidePressure, "", 0, 0.9, 2)
+            .number("inside_suction", FIELD("Wind's suction inside, cpi"), f.insideSuction, "", -0.9, 0, 2)
+            .group(FIELD("Crane"))
+            .number("crane_height", FIELD("Runway's bracket over the base (0: no crane)"), f.crane.height, "mm", 0, 20000, 0)
+            .number("crane_off", FIELD("Runway off the column's axis"), f.crane.off, "mm", 0, 3000, 0).when(crane)
+            .number("crane_most", FIELD("Runway's reaction at the crab"), f.crane.most, "kN", 0, 5000).when(crane)
+            .number("crane_least", FIELD("Runway's reaction at the far column"), f.crane.least, "kN", 0, 5000).when(crane)
+            .number("crane_across", FIELD("Level force on each column"), f.crane.across, "kN", 0, 1000).when(crane)
+            .group(FIELD("Limits"))
+            .number("sway_limit", FIELD("Sway at the eaves: height divided by"), f.swayLimit, "", 50, 1000, 0)
+            .number("sag_limit", FIELD("Sag at the ridge: span divided by"), f.sagLimit, "", 50, 1000, 0)
+            .take();
+    }
+    bool canDesign() const override { return true; }
+    bool design() override {
+        const auto found = designPortal(frame);
+        if (found) frame = *found;
+        return found.has_value();
+    }
+    std::optional<JointReport> report(const Translate& translate) override {
+        const auto c = checkPortal(frame);
+        if (!c) return std::nullopt;
+        const PortalFrame& f = frame;
+        const Writer tr(translate);
+        JointReport out = start(tr, tr("Portal frame") + " " + metres(f.span, 1) + " m, " + nameOf(f.columnKind, f.columnSize) + " / " + nameOf(f.rafterKind, f.rafterSize));
+        out.title = tr("Calculation of a structure");
+        out.standard = "EN 1993-1-1";
+        giveFields(out, tr, fields());
+        ReportSection actions{tr("Actions worked out"), {}};
+        actions.lines.push_back({tr("Height of the ridge"), "", num(c->height, 0), "mm", ""});
+        if (f.wind > 0.0) {
+            actions.lines.push_back({tr("Mean wind at the ridge / turbulence"), "vm / Iv", num(c->pressure.vm) + " m/s / " + num(c->pressure.Iv, 3), "", "EN 1991-1-4 4.3, 4.4"});
+            actions.lines.push_back({tr("Peak pressure"), "qp", num(c->pressure.qp, 3), "kN/m²", "EN 1991-1-4 4.5"});
+        }
+        actions.lines.push_back({tr("Snow on the roof"), "s", num(c->snowOnRoof, 2), "kN/m²", "EN 1991-1-3 5.2"});
+        actions.lines.push_back({tr("The frame's own weight"), "", num(c->ownWeight), "kN", ""});
+        for (const FrameCase& each : c->cases) actions.lines.push_back({jointNote(each.text, translate), each.symbol, "", "", ""});
+        out.sections.push_back(std::move(actions));
+        ReportSection stability{tr("Stability of the frame"), {}};
+        const auto named = [&](int id) { return id >= 0 ? c->combinations[static_cast<std::size_t>(id)].name : std::string(); };
+        if (c->alphaCr > 0.0) stability.lines.push_back({tr("Load factor to buckling") + ": " + named(c->alphaCombination), "αcr", c->alphaCr >= 199.0 ? "> 200" : num(c->alphaCr), "", "5.2.1"});
+        stability.lines.push_back({tr("Initial sway"), "φ", "1/" + num(1.0 / c->sway0, 0), "", "5.3.2(3)"});
+        stability.lines.push_back({tr("Initial bow, column / rafter"), "e0", num(c->bowColumn) + " / " + num(c->bowRafter), "mm", "Tab. 5.1"});
+        stability.lines.push_back({tr("Combinations, second order"), "", std::to_string(c->combinations.size()), "", "EN 1990 6.4.3, 6.5.3"});
+        out.sections.push_back(std::move(stability));
+        if (c->refuses.empty()) {
+            for (const FrameMemberCheck* m : {&c->column, &c->rafter}) {
+                ReportSection s{tr(m->name.c_str()), {}};
+                s.lines.push_back({tr("Largest forces: axial / shear / moment"), "NEd / VEd / MEd", num(m->N) + " kN / " + num(m->V) + " kN / " + num(m->M) + " kN·m", "", ""});
+                s.lines.push_back({tr("Section class"), "", std::to_string(m->sectionClass), "", "5.5"});
+                s.lines.push_back({tr("Decisive length between holds"), "L", num(m->length, 0), "mm", ""});
+                s.lines.push_back({tr("Slenderness and reduction, sideways"), "λz / χz", num(m->lambdaZ, 2) + " / " + num(m->chiZ, 3), "", "6.3.1"});
+                s.lines.push_back({tr("Elastic critical moment / the moments' shape"), "Mcr / C1", num(m->Mcr, 0) + " kN·m / " + num(m->C1, 2), "", ""});
+                s.lines.push_back({tr("Lateral-torsional buckling: reduction / moment"), "χLT / Mb,Rd", num(m->chiLT, 3) + " / " + num(m->MbRd), "kN·m", "6.3.2.3"});
+                out.sections.push_back(std::move(s));
+            }
+            const PortalJoints joints = portalJoints(f, *c);
+            ReportSection found{tr("Joints found"), {}};
+            const auto forces = [](double M, double V, double N) { return num(M) + " kN·m / " + num(V) + " kN / " + num(N) + " kN"; };
+            const auto joint = [&](const std::string& name, const EndPlateJoint& j) {
+                found.lines.push_back({name, "", plateText(j) + (j.webPlate ? ", " + tr("web plate") : std::string()), "", "EN 1993-1-8"});
+                if (j.moment > 0.0) found.lines.push_back({tr("its moment / shear / axial force"), "", forces(j.moment, j.shear, j.axial), "", ""});
+                if (j.momentUp > 0.0) found.lines.push_back({tr("turned by the wind"), "", forces(j.momentUp, j.shearUp, j.axialUp), "", ""});
+            };
+            joint(tr("Corner"), joints.corner);
+            joint(tr("Ridge"), joints.ridge);
+            const ColumnBase& b = joints.base;
+            found.lines.push_back({tr("Base"), "", "4\xC3\x97 " + b.anchor + " " + b.anchorClass + ", " + given(b.lp) + " x " + given(b.bp) + " x " + given(b.tp), "", "EN 1993-1-8"});
+            found.lines.push_back({tr("its axial force / shear / moment"), "", num(b.axial) + " kN / " + num(b.shear) + " kN / " + num(b.moment) + " kN·m", "", ""});
+            out.sections.push_back(std::move(found));
+            for (const FrameMemberCheck* m : {&c->column, &c->rafter})
+                for (const FrameUse& u : m->uses)
+                    out.checks.push_back({tr(m->name.c_str()) + ": " + tr(u.name.c_str()) + " (" + named(u.combination) + "; " + metres(u.at) + " m)", u.resistance > 0.0 ? num(u.acting) : "", u.resistance > 0.0 ? num(u.resistance) : "", u.resistance > 0.0 ? u.unit : "", std::min(u.use, 99.0), u.clause});
+            out.checks.push_back({tr("Sway at the eaves") + " (" + named(c->swayCombination) + ")", num(c->sway), num(f.eaves / f.swayLimit), "mm", c->useSway, "EN 1990 A1.4.3"});
+            out.checks.push_back({tr("Sag of the ridge") + " (" + named(c->sagCombination) + ")", num(std::fabs(c->sag)), num(f.span / f.sagLimit), "mm", c->useSag, "EN 1990 A1.4.3"});
+            out.checks.push_back({tr("Corner"), "", "", "", joints.useCorner, "EN 1993-1-8"});
+            out.checks.push_back({tr("Ridge"), "", "", "", joints.useRidge, "EN 1993-1-8"});
+            out.checks.push_back({tr("Base"), "", "", "", joints.useBase, "EN 1993-1-8"});
+            std::vector<std::string> notes = c->notes;
+            if (joints.useCorner > 1.0) notes.insert(notes.begin(), "none of the bolts and plates tried carries the corner: a deeper haunch");
+            if (joints.useRidge > 1.0) notes.insert(notes.begin(), "none of the bolts and plates tried carries the ridge: a haunch there");
+            if (joints.useBase > 1.0) notes.insert(notes.begin(), "none of the anchors and plates tried carries the base");
+            finish(out, tr, translate, std::max({c->worst, joints.useCorner, joints.useRidge, joints.useBase}), notes, kEurocode3);
+            out.figures = {momentFigure(f, *c, tr), swayFigure(f, *c, tr)};
+        } else {
+            finish(out, tr, translate, 99.0, {c->refuses}, kEurocode3);
+        }
+        return out;
+    }
+};
+
+}  // namespace
+
+std::string fieldText(const SteelField& f) {
+    switch (f.kind) {
+        case SteelField::Kind::Number: {
+            char text[48];
+            std::snprintf(text, sizeof text, "%.6g", *f.number);
+            return text;
+        }
+        case SteelField::Kind::Whole:   return std::to_string(*f.whole);
+        case SteelField::Kind::Flag:    return *f.flag ? "true" : "false";
+        case SteelField::Kind::Choice:  return f.choices[static_cast<std::size_t>(*f.whole)].first;
+        case SteelField::Kind::Profile: return nameOf(*f.profile, *f.text);
+        case SteelField::Kind::Text:    return *f.text;
+    }
+    return {};
+}
+
+bool setField(const SteelField& f, const std::string& text) {
+    switch (f.kind) {
+        case SteelField::Kind::Number:
+        case SteelField::Kind::Whole: {
+            char* end = nullptr;
+            const double value = std::strtod(text.c_str(), &end);
+            if (end == text.c_str() || *end != '\0' || !(value >= f.low && value <= f.high)) return false;
+            if (f.kind == SteelField::Kind::Number) {
+                *f.number = value;
+            } else {
+                if (value != std::floor(value)) return false;
+                *f.whole = static_cast<int>(value);
+            }
+            return true;
+        }
+        case SteelField::Kind::Flag:
+            if (text != "true" && text != "false") return false;
+            *f.flag = text == "true";
+            return true;
+        case SteelField::Kind::Choice:
+            for (std::size_t i = 0; i < f.choices.size(); ++i) {
+                if (f.choices[i].first != text) continue;
+                *f.whole = static_cast<int>(i);
+                return true;
+            }
+            return false;
+        case SteelField::Kind::Text:
+            if (std::find(f.options.begin(), f.options.end(), text) == f.options.end()) return false;
+            *f.text = text;
+            return true;
+        case SteelField::Kind::Profile:
+            for (const ToolboxKind kind : f.kinds) {
+                for (const std::string& size : toolboxSizes(kind)) {
+                    if (nameOf(kind, size) != text) continue;
+                    *f.profile = kind;
+                    *f.text = size;
+                    return true;
+                }
+            }
+            return false;
+    }
+    return false;
+}
+
+std::optional<JointModel> SteelStudy::model(std::string* error) {
+    if (error != nullptr) *error = "there is no model of it";
+    return std::nullopt;
+}
+
+std::vector<std::unique_ptr<SteelStudy>> steelStudies() {
+    std::vector<std::unique_ptr<SteelStudy>> all;
+    all.push_back(std::make_unique<PortalStudy>());
+    return all;
+}
+
+const std::vector<const char*>& hallNoteTexts() {
+    static const std::vector<const char*> all(std::begin(kNotes), std::end(kNotes));
+    return all;
+}
+const std::vector<const char*>& hallNameTexts() {
+    static const std::vector<const char*> all;
+    return all;
+}
+
+}  // namespace ctrl3d::core

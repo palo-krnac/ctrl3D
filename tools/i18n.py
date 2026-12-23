@@ -14,11 +14,11 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-SOURCES = sorted((ROOT / "app" / "src").glob("*.cpp")) + [ROOT / "core" / "src" / "JointReport.cpp"]
+SOURCES = sorted((ROOT / "app" / "src").glob("*.cpp")) + [ROOT / "core" / "src" / name for name in ("JointReport.cpp", "ReportWriter.h", "SteelStudies.cpp")]
 TABLES = ROOT / "app" / "resources" / "i18n"
 
-# tr( or QT_TRANSLATE_NOOP("Context", followed by one or more string literals.
-START = re.compile(r'\b(?:tr\(|QT_TR_NOOP\(|QT_TRANSLATE_NOOP\(\s*"[^"]*"\s*,)\s*')
+# tr(, FIELD( or QT_TRANSLATE_NOOP("Context", followed by one or more string literals.
+START = re.compile(r'\b(?:tr\(|FIELD\(|QT_TR_NOOP\(|QT_TRANSLATE_NOOP\(\s*"[^"]*"\s*,)\s*')
 LITERAL = re.compile(r'"((?:[^"\\]|\\.)*)"\s*')
 ESCAPES = {"n": "\n", "t": "\t", '"': '"', "\\": "\\"}
 
