@@ -189,6 +189,54 @@ std::optional<EndPlateCheck> checkEndPlate(const EndPlateJoint& joint);
 // λ2 = m2/(m1 + e); between 4.45 and 8.
 double alphaFigure611(double lambda1, double lambda2);
 
+// A pinned joint under a force along its beam (+ pulls it off the support): what each part carries of
+// it alone, and with the shear acting beside it.
+struct AlongRow {
+    std::string name;
+    double pull = 0.0, push = 0.0;           // kN (0: does not count that way)
+    std::string clause;
+};
+struct TogetherRow {
+    std::string name;
+    double use = 0.0;
+    std::string clause;
+};
+struct AlongCheck {
+    std::vector<AlongRow> rows;
+    std::vector<TogetherRow> together;       // only when both forces act
+    double pull = 0.0, push = 0.0;           // kN: the joint's NRd each way
+    std::string governsPull, governsPush;
+};
+
+// A girder that carries the beam's end on its web. The beam's flanges are cut back (notched) where
+// they would run into the girder's; the joint sits in the web that is left.
+struct GirderSupport {
+    bool on = false;
+    ToolboxKind kind = ToolboxKind::IBeam;
+    std::string size = "400", grade = "S235";
+    double drop = 0.0;                       // the beam's top under the girder's, mm (0: level)
+    double notchTop = 0.0, notchBottom = 0.0, notchLength = 0.0;  // depths, and the length from the beam's end (0: worked out)
+    double first = 0.0;                      // from the beam's top to the first bolt (0: worked out)
+    bool both = false;                       // the same beam and joint on the web's other side too,
+    double otherShear = 0.0, otherAxial = 0.0;  // with these forces, kN (+ pulls that beam off the web)
+};
+struct GirderCheck {
+    double top = 0.0, bottom = 0.0, length = 0.0;  // the notches, mm
+    double reach = 0.0;                      // from the girder's web to the notch's end
+    double first = 0.0;                      // from the beam's top to the first bolt
+    double left = 0.0;                       // the beam's height left over the notch
+    std::string clash;                       // why the joint does not fit ("": it does)
+    double notchShear = 0.0, notchTearing = 0.0, notchBending = 0.0;  // kN, the notched beam (0: no notch)
+    double lengthLimit = 0.0, depthLimit = 0.0;  // mm: up to here the web beside the notch does not buckle (SCI P358)
+    double webShear = 0.0, webBearing = 0.0; // kN: the girder's web round the joint, at the angles' bolts (0: none)
+    double webOut = 0.0;                     // kN along the beam: the girder's web bent out of its plane
+    bool both = false;                       // a beam on each side: the web carries the two together,
+    double onWeb = 0.0, across = 0.0;        // kN: their shears' sum, and what of their pulls does not cancel out
+    double webUse = 0.0;                     // of the web under them
+    double otherUse = 0.0;                   // of the other beam's joint
+    std::string otherDecides;
+};
+
 // A fin plate: a plate welded to the support and bolted with one line of 'bolts' to the beam's
 // web, a simple (pinned) joint carrying a shear. The bolt group with the eccentricity z, bearing on
 // the plate and the web, the plate in shear, block tearing (3.10.2) and bending, the web in
@@ -203,7 +251,12 @@ struct FinPlateJoint {
     double z = 50.0;                         // from the support (the welds) to the bolt line
     double e2b = 40.0;                       // the beam's end from the bolt line
     double a = 5.0;                          // the throat of the plate's two fillet welds
+    bool column = false;                     // onto a column's flange, in line with its web; else an unknown support
+    ToolboxKind columnKind = ToolboxKind::WideBeamB;
+    std::string columnSize = "200", columnGrade = "S235";
+    GirderSupport girder;                    // onto a girder's web instead ('column' is then left out)
     double shear = 0.0;                      // kN
+    double axial = 0.0;                      // kN along the beam, + pulls it off the support
 };
 struct FinPlateCheck {
     double FvRd = 0.0;                       // kN per bolt
@@ -213,7 +266,10 @@ struct FinPlateCheck {
     double webShear = 0.0, welds = 0.0;
     double VRd = 0.0;
     std::string governs;
+    std::optional<GirderCheck> girder;
+    AlongCheck along;
     double use = 0.0;
+    std::string decides;                     // what the use is of
     std::vector<std::string> notes;
 };
 std::optional<FinPlateCheck> checkFinPlate(const FinPlateJoint& joint);
@@ -237,7 +293,9 @@ struct CleatJoint {
     bool column = true;                      // onto a column's flange; else an unknown support
     ToolboxKind columnKind = ToolboxKind::WideBeamB;
     std::string columnSize = "200", columnGrade = "S235";
+    GirderSupport girder;                    // onto a girder's web instead ('column' is then left out)
     double shear = 0.0;                      // kN
+    double axial = 0.0;                      // kN along the beam, + pulls it off the support
 };
 struct CleatCheck {
     double length = 0.0;                     // mm, of the angles
@@ -249,13 +307,56 @@ struct CleatCheck {
     double webShear = 0.0;                   // kN, the beam's web, gross and net
     double VRd = 0.0;
     std::string governs;
+    std::optional<GirderCheck> girder;
+    AlongCheck along;
     double use = 0.0;
+    std::string decides;                     // what the use is of
     std::vector<std::string> notes;
 };
 // Nothing for an unknown size or grade, or bolts off their legs, the web or the column's flange.
 std::optional<CleatCheck> checkCleats(const CleatJoint& joint);
 // Why the bolts of the two legs, or their nuts and washers, do not fit beside each other ("": they do).
 std::string cleatClash(const CleatJoint& joint);
+
+// A header plate: a pinned beam end, a plate lower than the beam welded to its web alone and bolted
+// to the support with a line of bolts on each side of the web. It bends between the lines, which is
+// what lets the beam's end turn.
+struct HeaderPlateJoint {
+    std::string size = "M20", boltClass = "8.8";
+    ToolboxKind beamKind = ToolboxKind::IBeam;
+    std::string beamSize = "300", beamGrade = "S235";
+    std::string plateGrade = "S235";
+    double tp = 10.0;                        // the plate's thickness, the beam ends on it
+    int bolts = 3;                           // rows, two bolts in each
+    double p1 = 70.0, e1 = 40.0;             // the pitch, the plate's top and bottom edge
+    double w = 100.0, e2 = 40.0;             // between the two lines, the plate's side edges
+    double a = 4.0;                          // the throat of the two fillet welds to the web
+    bool column = true;                      // onto a column's flange; else an unknown support
+    ToolboxKind columnKind = ToolboxKind::WideBeamB;
+    std::string columnSize = "200", columnGrade = "S235";
+    GirderSupport girder;                    // onto a girder's web instead ('column' is then left out)
+    double shear = 0.0;                      // kN
+    double axial = 0.0;                      // kN along the beam, + pulls it off the support
+};
+struct HeaderPlateCheck {
+    double height = 0.0, width = 0.0;        // mm, the plate
+    double FvRd = 0.0;                       // kN per bolt
+    double supportBolts = 0.0;               // kN, 0.8 of their shear (the plate's bending pulls on them, SCI P358)
+    double plateBearing = 0.0, columnBearing = 0.0;  // kN (0: no column)
+    double plateShear = 0.0, blockTearing = 0.0, plateBending = 0.0;  // both sides; 0 bending: not needed
+    double webShear = 0.0, welds = 0.0;      // kN, the beam's web over the plate's height, the welds
+    double VRd = 0.0;
+    std::string governs;
+    std::optional<GirderCheck> girder;
+    AlongCheck along;
+    double use = 0.0;
+    std::string decides;                     // what the use is of
+    std::vector<std::string> notes;
+};
+// Nothing for an unknown size or grade, or bolts off the plate or the column's flange.
+std::optional<HeaderPlateCheck> checkHeaderPlate(const HeaderPlateJoint& joint);
+// Why the plate or its bolts do not fit the beam or the column ("": they do).
+std::string headerPlateClash(const HeaderPlateJoint& joint);
 
 // The end of a brace: one or two angles, or a tube with a tongue plate welded into its slotted end,
 // bolted to a gusset plate that is welded into the corner of a column and a beam, or to a column's
@@ -299,8 +400,14 @@ struct BraceJoint {
     // halves of the other are bolted to. 'otherForce' is what the other brace carries (+ tension).
     bool cross = false;
     double bay = 6000.0, storey = 4000.0, otherForce = 0.0;
+    // How the beam is held by the column in a corner: a fin plate, web angles or a header plate (or
+    // none: left out). The beam, the column and the gap at the beam's end are the brace's own.
+    std::optional<FinPlateJoint> finPlate;
+    std::optional<CleatJoint> cleats;
+    std::optional<HeaderPlateJoint> headerPlate;
+    bool beamHeld() const { return finPlate || cleats || headerPlate; }
 };
-// The joint with what the bay says of it (as given when it is not a cross).
+// The joint with what the bay says of it, and its beam's joint with the brace's beam and column.
 BraceJoint braceInBay(const BraceJoint& joint);
 // Where it all lies, mm: 'along' the brace from the point the system line meets the support at;
 // the gusset's outline in the plane of the joint (level away from the column, up).
@@ -348,7 +455,11 @@ struct BraceCheck {
     double centrePlate = 0.0, centreBuckling = 0.0;
     double tension = 0.0, compression = 0.0; // kN, the joint's resistances (the brace's with its length)
     std::string governsTension, governsCompression;
-    double use = 0.0;                        // by the force's sign
+    // The beam's joint to the column: its shear, what it carries, what governs it.
+    double beamAxial = 0.0, beamJointAlong = 0.0, beamJointUse = 99.0;  // the force along the beam, its resistance; both forces
+    double beamShear = 0.0, beamJoint = 0.0;
+    std::string governsBeam;
+    double use = 0.0;                        // by the force's sign, or the beam's joint
     std::vector<std::string> notes;
 };
 std::optional<BraceCheck> checkBrace(const BraceJoint& joint);
