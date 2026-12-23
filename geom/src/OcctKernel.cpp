@@ -2580,10 +2580,55 @@ public:
             return view;
         }
         try {
-            const TopoDS_Shape occ = unwrap(shape);
+            TopoDS_Shape occ = unwrap(shape);
             int faces = 0;
             for (TopExp_Explorer at(occ, TopAbs_FACE); at.More(); at.Next()) {
                 ++faces;
+            }
+            if (faces > 15000) {
+                // A whole hall: its bolts are dots on the paper and take nearly all of the time.
+                const auto across = [](const TopoDS_Shape& each) {
+                    Bnd_Box box;
+                    BRepBndLib::AddClose(each, box);
+                    return box.IsVoid() ? 0.0 : std::sqrt(box.SquareExtent());
+                };
+                const double least = across(occ) / 250.0;
+                TopoDS_Compound kept;
+                BRep_Builder builder;
+                builder.MakeCompound(kept);
+                // The same body stands in many places: measured once.
+                std::map<const TopoDS_TShape*, bool> known;
+                int left = 0, stay = 0;
+                for (TopExp_Explorer at(occ, TopAbs_SOLID); at.More(); at.Next()) {
+                    const auto [entry, fresh] = known.try_emplace(at.Current().TShape().get(), false);
+                    if (fresh) {
+                        entry->second = across(at.Current().Located(TopLoc_Location())) >= least;
+                    }
+                    if (entry->second) {
+                        builder.Add(kept, at.Current());
+                        ++stay;
+                    } else {
+                        ++left;
+                    }
+                }
+                if (left > 0 && stay > 0) {
+                    occ = kept;
+                    view.smallLeftOut = true;
+                    faces = 0;
+                    for (TopExp_Explorer at(occ, TopAbs_FACE); at.More(); at.Next()) {
+                        ++faces;
+                    }
+                }
+            }
+            // Many bodies take the exact way far longer than one with as many faces: each hides all others.
+            if (faces > 1200 && faces <= meshAbove) {
+                int bodies = 0;
+                for (TopExp_Explorer at(occ, TopAbs_SOLID); at.More(); at.Next()) {
+                    ++bodies;
+                }
+                if (bodies > 25) {
+                    meshAbove = 1200;
+                }
             }
             const gp_Ax2 axes(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(eye[0], eye[1], eye[2]), gp_Dir(right[0], right[1], right[2]));
             const HLRAlgo_Projector projector(axes);

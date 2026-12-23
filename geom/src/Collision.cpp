@@ -156,7 +156,8 @@ bool cross(const Triangle& a, const Triangle& b, double depth) {
     double a0, a1, b0, b1;
     span(a, da, a0, a1);
     span(b, db, b0, b1);
-    return std::min(a1, b1) - std::max(a0, b0) > 1e-9;
+    // More than what the rounding of a long part's mesh and place makes of edges that only touch.
+    return std::min(a1, b1) - std::max(a0, b0) > 1e-3 * depth;
 }
 
 // The nearest two points of segments pq and rs: the squared distance.

@@ -1058,6 +1058,8 @@ void MainWindow::showJointCheck() {
     auto* fcStiffeners = new QCheckBox(tr("Stiffeners level with the beam's flanges"), corner);
     auto* fcWebPlate = new QCheckBox(tr("A web plate"), corner);
     fcStiffeners->setChecked(true);
+    auto* fcDiagonal = fcSpin(0.0, 60.0, 0.0);
+    fcDiagonal->setSpecialValueText(tr("none"));
     fcWebPlate->setChecked(true);
     auto *fcTs = fcSpin(0.0, 60.0, 12.0), *fcAs = fcSpin(2.0, 30.0, 5.0), *fcAf = fcSpin(2.0, 40.0, 8.0), *fcAw = fcSpin(2.0, 40.0, 5.0);
     fcTs->setSpecialValueText(tr("as the beam"));
@@ -1085,6 +1087,7 @@ void MainWindow::showJointCheck() {
     auto *fcEndRow = pair(corner, fcTop, fcCap), *fcStiffRow = pair(corner, fcStiffeners, fcWebPlate);
     fcForm->addRow(tr("Column's end over the beam's top / plate on it:"), fcEndRow);
     fcForm->addRow(QString(), fcStiffRow);
+    fcForm->addRow(tr("Diagonal stiffeners in the web panel:"), fcDiagonal);
     fcForm->addRow(tr("Stiffeners' thickness / their welds' throat:"), pair(corner, fcTs, fcAs));
     fcForm->addRow(tr("Weld throats, flange / web:"), pair(corner, fcAf, fcAw));
     auto *fcMomentName = new QLabel(corner), *fcMomentUpName = new QLabel(corner);
@@ -1283,6 +1286,7 @@ void MainWindow::showJointCheck() {
         fc.cap = fcCap->value();
         fc.stiffeners = fcStiffeners->isChecked();
         fc.webPlate = fcWebPlate->isChecked();
+        fc.diagonal = fcDiagonal->value();
         fc.ts = fcTs->value();
         fc.as = fcAs->value();
         fc.af = fcAf->value();
@@ -1294,7 +1298,7 @@ void MainWindow::showJointCheck() {
         fc.shearUp = fcShearUp->value();
         fc.axialUp = fcAxialUp->value();
         fc.ridge = fcWhere->currentIndex() == 1;
-        for (QWidget* row : {fcColRow, fcEndRow, fcStiffRow}) fcForm->setRowVisible(row, !fc.ridge);
+        for (QWidget* row : {fcColRow, fcEndRow, fcStiffRow, static_cast<QWidget*>(fcDiagonal)}) fcForm->setRowVisible(row, !fc.ridge);
         const QString pullsTop = tr("Moment that pulls the top / shear / axial force (+ compression):");
         const QString pullsBottom = tr("Moment that pulls the bottom / shear / axial force (+ compression):");
         fcMomentName->setText(fc.ridge ? pullsBottom : pullsTop);
@@ -1787,7 +1791,7 @@ void MainWindow::showJointCheck() {
     for (QSpinBox* box : {rows, columns, planes, count, epInner, epShearRows, fpCount, waCount, brRows, brColumns, brPacks, bsFlangeRows, bsWebRows, bsWebColumns, csFlangeRows, csWebRows, csWebLines, fcInner, fcShearRows}) connect(box, &QSpinBox::valueChanged, &dialog, recheck);
     for (QDoubleSpinBox* box : {t, e1, e2, p1, p2, width, shear, tension, throat, length, force, epT, epB, epW, epAf, epAw, epX,
                                 epEx, epD1, epP, epSigma, epMoment, epShear, epAs, bsFp1, bsFe1, bsWf, bsTfo, bsTfi, bsWp1, bsWp2, bsWe1, bsWe2, bsTwp, bsGap,
-                                bsMoment, bsShear, bsAxial, cuAbove, cuFlangeA.shear, cuFlangeA.off, cuFlangeB.shear, cuFlangeB.off, cuWebA.shear, cuWebA.off, cuWebB.shear, cuWebB.off, cuMy, cuMz, cuBelow, cuOver, cuFactorY, cuFactorZ, fcT, fcB, fcW, fcX, fcEx, fcD1, fcP, fcDepth, fcLength, fcTf, fcTw, fcSlope, fcTop, fcCap, fcTs, fcAs, fcAf, fcAw, fcMoment, fcShear, fcAxial, fcMomentUp, fcShearUp, fcAxialUp, csGap, csFp1, csFe1, csWf, csTfo, csTfi, csWp1, csWe1, csWp2, csWe2, csTwp, csLp, csBp, csTp, csEa, csW, csAf, csAw, csAxial, csMy, csMz, csVz, csVy, csLength, csAbove, cbLp, cbBp, cbTp, cbAlpha, cbGrout, cbEa, cbWa, cbAf, cbAw, cbAxial, cbMoment, cbShear, cbLength, cbMomentZ, cbHef, cbCx, cbCy, cbDepth, fpP1, fpE1, fpE2, fpT, fpZ, fpE2b, fpA, fpShear, fpAxial, fpOn.drop, fpOn.first, fpOn.top, fpOn.bottom, fpOn.length, fpOn.trim, fpOn.trimLength, fpOn.otherShear, fpOn.otherAxial, waP1, waE1, waZ, waG, waGap, waShear, waAxial, waOn.drop, waOn.first, waOn.top, waOn.bottom, waOn.length, waOn.trim, waOn.trimLength, waOn.otherShear, waOn.otherAxial, hpTp, hpP1, hpW, hpE1, hpE2, hpA, hpShear, hpAxial, hpOn.drop, hpOn.first, hpOn.top, hpOn.bottom, hpOn.length, hpOn.trim, hpOn.trimLength, hpOn.otherShear, hpOn.otherAxial,
+                                bsMoment, bsShear, bsAxial, cuAbove, cuFlangeA.shear, cuFlangeA.off, cuFlangeB.shear, cuFlangeB.off, cuWebA.shear, cuWebA.off, cuWebB.shear, cuWebB.off, cuMy, cuMz, cuBelow, cuOver, cuFactorY, cuFactorZ, fcT, fcB, fcW, fcX, fcEx, fcD1, fcP, fcDepth, fcLength, fcTf, fcTw, fcSlope, fcTop, fcCap, fcTs, fcAs, fcDiagonal, fcAf, fcAw, fcMoment, fcShear, fcAxial, fcMomentUp, fcShearUp, fcAxialUp, csGap, csFp1, csFe1, csWf, csTfo, csTfi, csWp1, csWe1, csWp2, csWe2, csTwp, csLp, csBp, csTp, csEa, csW, csAf, csAw, csAxial, csMy, csMz, csVz, csVy, csLength, csAbove, cbLp, cbBp, cbTp, cbAlpha, cbGrout, cbEa, cbWa, cbAf, cbAw, cbAxial, cbMoment, cbShear, cbLength, cbMomentZ, cbHef, cbCx, cbCy, cbDepth, fpP1, fpE1, fpE2, fpT, fpZ, fpE2b, fpA, fpShear, fpAxial, fpOn.drop, fpOn.first, fpOn.top, fpOn.bottom, fpOn.length, fpOn.trim, fpOn.trimLength, fpOn.otherShear, fpOn.otherAxial, waP1, waE1, waZ, waG, waGap, waShear, waAxial, waOn.drop, waOn.first, waOn.top, waOn.bottom, waOn.length, waOn.trim, waOn.trimLength, waOn.otherShear, waOn.otherAxial, hpTp, hpP1, hpW, hpE1, hpE2, hpA, hpShear, hpAxial, hpOn.drop, hpOn.first, hpOn.top, hpOn.bottom, hpOn.length, hpOn.trim, hpOn.trimLength, hpOn.otherShear, hpOn.otherAxial,
                                 brAngle, brP1, brP2, brE1, brE2, brG, brTg, brA, brTt, brAt, brSlot, brForce, brLength, brFactor, brBay, brStorey, brOther}) {
         connect(box, &QDoubleSpinBox::valueChanged, &dialog, recheck);
     }

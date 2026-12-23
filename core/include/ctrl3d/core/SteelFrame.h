@@ -47,8 +47,8 @@ struct PortalFrame {
     double spacing = 6000.0;     // mm between the frames
     int bays = 6;                // of the hall: its length is bays × spacing
     ToolboxKind columnKind = ToolboxKind::WideBeamA, rafterKind = ToolboxKind::IBeam;
-    std::string columnSize = "300", rafterSize = "360", grade = "S235";
-    double haunchDepth = 350.0, haunchLength = 1800.0;   // at the eaves, by the rafter (0: none)
+    std::string columnSize = "320", rafterSize = "450", grade = "S235";
+    double haunchDepth = 450.0, haunchLength = 1800.0;   // at the eaves, by the rafter (0: none)
     double ridgeDepth = 0.0, ridgeLength = 0.0;          // at the ridge
     bool fixedBase = false;
     // What keeps them from going sideways: purlins on the rafters' top flange this far apart along

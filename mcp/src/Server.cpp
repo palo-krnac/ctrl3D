@@ -3336,7 +3336,7 @@ struct Server::Impl {
             objectSchema({{"model_folder", {{"type", "string"}}}, {"drawing", {{"type", "boolean"}}}, {"report", {{"type", "string"}}},
                           {"project", {{"type", "string"}}}, {"author", {{"type", "string"}}}, {"stub", {{"type", "number"}}},
                           {"kind", {{"type", "string"}}}, {"size", {{"type", "string"}}}, {"beam_grade", {{"type", "string"}}},
-                          {"stiffeners", {{"type", "boolean"}}}, {"ts", {{"type", "number"}}}, {"as", {{"type", "number"}}}, {"web_plate", {{"type", "boolean"}}},
+                          {"stiffeners", {{"type", "boolean"}}}, {"ts", {{"type", "number"}}}, {"as", {{"type", "number"}}}, {"web_plate", {{"type", "boolean"}}}, {"diagonal", {{"type", "number"}}},
                           {"beam_length", {{"type", "number"}}}, {"braced", {{"type", "boolean"}}},
                           {"tp", {{"type", "number"}}}, {"bp", {{"type", "number"}}}, {"plate_grade", {{"type", "string"}}},
                           {"bolt", {{"type", "string"}}}, {"class", {{"type", "string"}}}, {"w", {{"type", "number"}}},
@@ -3393,6 +3393,7 @@ struct Server::Impl {
                 j.ts = args.value("ts", 0.0);
                 j.as = args.value("as", j.as);
                 j.webPlate = args.value("web_plate", false);
+                j.diagonal = args.value("diagonal", 0.0);
                 j.beamLength = args.value("beam_length", 0.0);
                 j.braced = args.value("braced", false);
                 j.haunchDepth = args.value("haunch_depth", 0.0);
