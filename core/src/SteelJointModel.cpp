@@ -242,6 +242,19 @@ void weldSection(Document& part, const RolledDimensions& s, double af, double aw
 
 WeldSide fillet(double a) { return {WeldKind::Fillet, "a" + text(a), {}, WeldContour::None}; }
 
+// A loose plate lying on y = 0 and growing up: u0 to u1 along z, x0 to x1 across, its holes at {z, x}.
+JointPart loosePlate(const std::string& what, const std::string& grade, double u0, double u1, double x0, double x1, double thick, const std::vector<Point2>& holes, double d0) {
+    const std::string named = what + " " + text(u1 - u0) + " x " + text(x1 - x0) + " x " + text(thick);
+    JointPart out{named, steelPart(named), {}};
+    Sketch body = level(0.0);
+    rectangle(body, u0, x0, u1, x1);
+    for (const Point2& each : holes) body.circles.push_back({each, d0 / 2.0});
+    extrude(out.part, std::move(body), thick, "Loose plate");
+    out.plateFrom = "top";
+    out.grade = grade;
+    return out;
+}
+
 // "8x M20 x 60 - 8.8" of the bolts of a model.
 std::string boltsText(const JointModel& model) {
     std::string out;
@@ -1442,15 +1455,7 @@ std::optional<JointModel> beamSpliceModel(const BeamSplice& j, double stub, std:
     const double flangeLength = 2.0 * (2.0 * j.fe1 + (j.flangeRows - 1) * j.fp1) + j.gap;
     const double webLength = 2.0 * (2.0 * j.we2 + (j.webColumns - 1) * j.wp2) + j.gap;
     const auto coverPart = [&](const std::string& what, double length, double x0, double x1, double thick, const std::vector<Point2>& holes) {
-        const std::string named = what + " " + text(length) + " x " + text(x1 - x0) + " x " + text(thick);
-        JointPart out{named, steelPart(named), {}};
-        Sketch body = level(0.0);
-        rectangle(body, -length / 2.0, x0, length / 2.0, x1);
-        for (const Point2& each : holes) body.circles.push_back({each, bolt->d0 / 2.0});
-        extrude(out.part, std::move(body), thick, "Loose plate");
-        out.plateFrom = "top";
-        out.grade = j.plateGrade;
-        return out;
+        return loosePlate(what, j.plateGrade, -length / 2.0, length / 2.0, x0, x1, thick, holes, bolt->d0);
     };
     std::vector<Point2> outer, inner;
     for (const double end : {1.0, -1.0}) {
@@ -1528,6 +1533,216 @@ std::optional<JointModel> beamSpliceModel(const BeamSplice& j, double stub, std:
         model.views = {side, plan, end, {"isometric", false, {}, {}, {}}};
     }
     if (j.beamKind == ToolboxKind::IBeamN) model.notes.push_back("the IPN's flanges slope 14 %: taper washers are not in the model");
+    return model;
+}
+
+namespace {
+
+// Two columns stand along z here, the joint at z = 0; stood up in the end (z becomes y).
+const Transform& stoodUp() {
+    static const Transform stand = Transform::rotation(1, 0, 0, -kPi / 2.0);
+    return stand;
+}
+Vec stood(double x, double y, double z) { return {x, z, -y}; }
+
+// One column growing from z = 0, with what 'work' does to it; the lower one, where it is the same,
+// is the upper one turned over.
+template <typename Work>
+bool splicedColumns(JointModel& model, const ColumnSplice& j, const std::string& with, double stub, double least, double off, Work work) {
+    const bool same = j.upperKind == j.lowerKind && j.upperSize == j.lowerSize;
+    const Transform up = stoodUp() * Transform::translation(0, 0, off), down = stoodUp() * Transform::translation(0, 0, -off) * Transform::rotation(0, 1, 0, kPi);
+    for (const bool upper : {true, false}) {
+        if (!upper && same) break;
+        const ToolboxKind kind = upper ? j.upperKind : j.lowerKind;
+        const std::string& size = upper ? j.upperSize : j.lowerSize;
+        const auto s = rolledDimensions(kind, size);
+        auto profile = section(kind, size, {0, 0, 0}, {1, 0, 0}, {0, 1, 0});
+        if (!s || !profile) return false;
+        const std::string name = beamName(kind, size) + with;
+        JointPart column{name, steelPart(name), {}};
+        extrude(column.part, std::move(*profile), std::max(stubOf(stub, s->h), least), "Column");
+        work(column.part, *s, kind);
+        if (upper) column.places.push_back(up);
+        if (!upper || same) column.places.push_back(down);
+        model.parts.push_back(std::move(column));
+    }
+    return true;
+}
+
+// Packs under this are left out: two parts of a ply may differ by 2 mm (EN 1090-2 8.1).
+constexpr double kLeastPack = 1.0;
+
+std::optional<JointModel> coveredColumns(const ColumnSplice& j, const ColumnSpliceCheck& c, const RolledDimensions& u, const RolledDimensions& l, const BoltSize& bolt, double stub, std::string* error) {
+    JointModel model;
+    const double d0 = bolt.d0, gap = j.contact ? 0.0 : j.gap / 2.0, outer = l.h / 2.0, face = std::max(u.tw, l.tw) / 2.0;
+    const double hp = c.webPlateHeight, inside = u.tw / 2.0 + u.r;
+    const double reachF = gap + 2.0 * j.fe1 + (j.flangeRows - 1) * j.fp1, reachW = gap + 2.0 * j.we1 + (j.webRows - 1) * j.wp1;
+    const auto rowF = [&](int i) { return gap + j.fe1 + i * j.fp1; };
+    const auto rowW = [&](int i) { return gap + j.we1 + i * j.wp1; };
+    const auto line = [&](int k) { return (k - (j.webLines - 1) / 2.0) * j.wp2; };
+    const bool made = splicedColumns(model, j, " column", stub, 1.5 * std::max(reachF, reachW), gap, [&](Document& part, const RolledDimensions& s, ToolboxKind) {
+        for (const double side : {1.0, -1.0}) {
+            Sketch holes = side > 0.0 ? at({0, s.h / 2.0, 0}, {0, 0, 1}, {1, 0, 0}) : at({0, -s.h / 2.0, 0}, {0, 0, 1}, {-1, 0, 0});
+            for (int i = 0; i < j.flangeRows; ++i)
+                for (const double x : {-j.wf / 2.0, j.wf / 2.0}) holes.circles.push_back({{j.fe1 + i * j.fp1, x}, d0 / 2.0});
+            feature(part, FeatureType::Cut, std::move(holes), s.tf, "Flange holes");
+        }
+        Sketch web = at({s.tw / 2.0, 0, 0}, {0, 1, 0}, {0, 0, 1});
+        for (int i = 0; i < j.webRows; ++i)
+            for (int k = 0; k < j.webLines; ++k) web.circles.push_back({{line(k), j.we1 + i * j.wp1}, d0 / 2.0});
+        feature(part, FeatureType::Cut, std::move(web), s.tw, "Web holes");
+    });
+    if (!made) return refuse<JointModel>(error, "the column is unknown");
+
+    // The holes at {z, x}: of the upper half, and of both.
+    std::vector<Point2> flangeUp, flange, right, webUp, web;
+    for (int i = 0; i < j.flangeRows; ++i)
+        for (const double x : {-j.wf / 2.0, j.wf / 2.0}) flangeUp.push_back({rowF(i), x});
+    for (int i = 0; i < j.webRows; ++i)
+        for (int k = 0; k < j.webLines; ++k) webUp.push_back({rowW(i), line(k)});
+    const auto mirrored = [](std::vector<Point2> from) {
+        const std::size_t n = from.size();
+        for (std::size_t i = 0; i < n; ++i) from.push_back({-from[i].x, from[i].y});
+        return from;
+    };
+    flange = mirrored(flangeUp);
+    web = mirrored(webUp);
+    for (const Point2& each : flange)
+        if (each.y > 0.0) right.push_back(each);
+    const Transform over = Transform::rotation(0, 0, 1, kPi);
+    const auto onFlanges = [&](JointPart part, double y) {
+        part.places = {stoodUp() * Transform::translation(0, y, 0), stoodUp() * Transform::translation(0, -y, 0) * over};
+        model.parts.push_back(std::move(part));
+    };
+    const auto onWeb = [&](JointPart part, double x, const Transform& first) {
+        part.places = {stoodUp() * Transform::translation(x, 0, 0) * Transform::rotation(0, 0, 1, -kPi / 2.0) * first,
+                       stoodUp() * Transform::translation(-x, 0, 0) * Transform::rotation(0, 0, 1, kPi / 2.0) * first};
+        model.parts.push_back(std::move(part));
+    };
+    onFlanges(loosePlate("Outer flange plate", j.plateGrade, -reachF, reachF, -u.b / 2.0, u.b / 2.0, j.tfo, flange, d0), outer);
+    if (c.packFlange > kLeastPack - 0.01) onFlanges(loosePlate("Flange pack", j.plateGrade, gap, reachF, -u.b / 2.0, u.b / 2.0, c.packFlange, flangeUp, d0), u.h / 2.0);
+    if (j.innerPlates) {
+        JointPart inner = loosePlate("Inner flange plate", j.plateGrade, -reachF, reachF, inside, u.b / 2.0, j.tfi, right, d0);
+        const Transform turn = Transform::rotation(0, 1, 0, kPi);
+        const Transform up = stoodUp() * Transform::translation(0, u.h / 2.0 - u.tf - j.tfi, 0), down = stoodUp() * Transform::translation(0, -u.h / 2.0 + u.tf, 0);
+        inner.places = {up, up * turn, down, down * turn};
+        model.parts.push_back(std::move(inner));
+    }
+    onWeb(loosePlate("Web plate", j.plateGrade, -reachW, reachW, -hp / 2.0, hp / 2.0, j.twp, web, d0), face, Transform());
+    if (c.packWeb > kLeastPack - 0.01) {
+        // Of the upper half; half a turn makes it the lower one's.
+        const bool onUpper = u.tw < l.tw;
+        onWeb(loosePlate("Web pack", j.plateGrade, gap, reachW, -hp / 2.0, hp / 2.0, c.packWeb, webUp, d0), std::min(u.tw, l.tw) / 2.0,
+              onUpper ? Transform() : Transform::rotation(0, 1, 0, kPi));
+    } else if (c.packWeb > 0.01) {
+        model.notes.push_back("the webs differ by less than 2 mm: no packs under the web plates");
+    }
+
+    BoltSet bolts(j.size, j.boltClass);
+    for (const Point2& each : flange) {
+        const double grip = j.tfo + (each.x > 0.0 ? c.packFlange + u.tf : l.tf) + (j.innerPlates ? j.tfi : 0.0);
+        bolts.add(stood(each.y, outer + j.tfo, each.x), {0, 0, -1}, grip);
+        bolts.add(stood(each.y, -outer - j.tfo, each.x), {0, 0, 1}, grip);
+    }
+    for (const Point2& each : web) bolts.add(stood(face + j.twp, each.y, each.x), {1, 0, 0}, 2.0 * (face + j.twp));
+    bolts.moveTo(model);
+
+    // The web's plates from the side, the flange's from the front, the section from above.
+    const double x = face + j.twp, z = outer + j.tfo, b = u.b / 2.0;
+    JointView side{"right", false, {}, {}, {}}, front{"front", false, {}, {}, {}}, plan{"top", false, {}, {}, {}};
+    std::vector<Vec3d> up = {{x, -reachW, hp / 2.0}}, over_ = {{b, -reachF, z}};
+    for (int i = j.webRows - 1; i >= 0; --i) up.push_back({x, -rowW(i), hp / 2.0});
+    for (int i = 0; i < j.webRows; ++i) up.push_back({x, rowW(i), hp / 2.0});
+    up.push_back({x, reachW, hp / 2.0});
+    side.dimensions.push_back({true, up, 0, true});
+    side.dimensions.push_back({true, {up.front(), up.back()}, 1, true});
+    // The web plate's width from above, clear of the flanges' nuts.
+    std::vector<Vec3d> across = {{x, reachW, -hp / 2.0}};
+    for (int k = 0; k < j.webLines; ++k) across.push_back({x, reachW, line(k)});
+    across.push_back({x, reachW, hp / 2.0});
+    plan.dimensions.push_back({false, across, 0, true});
+    if (gap > 0.0) side.dimensions.push_back({true, {{b, -gap, -l.h / 2.0}, {b, gap, -u.h / 2.0}}, 0, false});
+    for (int i = j.flangeRows - 1; i >= 0; --i) over_.push_back({b, -rowF(i), z});
+    for (int i = 0; i < j.flangeRows; ++i) over_.push_back({b, rowF(i), z});
+    over_.push_back({b, reachF, z});
+    front.dimensions.push_back({true, over_, 0, false});
+    front.dimensions.push_back({true, {over_.front(), over_.back()}, 1, false});
+    front.dimensions.push_back({false, {{-b, -reachF, z}, {-j.wf / 2.0, -reachF, z}, {j.wf / 2.0, -reachF, z}, {b, -reachF, z}}, 0, true, true});
+    // The flanges' bolts by what they are, the web's too: their counts by where they sit.
+    const auto named = [&](const Vec3d& head) {
+        for (const JointPart& each : model.parts) {
+            const std::string start = "Hex bolt ISO 4014 - ";
+            if (each.name.rfind(start, 0) != 0) continue;
+            for (const Transform& place : each.places) {
+                const auto at = place.apply({0, 0, 0});
+                if (std::hypot(at[0] - head[0], at[1] - head[1], at[2] - head[2]) < 0.01) return each.name.substr(start.size());
+            }
+        }
+        return std::string();
+    };
+    const auto callout = [&](JointView& view, const Vec3d& head, int count, const Point2& lean) {
+        view.callouts.push_back({head, std::to_string(count) + "\xC3\x97 " + named(head), lean});
+    };
+    const Vec3d webHead{x, rowW(j.webRows - 1), -line(0)}, high{j.wf / 2.0, rowF(j.flangeRows - 1), z}, low{j.wf / 2.0, -rowF(j.flangeRows - 1), z};
+    callout(side, webHead, 2 * j.webRows * j.webLines, {-(z + 1.2 * bolt.d - webHead[2]) / 5.0 - 4.0, 26.0});  // clear of the flange bolts at 1:5
+    if (named(high) == named(low)) {
+        callout(front, high, 8 * j.flangeRows, {18.0, 26.0});
+    } else {
+        callout(front, high, 4 * j.flangeRows, {18.0, 26.0});
+        callout(front, low, 4 * j.flangeRows, {18.0, -26.0});
+    }
+    model.views = {side, front, plan, {"isometric", false, {}, {}, {}}};
+    if (c.packFlange > kLeastPack - 0.01) model.notes.push_back("the packs are loose plates, held by the bolts alone");
+    return model;
+}
+
+std::optional<JointModel> platedColumns(const ColumnSplice& j, const RolledDimensions& u, const RolledDimensions& l, const BoltSize& bolt, double stub, std::string* error) {
+    JointModel model;
+    const double zT = j.outside ? u.h / 2.0 + j.ea : u.h / 2.0 - u.tf - j.ea, x = j.w / 2.0;
+    const std::array<std::array<double, 2>, 4> corners{{{-x, -zT}, {x, -zT}, {x, zT}, {-x, zT}}};
+    const bool made = splicedColumns(model, j, " with end plate", stub, 0.0, j.tp, [&](Document& part, const RolledDimensions& s, ToolboxKind kind) {
+        Sketch plate = at({0, 0, -j.tp}, {1, 0, 0}, {0, 1, 0});
+        rectangle(plate, -j.bp / 2.0, -j.lp / 2.0, j.bp / 2.0, j.lp / 2.0);
+        for (const auto& each : corners) plate.circles.push_back({{each[0], each[1]}, bolt.d0 / 2.0});
+        extrude(part, std::move(plate), j.tp, "End plate");
+        weldSection(part, s, j.af, j.aw, kind != ToolboxKind::IBeamN);
+    });
+    if (!made) return refuse<JointModel>(error, "the column is unknown");
+    BoltSet bolts(j.size, j.boltClass);
+    for (const auto& each : corners) bolts.add(stood(each[0], each[1], j.tp), {0, 1, 0}, 2.0 * j.tp);
+    bolts.moveTo(model);
+
+    const double b = j.bp / 2.0, z = j.lp / 2.0, leg = j.af * std::sqrt(2.0);
+    JointView side{"right", false, {}, {}, {}}, plan{"top", false, {}, {}, {}};
+    side.dimensions.push_back({true, {{b, -j.tp, -z}, {b, 0, -z}, {b, j.tp, -z}}, 0, false});
+    side.welds.push_back({{0, j.tp + leg / 2.0, u.h / 2.0 + leg / 2.0}, fillet(j.af), fillet(j.af), false, {-16.0, 16.0}});
+    side.welds.push_back({{u.tw / 2.0, j.tp, 0}, fillet(j.aw), fillet(j.aw), false, {-34.0, 34.0}});
+    side.welds.push_back({{0, -j.tp - leg / 2.0, l.h / 2.0 + leg / 2.0}, fillet(j.af), fillet(j.af), false, {-16.0, -16.0}});
+    side.welds.push_back({{l.tw / 2.0, -j.tp, 0}, fillet(j.aw), fillet(j.aw), false, {-34.0, -34.0}});
+    side.callouts.push_back({{x, j.tp + 6.0, -zT}, boltsText(model), {10.0, 28.0}});
+    plan.dimensions.push_back({false, {{b, j.tp, -z}, {x, j.tp, -zT}, {x, j.tp, zT}, {b, j.tp, z}}, 0, true});
+    plan.dimensions.push_back({false, {{b, j.tp, -z}, {b, j.tp, z}}, 1, true});
+    plan.dimensions.push_back({true, {{-b, j.tp, -z}, {-x, j.tp, -zT}, {x, j.tp, -zT}, {b, j.tp, -z}}, 0, false});
+    plan.dimensions.push_back({true, {{-b, j.tp, -z}, {b, j.tp, -z}}, 1, false});
+    model.views = {side, plan, {"isometric", false, {}, {}, {}}};
+    return model;
+}
+
+}  // namespace
+
+std::optional<JointModel> columnSpliceModel(const ColumnSplice& j, double stub, std::string* error) {
+    const auto check = checkColumnSplice(j);
+    if (!check) return refuse<JointModel>(error, "the splice does not fit the column, or a size is unknown");
+    if (!check->clash.empty()) return refuse<JointModel>(error, check->clash);
+    const auto u = rolledDimensions(j.upperKind, j.upperSize), l = rolledDimensions(j.lowerKind, j.lowerSize);
+    const BoltSize* bolt = boltOf(j.size);
+    if (!u || !l || bolt == nullptr) return refuse<JointModel>(error, "the column or the bolt is unknown");
+    auto model = j.endPlates ? platedColumns(j, *u, *l, *bolt, stub, error) : coveredColumns(j, *check, *u, *l, *bolt, stub, error);
+    if (!model) return std::nullopt;
+    const std::string upper = beamName(j.upperKind, j.upperSize), lower = beamName(j.lowerKind, j.lowerSize);
+    model->name = "Column splice " + upper + (upper == lower ? "" : " on " + lower);
+    if (!j.endPlates && (j.upperKind == ToolboxKind::IBeamN || j.lowerKind == ToolboxKind::IBeamN))
+        model->notes.push_back("the IPN's flanges slope 14 %: taper washers are not in the model");
     return model;
 }
 

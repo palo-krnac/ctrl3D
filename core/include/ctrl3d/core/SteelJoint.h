@@ -629,4 +629,58 @@ struct ColumnUnderBeamsCheck {
 };
 std::optional<ColumnUnderBeamsCheck> checkColumnUnderBeams(const ColumnUnderBeams& column);
 
+// A column's splice on site, the upper column no larger than the lower one: cover plates on the
+// flanges and both sides of the web, with packs where the columns differ, or end plates welded to
+// the two and bolted together. Machined for contact the compression goes straight through and what
+// joins them takes 25 % of it at least; with a gap it takes everything, the moments not less than
+// 25 % of the section's and the shears 2.5 % of its axial resistance (EN 1993-1-8 6.2.7.1(13), (14)).
+struct ColumnSplice {
+    ToolboxKind upperKind = ToolboxKind::WideBeamB, lowerKind = ToolboxKind::WideBeamB;
+    std::string upperSize = "200", lowerSize = "200", grade = "S235", plateGrade = "S235";
+    bool endPlates = false;                  // else cover plates
+    std::string size = "M20", boltClass = "8.8";  // the threads in the shear planes
+    // Cover plates: on each flange 'flangeRows' rows of two bolts at the gauge wf each side of the
+    // joint; on the web 'webRows' rows of 'webLines' bolts.
+    bool contact = true;
+    double gap = 10.0;                       // between the columns without contact
+    int flangeRows = 2;
+    double fp1 = 70.0, fe1 = 40.0, wf = 120.0;
+    double tfo = 12.0;                       // the outer plates, as wide as the upper flange
+    bool innerPlates = false;                // two more inside each flange (columns of one size)
+    double tfi = 10.0;
+    int webRows = 1, webLines = 2;
+    double wp1 = 70.0, we1 = 40.0;           // along the column: the pitch, the ends
+    double wp2 = 60.0, we2 = 35.0;           // across: the pitch, the plates' edges
+    double twp = 8.0;                        // each of the two
+    // End plates: lp along the web, bp across, tp thick, four bolts 'ea' off the upper column's
+    // flanges, outside them or between them, at the gauge w.
+    double lp = 230.0, bp = 230.0, tp = 20.0, ea = 45.0, w = 110.0;
+    bool outside = false;
+    double af = 6.0, aw = 4.0;
+    // kN (+ compression), kN·m about the strong and the weak axis, kN along the web and across it.
+    double axial = 0.0, momentY = 0.0, momentZ = 0.0, shearZ = 0.0, shearY = 0.0;
+};
+struct SpliceRow {
+    std::string name;
+    double acting = 0.0, resistance = 0.0;   // 0 resistance: an interaction, its use alone
+    std::string unit;
+    double use = 0.0;
+    std::string clause;
+};
+struct ColumnSpliceCheck {
+    double packFlange = 0.0, packWeb = 0.0;  // mm, each
+    double webPlateHeight = 0.0;
+    double FvRd = 0.0, betaPack = 1.0;       // kN per flange bolt, all its planes; for the packs
+    double flangeForce = 0.0;                // kN in the plates of one flange (or the bolts of one side)
+    double webForce = 0.0, webMoment = 0.0;  // kN, kN·m in the web's
+    bool pulled = false;                     // something parts: not all of the section stays pressed
+    double m = 0.0, FtRd = 0.0;              // end plates: mm, kN, the T-stub of one side's two bolts
+    std::vector<SpliceRow> rows;
+    std::string clash;                       // why it does not fit ("": it does)
+    double use = 0.0;
+    std::string decides;
+    std::vector<std::string> notes;
+};
+std::optional<ColumnSpliceCheck> checkColumnSplice(const ColumnSplice& splice);
+
 }  // namespace ctrl3d::core

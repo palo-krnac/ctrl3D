@@ -139,6 +139,21 @@ std::string stateName(const std::string& name, const Writer& tr) {
 
 // What a force along a beam is checked for beside what its shear is.
 [[maybe_unused]] const char* const kAlong[] = {
+    QT_TRANSLATE_NOOP("Joint", "the flange bolts in shear"),
+    QT_TRANSLATE_NOOP("Joint", "bearing at the flange bolts"),
+    QT_TRANSLATE_NOOP("Joint", "the flange plates"),
+    QT_TRANSLATE_NOOP("Joint", "the flange plates in buckling"),
+    QT_TRANSLATE_NOOP("Joint", "the column's flange with its holes"),
+    QT_TRANSLATE_NOOP("Joint", "the web bolts in shear"),
+    QT_TRANSLATE_NOOP("Joint", "bearing at the web bolts"),
+    QT_TRANSLATE_NOOP("Joint", "the web plates"),
+    QT_TRANSLATE_NOOP("Joint", "the web plates in buckling"),
+    QT_TRANSLATE_NOOP("Joint", "the end plates pulled apart"),
+    QT_TRANSLATE_NOOP("Joint", "the bolts, shear and pull"),
+    QT_TRANSLATE_NOOP("Joint", "bearing on the end plates"),
+    QT_TRANSLATE_NOOP("Joint", "the pressed flange through the end plates"),
+    QT_TRANSLATE_NOOP("Joint", "the flange welds"),
+    QT_TRANSLATE_NOOP("Joint", "the web welds"),
     QT_TRANSLATE_NOOP("Joint", "the plate, gross and net"),
     QT_TRANSLATE_NOOP("Joint", "block tearing of the beam's web"),
     QT_TRANSLATE_NOOP("Joint", "the plate in buckling"),
@@ -218,6 +233,28 @@ void alongChecks(JointReport& out, const AlongCheck& along, double axial, const 
 }
 
 const char* const kNotes[] = {
+    QT_TRANSLATE_NOOP("Joint", "the lower column is smaller than the upper one"),
+    QT_TRANSLATE_NOOP("Joint", "the flange bolts are too near the flange's edge: a smaller gauge"),
+    QT_TRANSLATE_NOOP("Joint", "the flange bolts sit on the column's root radius: a larger gauge"),
+    QT_TRANSLATE_NOOP("Joint", "inner plates go only with two columns of the same size"),
+    QT_TRANSLATE_NOOP("Joint", "the upper column's flanges do not stand on the lower one's: end plates, or a splice with a gap"),
+    QT_TRANSLATE_NOOP("Joint", "the nuts inside the flanges run into the web's bolts"),
+    QT_TRANSLATE_NOOP("Joint", "the inner flange plates run into the web plates"),
+    QT_TRANSLATE_NOOP("Joint", "the packs over d/3: the bolts' shear lowered by βp = %1 (3.6.1(12))"),
+    QT_TRANSLATE_NOOP("Joint", "the ends are machined for full contact (EN 1090-2): the plates and their bolts take 25 % of the compression at least (6.2.7.1(14))"),
+    QT_TRANSLATE_NOOP("Joint", "no contact: the moments are taken as 25 % of the section's at least, the shears as 2.5 % of its axial resistance (6.2.7.1(13))"),
+    QT_TRANSLATE_NOOP("Joint", "the end plates are smaller than the column"),
+    QT_TRANSLATE_NOOP("Joint", "the bolts are too near the end plates' edges"),
+    QT_TRANSLATE_NOOP("Joint", "the bolts' washers sit on the flange welds: further off the flange"),
+    QT_TRANSLATE_NOOP("Joint", "the bolts' washers sit on the web's welds: a larger gauge"),
+    QT_TRANSLATE_NOOP("Joint", "the bolts run into each other between the flanges"),
+    QT_TRANSLATE_NOOP("Joint", "the end plates are too thin to lead the upper column's flanges onto the lower one's"),
+    QT_TRANSLATE_NOOP("Joint", "the end plates meet in full contact (EN 1090-2); the friction between them is not counted"),
+    QT_TRANSLATE_NOOP("Joint", "a splice away from a floor: the moments of the column's own buckling (second order) belong to the given ones"),
+    QT_TRANSLATE_NOOP("Joint", "the webs differ by less than 2 mm: no packs under the web plates"),
+    QT_TRANSLATE_NOOP("Joint", "the packs are loose plates, held by the bolts alone"),
+    QT_TRANSLATE_NOOP("Joint", "the splice does not fit the column, or a size is unknown"),
+    QT_TRANSLATE_NOOP("Joint", "the column or the bolt is unknown"),
     QT_TRANSLATE_NOOP("Joint", "the section is of class 4: its effective area and moduli by EN 1993-1-5"),
     QT_TRANSLATE_NOOP("Joint", "the column is pulled: its joints and its base have to hold that"),
     QT_TRANSLATE_NOOP("Joint", "the frame is taken as braced, the column held at each floor both ways; in one that sways the buckling factors are over 1"),
@@ -367,6 +404,10 @@ const char* const kNames[] = {
     QT_TRANSLATE_NOOP("Joint", "Web angles %1"),
     QT_TRANSLATE_NOOP("Joint", "Splice %1"),
     QT_TRANSLATE_NOOP("Joint", "Column base %1"),
+    QT_TRANSLATE_NOOP("Joint", "Column splice %1 on %2"),
+    QT_TRANSLATE_NOOP("Joint", "Column splice %1"),
+    QT_TRANSLATE_NOOP("Joint", "Flange pack %1"),
+    QT_TRANSLATE_NOOP("Joint", "Web pack %1"),
     QT_TRANSLATE_NOOP("Joint", "Cross bracing %1"),
     QT_TRANSLATE_NOOP("Joint", "Centre plate %1"),
     QT_TRANSLATE_NOOP("Joint", "Pack %1"),
@@ -949,6 +990,53 @@ std::optional<JointReport> jointReport(const ColumnBase& j, const Translate& tra
         out.checks.push_back({tr("concrete, tension and shear"), "", "", "", a.concrete, "EN 1992-4 7.2.3"});
     }
     finish(out, tr, translate, c->worst, c->notes);
+    return out;
+}
+
+std::optional<JointReport> jointReport(const ColumnSplice& j, const Translate& translate) {
+    const auto c = checkColumnSplice(j);
+    if (!c) return std::nullopt;
+    const Writer tr(translate);
+    const std::string upper = nameOf(j.upperKind, j.upperSize), lower = nameOf(j.lowerKind, j.lowerSize);
+    JointReport out = start(tr, tr("Column splice") + " " + upper + (upper == lower ? "" : " / " + lower));
+    ReportSection in{tr("Given"), {}};
+    in.lines.push_back({tr("Upper column / lower column"), "", upper + " / " + lower + " - " + j.grade, "", ""});
+    in.lines.push_back({tr("Plate steel"), "", j.plateGrade, "", ""});
+    in.lines.push_back({tr("Bolt and class"), "", j.size + " - " + j.boltClass, "", ""});
+    if (j.endPlates) {
+        in.lines.push_back({tr("End plates: length / width / thickness"), "lp / bp / tp", given(j.lp) + " / " + given(j.bp) + " / " + given(j.tp), "mm", ""});
+        in.lines.push_back({j.outside ? tr("Four bolts outside the flanges, off them / gauge") : tr("Four bolts between the flanges, off them / gauge"), "", given(j.ea) + " / " + given(j.w), "mm", ""});
+        in.lines.push_back({tr("Weld throats, flange / web"), "a", given(j.af) + " / " + given(j.aw), "mm", ""});
+    } else {
+        in.lines.push_back({tr("The columns' ends"), "", j.contact ? tr("machined for contact") : tr("a gap of") + " " + given(j.gap) + " mm", "", "6.2.7.1"});
+        in.lines.push_back({tr("Flange: rows of two each side / gauge"), "", std::to_string(j.flangeRows) + " / " + given(j.wf), "mm", ""});
+        in.lines.push_back({tr("Flange: pitch / end distance"), "p1 / e1", given(j.fp1) + " / " + given(j.fe1), "mm", ""});
+        in.lines.push_back({tr("Outer plate / inner plates"), "t", given(j.tfo) + " / " + (j.innerPlates ? given(j.tfi) : std::string("-")), "mm", ""});
+        in.lines.push_back({tr("Web: rows along the column / lines each side"), "", std::to_string(j.webRows) + " / " + std::to_string(j.webLines), "", ""});
+        in.lines.push_back({tr("Web: pitch along / across"), "", given(j.wp1) + " / " + given(j.wp2), "mm", ""});
+        in.lines.push_back({tr("Web: end distance / plate edge"), "", given(j.we1) + " / " + given(j.we2), "mm", ""});
+        in.lines.push_back({tr("Web plates: thickness / height"), "t / h", given(j.twp) + " / " + given(c->webPlateHeight), "mm", ""});
+    }
+    in.lines.push_back({tr("Axial force (+ compression)"), "NEd", given(j.axial), "kN", ""});
+    in.lines.push_back({tr("Moment, strong / weak axis"), "My / Mz", given(j.momentY) + " / " + given(j.momentZ), "kN·m", ""});
+    in.lines.push_back({tr("Shear along the web / across it"), "Vz / Vy", given(j.shearZ) + " / " + given(j.shearY), "kN", ""});
+    ReportSection work{tr("Worked out"), {}};
+    if (j.endPlates) {
+        work.lines.push_back({tr("Pull at the bolts of one flange"), "", num(c->flangeForce), "kN", ""});
+        work.lines.push_back({tr("Bolt off the weld"), "m", num(c->m), "mm", "6.2.4"});
+        work.lines.push_back({tr("Two bolts and the plate in tension"), "FT,Rd", num(c->FtRd), "kN", "Tab. 6.2"});
+        work.lines.push_back({tr("Bolt in shear"), "Fv,Rd", num(c->FvRd), "kN", "Tab. 3.4"});
+    } else {
+        if (j.contact) work.lines.push_back({tr("The joint"), "", c->pulled ? tr("a part of the section is pulled") : tr("the whole section stays pressed"), "", ""});
+        if (c->packFlange > 0.01 || c->packWeb > 0.01) work.lines.push_back({tr("Packs at the flanges / at the web"), "", num(c->packFlange) + " / " + num(c->packWeb), "mm", ""});
+        work.lines.push_back({tr("Force in the plates of one flange"), "Ff", num(c->flangeForce), "kN", ""});
+        work.lines.push_back({tr("Web: axial force / moment"), "Nw / Mw", num(c->webForce) + " kN / " + num(c->webMoment) + " kN·m", "", ""});
+        work.lines.push_back({tr("Bolt in shear, all its planes"), "Fv,Rd", num(c->FvRd), "kN", c->betaPack < 1.0 ? "Tab. 3.4, 3.6.1(12)" : "Tab. 3.4"});
+    }
+    out.sections = {in, factors(tr, false), work};
+    for (const SpliceRow& row : c->rows)
+        out.checks.push_back({tr(row.name.c_str()), row.resistance > 0.0 ? num(row.acting) : "", row.resistance > 0.0 ? num(row.resistance) : "", row.unit, row.use, row.clause});
+    finish(out, tr, translate, c->use, c->notes);
     return out;
 }
 
