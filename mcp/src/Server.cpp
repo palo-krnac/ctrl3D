@@ -3533,6 +3533,114 @@ struct Server::Impl {
                 return out;
             });
 
+        add("column_splice_check",
+            "Checks the site splice of an I or H column, the upper one no larger than the lower, by EN 1993-1-8: "
+            "'upper_kind', 'upper_size', 'lower_kind', 'lower_size' (the upper's unless given), 'column_grade', 'plate_grade', "
+            "'bolt', 'class'. Cover plates: 'contact' (true: the ends machined, the plates take 25 % of the compression at "
+            "least; false: a 'gap', they take everything and the least moments and shears of 6.2.7.1(13)); each flange "
+            "'flange_rows' rows of two each side of the joint, pitch 'fp1', ends 'fe1', gauge 'wf', a plate 'tfo' outside and "
+            "'inner_plates' 'tfi'; the web 'web_rows' along the column by 'web_lines', 'wp1' and 'we1' along, 'wp2' and 'we2' "
+            "across, two plates 'twp'; packs come by themselves where the columns differ. Or 'end_plates': 'lp' along the web, "
+            "'bp' across, 'tp' thick, four bolts 'ea' off the flanges, between them or 'outside', at the gauge 'w', the welds "
+            "'af' and 'aw'. Loads: 'axial' kN (+ compression), 'moment_y', 'moment_z' kN·m about the strong and weak axis, "
+            "'shear_z' along the web, 'shear_y' across, kN. Answers the forces, every check with its use and clause, what "
+            "decides, 'clash' (why it does not fit), 'carries' and notes. With 'model_folder' the joint is also written there "
+            "as solid parts and an assembly in a new folder ('stub' mm of each column shown); 'model' is its path for "
+            "open_document. 'drawing' (true) adds its drawing beside it (views, dimensions, weld symbols, parts list, the "
+            "plates) and the calculation as a PDF; 'report' is a PDF path for the calculation alone or elsewhere, for a "
+            "'project' by an 'author'.",
+            objectSchema({{"upper_size", {{"type", "string"}}}, {"lower_size", {{"type", "string"}}},
+                          {"column_grade", {{"type", "string"}}}, {"plate_grade", {{"type", "string"}}}, {"bolt", {{"type", "string"}}},
+                          {"class", {{"type", "string"}}}, {"contact", {{"type", "boolean"}}}, {"inner_plates", {{"type", "boolean"}}},
+                          {"outside", {{"type", "boolean"}}}, {"end_plates", {{"type", "boolean"}}}, {"gap", {{"type", "number"}}},
+                          {"flange_rows", {{"type", "integer"}}}, {"fp1", {{"type", "number"}}}, {"fe1", {{"type", "number"}}},
+                          {"wf", {{"type", "number"}}}, {"tfo", {{"type", "number"}}}, {"tfi", {{"type", "number"}}},
+                          {"web_rows", {{"type", "integer"}}}, {"web_lines", {{"type", "integer"}}}, {"wp1", {{"type", "number"}}},
+                          {"we1", {{"type", "number"}}}, {"wp2", {{"type", "number"}}}, {"we2", {{"type", "number"}}},
+                          {"twp", {{"type", "number"}}}, {"lp", {{"type", "number"}}}, {"bp", {{"type", "number"}}},
+                          {"tp", {{"type", "number"}}}, {"ea", {{"type", "number"}}}, {"w", {{"type", "number"}}},
+                          {"af", {{"type", "number"}}}, {"aw", {{"type", "number"}}}, {"axial", {{"type", "number"}}},
+                          {"moment_y", {{"type", "number"}}}, {"moment_z", {{"type", "number"}}}, {"shear_z", {{"type", "number"}}},
+                          {"shear_y", {{"type", "number"}}}, {"upper_kind", {{"type", "string"}}}, {"lower_kind", {{"type", "string"}}},
+                          {"model_folder", {{"type", "string"}}}, {"report", {{"type", "string"}}}, {"project", {{"type", "string"}}},
+                          {"author", {{"type", "string"}}}, {"drawing", {{"type", "boolean"}}}, {"stub", {{"type", "number"}}}}),
+            [this](const json& args) {
+                core::ColumnSplice j;
+                const auto kind = [&](const char* key, core::ToolboxKind& into) {
+                    if (!args.contains(key)) return false;
+                    const core::ToolboxEntry* entry = core::findToolboxKind(args.value(key, std::string()));
+                    if (entry == nullptr) throw ParamError(std::string("Unknown '") + key + "'; toolbox_list names them");
+                    into = entry->kind;
+                    return true;
+                };
+                kind("upper_kind", j.upperKind);
+                if (!kind("lower_kind", j.lowerKind)) j.lowerKind = j.upperKind;
+                j.lowerSize = args.value("upper_size", j.upperSize);
+                j.upperSize = args.value("upper_size", j.upperSize);
+                j.lowerSize = args.value("lower_size", j.lowerSize);
+                j.grade = args.value("column_grade", j.grade);
+                j.plateGrade = args.value("plate_grade", j.plateGrade);
+                j.size = args.value("bolt", j.size);
+                j.boltClass = args.value("class", j.boltClass);
+                j.contact = args.value("contact", j.contact);
+                j.innerPlates = args.value("inner_plates", j.innerPlates);
+                j.outside = args.value("outside", j.outside);
+                j.endPlates = args.value("end_plates", j.endPlates);
+                j.gap = args.value("gap", j.gap);
+                j.flangeRows = args.value("flange_rows", j.flangeRows);
+                j.fp1 = args.value("fp1", j.fp1);
+                j.fe1 = args.value("fe1", j.fe1);
+                j.wf = args.value("wf", j.wf);
+                j.tfo = args.value("tfo", j.tfo);
+                j.tfi = args.value("tfi", j.tfi);
+                j.webRows = args.value("web_rows", j.webRows);
+                j.webLines = args.value("web_lines", j.webLines);
+                j.wp1 = args.value("wp1", j.wp1);
+                j.we1 = args.value("we1", j.we1);
+                j.wp2 = args.value("wp2", j.wp2);
+                j.we2 = args.value("we2", j.we2);
+                j.twp = args.value("twp", j.twp);
+                j.lp = args.value("lp", j.lp);
+                j.bp = args.value("bp", j.bp);
+                j.tp = args.value("tp", j.tp);
+                j.ea = args.value("ea", j.ea);
+                j.w = args.value("w", j.w);
+                j.af = args.value("af", j.af);
+                j.aw = args.value("aw", j.aw);
+                j.axial = args.value("axial", j.axial);
+                j.momentY = args.value("moment_y", j.momentY);
+                j.momentZ = args.value("moment_z", j.momentZ);
+                j.shearZ = args.value("shear_z", j.shearZ);
+                j.shearY = args.value("shear_y", j.shearY);
+                const auto c = core::checkColumnSplice(j);
+                if (!c) throw ParamError("Not I or H columns of the toolbox, an unknown bolt, class or grade, or no room for the bolts");
+                json rows = json::array();
+                for (const core::SpliceRow& row : c->rows) {
+                    json one = {{"check", row.name}, {"use", row.use}, {"clause", row.clause}};
+                    if (row.resistance > 0.0) {
+                        one["acting"] = row.acting;
+                        one["resistance"] = row.resistance;
+                        one["unit"] = row.unit;
+                    }
+                    rows.push_back(std::move(one));
+                }
+                json out = {{"flange_force", c->flangeForce}, {"pulled", c->pulled}, {"Fv_Rd", c->FvRd}, {"checks", rows},
+                            {"use", c->use}, {"decides", c->decides}, {"clash", c->clash}, {"carries", c->use <= 1.0}, {"notes", c->notes}};
+                if (j.endPlates) {
+                    out["m"] = c->m;
+                    out["FT_Rd"] = c->FtRd;
+                } else {
+                    out["web_force"] = c->webForce;
+                    out["web_moment"] = c->webMoment;
+                    out["web_plate_height"] = c->webPlateHeight;
+                    out["pack_flange"] = c->packFlange;
+                    out["pack_web"] = c->packWeb;
+                    out["beta_pack"] = c->betaPack;
+                }
+                withJointModel(out, args, core::jointReport(j), [&](double stub, std::string* why) { return core::columnSpliceModel(j, stub, why); });
+                return out;
+            });
+
         add("column_base_check",
             "Checks a column base by EN 1993-1-8 (6.2.5, 6.2.6.9-12, 6.2.8, 6.3.4) with EN 1992-1-1 6.7: the "
             "column 'kind', 'size', 'column_grade'; the plate 'lp' (along the web) x 'bp' x 'tp', 'plate_grade'; "

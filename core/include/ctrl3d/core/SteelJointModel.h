@@ -99,6 +99,8 @@ std::optional<JointModel> cleatModel(const CleatJoint& joint, double stub = 0.0,
 std::optional<JointModel> braceModel(const BraceJoint& joint, double stub = 0.0, std::string* error = nullptr);
 // The two beams, the cover plates of the flanges and the web, the bolts.
 std::optional<JointModel> beamSpliceModel(const BeamSplice& joint, double stub = 0.0, std::string* error = nullptr);
+// The two columns end to end: with cover plates, packs and bolts, or with their end plates.
+std::optional<JointModel> columnSpliceModel(const ColumnSplice& joint, double stub = 0.0, std::string* error = nullptr);
 // The column on its plate, the grout, the anchors, and the foundation where its edges and depth are given.
 std::optional<JointModel> columnBaseModel(const ColumnBase& joint, double stub = 0.0, std::string* error = nullptr);
 
