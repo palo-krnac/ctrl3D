@@ -341,9 +341,10 @@ TEST_CASE("A beam on a girder's web: the notches and what they carry", "[joint]"
     j.girder.notchTop = 0.0;
     j.bolts = 4;
     CHECK_FALSE(checkFinPlate(j)->girder->clash.empty());
-    j.bolts = 2;
+    j.bolts = 1;                         // one bolt fits beside a notch over half the beam's height
     j.girder.notchTop = 155.0;
     c = checkFinPlate(j);
+    CHECK(c->girder->clash.empty());
     CHECK(c->use > 1.0);
     CHECK(c->decides == "the notch's size");
     j.girder.size = "405";
@@ -528,6 +529,87 @@ TEST_CASE("A header plate on a column and on a girder", "[joint]") {
     CHECK(detailed);
     corner.cross = true;
     CHECK(braceModel(corner));
+}
+
+TEST_CASE("A beam on a column's web, between its flanges", "[joint]") {
+    // Worked out apart from the program.
+    CleatJoint a;
+    a.shear = 80.0;
+    a.axial = 40.0;
+    a.girder.on = a.girder.upright = true;
+    a.girder.kind = ToolboxKind::WideBeamB;
+    a.girder.size = "300";
+    auto k = checkCleats(a);
+    REQUIRE(k);
+    REQUIRE(k->girder);
+    CHECK(k->girder->clash.empty());
+    CHECK(k->girder->length == 0.0);     // 150 mm go between the flanges 250 apart at the beam's end
+    CHECK(k->girder->first == 80.0);
+    CHECK(k->girder->webShear == Approx(563.35).epsilon(1e-4));
+    CHECK(k->girder->webOut == Approx(120.38).epsilon(1e-4));
+    CHECK(k->columnBearing == 0.0);
+    CHECK(k->along.push == Approx(120.38).epsilon(1e-4));
+    CHECK(k->along.governsPush == "the column's web bent out of its plane");
+    // Its legs do not lie flat on a smaller column's web.
+    a.girder.size = "200";
+    CHECK(checkCleats(a)->girder->clash == "the joint is wider than the column's web between its root radii");
+    CHECK_FALSE(cleatModel(a));
+    CHECK(checkCleats(a)->use == 99.0);  // it does not carry what cannot be put together
+    CHECK(checkCleats(a)->decides == "the joint does not fit");
+
+    // A beam wider than the room: its flanges are trimmed, and it bends where they end.
+    FinPlateJoint j;
+    j.beamSize = "400";
+    j.bolts = 4;
+    j.shear = 80.0;
+    j.axial = 30.0;
+    j.girder = a.girder;
+    j.girder.both = true;
+    j.girder.otherShear = 60.0;
+    auto c = checkFinPlate(j);
+    REQUIRE(c);
+    CHECK(c->girder->trim == 155.0);
+    CHECK(c->girder->length == 100.0);
+    CHECK(c->girder->reach == 110.0);
+    CHECK(c->girder->notchBending == Approx(494.21).epsilon(1e-4));
+    CHECK(c->girder->onWeb == 140.0);
+    CHECK(c->girder->across == 30.0);
+    const auto two = finPlateModel(j);
+    REQUIRE(two);
+    CHECK(two->name == "Fin plate IPE 400 on the web of HEB 200");
+    CHECK(two->parts[0].places.size() == 2);
+    CHECK(two->parts[1].name == "HEB 200 column");
+    REQUIRE(two->views.size() == 4);
+    CHECK_FALSE(two->views[0].cut);
+    CHECK(two->views[1].cut);            // the column's flanges hide the joint: a section
+    CHECK(two->views[2].from == "top");
+    // Too little trimmed; a plate long enough to leave the beam outside needs none.
+    j.girder.trim = 170.0;
+    CHECK(checkFinPlate(j)->girder->clash == "the beam's flanges are trimmed too little for the column's");
+    j.girder.trim = 0.0;
+    j.girder.both = false;
+    j.z = 145.0;
+    c = checkFinPlate(j);
+    CHECK(c->girder->length == 0.0);
+    CHECK(c->girder->clash.empty());
+    j.z = 50.0;
+    j.beamSize = "600";
+    j.girder.kind = ToolboxKind::IBeam;
+    j.girder.size = "80";
+    CHECK(checkFinPlate(j)->girder->clash == "the column is too small: nothing would be left of the beam's flanges between its own");
+    j.beamSize = "400";
+    j.girder = a.girder;
+
+    HeaderPlateJoint h;
+    h.shear = 80.0;
+    h.girder = a.girder;
+    h.girder.size = "300";
+    CHECK(checkHeaderPlate(h)->girder->clash.empty());
+    CHECK(headerPlateModel(h));
+    for (const auto& [report, use] : {std::pair{jointReport(j), checkFinPlate(j)->use}, std::pair{jointReport(h), checkHeaderPlate(h)->use}}) {
+        REQUIRE(report);
+        CHECK(report->worst == Approx(use));
+    }
 }
 
 TEST_CASE("The end plate on a column: its flange, web and panel", "[joint]") {

@@ -68,6 +68,8 @@ struct JointView {
     double radius = 0.0;        // 0: not a detail
     double denominator = 5.0;
     char letter = 'A';
+    // A section of the first view along this line instead; 'from' is the direction it is then seen from.
+    std::optional<std::array<Vec3d, 2>> cut;
 };
 
 struct JointModel {

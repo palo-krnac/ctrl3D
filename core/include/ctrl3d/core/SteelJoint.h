@@ -210,17 +210,24 @@ struct AlongCheck {
 
 // A girder that carries the beam's end on its web. The beam's flanges are cut back (notched) where
 // they would run into the girder's; the joint sits in the web that is left.
+//
+// Or 'upright' a column: the beam comes in between its flanges, onto its web. Where the beam is wider
+// than the room between them its own flanges are trimmed there, narrower; nothing is notched.
 struct GirderSupport {
     bool on = false;
+    bool upright = false;
     ToolboxKind kind = ToolboxKind::IBeam;
     std::string size = "400", grade = "S235";
     double drop = 0.0;                       // the beam's top under the girder's, mm (0: level)
     double notchTop = 0.0, notchBottom = 0.0, notchLength = 0.0;  // depths, and the length from the beam's end (0: worked out)
+    double trim = 0.0;                       // a column's: the width left of the beam's flanges over notchLength (0: worked out)
     double first = 0.0;                      // from the beam's top to the first bolt (0: worked out)
     bool both = false;                       // the same beam and joint on the web's other side too,
     double otherShear = 0.0, otherAxial = 0.0;  // with these forces, kN (+ pulls that beam off the web)
 };
 struct GirderCheck {
+    bool upright = false;                    // a column's web: the notches, their limits and what they carry are none
+    double trim = 0.0;                       // the width left of the beam's flanges over 'length' (0: whole)
     double top = 0.0, bottom = 0.0, length = 0.0;  // the notches, mm
     double reach = 0.0;                      // from the girder's web to the notch's end
     double first = 0.0;                      // from the beam's top to the first bolt
