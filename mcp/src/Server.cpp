@@ -3543,7 +3543,8 @@ struct Server::Impl {
             "across, two plates 'twp'; packs come by themselves where the columns differ. Or 'end_plates': 'lp' along the web, "
             "'bp' across, 'tp' thick, four bolts 'ea' off the flanges, between them or 'outside', at the gauge 'w', the welds "
             "'af' and 'aw'. Loads: 'axial' kN (+ compression), 'moment_y', 'moment_z' kN·m about the strong and weak axis, "
-            "'shear_z' along the web, 'shear_y' across, kN. Answers the forces, every check with its use and clause, what "
+            "'shear_z' along the web, 'shear_y' across, kN. 'length' mm between the floors that hold a braced column and the "
+            "splice 'above' the lower one add the moments of its own buckling (0, the default: not counted). Answers the forces, every check with its use and clause, what "
             "decides, 'clash' (why it does not fit), 'carries' and notes. With 'model_folder' the joint is also written there "
             "as solid parts and an assembly in a new folder ('stub' mm of each column shown); 'model' is its path for "
             "open_document. 'drawing' (true) adds its drawing beside it (views, dimensions, weld symbols, parts list, the "
@@ -3561,7 +3562,7 @@ struct Server::Impl {
                           {"tp", {{"type", "number"}}}, {"ea", {{"type", "number"}}}, {"w", {{"type", "number"}}},
                           {"af", {{"type", "number"}}}, {"aw", {{"type", "number"}}}, {"axial", {{"type", "number"}}},
                           {"moment_y", {{"type", "number"}}}, {"moment_z", {{"type", "number"}}}, {"shear_z", {{"type", "number"}}},
-                          {"shear_y", {{"type", "number"}}}, {"upper_kind", {{"type", "string"}}}, {"lower_kind", {{"type", "string"}}},
+                          {"shear_y", {{"type", "number"}}}, {"length", {{"type", "number"}}}, {"above", {{"type", "number"}}}, {"upper_kind", {{"type", "string"}}}, {"lower_kind", {{"type", "string"}}},
                           {"model_folder", {{"type", "string"}}}, {"report", {{"type", "string"}}}, {"project", {{"type", "string"}}},
                           {"author", {{"type", "string"}}}, {"drawing", {{"type", "boolean"}}}, {"stub", {{"type", "number"}}}}),
             [this](const json& args) {
@@ -3612,6 +3613,8 @@ struct Server::Impl {
                 j.momentZ = args.value("moment_z", j.momentZ);
                 j.shearZ = args.value("shear_z", j.shearZ);
                 j.shearY = args.value("shear_y", j.shearY);
+                j.length = args.value("length", j.length);
+                j.above = args.value("above", j.above);
                 const auto c = core::checkColumnSplice(j);
                 if (!c) throw ParamError("Not I or H columns of the toolbox, an unknown bolt, class or grade, or no room for the bolts");
                 json rows = json::array();
@@ -3637,6 +3640,9 @@ struct Server::Impl {
                     out["pack_web"] = c->packWeb;
                     out["beta_pack"] = c->betaPack;
                 }
+                if (c->growZ > 1.0)
+                    out["buckling"] = {{"e0_y", c->e0Y}, {"e0_z", c->e0Z}, {"moment_y", c->bowY}, {"moment_z", c->bowZ}, {"shear_z", c->bowShearZ},
+                                       {"shear_y", c->bowShearY}, {"growth_y", c->growY}, {"growth_z", c->growZ}};
                 withJointModel(out, args, core::jointReport(j), [&](double stub, std::string* why) { return core::columnSpliceModel(j, stub, why); });
                 return out;
             });

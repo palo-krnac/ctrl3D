@@ -139,6 +139,7 @@ std::string stateName(const std::string& name, const Writer& tr) {
 
 // What a force along a beam is checked for beside what its shear is.
 [[maybe_unused]] const char* const kAlong[] = {
+    QT_TRANSLATE_NOOP("Joint", "the column's own buckling"),
     QT_TRANSLATE_NOOP("Joint", "the flange bolts in shear"),
     QT_TRANSLATE_NOOP("Joint", "bearing at the flange bolts"),
     QT_TRANSLATE_NOOP("Joint", "the flange plates"),
@@ -250,7 +251,10 @@ const char* const kNotes[] = {
     QT_TRANSLATE_NOOP("Joint", "the bolts run into each other between the flanges"),
     QT_TRANSLATE_NOOP("Joint", "the end plates are too thin to lead the upper column's flanges onto the lower one's"),
     QT_TRANSLATE_NOOP("Joint", "the end plates meet in full contact (EN 1090-2); the friction between them is not counted"),
-    QT_TRANSLATE_NOOP("Joint", "a splice away from a floor: the moments of the column's own buckling (second order) belong to the given ones"),
+    QT_TRANSLATE_NOOP("Joint", "a splice away from a floor: the moments of the column's own buckling (second order) belong to the given ones, or give the column's length"),
+    QT_TRANSLATE_NOOP("Joint", "the column buckles under this force before the splice matters"),
+    QT_TRANSLATE_NOOP("Joint", "the column itself does not carry the force in buckling: see its own check"),
+    QT_TRANSLATE_NOOP("Joint", "the moments of the column's own buckling are counted: a bow by its buckling curve between the two floors, about one axis at a time (EN 1993-1-1 5.3.2(11)); the column is braced"),
     QT_TRANSLATE_NOOP("Joint", "the webs differ by less than 2 mm: no packs under the web plates"),
     QT_TRANSLATE_NOOP("Joint", "the packs are loose plates, held by the bolts alone"),
     QT_TRANSLATE_NOOP("Joint", "the splice does not fit the column, or a size is unknown"),
@@ -1020,7 +1024,14 @@ std::optional<JointReport> jointReport(const ColumnSplice& j, const Translate& t
     in.lines.push_back({tr("Axial force (+ compression)"), "NEd", given(j.axial), "kN", ""});
     in.lines.push_back({tr("Moment, strong / weak axis"), "My / Mz", given(j.momentY) + " / " + given(j.momentZ), "kN·m", ""});
     in.lines.push_back({tr("Shear along the web / across it"), "Vz / Vy", given(j.shearZ) + " / " + given(j.shearY), "kN", ""});
+    if (j.length > 0.0) in.lines.push_back({tr("Column between the floors / splice above the lower one"), "L / x", given(j.length) + " / " + given(j.above), "mm", ""});
     ReportSection work{tr("Worked out"), {}};
+    if (j.length > 0.0 && j.axial > 0.0 && c->growZ > 1.0) {
+        work.lines.push_back({tr("Bow of the column, strong / weak axis"), "e0", num(c->e0Y) + " / " + num(c->e0Z), "mm", "EN 1993-1-1 5.3.2(11)"});
+        work.lines.push_back({tr("The given moments grow by"), "1 / (1 - N / Ncr)", num(c->growY, 3) + " / " + num(c->growZ, 3), "", ""});
+        work.lines.push_back({tr("Moment at the splice from buckling, strong / weak axis"), "ΔMy / ΔMz", num(c->bowY) + " / " + num(c->bowZ), "kN·m", ""});
+        work.lines.push_back({tr("Shear with it, along the web / across it"), "ΔVz / ΔVy", num(c->bowShearZ) + " / " + num(c->bowShearY), "kN", ""});
+    }
     if (j.endPlates) {
         work.lines.push_back({tr("Pull at the bolts of one flange"), "", num(c->flangeForce), "kN", ""});
         work.lines.push_back({tr("Bolt off the weld"), "m", num(c->m), "mm", "6.2.4"});
