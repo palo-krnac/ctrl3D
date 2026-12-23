@@ -304,7 +304,11 @@ const char* const kNotes[] = {
     QT_TRANSLATE_NOOP("Joint", "the haunched web is slender: counted elastic, or not at all over 124 ε"),
     QT_TRANSLATE_NOOP("Joint", "the haunch's flange and web should be no thinner than the beam's (6.2.6.7(2))"),
     QT_TRANSLATE_NOOP("Joint", "the beam's bottom flange inside the haunch is not counted; the beam past the haunch and the column need their own check"),
-    QT_TRANSLATE_NOOP("Joint", "the moment pulls the top; wind that lifts the roof and turns it is another check"),
+    QT_TRANSLATE_NOOP("Joint", "the beam's bottom flange inside the haunch is not counted; the beam past the haunch needs its own check"),
+    QT_TRANSLATE_NOOP("Joint", "two equal beams plate to plate, the same moment on both"),
+    QT_TRANSLATE_NOOP("Joint", "the moment pulls the bottom; wind that lifts the roof turns it: give its forces too"),
+    QT_TRANSLATE_NOOP("Joint", "no bolt row at the other flange takes the moment turned by the wind"),
+    QT_TRANSLATE_NOOP("Joint", "the moment pulls the top; wind that lifts the roof turns it: give its forces too"),
     QT_TRANSLATE_NOOP("Joint", "the plate on the column's end is not counted as a stiffener of its flange"),
     QT_TRANSLATE_NOOP("Joint", "the column ends too near its top bolt row"),
     QT_TRANSLATE_NOOP("Joint", "the haunch is steeper than 45° to the beam (6.2.6.7(2))"),
@@ -419,6 +423,7 @@ const char* const kNames[] = {
     QT_TRANSLATE_NOOP("Joint", "Column base %1"),
     QT_TRANSLATE_NOOP("Joint", "Frame corner %1 on %2"),
     QT_TRANSLATE_NOOP("Joint", "Frame corner %1"),
+    QT_TRANSLATE_NOOP("Joint", "Ridge joint %1"),
     QT_TRANSLATE_NOOP("Joint", "%1 with haunch"),
     QT_TRANSLATE_NOOP("Joint", "Cut to the plate"),
     QT_TRANSLATE_NOOP("Joint", "Haunch web"),
@@ -619,21 +624,22 @@ std::optional<JointReport> jointReport(const EndPlateJoint& j, const Translate& 
     if (!c) return std::nullopt;
     const Writer tr(translate);
     const std::string beam = nameOf(j.beamKind, j.beamSize), column = nameOf(j.columnKind, j.columnSize);
-    JointReport out = start(tr, (j.haunchDepth > 0.0 ? tr("Frame corner") : tr("End plate")) + " " + beam + (j.column ? " - " + column : std::string()));
+    const bool withColumn = j.column && !j.ridge, wind = !c->turned.empty();
+    JointReport out = start(tr, (j.ridge ? tr("Ridge joint") : j.haunchDepth > 0.0 ? tr("Frame corner") : tr("End plate")) + " " + beam + (withColumn ? " - " + column : std::string()));
     ReportSection in{tr("Given"), {}};
     in.lines.push_back({tr("Beam"), "", beam + " - " + j.beamGrade, "", ""});
-    in.lines.push_back({tr("Beam's support"), "", j.column ? column + " - " + j.columnGrade : tr("rigid"), "", ""});
+    in.lines.push_back({tr("Beam's support"), "", withColumn ? column + " - " + j.columnGrade : j.ridge ? tr("the same beam, plate to plate") : tr("rigid"), "", ""});
     in.lines.push_back({tr("Plate thickness / width"), "tp / bp", given(j.tp) + " / " + given(j.bp), "mm", ""});
     in.lines.push_back({tr("Plate steel"), "", j.plateGrade, "", ""});
     in.lines.push_back({tr("Bolt and class"), "", j.size + " - " + j.boltClass, "", ""});
     in.lines.push_back({tr("Gauge"), "w", given(j.w), "mm", ""});
-    if (j.extended) in.lines.push_back({tr("Row above the flange: from the flange / to the edge"), "", given(j.x) + " / " + given(j.ex), "mm", ""});
-    in.lines.push_back({tr("Rows below the flange / shear rows"), "", std::to_string(j.innerRows) + " / " + std::to_string(j.shearRows), "", ""});
+    if (j.extended) in.lines.push_back({j.ridge ? tr("Row outside the pulled flange: from the flange / to the edge") : tr("Row above the flange: from the flange / to the edge"), "", given(j.x) + " / " + given(j.ex), "mm", ""});
+    in.lines.push_back({j.ridge ? tr("Rows at the bottom flange / at the top one") : tr("Rows below the flange / shear rows"), "", std::to_string(j.innerRows) + " / " + std::to_string(j.shearRows), "", ""});
     in.lines.push_back({tr("First row from the flange / pitch"), "", given(j.d1) + " / " + given(j.p), "mm", ""});
     in.lines.push_back({tr("Weld throats, flange / web"), "af / aw", given(j.af) + " / " + given(j.aw), "mm", ""});
-    if (j.column && j.stiffeners) in.lines.push_back({tr("Stiffeners level with the beam's flanges"), "as", given(j.as), "mm", ""});
-    if (j.column && j.webPlate) in.lines.push_back({tr("A web plate"), "", tr("yes"), "", "6.2.6.1(6)"});
-    if (j.column) in.lines.push_back({tr("Beams at the column"), "β", given(j.beta), "", "Tab. 5.4"});
+    if (withColumn && j.stiffeners) in.lines.push_back({tr("Stiffeners level with the beam's flanges"), "as", given(j.as), "mm", ""});
+    if (withColumn && j.webPlate) in.lines.push_back({tr("A web plate"), "", tr("yes"), "", "6.2.6.1(6)"});
+    if (withColumn) in.lines.push_back({tr("Beams at the column"), "β", given(j.beta), "", "Tab. 5.4"});
     if (j.haunchDepth > 0.0) {
         in.lines.push_back({tr("Haunch: depth at the plate / length"), "", given(j.haunchDepth) + " / " + given(j.haunchLength), "mm", ""});
         const auto dims = rolledDimensions(j.beamKind, j.beamSize);
@@ -641,13 +647,14 @@ std::optional<JointReport> jointReport(const EndPlateJoint& j, const Translate& 
         in.lines.push_back({tr("Stiffeners in the beam where the haunch ends"), "", j.tipStiffeners ? tr("yes") : tr("no"), "", ""});
     }
     if (j.slope != 0.0) in.lines.push_back({tr("The beam's slope"), "", given(j.slope), "°", ""});
-    if (j.column && j.columnTop > 0.0) in.lines.push_back({tr("Column's end over the beam's top / plate on it"), "", given(j.columnTop) + " / " + (j.cap > 0.0 ? given(j.cap) : std::string("-")), "mm", ""});
+    if (withColumn && j.columnTop > 0.0) in.lines.push_back({tr("Column's end over the beam's top / plate on it"), "", given(j.columnTop) + " / " + (j.cap > 0.0 ? given(j.cap) : std::string("-")), "mm", ""});
     in.lines.push_back({tr("Moment"), "Mj,Ed", given(j.moment), "kN·m", ""});
     in.lines.push_back({tr("Shear"), "Vj,Ed", given(j.shear), "kN", ""});
     if (j.axial != 0.0) in.lines.push_back({tr("Axial force (+ compression)"), "NEd", given(j.axial), "kN", ""});
+    if (wind) in.lines.push_back({tr("Turned by the wind: moment / shear / axial force"), "", given(j.momentUp) + " kN·m / " + given(j.shearUp) + " / " + given(j.axialUp) + " kN", "", ""});
     ReportSection parts{tr("Components"), {}};
     parts.lines.push_back({tr("Beam flange and web in compression"), "Fc,fb,Rd", num(c->FcfbRd), "kN", "6.2.6.7"});
-    if (j.column) {
+    if (withColumn) {
         parts.lines.push_back({tr("Column web panel in shear"), "Vwp,Rd", num(c->VwpRd), "kN", "6.2.6.1"});
         parts.lines.push_back({tr("Column web in compression"), "Fc,wc,Rd", num(c->FcwcRd), "kN", "6.2.6.2"});
         parts.lines.push_back({tr("its effective width"), "beff,c,wc", num(c->beffCwc, 0), "mm", "(6.10)"});
@@ -656,13 +663,17 @@ std::optional<JointReport> jointReport(const EndPlateJoint& j, const Translate& 
     if (j.haunchDepth > 0.0) parts.lines.push_back({tr("Depth at the plate / angle of the haunch's flange to the beam's"), "", num(c->depth, 0) + " mm / " + num(c->haunchAngle) + "°", "", ""});
     if (j.axial != 0.0) parts.lines.push_back({tr("Moment about the compression's centre"), "MEd - NEd e", num(c->momentThere), "kN·m", "6.2.7.1"});
     parts.lines.push_back({tr("Factor of the row by the flange"), "α", num(c->alpha, 2), "", "Fig. 6.11"});
-    ReportSection rows{tr("Bolt rows: lever arm, resistance alone, force carried"), {}};
-    int number = 1;
-    for (const EndPlateRow& row : c->rows) {
-        rows.lines.push_back({fill(tr("Row %1"), {std::to_string(number)}) + " - " + limitName(row, tr), "h, Ft,Rd, Ft,Ed",
-                              num(row.h, 0) + " mm; " + num(row.alone) + "; " + num(row.Ft), "kN", "6.2.7.2"});
-        ++number;
-    }
+    const auto rowsOf = [&](const EndPlateCheck& one, const std::string& title) {
+        ReportSection rows{title, {}};
+        int number = 1;
+        for (const EndPlateRow& row : one.rows) {
+            rows.lines.push_back({fill(tr("Row %1"), {std::to_string(number)}) + " - " + limitName(row, tr), "h, Ft,Rd, Ft,Ed",
+                                  num(row.h, 0) + " mm; " + num(row.alone) + "; " + num(row.Ft), "kN", "6.2.7.2"});
+            ++number;
+        }
+        return rows;
+    };
+    const ReportSection rows = rowsOf(*c, tr("Bolt rows: lever arm, resistance alone, force carried"));
     ReportSection stiff{tr("Stiffness and class"), {}};
     stiff.lines.push_back({tr("Initial stiffness"), "Sj,ini", num(c->SjIni, 0), "kN·m/rad", "6.3.1"});
     stiff.lines.push_back({tr("Stiffness at the moment"), "Sj", num(c->Sj, 0), "kN·m/rad", "6.3.1"});
@@ -673,19 +684,31 @@ std::optional<JointReport> jointReport(const EndPlateJoint& j, const Translate& 
     stiff.lines.push_back({tr("Full strength from"), "Mpl,Rd", num(c->MplRd), "kN·m", "5.2.3.3"});
     stiff.lines.push_back({tr("By strength"), "", className(c->strengthClass, tr), "", "5.2.3"});
     out.sections = {in, factors(tr, false), parts, rows, stiff};
-    out.checks.push_back({tr("Moment"), num(c->momentThere), num(c->MjRd), "kN·m", c->useMoment, "6.2.7.2"});
-    if (j.haunchDepth > 0.0 || j.axial != 0.0)
-        out.checks.push_back({tr("Compression at the bottom flange"), num(c->FcEd), num(c->useCompression > 0.0 ? c->FcEd / c->useCompression : 0.0), "kN", c->useCompression, "6.2.6.2, 6.2.6.7"});
-    if (j.haunchDepth > 0.0) {
-        out.checks.push_back({tr("Beam's web where the haunch ends"), num(c->tipForce), num(c->tipRd), "kN", c->useTip, "6.2.6.7(2)"});
-        out.checks.push_back({tr("Haunch welds to the beam"), num(c->haunchWeldForce), num(c->haunchWeldRd), "kN", c->useHaunchWeld, "4.5.3.3"});
+    if (wind) {
+        const EndPlateCheck& up = c->turned.front();
+        ReportSection turned = rowsOf(up, tr("Bolt rows under the moment turned by the wind"));
+        turned.lines.push_back({tr("Beam flange and web in compression"), "Fc,fb,Rd", num(up.FcfbRd), "kN", "6.2.6.7"});
+        if (withColumn) turned.lines.push_back({tr("Column web in compression"), "Fc,wc,Rd", num(up.FcwcRd), "kN", "6.2.6.2"});
+        out.sections.push_back(std::move(turned));
     }
-    out.checks.push_back({tr("Shear"), num(std::fabs(j.shear)), num(c->VRd), "kN", c->useShear, "Tab. 3.4"});
-    const auto& w = c->welds;
-    if (w.flangeRd > 0.0) out.checks.push_back({tr("Flange welds"), num(w.flangeEd), num(w.flangeRd), "kN", w.flangeEd / w.flangeRd, "4.5.3.2"});
-    if (w.webStress > 0.0) out.checks.push_back({tr("Web welds"), num(w.webStress), num(w.fuw), "N/mm²", w.webStress / w.fuw, "4.5.3.2"});
-    if (w.stiffenerRd > 0.0)
-        out.checks.push_back({tr("Stiffener welds"), num(w.stiffenerForce), num(w.stiffenerRd), "kN", w.stiffenerForce / w.stiffenerRd, "4.5.3.3"});
+    const auto checksOf = [&](const EndPlateCheck& one, double shear, double axial, const std::string& of) {
+        const auto named = [&](const std::string& name) { return of + name; };
+        out.checks.push_back({named(tr("Moment")), num(one.momentThere), num(one.MjRd), "kN·m", one.useMoment, "6.2.7.2"});
+        if (j.haunchDepth > 0.0 || axial != 0.0)
+            out.checks.push_back({named(one.pullsTop ? tr("Compression at the bottom flange") : tr("Compression at the top flange")), num(one.FcEd), num(one.useCompression > 0.0 ? one.FcEd / one.useCompression : 0.0), "kN", one.useCompression, "6.2.6.2, 6.2.6.7"});
+        if (j.haunchDepth > 0.0) {
+            out.checks.push_back({named(tr("Beam's web where the haunch ends")), num(one.tipForce), num(one.tipRd), "kN", one.useTip, "6.2.6.7(2)"});
+            out.checks.push_back({named(tr("Haunch welds to the beam")), num(one.haunchWeldForce), num(one.haunchWeldRd), "kN", one.useHaunchWeld, "4.5.3.3"});
+        }
+        out.checks.push_back({named(tr("Shear")), num(std::fabs(shear)), num(one.VRd), "kN", one.useShear, "Tab. 3.4"});
+        const auto& w = one.welds;
+        if (w.flangeRd > 0.0) out.checks.push_back({named(tr("Flange welds")), num(w.flangeEd), num(w.flangeRd), "kN", w.flangeEd / w.flangeRd, "4.5.3.2"});
+        if (w.webStress > 0.0) out.checks.push_back({named(tr("Web welds")), num(w.webStress), num(w.fuw), "N/mm²", w.webStress / w.fuw, "4.5.3.2"});
+        if (w.stiffenerRd > 0.0)
+            out.checks.push_back({named(tr("Stiffener welds")), num(w.stiffenerForce), num(w.stiffenerRd), "kN", w.stiffenerForce / w.stiffenerRd, "4.5.3.3"});
+    };
+    checksOf(*c, j.shear, j.axial, "");
+    if (wind) checksOf(c->turned.front(), j.shearUp, j.axialUp, tr("Wind") + ": ");
     finish(out, tr, translate, c->worst, c->notes);
     return out;
 }
