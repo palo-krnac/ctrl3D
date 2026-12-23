@@ -769,6 +769,135 @@ TEST_CASE("A column's splice", "[joint]") {
     CHECK_FALSE(checkColumnSplice(j));
 }
 
+TEST_CASE("A portal frame's corner", "[joint]") {
+    // Worked out apart: IPE 360 rising 6° from HEB 240, a haunch 350 by 1000, 14 and 10 thick.
+    EndPlateJoint j;
+    j.beamSize = "360";
+    j.column = j.stiffeners = j.webPlate = j.tipStiffeners = true;
+    j.columnSize = "240";
+    j.columnTop = 95.0;
+    j.cap = 15.0;
+    j.ts = 12.0;
+    j.tp = 20.0;
+    j.bp = 200.0;
+    j.w = 110.0;
+    j.size = "M24";
+    j.x = 50.0;
+    j.ex = 45.0;
+    j.d1 = 50.0;
+    j.p = 80.0;
+    j.innerRows = 3;
+    j.shearRows = 2;
+    j.haunchDepth = 350.0;
+    j.haunchLength = 1000.0;
+    j.haunchTf = 14.0;
+    j.haunchTw = 10.0;
+    j.slope = 6.0;
+    j.af = 8.0;
+    j.aw = 5.0;
+    j.moment = 280.0;
+    j.shear = 90.0;
+    j.axial = 60.0;
+    auto c = checkEndPlate(j);
+    REQUIRE(c);
+    CHECK(c->clash.empty());
+    CHECK(c->depth == Approx(711.983).epsilon(1e-5));
+    CHECK(c->haunchAngle == Approx(18.4705).epsilon(1e-4));
+    CHECK(c->momentThere == Approx(248.602).epsilon(1e-4));
+    CHECK(c->FcfbRd == Approx(636.33).epsilon(1e-4));      // over 600 mm: the flange and a fifth in the web
+    CHECK(c->FcRd == Approx(576.33).epsilon(1e-4));        // less the axial force
+    CHECK(c->VwpRd == Approx(606.0).epsilon(1e-3));
+    CHECK(c->FcwcRd == Approx(1224.2).epsilon(1e-3));
+    CHECK(c->tipRd == Approx(548.14).epsilon(1e-3));
+    CHECK(c->tipForce == Approx(c->FcEd * 0.334023).epsilon(1e-4));
+    CHECK(c->haunchWeldRd == Approx(1998.06).epsilon(1e-3));
+    double pulled = 0.0;
+    for (const EndPlateRow& row : c->rows) pulled += row.Ft;
+    CHECK(pulled <= c->FcRd + 1e-6);
+    CHECK(c->FcEd == Approx(pulled * c->useMoment + 60.0));
+    // The haunch is worth it, a pull along the beam costs.
+    EndPlateJoint bare = j;
+    bare.haunchDepth = 0.0;
+    CHECK(checkEndPlate(bare)->MjRd < 0.75 * c->MjRd);
+    bare = j;
+    bare.axial = -60.0;
+    CHECK(checkEndPlate(bare)->useMoment > c->useMoment);
+    // All pressed: no bolt pulls, the two flanges share the force by the levers to the axis.
+    bare.axial = 300.0;
+    bare.moment = 0.0;
+    CHECK(checkEndPlate(bare)->useMoment == 0.0);
+    CHECK(checkEndPlate(bare)->FcEd == Approx(75.06).epsilon(1e-3));
+    // The column's end cuts the top row's flange; a column that runs on has it whole.
+    bare = j;
+    bare.stiffeners = false;
+    bare.extended = false;
+    const double cut = [&] { auto e = bare; e.columnTop = 1.0; return checkEndPlate(e)->rows.front().alone; }();
+    bare.columnTop = 0.0;
+    CHECK(cut <= checkEndPlate(bare)->rows.front().alone);
+    // What does not fit is not passed.
+    bare = j;
+    bare.columnTop = 60.0;
+    CHECK(checkEndPlate(bare)->clash == "the column ends too near its top bolt row");
+    CHECK(checkEndPlate(bare)->worst == 99.0);
+    bare = j;
+    bare.haunchLength = 300.0;
+    CHECK(checkEndPlate(bare)->clash == "the haunch is steeper than 45° to the beam (6.2.6.7(2))");
+    bare = j;
+    bare.shearRows = 4;
+    bare.p = 90.0;
+    CHECK(checkEndPlate(bare)->clash == "a bolt row sits on the beam's bottom flange inside the haunch");
+    std::string error;
+    CHECK_FALSE(endPlateModel(bare, 0.0, &error));
+    CHECK(error == checkEndPlate(bare)->clash);
+}
+
+TEST_CASE("The column's own buckling at its splice", "[joint]") {
+    ColumnSplice j;
+    j.axial = 800.0;
+    j.length = 4000.0;
+    j.above = 2000.0;
+    auto c = checkColumnSplice(j);
+    REQUIRE(c);
+    const auto v = toolboxSection(j.upperKind, j.upperSize);
+    REQUIRE(v);
+    // Worked out apart: HEB 200, 4 m, curves b and c.
+    const double NcrY = 9.8696044 * 210.0 * v->Iy / 16e6, NcrZ = 9.8696044 * 210.0 * v->Iz / 16e6;
+    CHECK(c->growY == Approx(1.0 / (1.0 - 800.0 / NcrY)).epsilon(1e-4));
+    CHECK(c->growZ == Approx(1.0 / (1.0 - 800.0 / NcrZ)).epsilon(1e-4));
+    CHECK(c->bowZ == Approx(800.0 * c->e0Z * c->growZ / 1000.0));
+    CHECK(c->bowShearZ == Approx(0.0).margin(1e-9));
+    // Halfway up, at its buckling resistance, the section is just used up: the curve says the same.
+    const auto member = checkMember(j.upperKind, j.upperSize, j.grade, {.N = 800.0, .LcrY = 4000.0, .LcrZ = 4000.0});
+    REQUIRE(member);
+    for (const bool strong : {true, false}) {
+        ColumnSplice full = j;
+        full.axial = strong ? member->NbRdY : member->NbRdZ;
+        const auto at = checkColumnSplice(full);
+        REQUIRE(at);
+        if (strong && full.axial >= NcrZ) continue;
+        const double bends = strong ? at->bowY * 1e6 / v->Wely : at->bowZ * 1e6 / v->Welz;
+        CHECK(full.axial * 1000.0 / v->area + bends == Approx(235.0).epsilon(2e-3));
+    }
+    // At a floor there is only the shear, lifted there is nothing.
+    j.above = 0.0;
+    c = checkColumnSplice(j);
+    CHECK(c->bowZ == Approx(0.0).margin(1e-9));
+    CHECK(c->bowShearY == Approx(800.0 * c->e0Z * c->growZ / 1000.0 * 3.14159265 / 4.0));
+    j.axial = -200.0;
+    CHECK(checkColumnSplice(j)->growZ == 1.0);
+    // The bow makes the splice more used, and a force over Ncr is not passed.
+    j.axial = 1200.0;
+    j.above = 2000.0;
+    j.endPlates = true;
+    const double use = checkColumnSplice(j)->use;
+    j.length = 0.0;
+    CHECK(use > checkColumnSplice(j)->use);
+    j.length = 9000.0;
+    c = checkColumnSplice(j);
+    CHECK(c->use == 99.0);
+    CHECK(c->decides == "the column's own buckling");
+}
+
 TEST_CASE("The end plate on a column: its flange, web and panel", "[joint]") {
     // The IPE 300 end plate on an unstiffened HEB column (S235, a beam on one side, β = 1).
     // HEB 300: Avc 4742.8, Vwp = 0.9·235·4742.8/√3 = 579.14 kN; the web in compression
@@ -1593,6 +1722,19 @@ TEST_CASE("The joints as solid models", "[joint]") {
     REQUIRE(inner);
     checkModel(*inner, 2 + 2 + 4 + 2 + 3 * (24 + 12));
 
+    EndPlateJoint corner;
+    corner.beamSize = "330";
+    corner.columnSize = "240";
+    corner.column = corner.stiffeners = corner.tipStiffeners = true;
+    corner.haunchDepth = 300.0;
+    corner.haunchLength = 800.0;
+    corner.columnTop = 90.0;
+    corner.cap = 12.0;
+    corner.slope = 8.0;
+    corner.innerRows = 2;
+    const auto haunched = endPlateModel(corner, 0.0, &error);
+    REQUIRE(haunched);
+    checkModel(*haunched, 2 + 3 * 8, {"800", "300", "240", "90"});
     ColumnSplice stacked;
     const auto onIt = columnSpliceModel(stacked, 0.0, &error);
     REQUIRE(onIt);
@@ -1720,6 +1862,16 @@ TEST_CASE("The calculation of a joint: its checks are the check's own, translate
     base.cx = 250.0;
     base.cy = 200.0;
     base.foundation = 600.0;
+    EndPlateJoint corner;
+    corner.column = true;
+    corner.columnSize = "240";
+    corner.haunchDepth = 250.0;
+    corner.haunchLength = 700.0;
+    corner.columnTop = 90.0;
+    corner.cap = 12.0;
+    corner.slope = 5.0;
+    corner.moment = 60.0;
+    corner.axial = 20.0;
     ColumnSplice covered, plated;
     covered.axial = plated.axial = 500.0;
     covered.contact = false;
@@ -1728,7 +1880,9 @@ TEST_CASE("The calculation of a joint: its checks are the check's own, translate
     plated.endPlates = true;
     plated.momentY = 60.0;
     plated.shearZ = 20.0;
+    plated.length = 4000.0;
     const std::vector<std::pair<std::optional<JointReport>, double>> all = {
+        {jointReport(corner), checkEndPlate(corner)->worst},
         {jointReport(covered), checkColumnSplice(covered)->use}, {jointReport(plated), checkColumnSplice(plated)->use},
         {jointReport(bolts), checkBolts(bolts)->worst},       {jointReport(weld), checkWeld(weld)->use},
         {jointReport(end), checkEndPlate(end)->worst},        {jointReport(fin), checkFinPlate(fin)->use},
@@ -1797,11 +1951,19 @@ TEST_CASE("The calculation of a joint: its checks are the check's own, translate
     known(checkBrace(pairs)->notes);
     known(checkBeamSplice(splice)->notes);
     known(checkColumnBase(base)->notes);
+    known(checkEndPlate(corner)->notes);
+    for (const auto& change : std::vector<void (*)(EndPlateJoint&)>{
+             [](EndPlateJoint& e) { e.haunchLength = 200.0; }, [](EndPlateJoint& e) { e.columnTop = 50.0; }, [](EndPlateJoint& e) { e.shearRows = 3; },
+             [](EndPlateJoint& e) { e.haunchDepth = 900.0; e.haunchLength = 2000.0; e.haunchTw = 5.0; }}) {
+        EndPlateJoint other = corner;
+        change(other);
+        known(checkEndPlate(other)->notes);
+    }
     known(checkColumnSplice(covered)->notes);
     known(checkColumnSplice(plated)->notes);
     for (const auto& change : std::vector<void (*)(ColumnSplice&)>{
              [](ColumnSplice&) {}, [](ColumnSplice& j) { j.wf = 170.0; }, [](ColumnSplice& j) { j.wf = 50.0; }, [](ColumnSplice& j) { j.we2 = 60.0; },
-             [](ColumnSplice& j) { j.innerPlates = true; }, [](ColumnSplice& j) { j.contact = true; }, [](ColumnSplice& j) { j.lowerSize = "180"; }}) {
+             [](ColumnSplice& j) { j.innerPlates = true; }, [](ColumnSplice& j) { j.contact = true; }, [](ColumnSplice& j) { j.length = 4000.0; j.axial = 1700.0; }, [](ColumnSplice& j) { j.length = 9000.0; j.axial = 1200.0; }, [](ColumnSplice& j) { j.lowerSize = "180"; }}) {
         ColumnSplice other = covered;
         change(other);
         known(checkColumnSplice(other)->notes);
@@ -1819,7 +1981,7 @@ TEST_CASE("The calculation of a joint: its checks are the check's own, translate
     splice.beamSize = "400";
     splice.wf = 100.0;
     end.webPlate = true;
-    for (auto model : {endPlateModel(end), finPlateModel(fin), cleatModel(cleats), braceModel(brace), braceModel(tube), braceModel(crossed), braceModel(tubesCrossed), beamSpliceModel(splice), columnBaseModel(base), columnSpliceModel(covered), columnSpliceModel(plated)}) {
+    for (auto model : {endPlateModel(end), finPlateModel(fin), cleatModel(cleats), braceModel(brace), braceModel(tube), braceModel(crossed), braceModel(tubesCrossed), beamSpliceModel(splice), columnBaseModel(base), columnSpliceModel(covered), columnSpliceModel(plated), endPlateModel(corner)}) {
         REQUIRE(model);
         nameJoint(*model, loud);
         CHECK(model->name.find('<') != std::string::npos);

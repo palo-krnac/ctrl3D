@@ -139,6 +139,7 @@ std::string stateName(const std::string& name, const Writer& tr) {
 
 // What a force along a beam is checked for beside what its shear is.
 [[maybe_unused]] const char* const kAlong[] = {
+    QT_TRANSLATE_NOOP("Joint", "the column's own buckling"),
     QT_TRANSLATE_NOOP("Joint", "the flange bolts in shear"),
     QT_TRANSLATE_NOOP("Joint", "bearing at the flange bolts"),
     QT_TRANSLATE_NOOP("Joint", "the flange plates"),
@@ -250,7 +251,10 @@ const char* const kNotes[] = {
     QT_TRANSLATE_NOOP("Joint", "the bolts run into each other between the flanges"),
     QT_TRANSLATE_NOOP("Joint", "the end plates are too thin to lead the upper column's flanges onto the lower one's"),
     QT_TRANSLATE_NOOP("Joint", "the end plates meet in full contact (EN 1090-2); the friction between them is not counted"),
-    QT_TRANSLATE_NOOP("Joint", "a splice away from a floor: the moments of the column's own buckling (second order) belong to the given ones"),
+    QT_TRANSLATE_NOOP("Joint", "a splice away from a floor: the moments of the column's own buckling (second order) belong to the given ones, or give the column's length"),
+    QT_TRANSLATE_NOOP("Joint", "the column buckles under this force before the splice matters"),
+    QT_TRANSLATE_NOOP("Joint", "the column itself does not carry the force in buckling: see its own check"),
+    QT_TRANSLATE_NOOP("Joint", "the moments of the column's own buckling are counted: a bow by its buckling curve between the two floors, about one axis at a time (EN 1993-1-1 5.3.2(11)); the column is braced"),
     QT_TRANSLATE_NOOP("Joint", "the webs differ by less than 2 mm: no packs under the web plates"),
     QT_TRANSLATE_NOOP("Joint", "the packs are loose plates, held by the bolts alone"),
     QT_TRANSLATE_NOOP("Joint", "the splice does not fit the column, or a size is unknown"),
@@ -297,7 +301,16 @@ const char* const kNotes[] = {
     QT_TRANSLATE_NOOP("Joint", "the column web buckles under the flange's push: ρ = %1 (6.2.6.2)"),
     QT_TRANSLATE_NOOP("Joint", "the plate thicker than 0.36 d √(fub/fy): little rotation capacity (6.4.2)"),
     QT_TRANSLATE_NOOP("Joint", "the support taken as rigid: a column's flange and web are not in this check"),
-    QT_TRANSLATE_NOOP("Joint", "an unstiffened column that runs on past the joint; a column end or a haunch are not in this check"),
+    QT_TRANSLATE_NOOP("Joint", "the haunched web is slender: counted elastic, or not at all over 124 ε"),
+    QT_TRANSLATE_NOOP("Joint", "the haunch's flange and web should be no thinner than the beam's (6.2.6.7(2))"),
+    QT_TRANSLATE_NOOP("Joint", "the beam's bottom flange inside the haunch is not counted; the beam past the haunch and the column need their own check"),
+    QT_TRANSLATE_NOOP("Joint", "the moment pulls the top; wind that lifts the roof and turns it is another check"),
+    QT_TRANSLATE_NOOP("Joint", "the plate on the column's end is not counted as a stiffener of its flange"),
+    QT_TRANSLATE_NOOP("Joint", "the column ends too near its top bolt row"),
+    QT_TRANSLATE_NOOP("Joint", "the haunch is steeper than 45° to the beam (6.2.6.7(2))"),
+    QT_TRANSLATE_NOOP("Joint", "a bolt row sits on the beam's bottom flange inside the haunch"),
+    QT_TRANSLATE_NOOP("Joint", "an unstiffened column that ends over the joint"),
+    QT_TRANSLATE_NOOP("Joint", "an unstiffened column that runs on past the joint"),
     QT_TRANSLATE_NOOP("Joint", "the stiffeners taken as welded to both flanges and the web, level with the beam's flanges; their welds to the flanges are not in this check"),
     QT_TRANSLATE_NOOP("Joint", "the welds are weaker than the joint (6.2.3(4)): size them for Mj,Rd"),
     QT_TRANSLATE_NOOP("Joint", "one bolt cannot take the moment V z: give two at least"),
@@ -404,6 +417,15 @@ const char* const kNames[] = {
     QT_TRANSLATE_NOOP("Joint", "Web angles %1"),
     QT_TRANSLATE_NOOP("Joint", "Splice %1"),
     QT_TRANSLATE_NOOP("Joint", "Column base %1"),
+    QT_TRANSLATE_NOOP("Joint", "Frame corner %1 on %2"),
+    QT_TRANSLATE_NOOP("Joint", "Frame corner %1"),
+    QT_TRANSLATE_NOOP("Joint", "%1 with haunch"),
+    QT_TRANSLATE_NOOP("Joint", "Cut to the plate"),
+    QT_TRANSLATE_NOOP("Joint", "Haunch web"),
+    QT_TRANSLATE_NOOP("Joint", "Haunch flange"),
+    QT_TRANSLATE_NOOP("Joint", "Haunch weld"),
+    QT_TRANSLATE_NOOP("Joint", "Haunch stiffener"),
+    QT_TRANSLATE_NOOP("Joint", "Cap plate"),
     QT_TRANSLATE_NOOP("Joint", "Column splice %1 on %2"),
     QT_TRANSLATE_NOOP("Joint", "Column splice %1"),
     QT_TRANSLATE_NOOP("Joint", "Flange pack %1"),
@@ -597,7 +619,7 @@ std::optional<JointReport> jointReport(const EndPlateJoint& j, const Translate& 
     if (!c) return std::nullopt;
     const Writer tr(translate);
     const std::string beam = nameOf(j.beamKind, j.beamSize), column = nameOf(j.columnKind, j.columnSize);
-    JointReport out = start(tr, tr("End plate") + " " + beam + (j.column ? " - " + column : std::string()));
+    JointReport out = start(tr, (j.haunchDepth > 0.0 ? tr("Frame corner") : tr("End plate")) + " " + beam + (j.column ? " - " + column : std::string()));
     ReportSection in{tr("Given"), {}};
     in.lines.push_back({tr("Beam"), "", beam + " - " + j.beamGrade, "", ""});
     in.lines.push_back({tr("Beam's support"), "", j.column ? column + " - " + j.columnGrade : tr("rigid"), "", ""});
@@ -612,8 +634,17 @@ std::optional<JointReport> jointReport(const EndPlateJoint& j, const Translate& 
     if (j.column && j.stiffeners) in.lines.push_back({tr("Stiffeners level with the beam's flanges"), "as", given(j.as), "mm", ""});
     if (j.column && j.webPlate) in.lines.push_back({tr("A web plate"), "", tr("yes"), "", "6.2.6.1(6)"});
     if (j.column) in.lines.push_back({tr("Beams at the column"), "β", given(j.beta), "", "Tab. 5.4"});
+    if (j.haunchDepth > 0.0) {
+        in.lines.push_back({tr("Haunch: depth at the plate / length"), "", given(j.haunchDepth) + " / " + given(j.haunchLength), "mm", ""});
+        const auto dims = rolledDimensions(j.beamKind, j.beamSize);
+        in.lines.push_back({tr("Haunch: flange / web thickness"), "t", given(j.haunchTf > 0.0 ? j.haunchTf : dims->tf) + " / " + given(j.haunchTw > 0.0 ? j.haunchTw : dims->tw), "mm", ""});
+        in.lines.push_back({tr("Stiffeners in the beam where the haunch ends"), "", j.tipStiffeners ? tr("yes") : tr("no"), "", ""});
+    }
+    if (j.slope != 0.0) in.lines.push_back({tr("The beam's slope"), "", given(j.slope), "°", ""});
+    if (j.column && j.columnTop > 0.0) in.lines.push_back({tr("Column's end over the beam's top / plate on it"), "", given(j.columnTop) + " / " + (j.cap > 0.0 ? given(j.cap) : std::string("-")), "mm", ""});
     in.lines.push_back({tr("Moment"), "Mj,Ed", given(j.moment), "kN·m", ""});
     in.lines.push_back({tr("Shear"), "Vj,Ed", given(j.shear), "kN", ""});
+    if (j.axial != 0.0) in.lines.push_back({tr("Axial force (+ compression)"), "NEd", given(j.axial), "kN", ""});
     ReportSection parts{tr("Components"), {}};
     parts.lines.push_back({tr("Beam flange and web in compression"), "Fc,fb,Rd", num(c->FcfbRd), "kN", "6.2.6.7"});
     if (j.column) {
@@ -622,6 +653,8 @@ std::optional<JointReport> jointReport(const EndPlateJoint& j, const Translate& 
         parts.lines.push_back({tr("its effective width"), "beff,c,wc", num(c->beffCwc, 0), "mm", "(6.10)"});
         parts.lines.push_back({tr("its reduction for shear and buckling"), "ω / ρ", num(c->omegaC, 3) + " / " + num(c->rhoC, 3), "", "Tab. 6.3"});
     }
+    if (j.haunchDepth > 0.0) parts.lines.push_back({tr("Depth at the plate / angle of the haunch's flange to the beam's"), "", num(c->depth, 0) + " mm / " + num(c->haunchAngle) + "°", "", ""});
+    if (j.axial != 0.0) parts.lines.push_back({tr("Moment about the compression's centre"), "MEd - NEd e", num(c->momentThere), "kN·m", "6.2.7.1"});
     parts.lines.push_back({tr("Factor of the row by the flange"), "α", num(c->alpha, 2), "", "Fig. 6.11"});
     ReportSection rows{tr("Bolt rows: lever arm, resistance alone, force carried"), {}};
     int number = 1;
@@ -640,7 +673,13 @@ std::optional<JointReport> jointReport(const EndPlateJoint& j, const Translate& 
     stiff.lines.push_back({tr("Full strength from"), "Mpl,Rd", num(c->MplRd), "kN·m", "5.2.3.3"});
     stiff.lines.push_back({tr("By strength"), "", className(c->strengthClass, tr), "", "5.2.3"});
     out.sections = {in, factors(tr, false), parts, rows, stiff};
-    out.checks.push_back({tr("Moment"), num(std::fabs(j.moment)), num(c->MjRd), "kN·m", c->useMoment, "6.2.7.2"});
+    out.checks.push_back({tr("Moment"), num(c->momentThere), num(c->MjRd), "kN·m", c->useMoment, "6.2.7.2"});
+    if (j.haunchDepth > 0.0 || j.axial != 0.0)
+        out.checks.push_back({tr("Compression at the bottom flange"), num(c->FcEd), num(c->useCompression > 0.0 ? c->FcEd / c->useCompression : 0.0), "kN", c->useCompression, "6.2.6.2, 6.2.6.7"});
+    if (j.haunchDepth > 0.0) {
+        out.checks.push_back({tr("Beam's web where the haunch ends"), num(c->tipForce), num(c->tipRd), "kN", c->useTip, "6.2.6.7(2)"});
+        out.checks.push_back({tr("Haunch welds to the beam"), num(c->haunchWeldForce), num(c->haunchWeldRd), "kN", c->useHaunchWeld, "4.5.3.3"});
+    }
     out.checks.push_back({tr("Shear"), num(std::fabs(j.shear)), num(c->VRd), "kN", c->useShear, "Tab. 3.4"});
     const auto& w = c->welds;
     if (w.flangeRd > 0.0) out.checks.push_back({tr("Flange welds"), num(w.flangeEd), num(w.flangeRd), "kN", w.flangeEd / w.flangeRd, "4.5.3.2"});
@@ -1020,7 +1059,14 @@ std::optional<JointReport> jointReport(const ColumnSplice& j, const Translate& t
     in.lines.push_back({tr("Axial force (+ compression)"), "NEd", given(j.axial), "kN", ""});
     in.lines.push_back({tr("Moment, strong / weak axis"), "My / Mz", given(j.momentY) + " / " + given(j.momentZ), "kN·m", ""});
     in.lines.push_back({tr("Shear along the web / across it"), "Vz / Vy", given(j.shearZ) + " / " + given(j.shearY), "kN", ""});
+    if (j.length > 0.0) in.lines.push_back({tr("Column between the floors / splice above the lower one"), "L / x", given(j.length) + " / " + given(j.above), "mm", ""});
     ReportSection work{tr("Worked out"), {}};
+    if (j.length > 0.0 && j.axial > 0.0 && c->growZ > 1.0) {
+        work.lines.push_back({tr("Bow of the column, strong / weak axis"), "e0", num(c->e0Y) + " / " + num(c->e0Z), "mm", "EN 1993-1-1 5.3.2(11)"});
+        work.lines.push_back({tr("The given moments grow by"), "1 / (1 - N / Ncr)", num(c->growY, 3) + " / " + num(c->growZ, 3), "", ""});
+        work.lines.push_back({tr("Moment at the splice from buckling, strong / weak axis"), "ΔMy / ΔMz", num(c->bowY) + " / " + num(c->bowZ), "kN·m", ""});
+        work.lines.push_back({tr("Shear with it, along the web / across it"), "ΔVz / ΔVy", num(c->bowShearZ) + " / " + num(c->bowShearY), "kN", ""});
+    }
     if (j.endPlates) {
         work.lines.push_back({tr("Pull at the bolts of one flange"), "", num(c->flangeForce), "kN", ""});
         work.lines.push_back({tr("Bolt off the weld"), "m", num(c->m), "mm", "6.2.4"});

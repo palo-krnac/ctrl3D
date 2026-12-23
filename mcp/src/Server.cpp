@@ -3315,7 +3315,10 @@ struct Server::Impl {
             "'beta' 1 a beam on one side, 0 balanced; 'sigma_com' N/mm² in its web) adds its flange in bending, its "
             "web in tension and compression and its panel in shear (6.2.6.1-4), else the support is rigid; 'stiffeners' "
             "level with the beam's flanges ('ts' thick, 0: as the flange; 'as' their welds' throat) and a 'web_plate'; 'beam_length' mm and "
-            "'braced' for the classification. Answers each row's lever arm, resistance alone, share and stiffness, with what "
+            "'braced' for the classification. A portal frame's corner: 'haunch_depth' under the beam at the plate and "
+            "'haunch_length' along, its plates 'haunch_tf' and 'haunch_tw' (0: as the beam's), 'tip_stiffeners' in the beam where "
+            "it ends; the beam rising by 'slope' degrees; 'axial' kN in it (+ compression); the column ending 'column_top' mm over "
+            "the beam's top (0: it runs on) under a plate 'cap' thick; the moment pulls the top. Answers each row's lever arm, resistance alone, share and stiffness, with what "
             "limits it (T-stub modes, groups, the web in tension, the compression flange, 6.2.7.2(9)), Mj,Rd, "
             "Vj,Rd, the stiffness Sj,ini and Sj at the moment (kN·m/rad, 6.3) with k1, k2, zeq, keq, the classes by "
             "stiffness and strength (5.2), the welds of the flange, the web and the stiffeners at the moment and at Mj,Rd "
@@ -3338,6 +3341,9 @@ struct Server::Impl {
                           {"alpha", {{"type", "number"}}}, {"moment", {{"type", "number"}}}, {"shear", {{"type", "number"}}},
                           {"column", {{"type", "boolean"}}}, {"column_kind", {{"type", "string"}}},
                           {"column_size", {{"type", "string"}}}, {"column_grade", {{"type", "string"}}},
+                          {"haunch_depth", {{"type", "number"}}}, {"haunch_length", {{"type", "number"}}}, {"haunch_tf", {{"type", "number"}}},
+                          {"haunch_tw", {{"type", "number"}}}, {"tip_stiffeners", {{"type", "boolean"}}}, {"slope", {{"type", "number"}}},
+                          {"axial", {{"type", "number"}}}, {"column_top", {{"type", "number"}}}, {"cap", {{"type", "number"}}},
                           {"beta", {{"type", "number"}}}, {"sigma_com", {{"type", "number"}}}}),
             [this](const json& args) {
                 core::EndPlateJoint j;
@@ -3382,6 +3388,15 @@ struct Server::Impl {
                 j.webPlate = args.value("web_plate", false);
                 j.beamLength = args.value("beam_length", 0.0);
                 j.braced = args.value("braced", false);
+                j.haunchDepth = args.value("haunch_depth", 0.0);
+                j.haunchLength = args.value("haunch_length", 0.0);
+                j.haunchTf = args.value("haunch_tf", 0.0);
+                j.haunchTw = args.value("haunch_tw", 0.0);
+                j.slope = args.value("slope", 0.0);
+                j.axial = args.value("axial", 0.0);
+                j.columnTop = args.value("column_top", 0.0);
+                j.cap = args.value("cap", 0.0);
+                j.tipStiffeners = args.value("tip_stiffeners", false);
                 const auto c = core::checkEndPlate(j);
                 if (!c) throw ParamError("Not an I or H beam of the toolbox, an unknown bolt, class or grade, or a geometry with no room (m, e under zero)");
                 json rows = json::array();
@@ -3403,6 +3418,15 @@ struct Server::Impl {
                                        {"use", c->welds.use}, {"use_at_Mj", c->welds.useAtMj}}},
                             {"V_Rd", c->VRd}, {"use", {{"moment", c->useMoment}, {"shear", c->useShear}}},
                             {"worst", c->worst}, {"carries", c->worst <= 1.0}, {"notes", c->notes}};
+                out["Fc_Ed"] = c->FcEd;
+                out["use"]["compression"] = c->useCompression;
+                out["clash"] = c->clash;
+                if (j.haunchDepth > 0.0) {
+                    out["haunch"] = {{"depth", c->depth}, {"angle", c->haunchAngle}, {"moment_there", c->momentThere}, {"tip_force", c->tipForce},
+                                     {"tip_Rd", c->tipRd}, {"weld_force", c->haunchWeldForce}, {"weld_Rd", c->haunchWeldRd}};
+                    out["use"]["haunch_end"] = c->useTip;
+                    out["use"]["haunch_welds"] = c->useHaunchWeld;
+                }
                 withJointModel(out, args, core::jointReport(j), [&](double stub, std::string* why) { return core::endPlateModel(j, stub, why); });
                 return out;
             });
@@ -3543,7 +3567,8 @@ struct Server::Impl {
             "across, two plates 'twp'; packs come by themselves where the columns differ. Or 'end_plates': 'lp' along the web, "
             "'bp' across, 'tp' thick, four bolts 'ea' off the flanges, between them or 'outside', at the gauge 'w', the welds "
             "'af' and 'aw'. Loads: 'axial' kN (+ compression), 'moment_y', 'moment_z' kN·m about the strong and weak axis, "
-            "'shear_z' along the web, 'shear_y' across, kN. Answers the forces, every check with its use and clause, what "
+            "'shear_z' along the web, 'shear_y' across, kN. 'length' mm between the floors that hold a braced column and the "
+            "splice 'above' the lower one add the moments of its own buckling (0, the default: not counted). Answers the forces, every check with its use and clause, what "
             "decides, 'clash' (why it does not fit), 'carries' and notes. With 'model_folder' the joint is also written there "
             "as solid parts and an assembly in a new folder ('stub' mm of each column shown); 'model' is its path for "
             "open_document. 'drawing' (true) adds its drawing beside it (views, dimensions, weld symbols, parts list, the "
@@ -3561,7 +3586,7 @@ struct Server::Impl {
                           {"tp", {{"type", "number"}}}, {"ea", {{"type", "number"}}}, {"w", {{"type", "number"}}},
                           {"af", {{"type", "number"}}}, {"aw", {{"type", "number"}}}, {"axial", {{"type", "number"}}},
                           {"moment_y", {{"type", "number"}}}, {"moment_z", {{"type", "number"}}}, {"shear_z", {{"type", "number"}}},
-                          {"shear_y", {{"type", "number"}}}, {"upper_kind", {{"type", "string"}}}, {"lower_kind", {{"type", "string"}}},
+                          {"shear_y", {{"type", "number"}}}, {"length", {{"type", "number"}}}, {"above", {{"type", "number"}}}, {"upper_kind", {{"type", "string"}}}, {"lower_kind", {{"type", "string"}}},
                           {"model_folder", {{"type", "string"}}}, {"report", {{"type", "string"}}}, {"project", {{"type", "string"}}},
                           {"author", {{"type", "string"}}}, {"drawing", {{"type", "boolean"}}}, {"stub", {{"type", "number"}}}}),
             [this](const json& args) {
@@ -3612,6 +3637,8 @@ struct Server::Impl {
                 j.momentZ = args.value("moment_z", j.momentZ);
                 j.shearZ = args.value("shear_z", j.shearZ);
                 j.shearY = args.value("shear_y", j.shearY);
+                j.length = args.value("length", j.length);
+                j.above = args.value("above", j.above);
                 const auto c = core::checkColumnSplice(j);
                 if (!c) throw ParamError("Not I or H columns of the toolbox, an unknown bolt, class or grade, or no room for the bolts");
                 json rows = json::array();
@@ -3637,6 +3664,9 @@ struct Server::Impl {
                     out["pack_web"] = c->packWeb;
                     out["beta_pack"] = c->betaPack;
                 }
+                if (c->growZ > 1.0)
+                    out["buckling"] = {{"e0_y", c->e0Y}, {"e0_z", c->e0Z}, {"moment_y", c->bowY}, {"moment_z", c->bowZ}, {"shear_z", c->bowShearZ},
+                                       {"shear_y", c->bowShearY}, {"growth_y", c->growY}, {"growth_z", c->growZ}};
                 withJointModel(out, args, core::jointReport(j), [&](double stub, std::string* why) { return core::columnSpliceModel(j, stub, why); });
                 return out;
             });
