@@ -273,6 +273,7 @@ private:
     void addStructuralMember();
     void showCutList();
     void showJointCheck();  // bolts and fillet welds by EN 1993-1-8
+    void showSteelStructures();  // frames, purlins, bracing, trusses... with their models
     bool askMember(std::map<std::string, double>& params);
     // Asks for the sizes of a sheet; 'bent' also for its bends and depth.
     bool askFlange(std::map<std::string, double>& params, bool bent);

@@ -20,6 +20,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "ctrl3d/core/SteelStudy.h"
 #include "ctrl3d/core/Document.h"
 #include "ctrl3d/core/History.h"
 #include "ctrl3d/core/Motion.h"
@@ -3145,6 +3146,7 @@ struct Server::Impl {
 
         addRender();
         addToolbox();
+        addSteelStudies();
         registerPipingTools();
         addDrawings();
 
@@ -4236,6 +4238,80 @@ struct Server::Impl {
     }
 
     // ---- Piping ---------------------------------------------------------------------------
+
+    // The checks of a steel structure, each a tool made of its own list of fields.
+    void addSteelStudies() {
+        for (const auto& made : core::steelStudies()) {
+            json properties = {{"report", {{"type", "string"}}}, {"project", {{"type", "string"}}}, {"author", {{"type", "string"}}}};
+            std::string about = made->about();
+            about += " Fields left out keep the value given in brackets; mm, kN, kN·m, kN/m².";
+            if (made->canDesign()) {
+                properties["design"] = {{"type", "boolean"}};
+                about += " 'design' true finds the lightest sizes that carry it first and answers with them in 'fields'.";
+            }
+            if (made->hasModel()) {
+                properties["model_folder"] = {{"type", "string"}};
+                properties["drawing"] = {{"type", "boolean"}};
+                properties["stub"] = {{"type", "number"}};
+                about += " 'model_folder' writes it as solids with a drawing and the calculation.";
+            }
+            about += " 'report' writes the calculation as a PDF. Fields:";
+            for (const core::SteelField& f : made->fields()) {
+                json one;
+                std::string words = f.label;
+                switch (f.kind) {
+                    case core::SteelField::Kind::Number:
+                    case core::SteelField::Kind::Whole:
+                        one = {{"type", f.kind == core::SteelField::Kind::Number ? "number" : "integer"}, {"minimum", f.low}, {"maximum", f.high}};
+                        if (!f.unit.empty()) words += ", " + f.unit;
+                        break;
+                    case core::SteelField::Kind::Flag: one = {{"type", "boolean"}}; break;
+                    case core::SteelField::Kind::Choice: {
+                        json ids = json::array();
+                        for (const auto& [id, label] : f.choices) {
+                            ids.push_back(id);
+                            if (id != label) words += std::string("; ") + id + " = " + label;
+                        }
+                        one = {{"type", "string"}, {"enum", ids}};
+                        break;
+                    }
+                    case core::SteelField::Kind::Text: one = {{"type", "string"}, {"enum", f.options}}; break;
+                    case core::SteelField::Kind::Profile: one = {{"type", "string"}}; words += ", a profile as toolbox names it"; break;
+                }
+                one["description"] = words + " [" + core::fieldText(f) + "]";
+                properties[f.id] = std::move(one);
+                about += " " + f.id;
+            }
+            add(made->id(), about, objectSchema(std::move(properties)), [this, id = std::string(made->id())](const json& args) {
+                // Each call starts from the usual values.
+                std::unique_ptr<core::SteelStudy> study;
+                for (auto& each : core::steelStudies())
+                    if (id == each->id()) study = std::move(each);
+                for (const core::SteelField& f : study->fields()) {
+                    if (!args.contains(f.id)) continue;
+                    const json& given = args[f.id];
+                    if (!core::setField(f, given.is_string() ? given.get<std::string>() : given.dump())) throw ParamError("'" + f.id + "': not one of its values, or out of its range");
+                }
+                if (args.value("design", false) && !study->design()) throw ToolError("No size of these kinds carries it");
+                const auto report = study->report();
+                if (!report) throw ToolError("These sizes make no sense together");
+                json out = {{"title", report->subtitle}, {"worst", report->worst}, {"carries", report->worst <= 1.0}, {"notes", report->notes}};
+                json fields = json::object();
+                for (const core::SteelField& f : study->fields())
+                    if (!f.shown || f.shown()) fields[f.id] = core::fieldText(f);
+                out["fields"] = std::move(fields);
+                for (const core::ReportCheck& c : report->checks) out["checks"].push_back({{"name", c.text}, {"use", c.use}, {"acting", c.acting}, {"resistance", c.resistance}, {"unit", c.unit}, {"clause", c.clause}});
+                for (const core::ReportSection& s : report->sections) {
+                    json lines = json::array();
+                    for (const core::ReportLine& l : s.lines) lines.push_back(l.text + (l.symbol.empty() ? "" : " " + l.symbol) + (l.value.empty() ? "" : " = " + l.value) + (l.unit.empty() ? "" : " " + l.unit));
+                    out["worked_out"][s.heading] = std::move(lines);
+                }
+                if (study->hasModel()) withJointModel(out, args, report, [&](double, std::string* why) { return study->model(why); });
+                else withJointModel(out, args, report);
+                return out;
+            });
+        }
+    }
 
     // Writes a checked joint as solids where 'model_folder' asks for it, with its drawing and its
     // calculation beside it, and the calculation alone where 'report' does; the paths go in 'out'.

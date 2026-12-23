@@ -28,4 +28,8 @@ struct ReportHeader {
 std::vector<SheetPicture> jointReportPages(const core::JointReport& report, const ReportHeader& header = {},
                                            const core::Drawing* drawing = nullptr, DrawingBuilder* builder = nullptr);
 
+// A picture drawn from the numbers, in a box of the paper this wide and at most this high, its lower
+// left corner at (x, y): the items, and how high it came out.
+double figureItems(const core::ReportFigure& figure, double x, double y, double wide, double high, std::vector<DrawingItem>& items);
+
 }  // namespace ctrl3d::geom

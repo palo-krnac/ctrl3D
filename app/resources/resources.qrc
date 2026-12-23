@@ -105,6 +105,7 @@
     <file alias="file-export.svg">icons/file-export.svg</file>
     <file alias="file-import.svg">icons/file-import.svg</file>
     <file alias="list-check.svg">icons/list-check.svg</file>
+    <file alias="building-warehouse.svg">icons/building-warehouse.svg</file>
     <file alias="route.svg">icons/route.svg</file>
     <file alias="routes.svg">icons/routes.svg</file>
     <file alias="cables.svg">icons/cables.svg</file>
