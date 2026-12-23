@@ -210,17 +210,24 @@ struct AlongCheck {
 
 // A girder that carries the beam's end on its web. The beam's flanges are cut back (notched) where
 // they would run into the girder's; the joint sits in the web that is left.
+//
+// Or 'upright' a column: the beam comes in between its flanges, onto its web. Where the beam is wider
+// than the room between them its own flanges are trimmed there, narrower; nothing is notched.
 struct GirderSupport {
     bool on = false;
+    bool upright = false;
     ToolboxKind kind = ToolboxKind::IBeam;
     std::string size = "400", grade = "S235";
     double drop = 0.0;                       // the beam's top under the girder's, mm (0: level)
     double notchTop = 0.0, notchBottom = 0.0, notchLength = 0.0;  // depths, and the length from the beam's end (0: worked out)
+    double trim = 0.0;                       // a column's: the width left of the beam's flanges over notchLength (0: worked out)
     double first = 0.0;                      // from the beam's top to the first bolt (0: worked out)
     bool both = false;                       // the same beam and joint on the web's other side too,
     double otherShear = 0.0, otherAxial = 0.0;  // with these forces, kN (+ pulls that beam off the web)
 };
 struct GirderCheck {
+    bool upright = false;                    // a column's web: the notches, their limits and what they carry are none
+    double trim = 0.0;                       // the width left of the beam's flanges over 'length' (0: whole)
     double top = 0.0, bottom = 0.0, length = 0.0;  // the notches, mm
     double reach = 0.0;                      // from the girder's web to the notch's end
     double first = 0.0;                      // from the beam's top to the first bolt
@@ -583,5 +590,97 @@ struct ColumnBaseCheck {
     std::vector<std::string> notes;
 };
 std::optional<ColumnBaseCheck> checkColumnBase(const ColumnBase& base);
+
+// A column of a braced frame under its beams, in simple construction: the beams' reactions act off
+// its faces (NCCI SN005: 100 mm unless given), what they turn it with is shared by its lengths
+// below and above the floor as their stiffness, and falls to nothing at the next floor. Each length
+// is checked where the beams are (EN 1993-1-1 6.2.9) and in buckling with both moments (6.3.3).
+struct ColumnBeam {
+    double shear = 0.0;                      // kN, its reaction (0: no beam)
+    double off = 100.0;                      // mm, from the column's face to the line it acts on
+};
+struct ColumnUnderBeams {
+    ToolboxKind kind = ToolboxKind::WideBeamB;
+    std::string size = "200", grade = "S235";
+    double above = 0.0;                      // kN from the storeys above (+ compression)
+    ColumnBeam flangeA, flangeB;             // on the two flanges: they bend it about the strong axis
+    ColumnBeam webA, webB;                   // on the web's two sides: about the weak one
+    double momentY = 0.0, momentZ = 0.0;     // kN·m at the floor besides, turning as the beams A do
+    double below = 4000.0;                   // mm, the column's length to the next floor or the base
+    double over = 0.0;                       // and up to the floor above (0: the column ends here)
+    double factorY = 1.0, factorZ = 1.0;     // the buckling lengths over these
+};
+struct ColumnLength {
+    double N = 0.0, My = 0.0, Mz = 0.0;      // kN, kN·m where the beams are
+    double section = 0.0;                    // the use of the section there (6.2.9)
+    MemberCheck member;                      // and of the length in buckling
+};
+struct ColumnUnderBeamsCheck {
+    double beams = 0.0;                      // kN, the reactions together
+    double armA = 0.0, armB = 0.0;           // mm from the column's axis, the beams on the flanges
+    double armWebA = 0.0, armWebB = 0.0;     // and on the web
+    double My = 0.0, Mz = 0.0;               // kN·m at the floor, both lengths together
+    double share = 1.0;                      // of them in the length below
+    ColumnLength below;
+    std::optional<ColumnLength> over;
+    double use = 0.0;
+    std::string decides;
+    std::vector<std::string> notes;
+};
+std::optional<ColumnUnderBeamsCheck> checkColumnUnderBeams(const ColumnUnderBeams& column);
+
+// A column's splice on site, the upper column no larger than the lower one: cover plates on the
+// flanges and both sides of the web, with packs where the columns differ, or end plates welded to
+// the two and bolted together. Machined for contact the compression goes straight through and what
+// joins them takes 25 % of it at least; with a gap it takes everything, the moments not less than
+// 25 % of the section's and the shears 2.5 % of its axial resistance (EN 1993-1-8 6.2.7.1(13), (14)).
+struct ColumnSplice {
+    ToolboxKind upperKind = ToolboxKind::WideBeamB, lowerKind = ToolboxKind::WideBeamB;
+    std::string upperSize = "200", lowerSize = "200", grade = "S235", plateGrade = "S235";
+    bool endPlates = false;                  // else cover plates
+    std::string size = "M20", boltClass = "8.8";  // the threads in the shear planes
+    // Cover plates: on each flange 'flangeRows' rows of two bolts at the gauge wf each side of the
+    // joint; on the web 'webRows' rows of 'webLines' bolts.
+    bool contact = true;
+    double gap = 10.0;                       // between the columns without contact
+    int flangeRows = 2;
+    double fp1 = 70.0, fe1 = 40.0, wf = 120.0;
+    double tfo = 12.0;                       // the outer plates, as wide as the upper flange
+    bool innerPlates = false;                // two more inside each flange (columns of one size)
+    double tfi = 10.0;
+    int webRows = 1, webLines = 2;
+    double wp1 = 70.0, we1 = 40.0;           // along the column: the pitch, the ends
+    double wp2 = 60.0, we2 = 35.0;           // across: the pitch, the plates' edges
+    double twp = 8.0;                        // each of the two
+    // End plates: lp along the web, bp across, tp thick, four bolts 'ea' off the upper column's
+    // flanges, outside them or between them, at the gauge w.
+    double lp = 230.0, bp = 230.0, tp = 20.0, ea = 45.0, w = 110.0;
+    bool outside = false;
+    double af = 6.0, aw = 4.0;
+    // kN (+ compression), kN·m about the strong and the weak axis, kN along the web and across it.
+    double axial = 0.0, momentY = 0.0, momentZ = 0.0, shearZ = 0.0, shearY = 0.0;
+};
+struct SpliceRow {
+    std::string name;
+    double acting = 0.0, resistance = 0.0;   // 0 resistance: an interaction, its use alone
+    std::string unit;
+    double use = 0.0;
+    std::string clause;
+};
+struct ColumnSpliceCheck {
+    double packFlange = 0.0, packWeb = 0.0;  // mm, each
+    double webPlateHeight = 0.0;
+    double FvRd = 0.0, betaPack = 1.0;       // kN per flange bolt, all its planes; for the packs
+    double flangeForce = 0.0;                // kN in the plates of one flange (or the bolts of one side)
+    double webForce = 0.0, webMoment = 0.0;  // kN, kN·m in the web's
+    bool pulled = false;                     // something parts: not all of the section stays pressed
+    double m = 0.0, FtRd = 0.0;              // end plates: mm, kN, the T-stub of one side's two bolts
+    std::vector<SpliceRow> rows;
+    std::string clash;                       // why it does not fit ("": it does)
+    double use = 0.0;
+    std::string decides;
+    std::vector<std::string> notes;
+};
+std::optional<ColumnSpliceCheck> checkColumnSplice(const ColumnSplice& splice);
 
 }  // namespace ctrl3d::core

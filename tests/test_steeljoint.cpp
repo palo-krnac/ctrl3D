@@ -341,9 +341,10 @@ TEST_CASE("A beam on a girder's web: the notches and what they carry", "[joint]"
     j.girder.notchTop = 0.0;
     j.bolts = 4;
     CHECK_FALSE(checkFinPlate(j)->girder->clash.empty());
-    j.bolts = 2;
+    j.bolts = 1;                         // one bolt fits beside a notch over half the beam's height
     j.girder.notchTop = 155.0;
     c = checkFinPlate(j);
+    CHECK(c->girder->clash.empty());
     CHECK(c->use > 1.0);
     CHECK(c->decides == "the notch's size");
     j.girder.size = "405";
@@ -528,6 +529,244 @@ TEST_CASE("A header plate on a column and on a girder", "[joint]") {
     CHECK(detailed);
     corner.cross = true;
     CHECK(braceModel(corner));
+}
+
+TEST_CASE("A beam on a column's web, between its flanges", "[joint]") {
+    // Worked out apart from the program.
+    CleatJoint a;
+    a.shear = 80.0;
+    a.axial = 40.0;
+    a.girder.on = a.girder.upright = true;
+    a.girder.kind = ToolboxKind::WideBeamB;
+    a.girder.size = "300";
+    auto k = checkCleats(a);
+    REQUIRE(k);
+    REQUIRE(k->girder);
+    CHECK(k->girder->clash.empty());
+    CHECK(k->girder->length == 0.0);     // 150 mm go between the flanges 250 apart at the beam's end
+    CHECK(k->girder->first == 80.0);
+    CHECK(k->girder->webShear == Approx(563.35).epsilon(1e-4));
+    CHECK(k->girder->webOut == Approx(120.38).epsilon(1e-4));
+    CHECK(k->columnBearing == 0.0);
+    CHECK(k->along.push == Approx(120.38).epsilon(1e-4));
+    CHECK(k->along.governsPush == "the column's web bent out of its plane");
+    // Its legs do not lie flat on a smaller column's web.
+    a.girder.size = "200";
+    CHECK(checkCleats(a)->girder->clash == "the joint is wider than the column's web between its root radii");
+    CHECK_FALSE(cleatModel(a));
+    CHECK(checkCleats(a)->use == 99.0);  // it does not carry what cannot be put together
+    CHECK(checkCleats(a)->decides == "the joint does not fit");
+
+    // A beam wider than the room: its flanges are trimmed, and it bends where they end.
+    FinPlateJoint j;
+    j.beamSize = "400";
+    j.bolts = 4;
+    j.shear = 80.0;
+    j.axial = 30.0;
+    j.girder = a.girder;
+    j.girder.both = true;
+    j.girder.otherShear = 60.0;
+    auto c = checkFinPlate(j);
+    REQUIRE(c);
+    CHECK(c->girder->trim == 155.0);
+    CHECK(c->girder->length == 100.0);
+    CHECK(c->girder->reach == 110.0);
+    CHECK(c->girder->notchBending == Approx(494.21).epsilon(1e-4));
+    CHECK(c->girder->onWeb == 140.0);
+    CHECK(c->girder->across == 30.0);
+    const auto two = finPlateModel(j);
+    REQUIRE(two);
+    CHECK(two->name == "Fin plate IPE 400 on the web of HEB 200");
+    CHECK(two->parts[0].places.size() == 2);
+    CHECK(two->parts[1].name == "HEB 200 column");
+    REQUIRE(two->views.size() == 4);
+    CHECK_FALSE(two->views[0].cut);
+    CHECK(two->views[1].cut);            // the column's flanges hide the joint: a section
+    CHECK(two->views[2].from == "top");
+    // Too little trimmed; a plate long enough to leave the beam outside needs none.
+    j.girder.trim = 170.0;
+    CHECK(checkFinPlate(j)->girder->clash == "the beam's flanges are trimmed too little for the column's");
+    j.girder.trim = 0.0;
+    j.girder.both = false;
+    j.z = 145.0;
+    c = checkFinPlate(j);
+    CHECK(c->girder->length == 0.0);
+    CHECK(c->girder->clash.empty());
+    j.z = 50.0;
+    j.beamSize = "600";
+    j.girder.kind = ToolboxKind::IBeam;
+    j.girder.size = "80";
+    CHECK(checkFinPlate(j)->girder->clash == "the column is too small: nothing would be left of the beam's flanges between its own");
+    j.beamSize = "400";
+    j.girder = a.girder;
+
+    HeaderPlateJoint h;
+    h.shear = 80.0;
+    h.girder = a.girder;
+    h.girder.size = "300";
+    CHECK(checkHeaderPlate(h)->girder->clash.empty());
+    CHECK(headerPlateModel(h));
+    for (const auto& [report, use] : {std::pair{jointReport(j), checkFinPlate(j)->use}, std::pair{jointReport(h), checkHeaderPlate(h)->use}}) {
+        REQUIRE(report);
+        CHECK(report->worst == Approx(use));
+    }
+}
+
+TEST_CASE("A column under its beams", "[joint]") {
+    // Worked out apart from the program.
+    ColumnUnderBeams j;                  // HEB 200 S235
+    j.above = 300.0;
+    j.flangeA.shear = 80.0;
+    j.webA.shear = 60.0;
+    j.webB.shear = 20.0;
+    j.over = 3500.0;
+    auto c = checkColumnUnderBeams(j);
+    REQUIRE(c);
+    CHECK(c->beams == 160.0);
+    CHECK(c->My == Approx(16.0));        // 80 (100 + 100)
+    CHECK(c->Mz == Approx(4.18));        // 40 (4.5 + 100)
+    CHECK(c->share == Approx(3500.0 / 7500.0));
+    CHECK(c->below.N == 460.0);
+    CHECK(c->below.My == Approx(7.467).epsilon(1e-3));
+    CHECK(c->below.member.NbRdY == Approx(1623.5).epsilon(1e-3));
+    CHECK(c->below.member.NbRdZ == Approx(1167.9).epsilon(1e-3));
+    CHECK(c->below.member.use661 == Approx(0.3295).epsilon(1e-3));
+    CHECK(c->below.member.use662 == Approx(0.4619).epsilon(1e-3));
+    CHECK(c->below.section == Approx(0.2507).epsilon(1e-3));
+    REQUIRE(c->over);
+    CHECK(c->over->N == 300.0);
+    CHECK(c->over->member.use662 == Approx(0.3089).epsilon(1e-3));
+    CHECK(c->over->section == Approx(0.1635).epsilon(1e-3));
+    CHECK(c->use == Approx(0.4619).epsilon(1e-3));
+    CHECK(c->decides == "the column below the beams in buckling");
+    CHECK(c->notes.size() == 2);
+    // It ends under a roof: the length below has all of the moments; the beams even out.
+    j.over = 0.0;
+    c = checkColumnUnderBeams(j);
+    CHECK_FALSE(c->over);
+    CHECK(c->share == 1.0);
+    j.flangeB = j.flangeA;
+    j.webB = j.webA;
+    c = checkColumnUnderBeams(j);
+    CHECK(c->My == Approx(0.0));
+    CHECK(c->below.section == Approx(c->below.N / c->below.member.NplRd));
+    // Short and pressed together the section decides; pulled there is no buckling.
+    j.flangeB.shear = 0.0;
+    j.above = 1500.0;
+    j.below = 500.0;
+    c = checkColumnUnderBeams(j);
+    CHECK(c->decides == "the column's section under the beams");
+    j.above = -500.0;
+    c = checkColumnUnderBeams(j);
+    CHECK(c->below.N < 0.0);
+    CHECK(c->below.member.use662 == 0.0);
+    CHECK(c->notes.size() == 3);
+    j.above = 900.0;
+    j.below = 4000.0;
+    j.over = 3000.0;
+    const auto report = jointReport(j);
+    REQUIRE(report);
+    CHECK(report->worst == Approx(checkColumnUnderBeams(j)->use));
+    double most = 0.0;
+    for (const ReportCheck& check : report->checks) most = std::max(most, check.use);
+    CHECK(most == Approx(report->worst));
+    CHECK(report->standard == "EN 1993-1-1");
+    j.size = "205";
+    CHECK_FALSE(checkColumnUnderBeams(j));
+    j.size = "200";
+    j.below = 0.0;
+    CHECK_FALSE(checkColumnUnderBeams(j));
+}
+
+TEST_CASE("A column's splice", "[joint]") {
+    // Worked out apart from the program: HEB 200 on HEB 200, S235, M20 8.8.
+    const auto row = [](const ColumnSpliceCheck& c, const std::string& name) {
+        for (const SpliceRow& each : c.rows)
+            if (each.name == name) return each;
+        return SpliceRow{};
+    };
+    ColumnSplice j;
+    j.axial = 800.0;
+    j.momentY = 40.0;
+    j.momentZ = 5.0;
+    j.shearZ = 30.0;
+    auto c = checkColumnSplice(j);
+    REQUIRE(c);
+    CHECK(c->clash.empty());
+    CHECK_FALSE(c->pulled);               // 7.3 N/mm2 of compression left at the corner
+    CHECK(c->FvRd == Approx(94.08));
+    CHECK(c->flangeForce == Approx(76.84).epsilon(1e-3));  // 0.25 N Af / A
+    CHECK(row(*c, "the flange bolts in shear").acting == Approx(19.21).epsilon(1e-3));
+    CHECK(row(*c, "bearing at the flange bolts").resistance == Approx(104.73).epsilon(1e-3));
+    CHECK(row(*c, "the web bolts in shear").acting == Approx(45.69).epsilon(1e-3));
+    CHECK(row(*c, "bearing at the web bolts").use == Approx(0.6718).epsilon(1e-3));
+    CHECK(c->decides == "bearing at the web bolts");
+    // More moment opens one side: its flange plates are pulled.
+    j.momentY = 90.0;
+    c = checkColumnSplice(j);
+    CHECK(c->pulled);
+    CHECK(row(*c, "the column's flange with its holes").acting == Approx(90e3 / 185.0 - 800.0 * 3000.0 / 7808.0).epsilon(2e-3));
+    // Lifted, the plates hold all of it.
+    j.momentY = j.momentZ = j.shearZ = 0.0;
+    j.axial = -200.0;
+    c = checkColumnSplice(j);
+    CHECK(c->flangeForce == Approx(200.0 * 3000.0 / 7808.0).epsilon(1e-3));
+    // With a gap: a quarter of the section's moments and 2.5 % of its axial resistance at least.
+    j = {};
+    j.contact = false;
+    j.innerPlates = true;
+    j.webRows = 2;
+    j.flangeRows = 3;
+    j.axial = 500.0;
+    c = checkColumnSplice(j);
+    CHECK(c->FvRd == Approx(188.16));
+    CHECK(c->flangeForce == Approx(382.95).epsilon(1e-3));
+    CHECK(c->webMoment == Approx(2.442).epsilon(1e-3));
+    CHECK(row(*c, "the flange bolts in shear").acting == Approx(68.17).epsilon(1e-3));
+    CHECK(row(*c, "the web bolts in shear").acting == Approx(62.40).epsilon(1e-3));
+    // A larger column below: packs, over d/3 thick, lower the bolts' shear.
+    j.lowerSize = "260";
+    CHECK(checkColumnSplice(j)->clash == "inner plates go only with two columns of the same size");
+    CHECK(checkColumnSplice(j)->use == 99.0);
+    j.innerPlates = false;
+    c = checkColumnSplice(j);
+    CHECK(c->packFlange == 30.0);
+    CHECK(c->packWeb == Approx(0.5));
+    CHECK(c->betaPack == Approx(180.0 / 250.0));
+    CHECK(c->FvRd == Approx(0.72 * 94.08));
+    j.contact = true;                     // its flanges would stand on nothing
+    CHECK_FALSE(checkColumnSplice(j)->clash.empty());
+    std::swap(j.upperSize, j.lowerSize);
+    CHECK(checkColumnSplice(j)->clash == "the lower column is smaller than the upper one");
+
+    // End plates, the bolts outside the flanges.
+    j = {};
+    j.endPlates = j.outside = true;
+    j.lowerSize = "240";
+    j.lp = 380.0;
+    j.bp = 250.0;
+    j.tp = 25.0;
+    j.ea = 60.0;
+    j.axial = 300.0;
+    j.momentY = 60.0;
+    c = checkColumnSplice(j);
+    REQUIRE(c);
+    CHECK(c->clash.empty());
+    CHECK(c->m == Approx(53.21).epsilon(1e-3));
+    CHECK(c->FtRd == Approx(212.07).epsilon(1e-3));  // mode 2, leff = bp / 2
+    CHECK(c->flangeForce == Approx(127.72).epsilon(1e-3));
+    CHECK(row(*c, "the end plates pulled apart").use == Approx(127.72 / 212.07).epsilon(1e-3));
+    // Lifted straight up each side has half.
+    j.momentY = 0.0;
+    j.axial = -200.0;
+    CHECK(checkColumnSplice(j)->flangeForce == Approx(100.0));
+    j.tp = 5.0;
+    j.lowerSize = "300";
+    j.lp = 420.0;
+    j.bp = 300.0;
+    CHECK_FALSE(checkColumnSplice(j)->clash.empty());
+    j.lowerSize = "305";
+    CHECK_FALSE(checkColumnSplice(j));
 }
 
 TEST_CASE("The end plate on a column: its flange, web and panel", "[joint]") {
@@ -1354,6 +1593,36 @@ TEST_CASE("The joints as solid models", "[joint]") {
     REQUIRE(inner);
     checkModel(*inner, 2 + 2 + 4 + 2 + 3 * (24 + 12));
 
+    ColumnSplice stacked;
+    const auto onIt = columnSpliceModel(stacked, 0.0, &error);
+    REQUIRE(onIt);
+    checkModel(*onIt, 2 + 2 + 2 + 3 * (16 + 4), {"300", "160", "70", "40", "120", "60", "35"});
+    stacked.contact = false;
+    stacked.lowerSize = "260";
+    const auto packed = columnSpliceModel(stacked, 0.0, &error);
+    REQUIRE(packed);
+    CHECK(packed->notes.size() == 2);
+    checkModel(*packed, 2 + 2 + 2 + 2 + 3 * (16 + 4), {"310", "10", "90"});
+    stacked.upperKind = ToolboxKind::WideBeamA;  // a thinner web: packs there too
+    stacked.lowerSize = "200";
+    const auto both = columnSpliceModel(stacked, 0.0, &error);
+    REQUIRE(both);
+    checkModel(*both, 2 + 2 + 2 + 2 + 2 + 3 * (16 + 4));
+    stacked = {};
+    stacked.contact = false;
+    stacked.innerPlates = true;
+    const auto lined = columnSpliceModel(stacked, 0.0, &error);
+    REQUIRE(lined);
+    checkModel(*lined, 2 + 2 + 4 + 2 + 3 * (16 + 4));
+    stacked.wf = 60.0;
+    CHECK_FALSE(columnSpliceModel(stacked, 0.0, &error));
+    CHECK(error == checkColumnSplice(stacked)->clash);
+    stacked = {};
+    stacked.endPlates = true;
+    const auto onPlates = columnSpliceModel(stacked, 0.0, &error);
+    REQUIRE(onPlates);
+    checkModel(*onPlates, 2 + 3 * 4, {"20", "230", "110", "80", "a6", "a4"});
+
     ColumnBase base;
     const auto far = columnBaseModel(base, 0.0, &error);
     REQUIRE(far);
@@ -1451,7 +1720,16 @@ TEST_CASE("The calculation of a joint: its checks are the check's own, translate
     base.cx = 250.0;
     base.cy = 200.0;
     base.foundation = 600.0;
+    ColumnSplice covered, plated;
+    covered.axial = plated.axial = 500.0;
+    covered.contact = false;
+    covered.lowerSize = "260";
+    covered.webRows = 2;
+    plated.endPlates = true;
+    plated.momentY = 60.0;
+    plated.shearZ = 20.0;
     const std::vector<std::pair<std::optional<JointReport>, double>> all = {
+        {jointReport(covered), checkColumnSplice(covered)->use}, {jointReport(plated), checkColumnSplice(plated)->use},
         {jointReport(bolts), checkBolts(bolts)->worst},       {jointReport(weld), checkWeld(weld)->use},
         {jointReport(end), checkEndPlate(end)->worst},        {jointReport(fin), checkFinPlate(fin)->use},
         {jointReport(cleats), checkCleats(cleats)->use},
@@ -1519,6 +1797,20 @@ TEST_CASE("The calculation of a joint: its checks are the check's own, translate
     known(checkBrace(pairs)->notes);
     known(checkBeamSplice(splice)->notes);
     known(checkColumnBase(base)->notes);
+    known(checkColumnSplice(covered)->notes);
+    known(checkColumnSplice(plated)->notes);
+    for (const auto& change : std::vector<void (*)(ColumnSplice&)>{
+             [](ColumnSplice&) {}, [](ColumnSplice& j) { j.wf = 170.0; }, [](ColumnSplice& j) { j.wf = 50.0; }, [](ColumnSplice& j) { j.we2 = 60.0; },
+             [](ColumnSplice& j) { j.innerPlates = true; }, [](ColumnSplice& j) { j.contact = true; }, [](ColumnSplice& j) { j.lowerSize = "180"; }}) {
+        ColumnSplice other = covered;
+        change(other);
+        known(checkColumnSplice(other)->notes);
+        known(columnSpliceModel(other) ? columnSpliceModel(other)->notes : std::vector<std::string>());
+    }
+    ColumnUnderBeams pulled;
+    pulled.above = -400.0;
+    pulled.flangeA.shear = pulled.flangeB.shear = 50.0;
+    known(checkColumnUnderBeams(pulled)->notes);
 
     // The parts' names and their features': all of them known, their numbers kept.
     std::string error;
@@ -1527,7 +1819,7 @@ TEST_CASE("The calculation of a joint: its checks are the check's own, translate
     splice.beamSize = "400";
     splice.wf = 100.0;
     end.webPlate = true;
-    for (auto model : {endPlateModel(end), finPlateModel(fin), cleatModel(cleats), braceModel(brace), braceModel(tube), braceModel(crossed), braceModel(tubesCrossed), beamSpliceModel(splice), columnBaseModel(base)}) {
+    for (auto model : {endPlateModel(end), finPlateModel(fin), cleatModel(cleats), braceModel(brace), braceModel(tube), braceModel(crossed), braceModel(tubesCrossed), beamSpliceModel(splice), columnBaseModel(base), columnSpliceModel(covered), columnSpliceModel(plated)}) {
         REQUIRE(model);
         nameJoint(*model, loud);
         CHECK(model->name.find('<') != std::string::npos);
