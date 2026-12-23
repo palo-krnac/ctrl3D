@@ -757,16 +757,94 @@ void sumUp(AlongCheck& along, double V, double N, double VRd, const std::string&
 // with the resistances of the notched end and of the girder's web. 'gap' is from the girder's web to
 // the beam's end, 'hp' the height of the plate or the angles, 'side' the width of the girder's web
 // they hold between the welds or the bolts and 'tall' its height, 'holes' in the girder's web,
-// 'drilled' the beam's.
+// 'drilled' the beam's; 'wide' what the joint takes across a column's web.
 struct NotchSection {
     double area = 0.0, modulus = 0.0, middle = 0.0;  // mm², mm³, its centroid under the beam's top
+    double plastic = 0.0;                            // kN, its plastic shear
 };
+
+// What fails of the member across the beam's end, a girder or a column, and of the beam cut for it.
+enum class OnWeb { Shear, Bearing, Bent, Cut };
+const char* nameOn(const GirderCheck& c, OnWeb what) {
+    switch (what) {
+        case OnWeb::Shear:   return c.upright ? "the column's web in shear" : "the girder's web in shear";
+        case OnWeb::Bearing: return c.upright ? "bearing on the column's web" : "bearing on the girder's web";
+        case OnWeb::Bent:    return c.upright ? "the column's web bent out of its plane" : "the girder's web bent out of its plane";
+        case OnWeb::Cut:     return c.upright ? "the beam at its trimmed flanges" : "the beam at its notch";
+    }
+    return "";
+}
+
+// The moment V reach at the end of what is cut off the beam, the pin at the support's web (elastic;
+// 6.2.8 over half the plastic shear), kN.
+double cutBending(const NotchSection& rest, double reach, double fy) {
+    double low = 0.0, high = rest.plastic;
+    for (int i = 0; i < 60; ++i) {
+        const double V = (low + high) / 2.0, v = V / rest.plastic, reduced = v > 0.5 ? 1.0 - std::pow(2.0 * v - 1.0, 2.0) : 1.0;
+        (V * 1000.0 * reach <= reduced * rest.modulus * fy / kGammaM0 ? low : high) = V;
+    }
+    return low;
+}
+
+// A web under a joint that holds 'across' of the 'span' between its flanges over a length 'along'
+// them: in shear on both sides of the joint, hp high, and out of its plane by yield lines from that
+// block to flanges that turn freely, or the block punched through.
+void webOf(GirderCheck& c, double t, double fy, double fu, double hp, double lost, double across, double along, double span) {
+    double through = hp * t * fy / (std::sqrt(3.0) * kGammaM0);
+    if (lost > 0.0) through = std::min(through, (hp - lost) * t * fu / (std::sqrt(3.0) * kGammaM2));
+    c.webShear = 2.0 * through / 1000.0;
+    const double beta = std::min(across / span, 0.99), eta = along / span, plate = t * t * fy / 4.0 / kGammaM0;
+    c.webOut = std::min(plate * (4.0 * eta / (1.0 - beta) + 8.0 * std::sqrt(2.0 / (1.0 - beta))),
+                        2.0 * (across + along) * t * fy / (std::sqrt(3.0) * kGammaM0)) / 1000.0;
+}
+
+// A beam between a column's flanges, on its web: 'wide' is what the joint takes of the web across.
+GirderCheck atColumnsWeb(const GirderSupport& g, const RolledDimensions& column, const SteelGrade& columnSteel, const RolledDimensions& beam, const SteelGrade& steel,
+                         double gap, int n, double p1, double e1, double d0, double side, double tall, double wide, bool holes, NotchSection& rest) {
+    GirderCheck c;
+    c.upright = true;
+    const double hp = 2.0 * e1 + (n - 1) * p1, clear = 10.0, own = beam.tf + beam.r;
+    const auto up5 = [](double value) { return std::ceil(value / 5.0 - 1e-9) * 5.0; };
+    // The room between the flanges at the beam's end, 5 mm clear on each side; near the web the root radii take of it.
+    const double into = std::clamp(column.r - gap, 0.0, column.r), radius = column.r - std::sqrt(column.r * column.r - into * into);
+    const double room = column.h - 2.0 * (column.tf + radius), flange = (column.b - column.tw) / 2.0;
+    if (gap < flange + 5.0 && beam.b > room - 10.0 + 1e-9) {
+        c.trim = std::floor((room - 10.0) / 5.0 + 1e-9) * 5.0;
+        c.length = up5(flange + clear - gap);
+    }
+    const double needTrim = c.trim, needLength = c.length;
+    if (g.trim > 0.0 && g.trim < beam.b) {
+        c.trim = g.trim;
+        if (c.length <= 0.0) c.length = up5(std::max(flange + clear - gap, 5.0));
+    }
+    if (c.trim != 0.0 && g.notchLength > 0.0) c.length = g.notchLength;
+    if (needLength > 0.0 && (c.trim > needTrim + 0.01 || c.length < needLength - 0.01)) c.clash = "the beam's flanges are trimmed too little for the column's";
+    if (c.length > 0.0 && c.trim < beam.tw + 2.0 * beam.r) c.clash = "the column is too small: nothing would be left of the beam's flanges between its own";
+    if (wide > column.h - 2.0 * (column.tf + column.r) + 0.01) c.clash = "the joint is wider than the column's web between its root radii";
+    c.left = beam.h;
+    c.reach = c.length > 0.0 ? gap + c.length : 0.0;
+    c.first = g.first > 0.0 ? g.first : (beam.h - hp) / 2.0 + e1;
+    if (c.clash.empty() && (c.first - e1 < own - 0.01 || c.first - e1 + hp > beam.h - own + 0.01)) c.clash = "the joint is taller than the beam's web between the root radii";
+    if (c.length > 0.0 && c.trim > 0.0) {
+        const double web = beam.h - 2.0 * beam.tf, arm = (beam.h - beam.tf) / 2.0, fy = yieldOf(steel, beam.tf);
+        rest.area = 2.0 * c.trim * beam.tf + beam.tw * web;
+        rest.middle = beam.h / 2.0;
+        rest.modulus = (beam.tw * web * web * web / 12.0 + 2.0 * c.trim * beam.tf * (beam.tf * beam.tf / 12.0 + arm * arm)) / rest.middle;
+        rest.plastic = (beam.tw * web + (beam.tw + 2.0 * beam.r) * beam.tf) * fy / (std::sqrt(3.0) * kGammaM0) / 1000.0;  // 6.2.6(3)
+        c.notchBending = cutBending(rest, c.reach, fy);
+    }
+    // The web spans from flange to flange, across the joint.
+    webOf(c, column.tw, yieldOf(columnSteel, column.tf), columnSteel.fu, hp, holes ? n * d0 : 0.0, side, tall, column.h - 2.0 * column.tf);
+    return c;
+}
+
 std::optional<GirderCheck> atGirder(const GirderSupport& g, const RolledDimensions& beam, const SteelGrade& steel, double gap,
-                                    int n, double p1, double e1, double e2b, double d0, double side, double tall, bool holes, bool drilled,
+                                    int n, double p1, double e1, double e2b, double d0, double side, double tall, double wide, bool holes, bool drilled,
                                     NotchSection& rest) {
     const auto girder = rolledDimensions(g.kind, g.size);
     const SteelGrade* girderSteel = findSteelGrade(g.grade);
     if (!girder || !isIorH(g.kind) || girderSteel == nullptr) return std::nullopt;
+    if (g.upright) return atColumnsWeb(g, *girder, *girderSteel, beam, steel, gap, n, p1, e1, d0, side, tall, wide, holes, rest);
     GirderCheck c;
     const double hp = 2.0 * e1 + (n - 1) * p1, up5 = 5.0, clear = 10.0;
     const auto rounded = [&](double value) { return std::max(0.0, std::ceil(value / up5 - 1e-9)) * up5; };
@@ -821,52 +899,45 @@ std::optional<GirderCheck> atGirder(const GirderSupport& g, const RolledDimensio
             const double Ant = tw * (e2b - d0 / 2.0), Anv = tw * (last - c.top - (n - 0.5) * d0);
             c.notchTearing = std::max((0.5 * fu * Ant / kGammaM2 + fy * Anv / (std::sqrt(3.0) * kGammaM0)) / 1000.0, 1e-9);
         }
-        // The moment V reach at the notch's end, the pin at the girder's web (elastic; 6.2.8 over half the plastic shear).
-        double low = 0.0, high = plastic;
-        for (int i = 0; i < 60; ++i) {
-            const double V = (low + high) / 2.0, v = V / plastic, reduced = v > 0.5 ? 1.0 - std::pow(2.0 * v - 1.0, 2.0) : 1.0;
-            (V * 1000.0 * c.reach <= reduced * rest.modulus * fy / kGammaM0 ? low : high) = V;
-        }
-        c.notchBending = low;
+        rest.plastic = plastic;
+        c.notchBending = cutBending(rest, c.reach, fy);
         // SCI P358 (Cheng, Yura, Johnson): given for S275 and S355, by the yield between and past them.
         const double hw = beam.h / tw, by275 = std::max(steel.fy40, 275.0) / 275.0;
         c.lengthLimit = hw <= 54.3 / std::sqrt(by275) ? beam.h : 160000.0 / std::pow(by275, 1.5) * beam.h / (hw * hw * hw);
         c.depthLimit = c.top > 0.0 && c.bottom > 0.0 ? beam.h / 5.0 : beam.h / 2.0;
     }
-    // The girder's web: in shear on both sides of the joint, and out of its plane by yield lines from
-    // the block 'side' x 'tall' to flanges that turn freely, or the block punched through.
-    const double t = girder->tw, fyg = yieldOf(*girderSteel, girder->tf), clearWeb = girder->h - 2.0 * girder->tf;
-    double through = hp * t * fyg / (std::sqrt(3.0) * kGammaM0);
-    if (holes) through = std::min(through, (hp - n * d0) * t * girderSteel->fu / (std::sqrt(3.0) * kGammaM2));
-    c.webShear = 2.0 * through / 1000.0;
-    const double beta = std::min(tall / clearWeb, 0.99), eta = side / clearWeb, plate = t * t * fyg / 4.0 / kGammaM0;
-    c.webOut = std::min(plate * (4.0 * eta / (1.0 - beta) + 8.0 * std::sqrt(2.0 / (1.0 - beta))),
-                        2.0 * (side + tall) * t * fyg / (std::sqrt(3.0) * kGammaM0)) / 1000.0;
+    webOf(c, girder->tw, yieldOf(*girderSteel, girder->tf), girderSteel->fu, hp, holes ? n * d0 : 0.0, tall, side, girder->h - 2.0 * girder->tf);
     return c;
 }
 
 // What the notch adds to a force along the beam, which acts at the bolts' middle: alone and with V.
-void notchAlong(std::vector<std::string>& notes, AlongCheck& along, const GirderCheck& c, const NotchSection& rest, const RolledDimensions& beam, double fy, double middle, double V, double N) {
+void notchAlong(std::vector<std::string>& notes, AlongCheck& along, const GirderCheck& c, const NotchSection& rest, double fy, double middle, double V, double N) {
     // With a beam on each side the web has the two of them together (onGirdersWeb).
-    if (!c.both) along.rows.push_back({"the girder's web bent out of its plane", c.webOut, c.webOut, "Tab. 7.13"});
-    if (c.across > 0.0) notes.push_back("the girder's web under a force along the beam: yield lines as in Table 7.13, its flanges taken as free to turn");
+    if (!c.both) along.rows.push_back({nameOn(c, OnWeb::Bent), c.webOut, c.webOut, "Tab. 7.13"});
+    if (c.across > 0.0) notes.push_back(c.upright ? "the column's web under a force along the beam: yield lines as in Table 7.13, its flanges taken as free to turn"
+                                                  : "the girder's web under a force along the beam: yield lines as in Table 7.13, its flanges taken as free to turn");
     const bool both = V > 0.0 && N != 0.0;
-    if (both && !c.both) along.together.push_back({"the girder's web bent out of its plane", std::fabs(N) / c.webOut + std::pow(V / c.webShear, 2.0), "Tab. 7.13"});
+    if (both && !c.both) along.together.push_back({nameOn(c, OnWeb::Bent), std::fabs(N) / c.webOut + std::pow(V / c.webShear, 2.0), "Tab. 7.13"});
     if (rest.area <= 0.0) return;
     const double perN = 1000.0 * (1.0 / rest.area + std::fabs(middle - rest.middle) / rest.modulus) / (fy / kGammaM0);
-    along.rows.push_back({"the beam at its notch", 1.0 / perN, 1.0 / perN, "EN 1993-1-1 6.2.9"});
+    along.rows.push_back({nameOn(c, OnWeb::Cut), 1.0 / perN, 1.0 / perN, "EN 1993-1-1 6.2.9"});
     if (!both) return;
-    const double height = c.left - (c.top > 0.0 && c.bottom > 0.0 ? 0.0 : beam.tf);
-    const double plastic = (beam.tw * height + (height < c.left ? (beam.tw + 2.0 * beam.r) * beam.tf / 2.0 : 0.0)) * fy / (std::sqrt(3.0) * kGammaM0) / 1000.0;
-    const double v = V / plastic, reduced = v >= 1.0 ? 1e-9 : v > 0.5 ? 1.0 - std::pow(2.0 * v - 1.0, 2.0) : 1.0;
-    along.together.push_back({"the beam at its notch", (std::fabs(N) * perN + V * 1000.0 * c.reach / (rest.modulus * fy / kGammaM0)) / reduced, "EN 1993-1-1 6.2.10"});
+    const double v = V / rest.plastic, reduced = v >= 1.0 ? 1e-9 : v > 0.5 ? 1.0 - std::pow(2.0 * v - 1.0, 2.0) : 1.0;
+    along.together.push_back({nameOn(c, OnWeb::Cut), (std::fabs(N) * perN + V * 1000.0 * c.reach / (rest.modulus * fy / kGammaM0)) / reduced, "EN 1993-1-1 6.2.10"});
 }
 
 // A notch past the limits up to which its web does not buckle does not carry, whatever the force.
 void notchLimits(const GirderCheck& c, double& use, std::string& decides) {
-    if (c.length <= 0.0) return;
+    if (c.length <= 0.0 || c.upright) return;
     const double over = std::max(c.length / c.lengthLimit, std::max(c.top, c.bottom) / c.depthLimit);
     if (over > 1.0 && over > use) { use = std::min(over, 99.0); decides = "the notch's size"; }
+}
+
+// Nor does a joint whose parts do not fit.
+void mustFit(const std::string& clash, double& use, std::string& decides) {
+    if (clash.empty()) return;
+    use = 99.0;
+    decides = "the joint does not fit";
 }
 
 // The loads the girder's web has from this beam (V, N) and, with one on each side, from the other.
@@ -885,9 +956,23 @@ void onGirdersWeb(GirderCheck& c, double& use, std::string& decides) {
         c.webUse = std::max(c.webUse, std::min(value, 99.0));
         if (std::min(value, 99.0) > use) { use = std::min(value, 99.0); decides = name; }
     };
-    take(shear, "the girder's web in shear");
-    if (c.webBearing > 0.0) take(c.onWeb / c.webBearing, "bearing on the girder's web");
-    if (c.across > 0.0) take(c.across / c.webOut + shear * shear, "the girder's web bent out of its plane");
+    take(shear, nameOn(c, OnWeb::Shear));
+    if (c.webBearing > 0.0) take(c.onWeb / c.webBearing, nameOn(c, OnWeb::Bearing));
+    if (c.across > 0.0) take(c.across / c.webOut + shear * shear, nameOn(c, OnWeb::Bent));
+}
+
+// What the check of a beam on a web leaves out.
+void webNotes(std::vector<std::string>& notes, const GirderCheck& c) {
+    if (!c.clash.empty()) notes.push_back(c.clash);
+    notes.push_back(c.upright ? "the column itself, its compression and bending, is not in this check" : "the girder itself, its bending and its torsion, is not in this check");
+    if (!c.both) notes.push_back(c.upright ? "a beam on the other side of the column's web, if there is one, is not in this check"
+                                           : "a beam on the other side of the girder's web, if there is one, is not in this check");
+    if (c.length > 0.0) notes.push_back(c.upright ? "the beam is taken as held against lateral-torsional buckling: trimmed flanges lower its resistance to it"
+                                                  : "the beam is taken as held against lateral-torsional buckling: a notch lowers its resistance to it");
+}
+const char* sharedBolts(const GirderCheck& c) {
+    return c.upright ? "the bolts through the column's web hold both beams: the first one must be held while the second goes on"
+                     : "the bolts through the girder's web hold both beams: the first one must be held while the second goes on";
 }
 
 // The joint of the beam opposite is the same with that beam's forces; the worse of the two decides.
@@ -927,7 +1012,7 @@ std::optional<FinPlateCheck> finPlateOf(const FinPlateJoint& j) {
     const double hp = 2.0 * j.e1 + (n - 1) * j.p1;
     NotchSection rest;
     if (j.girder.on) {
-        c.girder = atGirder(j.girder, *dims, *beamSteel, j.z - j.e2b, n, j.p1, j.e1, j.e2b, d0, j.tp + 2.0 * std::sqrt(2.0) * j.a, hp, false, true, rest);
+        c.girder = atGirder(j.girder, *dims, *beamSteel, j.z - j.e2b, n, j.p1, j.e1, j.e2b, d0, j.tp + 2.0 * std::sqrt(2.0) * j.a, hp, tw + 2.0 * (j.tp + std::sqrt(2.0) * j.a), false, true, rest);
         if (!c.girder) return std::nullopt;
         loadGirder(*c.girder, j.girder, j.shear, j.axial);
     }
@@ -981,8 +1066,8 @@ std::optional<FinPlateCheck> finPlateOf(const FinPlateJoint& j) {
         {c.welds, "the welds"}};
     if (c.girder) {
         for (const auto& [value, name] : {std::pair<double, const char*>{c.girder->notchTearing, "block tearing of the beam's web"},
-                                          {c.girder->notchBending, "the beam at its notch"}, {c.girder->both ? 0.0 : c.girder->webShear, "the girder's web in shear"},
-                                          {c.girder->both ? 0.0 : c.girder->webBearing, "bearing on the girder's web"}})
+                                          {c.girder->notchBending, nameOn(*c.girder, OnWeb::Cut)}, {c.girder->both ? 0.0 : c.girder->webShear, nameOn(*c.girder, OnWeb::Shear)},
+                                          {c.girder->both ? 0.0 : c.girder->webBearing, nameOn(*c.girder, OnWeb::Bearing)}})
             if (value > 0.0) all.push_back({value, name});
     }
     c.VRd = 1e18;
@@ -991,10 +1076,7 @@ std::optional<FinPlateCheck> finPlateOf(const FinPlateJoint& j) {
     }
     if (j.tp > 0.5 * d) c.notes.push_back("the plate over 0.5 d: it may not rotate enough for a pinned joint");
     if (c.girder) {
-        if (!c.girder->clash.empty()) c.notes.push_back(c.girder->clash);
-        c.notes.push_back("the girder itself, its bending and its torsion, is not in this check");
-        if (!c.girder->both) c.notes.push_back("a beam on the other side of the girder's web, if there is one, is not in this check");
-        if (c.girder->length > 0.0) c.notes.push_back("the beam is taken as held against lateral-torsional buckling: a notch lowers its resistance to it");
+        webNotes(c.notes, *c.girder);
     }
     if (hp < 0.6 * dims->h) c.notes.push_back("the plate under 0.6 h of the beam: the beam may twist at its end");
     if (j.e1 < 1.2 * d0 || j.e2 < 1.2 * d0 || j.e2b < 1.2 * d0) c.notes.push_back("an edge under 1.2 d0 (Table 3.3)");
@@ -1037,10 +1119,11 @@ std::optional<FinPlateCheck> finPlateOf(const FinPlateJoint& j) {
             c.along.together.push_back({"the plate in buckling", shares.moment + std::fabs(N) / pushedPlate, "EN 1993-1-1 6.3"});
         }
     }
-    if (c.girder) notchAlong(c.notes, c.along, *c.girder, rest, *dims, fyb, c.girder->first + (n - 1) * j.p1 / 2.0, V, N);
+    if (c.girder) notchAlong(c.notes, c.along, *c.girder, rest, fyb, c.girder->first + (n - 1) * j.p1 / 2.0, V, N);
     sumUp(c.along, V, N, c.VRd, c.governs, c.use, c.decides);
     if (c.girder) onGirdersWeb(*c.girder, c.use, c.decides);
     if (c.girder) notchLimits(*c.girder, c.use, c.decides);
+    if (c.girder) mustFit(c.girder->clash, c.use, c.decides);
     return c;
 }
 
@@ -1097,7 +1180,7 @@ std::optional<CleatCheck> cleatsOf(const CleatJoint& j) {
     NotchSection rest;
     if (j.girder.on) {
         // Held between the angles' bolts, the holes left out of the yield lines along the rows.
-        c.girder = atGirder(j.girder, *dims, *beamSteel, j.gap, n, j.p1, j.e1, e2b, d0, 2.0 * j.g + dims->tw - d0, (n - 1) * j.p1, true, true, rest);
+        c.girder = atGirder(j.girder, *dims, *beamSteel, j.gap, n, j.p1, j.e1, e2b, d0, 2.0 * j.g + dims->tw - d0, (n - 1) * j.p1, dims->tw + 2.0 * onSupport, true, true, rest);
         if (!c.girder) return std::nullopt;
         loadGirder(*c.girder, j.girder, j.shear, j.axial);
     }
@@ -1154,8 +1237,8 @@ std::optional<CleatCheck> cleatsOf(const CleatJoint& j) {
         {c.webShear, "the web in shear"}};
     if (c.girder) {
         for (const auto& [value, name] : {std::pair<double, const char*>{c.girder->notchTearing, "block tearing of the beam's web"},
-                                          {c.girder->notchBending, "the beam at its notch"}, {c.girder->both ? 0.0 : c.girder->webShear, "the girder's web in shear"},
-                                          {c.girder->both ? 0.0 : c.girder->webBearing, "bearing on the girder's web"}})
+                                          {c.girder->notchBending, nameOn(*c.girder, OnWeb::Cut)}, {c.girder->both ? 0.0 : c.girder->webShear, nameOn(*c.girder, OnWeb::Shear)},
+                                          {c.girder->both ? 0.0 : c.girder->webBearing, nameOn(*c.girder, OnWeb::Bearing)}})
             if (value > 0.0) all.push_back({value, name});
     }
     c.VRd = 1e18;
@@ -1164,10 +1247,7 @@ std::optional<CleatCheck> cleatsOf(const CleatJoint& j) {
     }
     if (const std::string clash = cleatClash(j); !clash.empty()) c.notes.push_back(clash);
     if (c.girder) {
-        if (!c.girder->clash.empty()) c.notes.push_back(c.girder->clash);
-        c.notes.push_back("the girder itself, its bending and its torsion, is not in this check");
-        if (!c.girder->both) c.notes.push_back("a beam on the other side of the girder's web, if there is one, is not in this check");
-        if (c.girder->length > 0.0) c.notes.push_back("the beam is taken as held against lateral-torsional buckling: a notch lowers its resistance to it");
+        webNotes(c.notes, *c.girder);
     }
     if (hp < 0.6 * dims->h) c.notes.push_back("the angles under 0.6 h of the beam: the beam may twist at its end");
     if (j.e1 < 1.2 * d0 || e2w < 1.2 * d0 || e2s < 1.2 * d0 || e2b < 1.2 * d0) c.notes.push_back("an edge under 1.2 d0 (Table 3.3)");
@@ -1217,10 +1297,12 @@ std::optional<CleatCheck> cleatsOf(const CleatJoint& j) {
             c.along.together.push_back({"the angles in buckling", shares.moment + std::fabs(N) / pushedLegs, "EN 1993-1-1 6.3"});
         }
     }
-    if (c.girder) notchAlong(c.notes, c.along, *c.girder, rest, *dims, fyb, c.girder->first + (n - 1) * j.p1 / 2.0, V, N);
+    if (c.girder) notchAlong(c.notes, c.along, *c.girder, rest, fyb, c.girder->first + (n - 1) * j.p1 / 2.0, V, N);
     sumUp(c.along, V, N, c.VRd, c.governs, c.use, c.decides);
     if (c.girder) onGirdersWeb(*c.girder, c.use, c.decides);
     if (c.girder) notchLimits(*c.girder, c.use, c.decides);
+    mustFit(cleatClash(j), c.use, c.decides);
+    if (c.girder) mustFit(c.girder->clash, c.use, c.decides);
     return c;
 }
 
@@ -1228,7 +1310,7 @@ std::optional<CleatCheck> cleatsOf(const CleatJoint& j) {
 
 std::optional<CleatCheck> checkCleats(const CleatJoint& j) {
     auto c = cleatsOf(j);
-    if (c && c->girder && j.girder.both) c->notes.push_back("the bolts through the girder's web hold both beams: the first one must be held while the second goes on");
+    if (c && c->girder && j.girder.both) c->notes.push_back(sharedBolts(*c->girder));
     withOpposite(j, c, cleatsOf);
     return c;
 }
@@ -1257,7 +1339,7 @@ std::optional<HeaderPlateCheck> headerPlateOf(const HeaderPlateJoint& j) {
     c.width = j.w + 2.0 * j.e2;
     NotchSection rest;
     if (j.girder.on) {
-        c.girder = atGirder(j.girder, *dims, *beamSteel, j.tp, n, j.p1, j.e1, 40.0, d0, j.w - d0, (n - 1) * j.p1, true, false, rest);
+        c.girder = atGirder(j.girder, *dims, *beamSteel, j.tp, n, j.p1, j.e1, 40.0, d0, j.w - d0, (n - 1) * j.p1, c.width, true, false, rest);
         if (!c.girder) return std::nullopt;
         loadGirder(*c.girder, j.girder, j.shear, j.axial);
     }
@@ -1290,9 +1372,9 @@ std::optional<HeaderPlateCheck> headerPlateOf(const HeaderPlateJoint& j) {
         {c.blockTearing, "block tearing of the plate"}, {c.plateBending > 0.0 ? c.plateBending : 1e18, "the plate in bending"},
         {c.webShear, "the web in shear"}, {c.welds, "the welds"}};
     if (c.girder) {
-        for (const auto& [value, name] : {std::pair<double, const char*>{c.girder->notchBending, "the beam at its notch"},
-                                          {c.girder->both ? 0.0 : c.girder->webShear, "the girder's web in shear"},
-                                          {c.girder->both ? 0.0 : c.girder->webBearing, "bearing on the girder's web"}})
+        for (const auto& [value, name] : {std::pair<double, const char*>{c.girder->notchBending, nameOn(*c.girder, OnWeb::Cut)},
+                                          {c.girder->both ? 0.0 : c.girder->webShear, nameOn(*c.girder, OnWeb::Shear)},
+                                          {c.girder->both ? 0.0 : c.girder->webBearing, nameOn(*c.girder, OnWeb::Bearing)}})
             if (value > 0.0) all.push_back({value, name});
     }
     c.VRd = 1e18;
@@ -1300,10 +1382,7 @@ std::optional<HeaderPlateCheck> headerPlateOf(const HeaderPlateJoint& j) {
         if (value < c.VRd) { c.VRd = value; c.governs = name; }
     if (const std::string clash = headerPlateClash(j); !clash.empty()) c.notes.push_back(clash);
     if (c.girder) {
-        if (!c.girder->clash.empty()) c.notes.push_back(c.girder->clash);
-        c.notes.push_back("the girder itself, its bending and its torsion, is not in this check");
-        if (!c.girder->both) c.notes.push_back("a beam on the other side of the girder's web, if there is one, is not in this check");
-        if (c.girder->length > 0.0) c.notes.push_back("the beam is taken as held against lateral-torsional buckling: a notch lowers its resistance to it");
+        webNotes(c.notes, *c.girder);
     }
     if (hp < 0.6 * dims->h) c.notes.push_back("the plate is under 0.6 h of the beam: the beam may twist at its end");
     if (j.e1 < 1.2 * d0 || j.e2 < 1.2 * d0 || edge < 1.2 * d0) c.notes.push_back("an edge under 1.2 d0 (Table 3.3)");
@@ -1341,10 +1420,12 @@ std::optional<HeaderPlateCheck> headerPlateOf(const HeaderPlateJoint& j) {
             c.along.together.push_back({"the plate pulled off the support", N / plate + std::pow(V / c.plateShear, 2.0), "6.2.4"});
         }
     }
-    if (c.girder) notchAlong(c.notes, c.along, *c.girder, rest, *dims, fyb, c.girder->first + (n - 1) * j.p1 / 2.0, V, N);
+    if (c.girder) notchAlong(c.notes, c.along, *c.girder, rest, fyb, c.girder->first + (n - 1) * j.p1 / 2.0, V, N);
     sumUp(c.along, V, N, c.VRd, c.governs, c.use, c.decides);
     if (c.girder) onGirdersWeb(*c.girder, c.use, c.decides);
     if (c.girder) notchLimits(*c.girder, c.use, c.decides);
+    mustFit(headerPlateClash(j), c.use, c.decides);
+    if (c.girder) mustFit(c.girder->clash, c.use, c.decides);
     return c;
 }
 
@@ -1352,7 +1433,7 @@ std::optional<HeaderPlateCheck> headerPlateOf(const HeaderPlateJoint& j) {
 
 std::optional<HeaderPlateCheck> checkHeaderPlate(const HeaderPlateJoint& j) {
     auto c = headerPlateOf(j);
-    if (c && c->girder && j.girder.both) c->notes.push_back("the bolts through the girder's web hold both beams: the first one must be held while the second goes on");
+    if (c && c->girder && j.girder.both) c->notes.push_back(sharedBolts(*c->girder));
     withOpposite(j, c, headerPlateOf);
     return c;
 }
@@ -2326,6 +2407,392 @@ std::optional<ColumnBaseCheck> checkColumnBase(const ColumnBase& j) {
     // Notes.
     if (alpha > 1.0) c.notes.push_back("α over 1 needs the foundation larger than the plate (EN 1992-1-1 6.7)");
     if (j.grout > 0.2 * std::min(j.bp, j.lp)) c.notes.push_back("grout over 0.2 of the plate: βj 2/3 is not justified (6.2.5(7))");
+    return c;
+}
+
+namespace {
+
+// An I or H section under N and both moments (6.2.9.1): plastic, or the plain sum in classes 3 and 4.
+double sectionUse(const RolledDimensions& s, double area, const MemberCheck& m, double N, double My, double Mz) {
+    const double n = std::fabs(N) / m.NplRd, y = std::fabs(My) / m.McRdY, z = std::fabs(Mz) / m.McRdZ;
+    if (m.sectionClass > 2) return n + y + z;
+    if (n >= 1.0) return n;
+    const double a = std::min((area - 2.0 * s.b * s.tf) / area, 0.5);
+    const double leftY = std::min(1.0, (1.0 - n) / (1.0 - 0.5 * a));
+    const double leftZ = n <= a ? 1.0 : 1.0 - std::pow((n - a) / (1.0 - a), 2.0);
+    // (6.41) grows as the square: its root is what the moments are of what they may be.
+    const double beta = std::max(5.0 * n, 1.0), qy = y / leftY, qz = z / leftZ;
+    if (qy <= 0.0 && qz <= 0.0) return n;
+    double low = 0.0, high = qy + qz;  // the moments over this lie on the curve
+    for (int i = 0; i < 60; ++i) {
+        const double t = (low + high) / 2.0;
+        (std::pow(qy / t, 2.0) + std::pow(qz / t, beta) > 1.0 ? low : high) = t;
+    }
+    return std::max(n, high);
+}
+
+}  // namespace
+
+std::optional<ColumnUnderBeamsCheck> checkColumnUnderBeams(const ColumnUnderBeams& j) {
+    const auto dims = isIorH(j.kind) ? rolledDimensions(j.kind, j.size) : std::nullopt;
+    const auto values = toolboxSection(j.kind, j.size);
+    if (!dims || !values || findSteelGrade(j.grade) == nullptr) return std::nullopt;
+    if (j.below <= 0.0 || j.over < 0.0 || j.factorY <= 0.0 || j.factorZ <= 0.0) return std::nullopt;
+    ColumnUnderBeamsCheck c;
+    c.armA = dims->h / 2.0 + j.flangeA.off;
+    c.armB = dims->h / 2.0 + j.flangeB.off;
+    c.armWebA = dims->tw / 2.0 + j.webA.off;
+    c.armWebB = dims->tw / 2.0 + j.webB.off;
+    c.beams = j.flangeA.shear + j.flangeB.shear + j.webA.shear + j.webB.shear;
+    c.My = (j.flangeA.shear * c.armA - j.flangeB.shear * c.armB) / 1000.0 + j.momentY;
+    c.Mz = (j.webA.shear * c.armWebA - j.webB.shear * c.armWebB) / 1000.0 + j.momentZ;
+    c.share = j.over > 0.0 ? j.over / (j.below + j.over) : 1.0;
+    const auto lengthOf = [&](double N, double share, double length) -> std::optional<ColumnLength> {
+        ColumnLength one;
+        one.N = N;
+        one.My = c.My * share;
+        one.Mz = c.Mz * share;
+        MemberLoads loads;
+        loads.N = N;
+        loads.My = one.My;
+        loads.Mz = one.Mz;
+        loads.Vz = one.My / (length / 1000.0);
+        loads.LcrY = j.factorY * length;
+        loads.LcrZ = j.factorZ * length;
+        loads.LcrLT = length;
+        loads.C1 = 1.77;  // the moment falls to nothing at the next floor
+        const auto member = checkMember(j.kind, j.size, j.grade, loads);
+        if (!member) return std::nullopt;
+        one.member = *member;
+        one.section = sectionUse(*dims, values->area, *member, N, one.My, one.Mz);
+        return one;
+    };
+    const auto below = lengthOf(j.above + c.beams, c.share, j.below);
+    if (!below) return std::nullopt;
+    c.below = *below;
+    const auto take = [&](double use, const char* name) {
+        if (use > c.use) { c.use = std::min(use, 99.0); c.decides = name; }
+    };
+    c.decides = "the column below the beams in buckling";
+    take(c.below.member.worst, "the column below the beams in buckling");
+    take(c.below.section, "the column's section under the beams");
+    if (j.over > 0.0) {
+        c.over = lengthOf(j.above, 1.0 - c.share, j.over);
+        if (!c.over) return std::nullopt;
+        take(c.over->member.worst, "the column over the beams in buckling");
+        take(c.over->section, "the column's section over the beams");
+    }
+    if (c.below.member.sectionClass == 4 || (c.over && c.over->member.sectionClass == 4)) c.notes.push_back("the section is of class 4: its effective area and moduli by EN 1993-1-5");
+    if (c.below.N < 0.0 || (c.over && c.over->N < 0.0)) c.notes.push_back("the column is pulled: its joints and its base have to hold that");
+    c.notes.push_back("the frame is taken as braced, the column held at each floor both ways; in one that sways the buckling factors are over 1");
+    if (j.flangeA.shear * j.flangeB.shear > 0.0 || j.webA.shear * j.webB.shear > 0.0)
+        c.notes.push_back("beams on both sides turn the column least when both are loaded: check the case with one side unloaded too");
+    return c;
+}
+
+namespace {
+
+// Bearing of a bolt along the load and across it, kN: the ends and pitches of the two ways (0: one line).
+struct TwoWays {
+    double along = 0.0, across = 0.0;
+};
+TwoWays bearingBoth(const BoltSize& bolt, double fub, double t, double fu, double eAlong, double pAlong, double eAcross, double pAcross) {
+    const double d0 = bolt.d0, whole = fu * bolt.d * t / kGammaM2 / 1000.0;
+    const auto one = [&](double e1, double p1, double e2, double p2) {
+        double ab = std::min({e1 / (3.0 * d0), fub / fu, 1.0}), k1 = std::min(2.8 * e2 / d0 - 1.7, 2.5);
+        if (p1 > 0.0) ab = std::min(ab, p1 / (3.0 * d0) - 0.25);
+        if (p2 > 0.0) k1 = std::min(k1, 1.4 * p2 / d0 - 1.7);
+        return std::max(ab, 1e-6) * std::max(k1, 1e-6) * whole;
+    };
+    return {one(eAlong, pAlong, eAcross, pAcross), one(eAcross, pAcross, eAlong, pAlong)};
+}
+
+// The worst bolt of a group of rows (along) by lines (across), kN: F along, H across, M in its plane (kN mm).
+TwoWays worstBolt(int rows, double pAlong, int lines, double pAcross, double F, double H, double M) {
+    double Ip = 0.0;
+    for (int i = 0; i < rows; ++i)
+        for (int k = 0; k < lines; ++k)
+            Ip += std::pow((i - (rows - 1) / 2.0) * pAlong, 2.0) + std::pow((k - (lines - 1) / 2.0) * pAcross, 2.0);
+    const double a = (rows - 1) / 2.0 * pAlong, b = (lines - 1) / 2.0 * pAcross, n = rows * lines;
+    if (Ip <= 0.0) return {F / n, H / n};
+    return {F / n + M * b / Ip, H / n + M * a / Ip};
+}
+
+// Rows of the same name from several load cases: the worst stays.
+void keepWorst(std::vector<SpliceRow>& rows, SpliceRow row) {
+    row.use = std::min(row.use, 99.0);
+    for (SpliceRow& each : rows) {
+        if (each.name != row.name) continue;
+        if (row.use > each.use) each = row;
+        return;
+    }
+    rows.push_back(std::move(row));
+}
+
+struct SpliceParts {
+    const BoltSize* bolt;
+    const BoltClass* cls;
+    const SteelGrade *plate, *column;
+    RolledDimensions up, low;
+    SectionValues section;
+    double fv = 0.0;  // kN per shear plane
+};
+
+void coverSplice(const ColumnSplice& j, const SpliceParts& s, ColumnSpliceCheck& c) {
+    const RolledDimensions &u = s.up, &l = s.low;
+    const double d = s.bolt->d, d0 = s.bolt->d0, fub = s.cls->fub, gap = j.contact ? 0.0 : j.gap;
+    const double fyc = yieldOf(*s.column, std::max(u.tf, l.tf)), fuc = s.column->fu, fup = s.plate->fu;
+    const double fyp = yieldOf(*s.plate, std::max(j.tfo, j.innerPlates ? j.tfi : 0.0)), fypw = yieldOf(*s.plate, j.twp);
+    c.packFlange = (l.h - u.h) / 2.0;
+    c.packWeb = std::fabs(l.tw - u.tw) / 2.0;  // on the thinner of the two webs
+    c.webPlateHeight = 2.0 * j.we2 + (j.webLines - 1) * j.wp2;
+    const double hp = c.webPlateHeight;
+    // Does it go together?
+    const double washer = 0.95 * d, inside = std::max(u.tw / 2.0 + u.r, l.tw / 2.0 + l.r);
+    if (c.packFlange < -0.01) c.clash = "the lower column is smaller than the upper one";
+    else if (j.wf / 2.0 + 1.2 * d0 > u.b / 2.0 + 0.01) c.clash = "the flange bolts are too near the flange's edge: a smaller gauge";
+    else if (j.wf / 2.0 - (j.innerPlates ? d0 / 2.0 : washer) < inside - 0.01) c.clash = "the flange bolts sit on the column's root radius: a larger gauge";
+    else if (hp > std::min(u.h - 2.0 * (u.tf + u.r), l.h - 2.0 * (l.tf + l.r)) + 0.01) c.clash = "the web plates are taller than the web between the root radii";
+    else if (j.innerPlates && (c.packFlange > 0.01 || std::fabs(l.tf - u.tf) > 0.01)) c.clash = "inner plates go only with two columns of the same size";
+    else if (j.contact && std::min(u.h, l.h) / 2.0 - std::max(u.h / 2.0 - u.tf, l.h / 2.0 - l.tf) < u.tf - 0.6)
+        c.clash = "the upper column's flanges do not stand on the lower one's: end plates, or a splice with a gap";
+    else {
+        // The nuts inside the flanges against the web's bolts.
+        const double nut = (j.innerPlates ? j.tfi : 0.0) + 1.3 * d, corner = 0.9 * d;
+        const double upTo = std::min(u.h / 2.0 - u.tf, l.h / 2.0 - l.tf) - nut, webUp = (j.webLines - 1) * j.wp2 / 2.0 + corner;
+        const double webOut = std::max(u.tw, l.tw) / 2.0 + j.twp + 1.3 * d;
+        if (webUp > upTo && j.wf / 2.0 - corner < webOut) c.clash = "the nuts inside the flanges run into the web's bolts";
+        else if (j.innerPlates && hp / 2.0 > u.h / 2.0 - u.tf - j.tfi) c.clash = "the inner flange plates run into the web plates";
+    }
+    if ((j.flangeRows > 1 && j.fp1 < 2.2 * d0) || (j.webRows > 1 && j.wp1 < 2.2 * d0) || (j.webLines > 1 && j.wp2 < 2.2 * d0)) c.clash = "the bolts are nearer each other than 2.2 d0";
+    if (std::min({j.fe1, j.we1, j.we2}) < 1.2 * d0 - 0.01) c.notes.push_back("an edge under 1.2 d0 (Table 3.3)");
+
+    // A flange bolt: its planes, the packs (3.6.1(12)) and a long joint (3.8).
+    const int planes = j.innerPlates ? 2 : 1;
+    if (c.packFlange > d / 3.0) {
+        c.betaPack = std::min(1.0, 9.0 * d / (8.0 * d + 3.0 * c.packFlange));
+        char note[96];
+        std::snprintf(note, sizeof note, "the packs over d/3: the bolts' shear lowered by βp = %.2f (3.6.1(12))", c.betaPack);
+        c.notes.push_back(note);
+    }
+    const double run = (j.flangeRows - 1) * j.fp1, betaLong = run > 15.0 * d ? std::max(0.75, 1.0 - (run - 15.0 * d) / (200.0 * d)) : 1.0;
+    c.FvRd = planes * s.fv * c.betaPack * betaLong;
+    const double webV = 2.0 * s.fv * (c.packWeb > d / 3.0 ? std::min(1.0, 9.0 * d / (8.0 * d + 3.0 * c.packWeb)) : 1.0);
+
+    const double A = s.section.area, Af = u.b * u.tf, Aw = std::max(A - 2.0 * Af, 0.0), arm = u.h - u.tf, hw = u.h - 2.0 * u.tf;
+    const double webShare = std::clamp(u.tw * hw * hw * hw / 12.0 / s.section.Iy, 0.0, 1.0);
+    const double Npl = A * fyc / 1000.0, N = j.axial;
+
+    // Bearing: the thinner column flange or the plates, whichever carries less.
+    const double pF = j.flangeRows > 1 ? j.fp1 : 0.0, pW = j.webRows > 1 ? j.wp1 : 0.0, pL = j.webLines > 1 ? j.wp2 : 0.0;
+    const auto weaker = [](const TwoWays& a, const TwoWays& b) { return TwoWays{std::min(a.along, b.along), std::min(a.across, b.across)}; };
+    const double plates = j.tfo + (j.innerPlates ? j.tfi : 0.0), eF = (u.b - j.wf) / 2.0;
+    const TwoWays onFlange = weaker(bearingBoth(*s.bolt, fub, std::min(u.tf, l.tf), fuc, j.fe1, pF, eF, j.wf), bearingBoth(*s.bolt, fub, plates, fup, j.fe1, pF, eF, j.wf));
+    const TwoWays onWeb = weaker(bearingBoth(*s.bolt, fub, std::min(u.tw, l.tw), fuc, j.we1, pW, 30.0 * d0, pL), bearingBoth(*s.bolt, fub, 2.0 * j.twp, fup, j.we1, pW, j.we2, pL));
+
+    // The flange plates of one flange, net at the first row.
+    const double bi = (u.b - u.tw) / 2.0 - u.r, xi = u.b / 2.0 - bi / 2.0, xb = j.wf / 2.0;
+    double gross = u.b * j.tfo, net = (u.b - 2.0 * d0) * j.tfo, inertia = j.tfo * (std::pow(u.b, 3.0) / 12.0 - 2.0 * (d0 * xb * xb + std::pow(d0, 3.0) / 12.0));
+    if (j.innerPlates) {
+        gross += 2.0 * bi * j.tfi;
+        net += 2.0 * (bi - d0) * j.tfi;
+        inertia += 2.0 * j.tfi * (std::pow(bi, 3.0) / 12.0 + bi * xi * xi - d0 * xb * xb - std::pow(d0, 3.0) / 12.0);
+    }
+    const double platesN = std::min(gross * fyp / kGammaM0, 0.9 * net * fup / kGammaM2) / 1000.0, platesM = inertia / (u.b / 2.0) * fyp / kGammaM0 / 1000.0;  // kN, kN mm
+    const double platesV = gross * fyp / (std::sqrt(3.0) * kGammaM0) / 1000.0;
+    const double free = 0.6 * (2.0 * j.fe1 + gap);
+    const double platesPushed = plateStrut(u.b, j.tfo, fyp, free, 0.0) + (j.innerPlates ? 2.0 * plateStrut(bi, j.tfi, fyp, free, 0.0) : 0.0);
+    const double flangeNet = std::min(Af * fyc / kGammaM0, 0.9 * (u.b - 2.0 * d0) * u.tf * fuc / kGammaM2) / 1000.0;
+    // The web plates, net through a row.
+    double webI = std::pow(hp, 3.0) / 12.0;
+    for (int k = 0; k < j.webLines; ++k) webI -= d0 * std::pow((k - (j.webLines - 1) / 2.0) * j.wp2, 2.0) + std::pow(d0, 3.0) / 12.0;
+    webI *= 2.0 * j.twp;
+    const double webNet = 2.0 * j.twp * (hp - j.webLines * d0), webGross = 2.0 * j.twp * hp;
+    const double webN = std::min(webGross * fypw / kGammaM0, 0.9 * webNet * fup / kGammaM2) / 1000.0, webM = webI / (hp / 2.0) * fypw / kGammaM0 / 1000.0;
+    const double webVpl = std::min(webGross * fypw / (std::sqrt(3.0) * kGammaM0), webNet * fup / (std::sqrt(3.0) * kGammaM2)) / 1000.0;
+    const double webPushed = 2.0 * plateStrut(hp, j.twp, fypw, 0.6 * (2.0 * j.we1 + gap), 0.0);
+    const double eccF = gap / 2.0 + j.fe1 + run / 2.0, eccW = gap / 2.0 + j.we1 + (j.webRows - 1) * j.wp1 / 2.0;
+
+    // One case: the flange's force pulled and pushed, its moment in plane (kN m) and shear, the web's.
+    const auto check = [&](double pull, double push, double Mp, double H, double Nw, bool webPull, double Mw, double Vw) {
+        const double F = std::max(pull, push);
+        c.flangeForce = std::max(c.flangeForce, F);
+        const TwoWays bolt = worstBolt(j.flangeRows, j.fp1, 2, j.wf, F, H, Mp * 1000.0 + H * eccF);
+        const double all = std::hypot(bolt.along, bolt.across);
+        keepWorst(c.rows, {"the flange bolts in shear", all, c.FvRd, "kN", all / c.FvRd, "Tab. 3.4"});
+        const double bears = std::hypot(bolt.along / onFlange.along, bolt.across / onFlange.across);
+        keepWorst(c.rows, {"bearing at the flange bolts", all, bears > 0.0 ? all / bears : onFlange.along, "kN", bears, "Tab. 3.4"});
+        const double M1 = Mp * 1000.0 + H * (gap / 2.0 + j.fe1);
+        keepWorst(c.rows, {"the flange plates", 0.0, 0.0, "", std::hypot(F / platesN + M1 / platesM, H / platesV), "EN 1993-1-1 6.2.3"});
+        if (push > 0.0) keepWorst(c.rows, {"the flange plates in buckling", push, platesPushed, "kN", push / platesPushed, "EN 1993-1-1 6.3.1"});
+        if (pull > 0.0) keepWorst(c.rows, {"the column's flange with its holes", pull, flangeNet, "kN", pull / flangeNet, "EN 1993-1-1 6.2.3"});
+        c.webForce = std::max(c.webForce, Nw);
+        c.webMoment = std::max(c.webMoment, Mw);
+        const TwoWays web = worstBolt(j.webRows, j.wp1, j.webLines, j.wp2, Nw, Vw, Mw * 1000.0 + Vw * eccW);
+        const double most = std::hypot(web.along, web.across);
+        if (most <= 0.0) return;
+        keepWorst(c.rows, {"the web bolts in shear", most, webV, "kN", most / webV, "Tab. 3.4"});
+        const double presses = std::hypot(web.along / onWeb.along, web.across / onWeb.across);
+        keepWorst(c.rows, {"bearing at the web bolts", most, most / presses, "kN", presses, "Tab. 3.4"});
+        const double M2 = Mw * 1000.0 + Vw * (gap / 2.0 + j.we1);
+        keepWorst(c.rows, {"the web plates", 0.0, 0.0, "", std::hypot(Nw / webN + M2 / webM, Vw / webVpl), "EN 1993-1-1 6.2.1"});
+        if (Nw > 0.0 && !webPull) keepWorst(c.rows, {"the web plates in buckling", Nw, webPushed, "kN", Nw / webPushed, "EN 1993-1-1 6.3.1"});
+    };
+    const double My = std::fabs(j.momentY), Mz = std::fabs(j.momentZ), Vz = std::fabs(j.shearZ), Vy = std::fabs(j.shearY);
+    if (j.contact) {
+        c.pulled = N * 1000.0 / A - My * 1e6 / s.section.Wely - Mz * 1e6 / s.section.Welz < -1e-9;
+        // The flanges take the moment, the pressed part of the section goes through by contact.
+        const double pull = c.pulled ? std::max(My * 1000.0 / arm - N * Af / A, 0.0) : 0.0, push = std::max(0.25 * N * Af / A, 0.0);
+        check(pull, push, c.pulled ? Mz / 2.0 : 0.0, Vy / 2.0, N > 0.0 ? 0.25 * N * Aw / A : -N * Aw / A, N < 0.0, 0.0, Vz);
+        c.notes.push_back("the ends are machined for full contact (EN 1090-2): the plates and their bolts take 25 % of the compression at least (6.2.7.1(14))");
+    } else {
+        c.pulled = true;
+        const double leastY = 0.25 * s.section.Wply * fyc / 1e6, leastZ = 0.25 * s.section.Wplz * fyc / 1e6, leastV = 0.025 * Npl;
+        // The least moment about one axis at a time, with what acts about the other.
+        for (const bool strong : {true, false}) {
+            const double y = strong ? std::max(My, leastY) : My, z = strong ? Mz : std::max(Mz, leastZ);
+            const double fromM = y * (1.0 - webShare) * 1000.0 / arm, fromN = N * Af / A;
+            check(std::max(fromM - fromN, 0.0), std::max(fromM + fromN, 0.0), z / 2.0, std::max(Vy, leastV) / 2.0, std::fabs(N) * Aw / A, N < 0.0, y * webShare, std::max(Vz, leastV));
+        }
+        c.notes.push_back("no contact: the moments are taken as 25 % of the section's at least, the shears as 2.5 % of its axial resistance (6.2.7.1(13))");
+    }
+}
+
+void endPlateSplice(const ColumnSplice& j, const SpliceParts& s, ColumnSpliceCheck& c) {
+    const RolledDimensions &u = s.up, &l = s.low;
+    const double d = s.bolt->d, d0 = s.bolt->d0, root2 = std::sqrt(2.0);
+    const double fyp = yieldOf(*s.plate, j.tp), fyc = yieldOf(*s.column, std::max(u.tf, l.tf));
+    const double zT = j.outside ? u.h / 2.0 + j.ea : u.h / 2.0 - u.tf - j.ea, zC = (u.h - u.tf) / 2.0;
+    const double ex = j.lp / 2.0 - zT, e = (j.bp - j.w) / 2.0, washer = 0.95 * d;
+    const auto clash = [&](bool when, const char* why) { if (when && c.clash.empty()) c.clash = why; };
+    clash(u.h > l.h + 0.01, "the lower column is smaller than the upper one");
+    clash(j.lp < std::max(u.h, l.h) - 0.01 || j.bp < std::max(u.b, l.b) - 0.01, "the end plates are smaller than the column");
+    clash(e < 1.2 * d0 - 0.01 || (j.outside && ex < 1.2 * d0 - 0.01), "the bolts are too near the end plates' edges");
+    if (j.outside) {
+        clash(zT - washer < l.h / 2.0 + root2 * j.af, "the bolts' washers sit on the flange welds: further off the flange");
+    } else {
+        for (const RolledDimensions* each : {&u, &l}) {
+            clash(each->h / 2.0 - each->tf - root2 * j.af < zT + washer, "the bolts' washers sit on the flange welds: further off the flange");
+            clash(j.w / 2.0 - washer < each->tw / 2.0 + std::max(root2 * j.aw, 0.3 * each->r), "the bolts' washers sit on the web's welds: a larger gauge");
+        }
+        clash(2.0 * zT < 2.2 * d0, "the bolts run into each other between the flanges");
+    }
+    // The compression flange through the two plates, spread by 45 degrees, onto the lower one.
+    const double spread = 2.0 * j.tp, from = std::max(u.h / 2.0 - u.tf - spread, l.h / 2.0 - l.tf), to = std::min(u.h / 2.0 + spread, l.h / 2.0);
+    clash(to - from <= 0.0, "the end plates are too thin to lead the upper column's flanges onto the lower one's");
+    const double FcRd = std::min(u.b * u.tf, std::max(to - from, 0.0) * std::min(l.b, u.b + 2.0 * spread)) * fyc / kGammaM0 / 1000.0;
+
+    // The T-stub of the two bolts beside a flange in each plate (Table 6.6): the weaker of the two.
+    const double Ft = 0.9 * s.cls->fub * s.bolt->As / kGammaM2 / 1000.0;
+    const auto stubAt = [&](const RolledDimensions& at, double& m) {
+        if (j.outside) {
+            m = zT - at.h / 2.0 - 0.8 * j.af * root2;
+            if (m <= 0.0 || ex <= 0.0 || e <= 0.0) return 0.0;
+            const double cp = std::min({2.0 * kPi * m, kPi * m + j.w, kPi * m + 2.0 * e});
+            const double nc = std::min({4.0 * m + 1.25 * ex, e + 2.0 * m + 0.625 * ex, 0.5 * j.bp, 0.5 * j.w + 2.0 * m + 0.625 * ex});
+            return tStub({std::min(cp, nc), nc, m, std::min(e, ex), j.tp, fyp, 2, Ft}).FTRd;
+        }
+        m = (j.w - at.tw) / 2.0 - 0.8 * j.aw * root2;
+        const double m2 = at.h / 2.0 - at.tf - zT - 0.8 * j.af * root2;
+        if (m <= 0.0 || m2 <= 0.0 || e <= 0.0) return 0.0;
+        const double a = alphaFigure611(m / (m + e), m2 / (m + e));
+        // Not further into the web than halfway to the other flange's bolts.
+        const double nc = std::min(a * m, a * m / 2.0 + zT), cp = std::min(2.0 * kPi * m, kPi * m + 2.0 * zT);
+        const double stub = tStub({std::min(cp, nc), nc, m, e, j.tp, fyp, 2, Ft}).FTRd;
+        return std::min(stub, std::min(cp, nc) * at.tw * fyc / kGammaM0 / 1000.0);  // the web in tension
+    };
+    double mu = 0.0, ml = 0.0;
+    const double Tu = stubAt(u, mu), Tl = stubAt(l, ml);
+    c.m = Tu <= Tl ? mu : ml;
+    c.FtRd = std::min(Tu, Tl);
+
+    // The axial force goes with the two moments as they press the section.
+    const double N = j.axial, My = std::fabs(j.momentY) * 1000.0, Mz = std::fabs(j.momentZ) * 1000.0;  // kN mm
+    const double ky = My / u.h, kz = Mz / u.b, Ny = ky + kz > 0.0 ? N * ky / (ky + kz) : N, Nz = N - Ny;
+    double pullY = 0.0, pushY = 0.0;
+    {
+        const double z = zT + zC, T = (My - Ny * zC) / z, C = (My + Ny * zT) / z;
+        if (T >= 0.0 && C >= 0.0) { pullY = T; pushY = C; }
+        else if (T < 0.0) pushY = Ny / 2.0 + My / (2.0 * zC);
+        else pullY = -Ny / 2.0 + My / (2.0 * zT);
+    }
+    // About the weak axis the tips of the two flanges yield on the pressed side.
+    double pullZ = 0.0;
+    if (Mz > 0.0 || Nz < 0.0) {
+        const double arm = j.w / 2.0;
+        const auto carried = [&](double T) {
+            const double C = std::max(Nz + T, 0.0), deep = std::min(C * 1000.0 / (2.0 * u.tf * fyc), u.b / 2.0);
+            return T * arm + C * (u.b - deep) / 2.0;
+        };
+        if (Nz < 0.0 && Mz <= -Nz * arm) {
+            pullZ = -Nz / 2.0 + Mz / (2.0 * arm);
+        } else {
+            double low = std::max(-Nz, 0.0), high = low + Mz / arm;
+            if (carried(low) < Mz) {
+                for (int i = 0; i < 60; ++i) (carried((low + high) / 2.0) < Mz ? low : high) = (low + high) / 2.0;
+                pullZ = high;
+            } else {
+                pullZ = low;
+            }
+        }
+    }
+    c.pulled = pullY + pullZ > 0.0;
+    c.flangeForce = pullY + pullZ;
+    // The corner bolt has half of each side's.
+    const double corner = (pullY + pullZ) / 2.0, stub = std::max(c.FtRd, 1e-9), V = std::hypot(j.shearY, j.shearZ) / 4.0;
+    c.FvRd = s.fv;
+    if (c.pulled) keepWorst(c.rows, {"the end plates pulled apart", 2.0 * corner, c.FtRd, "kN", 2.0 * corner / stub, "Tab. 6.6"});
+    if (V > 0.0 || c.pulled) keepWorst(c.rows, {"the bolts, shear and pull", 0.0, 0.0, "", V / s.fv + 2.0 * corner / (1.4 * stub), "Tab. 3.4"});
+    if (V > 0.0) {
+        const TwoWays on = bearingBoth(*s.bolt, s.cls->fub, j.tp, s.plate->fu, std::max(ex, 1.0), 2.0 * zT, std::max(e, 1.0), j.w);
+        const double least = std::min(on.along, on.across);
+        keepWorst(c.rows, {"bearing on the end plates", V, least, "kN", V / least, "Tab. 3.4"});
+    }
+    const double Af = u.b * u.tf, A = s.section.area;
+    const double press = std::max(pushY, N * Af / A + My / (2.0 * zC));
+    if (press > 0.0) {
+        const double tips = Mz / 2.0 / (u.tf * u.b * u.b / 4.0 * fyc / kGammaM0 / 1000.0);
+        keepWorst(c.rows, {"the pressed flange through the end plates", press, FcRd, "kN", press / std::max(FcRd, 1e-9) + tips, "6.2.6.7"});
+    }
+    const bool plateWeaker = s.plate->fu <= s.column->fu;
+    const double fu = std::min(s.plate->fu, s.column->fu), beta = betaW(plateWeaker ? j.plateGrade : j.grade);
+    if (c.pulled) {
+        const double weld = fu / (beta * kGammaM2) * j.af * (2.0 * u.b - u.tw - 2.0 * u.r) / root2 / 1000.0;
+        keepWorst(c.rows, {"the flange welds", 2.0 * corner, weld, "kN", 2.0 * corner / weld, "4.5.3.2"});
+    }
+    if (j.shearZ != 0.0) {
+        const double weld = 2.0 * j.aw * (u.h - 2.0 * (u.tf + u.r)) * fu / (std::sqrt(3.0) * beta * kGammaM2) / 1000.0;
+        keepWorst(c.rows, {"the web welds", std::fabs(j.shearZ), weld, "kN", std::fabs(j.shearZ) / weld, "4.5.3.3"});
+    }
+    c.notes.push_back("the end plates meet in full contact (EN 1090-2); the friction between them is not counted");
+}
+
+}  // namespace
+
+std::optional<ColumnSpliceCheck> checkColumnSplice(const ColumnSplice& j) {
+    SpliceParts s{findBoltSize(j.size), findBoltClass(j.boltClass), findSteelGrade(j.plateGrade), findSteelGrade(j.grade), {}, {}, {}, 0.0};
+    if (s.bolt == nullptr || s.cls == nullptr || s.plate == nullptr || s.column == nullptr || !isIorH(j.upperKind) || !isIorH(j.lowerKind)) return std::nullopt;
+    const auto up = rolledDimensions(j.upperKind, j.upperSize), low = rolledDimensions(j.lowerKind, j.lowerSize);
+    const auto section = toolboxSection(j.upperKind, j.upperSize);
+    if (!up || !low || !section) return std::nullopt;
+    if (j.endPlates ? j.tp <= 0.0 || j.lp <= 0.0 || j.bp <= 0.0 || j.w <= 0.0 || j.ea <= 0.0 || j.af <= 0.0 || j.aw <= 0.0
+                    : j.flangeRows < 1 || j.webRows < 1 || j.webLines < 1 || j.tfo <= 0.0 || j.twp <= 0.0 || j.gap < 0.0 || j.wf <= 0.0 || j.fe1 <= 0.0 ||
+                          j.we1 <= 0.0 || j.we2 <= 0.0 || (j.innerPlates && j.tfi <= 0.0))
+        return std::nullopt;
+    if (!j.endPlates && 2.0 * j.we2 + (j.webLines - 1) * j.wp2 <= j.webLines * s.bolt->d0) return std::nullopt;
+    if (!j.endPlates && 2.0 * s.bolt->d0 >= up->b) return std::nullopt;
+    s.up = *up;
+    s.low = *low;
+    s.section = *section;
+    const bool lowDuctility = s.cls->name == "4.8" || s.cls->name == "5.8" || s.cls->name == "6.8" || s.cls->name == "10.9";
+    s.fv = (lowDuctility ? 0.5 : 0.6) * s.cls->fub * s.bolt->As / kGammaM2 / 1000.0;
+    ColumnSpliceCheck c;
+    (j.endPlates ? endPlateSplice : coverSplice)(j, s, c);
+    for (const SpliceRow& row : c.rows)
+        if (row.use > c.use || c.decides.empty()) { c.use = row.use; c.decides = row.name; }
+    if (!c.clash.empty()) c.notes.insert(c.notes.begin(), c.clash);
+    mustFit(c.clash, c.use, c.decides);
+    c.notes.push_back("a splice away from a floor: the moments of the column's own buckling (second order) belong to the given ones");
     return c;
 }
 

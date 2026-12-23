@@ -150,6 +150,37 @@ void spread(DrawingBuilder& builder, core::Drawing& drawing, std::size_t index) 
     }
 }
 
+// An upright section in the same row as its parent stands level with it, unless it would then run
+// into the title block or the parts list.
+void level(DrawingBuilder& builder, core::Drawing& drawing, std::size_t index) {
+    core::Sheet& sheet = drawing.sheets[index];
+    for (core::DrawingView& view : sheet.views) {
+        const core::DrawingView* lead = view.kind == core::ViewKind::Section ? drawing.findView(view.parent) : nullptr;
+        if (lead == nullptr || std::fabs(view.cut[0].x - view.cut[1].x) > 1e-6) continue;
+        const double by = lead->position.y - view.position.y;
+        if (std::fabs(by) > 40.0) continue;
+        const SheetPicture picture = builder.draw(drawing, index);
+        const auto own = picture.views.find(view.id);
+        if (own == picture.views.end()) continue;
+        double low = own->second[1], right = own->second[2], top = 0.0, left = 1e300;
+        for (const core::Annotation& a : sheet.annotations) {
+            const auto at = picture.annotations.find(a.id);
+            if (a.view != view.id || at == picture.annotations.end()) continue;
+            low = std::min(low, at->second[1]);
+            right = std::max(right, at->second[2]);
+        }
+        for (const DrawingItem& item : picture.items) {
+            if (item.view != 0 || (item.layer != "TITLE" && item.layer != "PARTS")) continue;
+            for (const auto& p : item.points) {
+                top = std::max(top, p[1]);
+                left = std::min(left, p[0]);
+            }
+        }
+        if (by < 0.0 && right > left - 3.0 && low + by < top + 3.0) continue;
+        view.position.y += by;
+    }
+}
+
 }  // namespace
 
 core::Document jointDrawing(DrawingBuilder& builder, const core::JointModel& model, const std::string& assembly,
@@ -180,11 +211,11 @@ core::Document jointDrawing(DrawingBuilder& builder, const core::JointModel& mod
             notes();
             spread(builder, drawing, index);
             notes();
-            arrangeViews(builder, drawing, index);
-            if (drawing.sheets[index].scale() >= 1.0 / paper.denominator - 1e-9) {
+            if (arrangeViews(builder, drawing, index) && drawing.sheets[index].scale() >= 1.0 / paper.denominator - 1e-9) {
                 drawing.sheets[index].scaleNumerator = 1.0;
                 drawing.sheets[index].scaleDenominator = paper.denominator;
                 spread(builder, drawing, index);
+                level(builder, drawing, index);
                 notes();
                 return;
             }
@@ -232,7 +263,16 @@ core::Document jointDrawing(DrawingBuilder& builder, const core::JointModel& mod
         view.id = drawing.nextViewId++;
         view.orientation = core::namedOrientation(from).value_or(core::ViewOrientation{});
         view.position = {150.0, 150.0};
-        if (view.kind == core::ViewKind::Detail) {
+        if (const auto& cut = model.views[first.views.size()].cut; cut && !first.views.empty()) {
+            const core::DrawingView& lead = first.views.front();
+            view.kind = core::ViewKind::Section;
+            view.parent = lead.id;
+            view.letter = std::string(1, model.views[first.views.size()].letter);
+            view.name = "Section " + view.letter + "-" + view.letter;
+            view.cut = {seenAt(lead.orientation, (*cut)[0]), seenAt(lead.orientation, (*cut)[1])};
+            const core::Vec3d seen = core::sectionOrientation(lead.orientation, view.cut, false).eye;
+            view.flip = seen[0] * view.orientation.eye[0] + seen[1] * view.orientation.eye[1] + seen[2] * view.orientation.eye[2] < 0.0;
+        } else if (view.kind == core::ViewKind::Detail) {
             view.parent = first.views.front().id;
             view.detailCentre = seenAt(first.views.front().orientation, model.views[first.views.size()].about);
         } else if (!first.views.empty()) {
@@ -242,20 +282,38 @@ core::Document jointDrawing(DrawingBuilder& builder, const core::JointModel& mod
     }
     using core::SheetFormat;
     const std::vector<Paper> bays = {{SheetFormat::A2, 20.0}, {SheetFormat::A2, 25.0}, {SheetFormat::A1, 20.0}, {SheetFormat::A1, 25.0}, {SheetFormat::A2, 50.0}, {SheetFormat::A1, 50.0}, {SheetFormat::A1, 100.0}};
-    fit(0, model.large ? bays : std::vector<Paper>{{SheetFormat::A3, 5.0}, {SheetFormat::A2, 5.0}, {SheetFormat::A3, 10.0}, {SheetFormat::A2, 10.0}, {SheetFormat::A1, 10.0}}, [&] {
+    fit(0, model.large ? bays : std::vector<Paper>{{SheetFormat::A3, 5.0}, {SheetFormat::A2, 5.0}, {SheetFormat::A3, 10.0}, {SheetFormat::A2, 10.0}, {SheetFormat::A1, 10.0}, {SheetFormat::A2, 20.0}, {SheetFormat::A1, 20.0}}, [&] {
         annotate(builder, drawing, 0, model.views);
         core::Sheet& sheet = drawing.sheets[0];
         for (std::size_t i = 0; i < model.views.size() && i < sheet.views.size(); ++i) {
             if (model.views[i].from != "isometric") continue;
             const SheetPicture seen = builder.draw(drawing, 0);
-            int moved = 0;
-            for (core::Annotation balloon : builder.autoBalloons(drawing, sheet.views[i].id)) {
+            const auto balloons = builder.autoBalloons(drawing, sheet.views[i].id);
+            // Or to its left, when others stand on the right.
+            const bool right = std::none_of(balloons.begin(), balloons.end(), [&](const core::Annotation& each) {
+                const auto box = seen.views.find(sheet.views[i].id);
+                return box != seen.views.end() && seen.frames.at(sheet.views[i].id).toPaper(each.place)[0] > box->second[2];
+            });
+            std::vector<std::array<double, 2>> put;  // where they stand on the paper
+            if (const auto box = seen.views.find(sheet.views[i].id); box != seen.views.end()) {
+                for (const core::Annotation& each : balloons) {
+                    const auto at = seen.frames.at(sheet.views[i].id).toPaper(each.place);
+                    if (at[1] >= box->second[1]) put.push_back({at[0], at[1]});
+                }
+            }
+            for (core::Annotation balloon : balloons) {
                 balloon.id = drawing.nextAnnotationId++;
                 // Under the view its scale is written: a balloon from there goes to its right.
                 if (const auto box = seen.views.find(sheet.views[i].id); box != seen.views.end()) {
                     const ViewFrame& frame = seen.frames.at(sheet.views[i].id);
                     if (frame.toPaper(balloon.place)[1] < box->second[1]) {
-                        balloon.place = frame.fromPaper(box->second[2] + 12.0, box->second[1] + 10.0 + 18.0 * moved++);
+                        // Clear of the others, further down if need be.
+                        const double x = right ? box->second[2] + 12.0 : box->second[0] - 12.0;
+                        double y = box->second[1] + 28.0;
+                        const auto taken = [&] { return std::any_of(put.begin(), put.end(), [&](const std::array<double, 2>& p) { return std::hypot(p[0] - x, p[1] - y) < 16.0; }); };
+                        for (int tries = 0; tries < 60 && taken(); ++tries) y -= 2.0;
+                        balloon.place = frame.fromPaper(x, y);
+                        put.push_back({x, y});
                     }
                 }
                 sheet.annotations.push_back(std::move(balloon));
@@ -491,7 +549,7 @@ std::vector<SheetPicture> jointReportPages(const core::JointReport& report, cons
     std::string who;
     for (const std::string& each : {header.company, header.author, header.date})
         if (!each.empty()) who += (who.empty() ? "" : "  |  ") + each;
-    out.text(Pages::kLeft, report.title + " - EN 1993-1-8" + (who.empty() ? "" : "  |  " + who), 2.4, 0, kGrey);
+    out.text(Pages::kLeft, report.title + " - " + report.standard + (who.empty() ? "" : "  |  " + who), 2.4, 0, kGrey);
     out.y -= 7.0;
     // The answer first.
     const bool good = report.worst <= 1.0;

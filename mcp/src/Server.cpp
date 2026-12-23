@@ -179,15 +179,24 @@ json alongJson(const core::AlongCheck& along) {
 }
 
 // A beam on a girder's web: 'girder' {kind, size, grade, drop, first, notch_top, notch_bottom, notch_length, opposite}.
+// On a column's: 'column_web' {kind, size, grade, first, flange_width, trim_length, opposite}.
 core::GirderSupport girderOf(const json& args) {
     core::GirderSupport g;
-    if (!args.contains("girder")) return g;
-    const json& in = args["girder"];
+    if (args.contains("column_web")) {
+        if (args.contains("girder")) throw ParamError("Give 'girder' or 'column_web', not both");
+        g.upright = true;
+        g.kind = core::ToolboxKind::WideBeamB;
+        g.size = "300";
+    } else if (!args.contains("girder")) {
+        return g;
+    }
+    const json& in = args[g.upright ? "column_web" : "girder"];
+    if (!in.is_object() && g.upright) throw ParamError("'column_web' is {kind, size, grade, first, flange_width, trim_length, opposite}");
     if (!in.is_object()) throw ParamError("'girder' is {kind, size, grade, drop, first, notch_top, notch_bottom, notch_length}");
     g.on = true;
     if (in.contains("kind")) {
         const core::ToolboxEntry* entry = core::findToolboxKind(in.value("kind", std::string()));
-        if (entry == nullptr) throw ParamError("Unknown 'kind' of the girder; toolbox_list names them");
+        if (entry == nullptr) throw ParamError(std::string("Unknown 'kind' of the ") + (g.upright ? "column" : "girder") + "; toolbox_list names them");
         g.kind = entry->kind;
     }
     g.size = in.value("size", g.size);
@@ -196,10 +205,11 @@ core::GirderSupport girderOf(const json& args) {
     g.first = in.value("first", 0.0);
     g.notchTop = in.value("notch_top", 0.0);
     g.notchBottom = in.value("notch_bottom", 0.0);
-    g.notchLength = in.value("notch_length", 0.0);
+    g.notchLength = in.value(g.upright ? "trim_length" : "notch_length", 0.0);
+    g.trim = in.value("flange_width", 0.0);
     if (in.contains("opposite")) {
         const json& other = in["opposite"];
-        if (!other.is_object()) throw ParamError("'opposite' of the girder is {shear, axial}");
+        if (!other.is_object()) throw ParamError("'opposite' is {shear, axial}");
         g.both = true;
         g.otherShear = other.value("shear", 0.0);
         g.otherAxial = other.value("axial", 0.0);
@@ -207,7 +217,9 @@ core::GirderSupport girderOf(const json& args) {
     return g;
 }
 json girderJson(const core::GirderCheck& on) {
-    json out = {{"notch_top", on.top}, {"notch_bottom", on.bottom}, {"notch_length", on.length}, {"first", on.first}, {"height_left", on.left},
+    json out = on.upright ? json{{"flange_width", on.trim}, {"trim_length", on.length}, {"first", on.first}, {"web_to_trim_end", on.reach}, {"fits", on.clash.empty()},
+                                 {"trimmed_bending", on.notchBending}, {"web_shear", on.webShear}, {"web_bearing", on.webBearing}, {"web_out_of_plane", on.webOut}}
+                          : json{{"notch_top", on.top}, {"notch_bottom", on.bottom}, {"notch_length", on.length}, {"first", on.first}, {"height_left", on.left},
                 {"web_to_notch_end", on.reach}, {"fits", on.clash.empty()}, {"notch_shear", on.notchShear}, {"notch_tearing", on.notchTearing},
                 {"notch_bending", on.notchBending}, {"length_limit", on.lengthLimit}, {"depth_limit", on.depthLimit},
                 {"web_shear", on.webShear}, {"web_bearing", on.webBearing}, {"web_out_of_plane", on.webOut}};
@@ -3468,6 +3480,167 @@ struct Server::Impl {
                 return out;
             });
 
+        add("column_check",
+            "Checks an I or H column of a braced frame under its beams (simple construction) by EN 1993-1-1: 'kind', "
+            "'size', 'column_grade'; 'above' kN from the storeys above (+ compression); 'beams' {flange_a, flange_b, "
+            "web_a, web_b}, each {shear kN, off mm from the column's face to the line the reaction acts on (100 unless "
+            "given, NCCI SN005)}; 'moment_y', 'moment_z' kN·m at the floor besides, turning as the beams a; 'below' mm "
+            "the length to the next floor or the base, 'over' to the floor above (0: the column ends here); "
+            "'factor_y', 'factor_z' of the buckling lengths. The moments are shared by the two lengths as their "
+            "stiffness. Answers for each length N, My, Mz, the class, the section's use at the beams (6.2.9), the "
+            "buckling resistances, Mb,Rd and the uses by 6.61 and 6.62 (Annex B), what decides, 'carries' and notes. "
+            "'report' writes the calculation as a PDF there, for a 'project' by an 'author'.",
+            objectSchema({{"kind", {{"type", "string"}}}, {"size", {{"type", "string"}}}, {"column_grade", {{"type", "string"}}},
+                          {"above", {{"type", "number"}}}, {"beams", {{"type", "object"}}}, {"moment_y", {{"type", "number"}}},
+                          {"moment_z", {{"type", "number"}}}, {"below", {{"type", "number"}}}, {"over", {{"type", "number"}}},
+                          {"factor_y", {{"type", "number"}}}, {"factor_z", {{"type", "number"}}}, {"report", {{"type", "string"}}},
+                          {"project", {{"type", "string"}}}, {"author", {{"type", "string"}}}}),
+            [this](const json& args) {
+                core::ColumnUnderBeams j;
+                if (args.contains("kind")) {
+                    const core::ToolboxEntry* entry = core::findToolboxKind(args.value("kind", std::string()));
+                    if (entry == nullptr) throw ParamError("Unknown 'kind'; toolbox_list names them");
+                    j.kind = entry->kind;
+                }
+                j.size = args.value("size", j.size);
+                j.grade = args.value("column_grade", j.grade);
+                j.above = args.value("above", 0.0);
+                const json beams = args.value("beams", json::object());
+                for (const auto& [name, beam] : beams.items()) {
+                    core::ColumnBeam* on = name == "flange_a" ? &j.flangeA : name == "flange_b" ? &j.flangeB : name == "web_a" ? &j.webA : name == "web_b" ? &j.webB : nullptr;
+                    if (on == nullptr || !beam.is_object()) throw ParamError("'beams' is {flange_a, flange_b, web_a, web_b}, each {shear, off}");
+                    on->shear = beam.value("shear", 0.0);
+                    on->off = beam.value("off", on->off);
+                }
+                j.momentY = args.value("moment_y", 0.0);
+                j.momentZ = args.value("moment_z", 0.0);
+                j.below = args.value("below", j.below);
+                j.over = args.value("over", j.over);
+                j.factorY = args.value("factor_y", j.factorY);
+                j.factorZ = args.value("factor_z", j.factorZ);
+                const auto c = core::checkColumnUnderBeams(j);
+                if (!c) throw ParamError("Not an I or H column of the toolbox, an unknown grade, or a length or factor of nothing");
+                const auto lengthJson = [](const core::ColumnLength& one) {
+                    const auto& m = one.member;
+                    return json{{"N", one.N}, {"My", one.My}, {"Mz", one.Mz}, {"class", m.sectionClass}, {"section_use", one.section},
+                                {"Nb_Rd_y", m.NbRdY}, {"Nb_Rd_z", m.NbRdZ}, {"chi_y", m.chiY}, {"chi_z", m.chiZ}, {"Mb_Rd", m.MbRd}, {"Mc_Rd_z", m.McRdZ},
+                                {"use_6_61", m.use661}, {"use_6_62", m.use662}, {"member_use", m.worst}};
+                };
+                json out = {{"beams", c->beams}, {"My", c->My}, {"Mz", c->Mz}, {"share_below", c->share}, {"below", lengthJson(c->below)},
+                            {"use", c->use}, {"decides", c->decides}, {"carries", c->use <= 1.0}, {"notes", c->notes}};
+                if (c->over) out["over"] = lengthJson(*c->over);
+                withJointModel(out, args, core::jointReport(j));
+                return out;
+            });
+
+        add("column_splice_check",
+            "Checks the site splice of an I or H column, the upper one no larger than the lower, by EN 1993-1-8: "
+            "'upper_kind', 'upper_size', 'lower_kind', 'lower_size' (the upper's unless given), 'column_grade', 'plate_grade', "
+            "'bolt', 'class'. Cover plates: 'contact' (true: the ends machined, the plates take 25 % of the compression at "
+            "least; false: a 'gap', they take everything and the least moments and shears of 6.2.7.1(13)); each flange "
+            "'flange_rows' rows of two each side of the joint, pitch 'fp1', ends 'fe1', gauge 'wf', a plate 'tfo' outside and "
+            "'inner_plates' 'tfi'; the web 'web_rows' along the column by 'web_lines', 'wp1' and 'we1' along, 'wp2' and 'we2' "
+            "across, two plates 'twp'; packs come by themselves where the columns differ. Or 'end_plates': 'lp' along the web, "
+            "'bp' across, 'tp' thick, four bolts 'ea' off the flanges, between them or 'outside', at the gauge 'w', the welds "
+            "'af' and 'aw'. Loads: 'axial' kN (+ compression), 'moment_y', 'moment_z' kN·m about the strong and weak axis, "
+            "'shear_z' along the web, 'shear_y' across, kN. Answers the forces, every check with its use and clause, what "
+            "decides, 'clash' (why it does not fit), 'carries' and notes. With 'model_folder' the joint is also written there "
+            "as solid parts and an assembly in a new folder ('stub' mm of each column shown); 'model' is its path for "
+            "open_document. 'drawing' (true) adds its drawing beside it (views, dimensions, weld symbols, parts list, the "
+            "plates) and the calculation as a PDF; 'report' is a PDF path for the calculation alone or elsewhere, for a "
+            "'project' by an 'author'.",
+            objectSchema({{"upper_size", {{"type", "string"}}}, {"lower_size", {{"type", "string"}}},
+                          {"column_grade", {{"type", "string"}}}, {"plate_grade", {{"type", "string"}}}, {"bolt", {{"type", "string"}}},
+                          {"class", {{"type", "string"}}}, {"contact", {{"type", "boolean"}}}, {"inner_plates", {{"type", "boolean"}}},
+                          {"outside", {{"type", "boolean"}}}, {"end_plates", {{"type", "boolean"}}}, {"gap", {{"type", "number"}}},
+                          {"flange_rows", {{"type", "integer"}}}, {"fp1", {{"type", "number"}}}, {"fe1", {{"type", "number"}}},
+                          {"wf", {{"type", "number"}}}, {"tfo", {{"type", "number"}}}, {"tfi", {{"type", "number"}}},
+                          {"web_rows", {{"type", "integer"}}}, {"web_lines", {{"type", "integer"}}}, {"wp1", {{"type", "number"}}},
+                          {"we1", {{"type", "number"}}}, {"wp2", {{"type", "number"}}}, {"we2", {{"type", "number"}}},
+                          {"twp", {{"type", "number"}}}, {"lp", {{"type", "number"}}}, {"bp", {{"type", "number"}}},
+                          {"tp", {{"type", "number"}}}, {"ea", {{"type", "number"}}}, {"w", {{"type", "number"}}},
+                          {"af", {{"type", "number"}}}, {"aw", {{"type", "number"}}}, {"axial", {{"type", "number"}}},
+                          {"moment_y", {{"type", "number"}}}, {"moment_z", {{"type", "number"}}}, {"shear_z", {{"type", "number"}}},
+                          {"shear_y", {{"type", "number"}}}, {"upper_kind", {{"type", "string"}}}, {"lower_kind", {{"type", "string"}}},
+                          {"model_folder", {{"type", "string"}}}, {"report", {{"type", "string"}}}, {"project", {{"type", "string"}}},
+                          {"author", {{"type", "string"}}}, {"drawing", {{"type", "boolean"}}}, {"stub", {{"type", "number"}}}}),
+            [this](const json& args) {
+                core::ColumnSplice j;
+                const auto kind = [&](const char* key, core::ToolboxKind& into) {
+                    if (!args.contains(key)) return false;
+                    const core::ToolboxEntry* entry = core::findToolboxKind(args.value(key, std::string()));
+                    if (entry == nullptr) throw ParamError(std::string("Unknown '") + key + "'; toolbox_list names them");
+                    into = entry->kind;
+                    return true;
+                };
+                kind("upper_kind", j.upperKind);
+                if (!kind("lower_kind", j.lowerKind)) j.lowerKind = j.upperKind;
+                j.lowerSize = args.value("upper_size", j.upperSize);
+                j.upperSize = args.value("upper_size", j.upperSize);
+                j.lowerSize = args.value("lower_size", j.lowerSize);
+                j.grade = args.value("column_grade", j.grade);
+                j.plateGrade = args.value("plate_grade", j.plateGrade);
+                j.size = args.value("bolt", j.size);
+                j.boltClass = args.value("class", j.boltClass);
+                j.contact = args.value("contact", j.contact);
+                j.innerPlates = args.value("inner_plates", j.innerPlates);
+                j.outside = args.value("outside", j.outside);
+                j.endPlates = args.value("end_plates", j.endPlates);
+                j.gap = args.value("gap", j.gap);
+                j.flangeRows = args.value("flange_rows", j.flangeRows);
+                j.fp1 = args.value("fp1", j.fp1);
+                j.fe1 = args.value("fe1", j.fe1);
+                j.wf = args.value("wf", j.wf);
+                j.tfo = args.value("tfo", j.tfo);
+                j.tfi = args.value("tfi", j.tfi);
+                j.webRows = args.value("web_rows", j.webRows);
+                j.webLines = args.value("web_lines", j.webLines);
+                j.wp1 = args.value("wp1", j.wp1);
+                j.we1 = args.value("we1", j.we1);
+                j.wp2 = args.value("wp2", j.wp2);
+                j.we2 = args.value("we2", j.we2);
+                j.twp = args.value("twp", j.twp);
+                j.lp = args.value("lp", j.lp);
+                j.bp = args.value("bp", j.bp);
+                j.tp = args.value("tp", j.tp);
+                j.ea = args.value("ea", j.ea);
+                j.w = args.value("w", j.w);
+                j.af = args.value("af", j.af);
+                j.aw = args.value("aw", j.aw);
+                j.axial = args.value("axial", j.axial);
+                j.momentY = args.value("moment_y", j.momentY);
+                j.momentZ = args.value("moment_z", j.momentZ);
+                j.shearZ = args.value("shear_z", j.shearZ);
+                j.shearY = args.value("shear_y", j.shearY);
+                const auto c = core::checkColumnSplice(j);
+                if (!c) throw ParamError("Not I or H columns of the toolbox, an unknown bolt, class or grade, or no room for the bolts");
+                json rows = json::array();
+                for (const core::SpliceRow& row : c->rows) {
+                    json one = {{"check", row.name}, {"use", row.use}, {"clause", row.clause}};
+                    if (row.resistance > 0.0) {
+                        one["acting"] = row.acting;
+                        one["resistance"] = row.resistance;
+                        one["unit"] = row.unit;
+                    }
+                    rows.push_back(std::move(one));
+                }
+                json out = {{"flange_force", c->flangeForce}, {"pulled", c->pulled}, {"Fv_Rd", c->FvRd}, {"checks", rows},
+                            {"use", c->use}, {"decides", c->decides}, {"clash", c->clash}, {"carries", c->use <= 1.0}, {"notes", c->notes}};
+                if (j.endPlates) {
+                    out["m"] = c->m;
+                    out["FT_Rd"] = c->FtRd;
+                } else {
+                    out["web_force"] = c->webForce;
+                    out["web_moment"] = c->webMoment;
+                    out["web_plate_height"] = c->webPlateHeight;
+                    out["pack_flange"] = c->packFlange;
+                    out["pack_web"] = c->packWeb;
+                    out["beta_pack"] = c->betaPack;
+                }
+                withJointModel(out, args, core::jointReport(j), [&](double stub, std::string* why) { return core::columnSpliceModel(j, stub, why); });
+                return out;
+            });
+
         add("column_base_check",
             "Checks a column base by EN 1993-1-8 (6.2.5, 6.2.6.9-12, 6.2.8, 6.3.4) with EN 1992-1-1 6.7: the "
             "column 'kind', 'size', 'column_grade'; the plate 'lp' (along the web) x 'bp' x 'tp', 'plate_grade'; "
@@ -3567,6 +3740,8 @@ struct Server::Impl {
             "'girder' {kind, size, grade, drop (the beam's top under the girder's), first (beam's top to the first bolt), "
             "notch_top, notch_bottom, notch_length, opposite {shear, axial}: the same beam on the web's other side} instead puts the joint on a girder's web: the notches past its "
             "flanges are worked out unless given, the beam at its notch and the girder's web are checked; "
+            "'column_web' {kind, size, grade, first, flange_width, trim_length, opposite} puts it on a column's web, between its flanges (HEB 300 "
+            "unless given): a beam too wide for them has its own flanges trimmed to flange_width over trim_length; "
             "the 'shear' kN and 'axial' kN along the beam (+ pulls it off the "
             "support), checked alone ('along_beam': N_t_Rd, N_c_Rd) and with the shear. Answers the bolts with the eccentricity, bearing on the plate and the "
             "web, the plate in shear, block tearing, bending, the web in shear, the welds, V_Rd, what governs, "
@@ -3583,7 +3758,7 @@ struct Server::Impl {
                           {"tp", {{"type", "number"}}}, {"plate_grade", {{"type", "string"}}}, {"z", {{"type", "number"}}},
                           {"kind", {{"type", "string"}}}, {"size", {{"type", "string"}}}, {"beam_grade", {{"type", "string"}}},
                           {"e2b", {{"type", "number"}}}, {"a", {{"type", "number"}}}, {"shear", {{"type", "number"}}},
-                          {"axial", {{"type", "number"}}}, {"girder", {{"type", "object"}}}, {"column", {{"type", "boolean"}}}, {"column_kind", {{"type", "string"}}},
+                          {"axial", {{"type", "number"}}}, {"girder", {{"type", "object"}}}, {"column_web", {{"type", "object"}}}, {"column", {{"type", "boolean"}}}, {"column_kind", {{"type", "string"}}},
                           {"column_size", {{"type", "string"}}}, {"column_grade", {{"type", "string"}}}}),
             [this](const json& args) {
                 core::FinPlateJoint j;
@@ -3625,7 +3800,7 @@ struct Server::Impl {
                             {"use", c->use}, {"carries", c->use <= 1.0}, {"notes", c->notes}};
                 out["along_beam"] = alongJson(c->along);
                 out["decides"] = c->decides;
-                if (c->girder) out["girder"] = girderJson(*c->girder);
+                if (c->girder) out[c->girder->upright ? "column_web" : "girder"] = girderJson(*c->girder);
                 withJointModel(out, args, core::jointReport(j), [&](double stub, std::string* why) { return core::finPlateModel(j, stub, why); });
                 return out;
             });
@@ -3640,6 +3815,8 @@ struct Server::Impl {
             "'girder' {kind, size, grade, drop (the beam's top under the girder's), first (beam's top to the first bolt), "
             "notch_top, notch_bottom, notch_length, opposite {shear, axial}: the same beam on the web's other side} instead puts the joint on a girder's web: the notches past its "
             "flanges are worked out unless given, the beam at its notch and the girder's web are checked; "
+            "'column_web' {kind, size, grade, first, flange_width, trim_length, opposite} puts it on a column's web, between its flanges (HEB 300 "
+            "unless given): a beam too wide for them has its own flanges trimmed to flange_width over trim_length; "
             "'shear' kN and 'axial' kN along the beam (+ pulls it off the support), checked alone ('along_beam': "
             "N_t_Rd, N_c_Rd) and with the shear. Answers both bolt groups with their eccentricity, bearing on the web, the angles and the "
             "column, the angles in shear, block tearing, bending, the web in shear, V_Rd, what governs, the use, "
@@ -3655,7 +3832,7 @@ struct Server::Impl {
                           {"angle_grade", {{"type", "string"}}}, {"long_on_beam", {{"type", "boolean"}}},
                           {"z", {{"type", "number"}}}, {"g", {{"type", "number"}}}, {"gap", {{"type", "number"}}},
                           {"kind", {{"type", "string"}}}, {"size", {{"type", "string"}}}, {"beam_grade", {{"type", "string"}}},
-                          {"girder", {{"type", "object"}}}, {"column", {{"type", "boolean"}}}, {"column_kind", {{"type", "string"}}},
+                          {"girder", {{"type", "object"}}}, {"column_web", {{"type", "object"}}}, {"column", {{"type", "boolean"}}}, {"column_kind", {{"type", "string"}}},
                           {"column_size", {{"type", "string"}}}, {"column_grade", {{"type", "string"}}},
                           {"shear", {{"type", "number"}}}, {"axial", {{"type", "number"}}}}),
             [this](const json& args) {
@@ -3699,7 +3876,7 @@ struct Server::Impl {
                             {"use", c->use}, {"carries", c->use <= 1.0}, {"notes", c->notes}};
                 out["along_beam"] = alongJson(c->along);
                 out["decides"] = c->decides;
-                if (c->girder) out["girder"] = girderJson(*c->girder);
+                if (c->girder) out[c->girder->upright ? "column_web" : "girder"] = girderJson(*c->girder);
                 withJointModel(out, args, core::jointReport(j), [&](double stub, std::string* why) { return core::cleatModel(j, stub, why); });
                 return out;
             });
@@ -3713,6 +3890,8 @@ struct Server::Impl {
             "'girder' {kind, size, grade, drop (the beam's top under the girder's), first (beam's top to the first bolt), "
             "notch_top, notch_bottom, notch_length, opposite {shear, axial}: the same beam on the web's other side} instead puts the joint on a girder's web: the notches past its "
             "flanges are worked out unless given, the beam at its notch and the girder's web are checked; "
+            "'column_web' {kind, size, grade, first, flange_width, trim_length, opposite} puts it on a column's web, between its flanges (HEB 300 "
+            "unless given): a beam too wide for them has its own flanges trimmed to flange_width over trim_length; "
             "'shear' kN and 'axial' kN along the beam (+ pulls it off the support), checked alone ('along_beam': "
             "N_t_Rd, N_c_Rd) and with the shear. Answers the bolts (0.8 of their shear beside the plate's bending), bearing, "
             "the plate in shear, block tearing and bending, the web over the plate's height, the welds, V_Rd, what governs, "
@@ -3727,7 +3906,7 @@ struct Server::Impl {
                           {"p1", {{"type", "number"}}}, {"e1", {{"type", "number"}}}, {"w", {{"type", "number"}}}, {"e2", {{"type", "number"}}},
                           {"tp", {{"type", "number"}}}, {"a", {{"type", "number"}}}, {"grade", {{"type", "string"}}},
                           {"kind", {{"type", "string"}}}, {"size", {{"type", "string"}}}, {"beam_grade", {{"type", "string"}}},
-                          {"girder", {{"type", "object"}}}, {"column", {{"type", "boolean"}}}, {"column_kind", {{"type", "string"}}},
+                          {"girder", {{"type", "object"}}}, {"column_web", {{"type", "object"}}}, {"column", {{"type", "boolean"}}}, {"column_kind", {{"type", "string"}}},
                           {"column_size", {{"type", "string"}}}, {"column_grade", {{"type", "string"}}},
                           {"shear", {{"type", "number"}}}, {"axial", {{"type", "number"}}}}),
             [this](const json& args) {
@@ -3767,7 +3946,7 @@ struct Server::Impl {
                             {"use", c->use}, {"carries", c->use <= 1.0}, {"notes", c->notes}};
                 out["along_beam"] = alongJson(c->along);
                 out["decides"] = c->decides;
-                if (c->girder) out["girder"] = girderJson(*c->girder);
+                if (c->girder) out[c->girder->upright ? "column_web" : "girder"] = girderJson(*c->girder);
                 withJointModel(out, args, core::jointReport(j), [&](double stub, std::string* why) { return core::headerPlateModel(j, stub, why); });
                 return out;
             });
