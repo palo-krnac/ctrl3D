@@ -137,7 +137,87 @@ std::string stateName(const std::string& name, const Writer& tr) {
     return name;
 }
 
+// What a force along a beam is checked for beside what its shear is.
+[[maybe_unused]] const char* const kAlong[] = {
+    QT_TRANSLATE_NOOP("Joint", "the plate, gross and net"),
+    QT_TRANSLATE_NOOP("Joint", "block tearing of the beam's web"),
+    QT_TRANSLATE_NOOP("Joint", "the plate in buckling"),
+    QT_TRANSLATE_NOOP("Joint", "the column's web behind the joint"),
+    QT_TRANSLATE_NOOP("Joint", "the angles, gross and net"),
+    QT_TRANSLATE_NOOP("Joint", "the angles pulled off the support"),
+    QT_TRANSLATE_NOOP("Joint", "the angles in buckling"),
+    QT_TRANSLATE_NOOP("Joint", "the column's flange in bending"),
+    QT_TRANSLATE_NOOP("Joint", "the support's bolts, shear and pull"),
+    QT_TRANSLATE_NOOP("Joint", "the girder's web bent out of its plane"),
+    QT_TRANSLATE_NOOP("Joint", "the beam at its notch"),
+    QT_TRANSLATE_NOOP("Joint", "the plate pulled off the support"),
+    QT_TRANSLATE_NOOP("Joint", "the beam's web at the plate"),
+    QT_TRANSLATE_NOOP("Joint", "the notch's size"),
+};
+
+// A beam on a girder's web: where it sits, its notches, and what they and the web carry.
+void girderLines(ReportSection& in, ReportSection& work, const GirderSupport& g, const GirderCheck& on, const Writer& tr) {
+    in.lines.push_back({tr("Beam's top under the girder's"), "", given(g.drop), "mm", ""});
+    in.lines.push_back({tr("First bolt under the beam's top"), "", num(on.first), "mm", ""});
+    if (on.both) {
+        in.lines.push_back({tr("Shear of the beam opposite"), "VEd,2", given(g.otherShear), "kN", ""});
+        in.lines.push_back({tr("Force along the beam opposite (+ pull)"), "NEd,2", given(g.otherAxial), "kN", ""});
+    }
+    if (on.length <= 0.0) return;
+    in.lines.push_back({tr("Notch: top / bottom / length"), "", num(on.top, 0) + " / " + num(on.bottom, 0) + " / " + num(on.length, 0), "mm", ""});
+    work.lines.push_back({tr("Beam's height left at the notch"), "", num(on.left), "mm", ""});
+    work.lines.push_back({tr("Girder's web to the notch's end"), "", num(on.reach), "mm", ""});
+}
+void girderChecks(JointReport& out, const GirderCheck& on, double V, const Writer& tr) {
+    const auto check = [&](const std::string& name, double resistance, const char* clause, bool web = false) {
+        const double acting = web ? on.onWeb : V;  // the web has both beams
+        if (resistance > 0.0) out.checks.push_back({name, num(acting), num(resistance), "kN", std::min(acting / resistance, 99.0), clause});
+    };
+    check(tr("block tearing of the beam's web"), on.notchTearing, "3.10.2");
+    check(tr("the beam at its notch"), on.notchBending, "EN 1993-1-1 6.2.8");
+    check(tr("the girder's web in shear"), on.webShear, "EN 1993-1-1 6.2.6", true);
+    check(tr("bearing on the girder's web"), on.webBearing, "Tab. 3.4", true);
+    if (on.both && on.across > 0.0) {
+        const double use = std::min(on.across / on.webOut + std::pow(on.onWeb / on.webShear, 2.0), 99.0);
+        out.checks.push_back({tr("the girder's web bent out of its plane") + ", V + N", "", "", "", use, "Tab. 7.13"});
+    }
+    if (on.both) out.checks.push_back({tr("the joint of the beam opposite") + ": " + tr(on.otherDecides.c_str()), "", "", "", on.otherUse, "3.4 - 3.10"});
+    if (on.length <= 0.0) return;
+    const double deep = std::max(on.top, on.bottom);
+    out.checks.push_back({tr("the notch's length"), num(on.length, 0), num(on.lengthLimit, 0), "mm", on.length / on.lengthLimit, "SCI P358"});
+    out.checks.push_back({tr("the notch's depth"), num(deep, 0), num(on.depthLimit, 0), "mm", deep / on.depthLimit, "SCI P358"});
+}
+
+// The force along the beam: its resistances each way, then the checks; "V + N" are the two together.
+void alongLines(ReportSection& work, const AlongCheck& along, const Writer& tr) {
+    work.lines.push_back({tr("Along the beam, pulled") + ": " + tr(along.governsPull.c_str()), "Nt,Rd", num(along.pull), "kN", ""});
+    work.lines.push_back({tr("Along the beam, pushed") + ": " + tr(along.governsPush.c_str()), "Nc,Rd", num(along.push), "kN", ""});
+}
+void alongChecks(JointReport& out, const AlongCheck& along, double axial, const Writer& tr) {
+    if (axial == 0.0) return;
+    for (const AlongRow& row : along.rows) {
+        const double resistance = axial > 0.0 ? row.pull : row.push;
+        if (resistance > 0.0)
+            out.checks.push_back({tr(row.name.c_str()) + ", N", num(std::fabs(axial)), num(resistance), "kN", std::min(std::fabs(axial) / resistance, 99.0), row.clause});
+    }
+    for (const TogetherRow& row : along.together) out.checks.push_back({tr(row.name.c_str()) + ", V + N", "", "", "", row.use, row.clause});
+}
+
 const char* const kNotes[] = {
+    QT_TRANSLATE_NOOP("Joint", "the plate is thick for its bolts: the joint is stiffer than a pin, a thinner plate or larger bolts let it turn"),
+    QT_TRANSLATE_NOOP("Joint", "the welds are weaker than the beam's web: they could break before the plate bends"),
+    QT_TRANSLATE_NOOP("Joint", "the plate stands past the column flange's edges"),
+    QT_TRANSLATE_NOOP("Joint", "the washers sit on the welds: the lines of bolts further apart"),
+    QT_TRANSLATE_NOOP("Joint", "the support is not known: the plate's back lies on the plane z = 0, without bolts"),
+    QT_TRANSLATE_NOOP("Joint", "a beam on the other side of the girder's web, if there is one, is not in this check"),
+    QT_TRANSLATE_NOOP("Joint", "the bolts through the girder's web hold both beams: the first one must be held while the second goes on"),
+    QT_TRANSLATE_NOOP("Joint", "the nuts of the bolts through the girder run into the web's bolts: a larger z or gauge"),
+    QT_TRANSLATE_NOOP("Joint", "nothing is left of the beam between its notches"),
+    QT_TRANSLATE_NOOP("Joint", "the notch is too small for the girder's flange"),
+    QT_TRANSLATE_NOOP("Joint", "the joint is taller than the webs' flat between the notches and the root radii"),
+    QT_TRANSLATE_NOOP("Joint", "the girder itself, its bending and its torsion, is not in this check"),
+    QT_TRANSLATE_NOOP("Joint", "the beam is taken as held against lateral-torsional buckling: a notch lowers its resistance to it"),
+    QT_TRANSLATE_NOOP("Joint", "the girder's web under a force along the beam: yield lines as in Table 7.13, its flanges taken as free to turn"),
     QT_TRANSLATE_NOOP("Joint", "a long joint (over 15 d): the shear resistance lowered by βLf = %1 (3.8)"),
     QT_TRANSLATE_NOOP("Joint", "the inner columns' bearing is taken as the edge columns' (on the safe side)"),
     QT_TRANSLATE_NOOP("Joint", "e1 under 1.2 d0 = %1 mm (Table 3.3)"),
@@ -184,7 +264,7 @@ const char* const kNotes[] = {
     QT_TRANSLATE_NOOP("Joint", "the bolts under 1.2 d0 from the column flange's edge (Table 3.3)"),
     QT_TRANSLATE_NOOP("Joint", "the angles under 0.6 h of the beam: the beam may twist at its end"),
     QT_TRANSLATE_NOOP("Joint", "the support itself is not in this check"),
-    QT_TRANSLATE_NOOP("Joint", "the support's bolts are checked in shear: a pull along the beam (tying) is not in this check"),
+    QT_TRANSLATE_NOOP("Joint", "the standard has no rule for a block torn out by both forces: their shares are added, on the safe side"),
     QT_TRANSLATE_NOOP("Joint", "the angles stand past the column flange's edges"),
     QT_TRANSLATE_NOOP("Joint", "the angles are taller than the beam's web between the root radii"),
     QT_TRANSLATE_NOOP("Joint", "a bolt's head or washer sits on the angle's root radius"),
@@ -212,6 +292,8 @@ const char* const kNotes[] = {
     QT_TRANSLATE_NOOP("Joint", "the buckling length out of the bay's plane by DIN 18800-2 Table 15: EN 1993-1-1 gives none for a cross"),
     QT_TRANSLATE_NOOP("Joint", "the interrupted brace governs: the other has to hold it at the crossing"),
     QT_TRANSLATE_NOOP("Joint", "the bolt at the crossing holds the two braces together: it carries none of their force"),
+    QT_TRANSLATE_NOOP("Joint", "the gusset's welds hand the brace's level part to the beam: the beam's joint has only the forces given with it, so give it what the frame leads through"),
+    QT_TRANSLATE_NOOP("Joint", "the beam's joint to the column does not fit the beam or the column"),
     // Why a joint cannot be modelled.
     QT_TRANSLATE_NOOP("Joint", "the tube is too narrow for the centre plate beside its axis"),
     QT_TRANSLATE_NOOP("Joint", "the brace does not fit its gusset, or a size is unknown"),
@@ -230,6 +312,10 @@ const char* const kNotes[] = {
     QT_TRANSLATE_NOOP("Joint", "the bolts are nearer each other than 2.2 d0"),
     QT_TRANSLATE_NOOP("Joint", "the column is unknown"),
     QT_TRANSLATE_NOOP("Joint", "the column or the anchor is unknown"),
+    QT_TRANSLATE_NOOP("Joint", "the girder is unknown"),
+    QT_TRANSLATE_NOOP("Joint", "the washers sit on the welds: the lines of bolts further apart"),
+    QT_TRANSLATE_NOOP("Joint", "the plate does not fit the beam or the column, or a size is unknown"),
+    QT_TRANSLATE_NOOP("Joint", "the nuts of the bolts through the girder run into the web's bolts: a larger z or gauge"),
     QT_TRANSLATE_NOOP("Joint", "the end plate does not fit the beam, or a size is unknown"),
     QT_TRANSLATE_NOOP("Joint", "the fin plate does not fit the beam, or a size is unknown"),
     QT_TRANSLATE_NOOP("Joint", "the foundation is not as deep as the anchors"),
@@ -242,7 +328,10 @@ const char* const kNotes[] = {
 const char* const kNames[] = {
     QT_TRANSLATE_NOOP("Joint", "End plate %1 on %2"),
     QT_TRANSLATE_NOOP("Joint", "End plate %1"),
+    QT_TRANSLATE_NOOP("Joint", "Fin plate %1 on %2"),
     QT_TRANSLATE_NOOP("Joint", "Fin plate %1"),
+    QT_TRANSLATE_NOOP("Joint", "Header plate %1 on %2"),
+    QT_TRANSLATE_NOOP("Joint", "Header plate %1"),
     QT_TRANSLATE_NOOP("Joint", "Web angles %1 on %2"),
     QT_TRANSLATE_NOOP("Joint", "Web angles %1"),
     QT_TRANSLATE_NOOP("Joint", "Splice %1"),
@@ -260,6 +349,7 @@ const char* const kNames[] = {
     QT_TRANSLATE_NOOP("Joint", "%1 with end plate"),
     QT_TRANSLATE_NOOP("Joint", "%1 with base plate"),
     QT_TRANSLATE_NOOP("Joint", "%1 column"),
+    QT_TRANSLATE_NOOP("Joint", "%1 girder"),
     QT_TRANSLATE_NOOP("Joint", "%1 beam"),
     QT_TRANSLATE_NOOP("Joint", "Hex nut ISO 4032 - %1"),
     QT_TRANSLATE_NOOP("Joint", "Washer ISO 7089 - %1"),
@@ -271,6 +361,8 @@ const char* const kNames[] = {
     QT_TRANSLATE_NOOP("Joint", "Angle %1"),
     QT_TRANSLATE_NOOP("Joint", "Grout"),
     QT_TRANSLATE_NOOP("Joint", "Foundation"),
+    QT_TRANSLATE_NOOP("Joint", "slots %1 mm wide, in the middle %2 mm"),
+    QT_TRANSLATE_NOOP("Joint", "slots %1 mm wide"),
     QT_TRANSLATE_NOOP("Joint", "plates"),
     QT_TRANSLATE_NOOP("Joint", "braces"),
     QT_TRANSLATE_NOOP("Joint", "angles"),
@@ -298,6 +390,9 @@ const char* const kNames[] = {
     QT_TRANSLATE_NOOP("Joint", "Anchor rods"),
     QT_TRANSLATE_NOOP("Joint", "Anchor heads"),
     QT_TRANSLATE_NOOP("Joint", "Angle bar"),
+    QT_TRANSLATE_NOOP("Joint", "Girder"),
+    QT_TRANSLATE_NOOP("Joint", "Top notch"),
+    QT_TRANSLATE_NOOP("Joint", "Bottom notch"),
 };
 
 // What stands in the places of %1, %2... when 'text' is 'pattern'.
@@ -360,6 +455,7 @@ void nameJoint(JointModel& model, const Translate& translate) {
     model.bars = nameIn(model.bars, translate);
     for (JointPart& each : model.parts) {
         each.name = nameIn(each.name, translate);
+        each.remark = nameIn(each.remark, translate);
         each.part.setName(each.name);
         std::vector<std::pair<FeatureId, std::string>> named;
         for (const Feature& feature : each.part.features()) {
@@ -487,9 +583,10 @@ std::optional<JointReport> jointReport(const FinPlateJoint& j, const Translate& 
     if (!c) return std::nullopt;
     const Writer tr(translate);
     const std::string beam = nameOf(j.beamKind, j.beamSize);
-    JointReport out = start(tr, tr("Fin plate") + " " + beam);
+    JointReport out = start(tr, tr("Fin plate") + " " + beam + (c->girder ? " - " + nameOf(j.girder.kind, j.girder.size) : j.column ? " - " + nameOf(j.columnKind, j.columnSize) : std::string()));
     ReportSection in{tr("Given"), {}};
     in.lines.push_back({tr("Beam"), "", beam + " - " + j.beamGrade, "", ""});
+    in.lines.push_back({tr("Beam's support"), "", c->girder ? nameOf(j.girder.kind, j.girder.size) + " - " + j.girder.grade : j.column ? nameOf(j.columnKind, j.columnSize) + " - " + j.columnGrade : tr("not known"), "", ""});
     in.lines.push_back({tr("Bolts in the line"), "", std::to_string(j.bolts) + "× " + j.size + " - " + j.boltClass, "", ""});
     in.lines.push_back({tr("Plate thickness"), "tp", given(j.tp), "mm", ""});
     in.lines.push_back({tr("Plate steel"), "", j.plateGrade, "", ""});
@@ -498,9 +595,12 @@ std::optional<JointReport> jointReport(const FinPlateJoint& j, const Translate& 
     in.lines.push_back({tr("Welds to the bolts / beam end from the bolts"), "z / e2b", given(j.z) + " / " + given(j.e2b), "mm", ""});
     in.lines.push_back({tr("Throat"), "a", given(j.a), "mm", ""});
     in.lines.push_back({tr("Shear"), "VEd", given(j.shear), "kN", ""});
+    in.lines.push_back({tr("Force along the beam (+ pull)"), "NEd", given(j.axial), "kN", ""});
     ReportSection work{tr("Worked out"), {}};
+    if (c->girder) girderLines(in, work, j.girder, *c->girder, tr);
     work.lines.push_back({tr("Bolt in shear, all its planes"), "Fv,Rd", num(c->FvRd), "kN", "Tab. 3.4"});
     work.lines.push_back({tr("The joint in shear"), "VRd", num(c->VRd), "kN", ""});
+    alongLines(work, c->along, tr);
     out.sections = {in, factors(tr, false), work};
     const double V = std::fabs(j.shear);
     const auto check = [&](const std::string& name, double resistance, const char* clause) {
@@ -514,6 +614,50 @@ std::optional<JointReport> jointReport(const FinPlateJoint& j, const Translate& 
     check(tr("the plate in bending"), c->plateBending, "EN 1993-1-1 6.2.5");
     check(tr("the web in shear"), c->webShear, "EN 1993-1-1 6.2.6");
     check(tr("the welds"), c->welds, "4.5.3");
+    if (c->girder) girderChecks(out, *c->girder, V, tr);
+    alongChecks(out, c->along, j.axial, tr);
+    finish(out, tr, translate, c->use, c->notes);
+    return out;
+}
+
+std::optional<JointReport> jointReport(const HeaderPlateJoint& j, const Translate& translate) {
+    const auto c = checkHeaderPlate(j);
+    if (!c) return std::nullopt;
+    const Writer tr(translate);
+    const std::string beam = nameOf(j.beamKind, j.beamSize), column = nameOf(j.columnKind, j.columnSize);
+    JointReport out = start(tr, tr("Header plate") + " " + beam + (c->girder ? " - " + nameOf(j.girder.kind, j.girder.size) : j.column ? " - " + column : std::string()));
+    ReportSection in{tr("Given"), {}};
+    in.lines.push_back({tr("Beam"), "", beam + " - " + j.beamGrade, "", ""});
+    in.lines.push_back({tr("Beam's support"), "", c->girder ? nameOf(j.girder.kind, j.girder.size) + " - " + j.girder.grade : j.column ? column + " - " + j.columnGrade : tr("not known"), "", ""});
+    in.lines.push_back({tr("Plate: width / height / thickness"), "", given(c->width) + " / " + given(c->height) + " / " + given(j.tp) + " mm - " + j.plateGrade, "", ""});
+    in.lines.push_back({tr("Bolts on the support"), "", std::to_string(2 * j.bolts) + "× " + j.size + " - " + j.boltClass, "", ""});
+    in.lines.push_back({tr("Bolt pitch"), "p1", given(j.p1), "mm", ""});
+    in.lines.push_back({tr("Between the two lines of bolts"), "w", given(j.w), "mm", ""});
+    in.lines.push_back({tr("End distance / side edge"), "e1 / e2", given(j.e1) + " / " + given(j.e2), "mm", ""});
+    in.lines.push_back({tr("Throat of the two welds to the web"), "a", given(j.a), "mm", ""});
+    in.lines.push_back({tr("Shear"), "VEd", given(j.shear), "kN", ""});
+    in.lines.push_back({tr("Force along the beam (+ pull)"), "NEd", given(j.axial), "kN", ""});
+    ReportSection work{tr("Worked out"), {}};
+    if (c->girder) girderLines(in, work, j.girder, *c->girder, tr);
+    work.lines.push_back({tr("Bolt in shear, one plane"), "Fv,Rd", num(c->FvRd), "kN", "Tab. 3.4"});
+    work.lines.push_back({tr("Of it for the shear, beside the pull of the plate's bending"), "", num(0.8), "", "SCI P358"});
+    work.lines.push_back({tr("The joint in shear"), "VRd", num(c->VRd), "kN", ""});
+    alongLines(work, c->along, tr);
+    out.sections = {in, factors(tr, false), work};
+    const double V = std::fabs(j.shear);
+    const auto check = [&](const std::string& name, double resistance, const char* clause) {
+        if (resistance > 0.0) out.checks.push_back({name, num(V), num(resistance), "kN", V / resistance, clause});
+    };
+    check(tr("the support's bolts in shear"), c->supportBolts, "Tab. 3.4");
+    check(tr("bearing on the plate"), c->plateBearing, "Tab. 3.4");
+    check(tr("bearing on the column's flange"), c->columnBearing, "Tab. 3.4");
+    check(tr("the plate in shear"), c->plateShear, "EN 1993-1-1 6.2.6");
+    check(tr("block tearing of the plate"), c->blockTearing, "3.10.2");
+    check(tr("the plate in bending"), c->plateBending, "EN 1993-1-1 6.2.5");
+    check(tr("the web in shear"), c->webShear, "EN 1993-1-1 6.2.6");
+    check(tr("the welds"), c->welds, "4.5.3");
+    if (c->girder) girderChecks(out, *c->girder, V, tr);
+    alongChecks(out, c->along, j.axial, tr);
     finish(out, tr, translate, c->use, c->notes);
     return out;
 }
@@ -523,10 +667,10 @@ std::optional<JointReport> jointReport(const CleatJoint& j, const Translate& tra
     if (!c) return std::nullopt;
     const Writer tr(translate);
     const std::string beam = nameOf(j.beamKind, j.beamSize), column = nameOf(j.columnKind, j.columnSize);
-    JointReport out = start(tr, tr("Web angles") + " " + beam + (j.column ? " - " + column : std::string()));
+    JointReport out = start(tr, tr("Web angles") + " " + beam + (c->girder ? " - " + nameOf(j.girder.kind, j.girder.size) : j.column ? " - " + column : std::string()));
     ReportSection in{tr("Given"), {}};
     in.lines.push_back({tr("Beam"), "", beam + " - " + j.beamGrade, "", ""});
-    in.lines.push_back({tr("Beam's support"), "", j.column ? column + " - " + j.columnGrade : tr("not known"), "", ""});
+    in.lines.push_back({tr("Beam's support"), "", c->girder ? nameOf(j.girder.kind, j.girder.size) + " - " + j.girder.grade : j.column ? column + " - " + j.columnGrade : tr("not known"), "", ""});
     in.lines.push_back({tr("Angles"), "", "2× " + nameOf(j.angleKind, j.angleSize) + " - " + j.angleGrade, "", ""});
     in.lines.push_back({tr("Length of the angles"), "", given(c->length), "mm", ""});
     if (j.angleKind == ToolboxKind::UnequalAngle) in.lines.push_back({tr("The longer leg"), "", j.longOnBeam ? tr("on the beam's web") : tr("on the support"), "", ""});
@@ -537,11 +681,14 @@ std::optional<JointReport> jointReport(const CleatJoint& j, const Translate& tra
     in.lines.push_back({tr("Support to the web's bolts / web to the support's bolts"), "z / g", given(j.z) + " / " + given(j.g), "mm", ""});
     in.lines.push_back({tr("Gap at the beam's end"), "", given(j.gap), "mm", ""});
     in.lines.push_back({tr("Shear"), "VEd", given(j.shear), "kN", ""});
+    in.lines.push_back({tr("Force along the beam (+ pull)"), "NEd", given(j.axial), "kN", ""});
     ReportSection work{tr("Worked out"), {}};
+    if (c->girder) girderLines(in, work, j.girder, *c->girder, tr);
     work.lines.push_back({tr("Bolt in shear, one plane"), "Fv,Rd", num(c->FvRd), "kN", "Tab. 3.4"});
     work.lines.push_back({tr("Moment on the web's bolts"), "VEd z", num(std::fabs(j.shear) * j.z / 1000.0), "kN·m", ""});
     work.lines.push_back({tr("Moment on the bolts of one angle to the support"), "VEd g / 2", num(std::fabs(j.shear) * j.g / 2000.0), "kN·m", ""});
     work.lines.push_back({tr("The joint in shear"), "VRd", num(c->VRd), "kN", ""});
+    alongLines(work, c->along, tr);
     out.sections = {in, factors(tr, false), work};
     const double V = std::fabs(j.shear);
     const auto check = [&](const std::string& name, double resistance, const char* clause) {
@@ -557,6 +704,8 @@ std::optional<JointReport> jointReport(const CleatJoint& j, const Translate& tra
     check(tr("block tearing of the angles"), c->blockTearing, "3.10.2");
     check(tr("the angles in bending"), c->angleBending, "EN 1993-1-1 6.2.5");
     check(tr("the web in shear"), c->webShear, "EN 1993-1-1 6.2.6");
+    if (c->girder) girderChecks(out, *c->girder, V, tr);
+    alongChecks(out, c->along, j.axial, tr);
     finish(out, tr, translate, c->use, c->notes);
     return out;
 }
@@ -605,6 +754,26 @@ std::optional<JointReport> jointReport(const BraceJoint& given1, const Translate
     if (tube) work.lines.push_back({tr("Shear lag at the slot"), "U", num(c->lag, 2), "", "AISC 360 D3.1"});
     if (j.cross) work.lines.push_back({tr("Buckling length in the plane / out of it"), "Lcr", num(c->lengthIn, 0) + " / " + num(c->lengthOut, 0), "mm", "DIN 18800-2 Tab. 15"});
     if (j.length > 0.0) work.lines.push_back({tr("Brace: slenderness / reduction"), "λ / χ", num(c->memberSlenderness, 2) + " / " + num(c->memberChi, 2), "", c->memberClause});
+    if (j.finPlate) {
+        const FinPlateJoint& f = *j.finPlate;
+        in.lines.push_back({tr("Beam to the column"), "", tr("Fin plate") + " " + given(f.tp) + " mm - " + f.plateGrade, "", ""});
+        in.lines.push_back({tr("Its bolts / pitch / end distance"), "", std::to_string(f.bolts) + "× " + f.size + " - " + f.boltClass + " / " + given(f.p1) + " / " + given(f.e1), "mm", ""});
+    }
+    if (j.cleats) {
+        const CleatJoint& a = *j.cleats;
+        in.lines.push_back({tr("Beam to the column"), "", "2× " + nameOf(a.angleKind, a.angleSize) + " - " + a.angleGrade, "", ""});
+        in.lines.push_back({tr("Its bolts / pitch / end distance"), "", std::to_string(3 * a.bolts) + "× " + a.size + " - " + a.boltClass + " / " + given(a.p1) + " / " + given(a.e1), "mm", ""});
+    }
+    if (j.headerPlate) {
+        const HeaderPlateJoint& p = *j.headerPlate;
+        in.lines.push_back({tr("Beam to the column"), "", tr("Header plate") + " " + given(p.tp) + " mm - " + p.plateGrade, "", ""});
+        in.lines.push_back({tr("Its bolts / pitch / end distance"), "", std::to_string(2 * p.bolts) + "× " + p.size + " - " + p.boltClass + " / " + given(p.p1) + " / " + given(p.e1), "mm", ""});
+    }
+    if (j.beamHeld()) {
+        in.lines.push_back({tr("Shear of the beam at the column"), "VEd", given(c->beamShear), "kN", ""});
+        in.lines.push_back({tr("Force along the beam (+ pull)"), "NEd", given(c->beamAxial), "kN", ""});
+        if (c->beamJoint > 0.0) work.lines.push_back({tr("The beam's joint is governed by"), "", tr(c->governsBeam.c_str()), "", ""});
+    }
     if (corner) work.lines.push_back({tr("Force along the column / along the beam"), "V / H",
         num(std::fabs(j.force) * std::sin(j.angle * 0.017453292519943295)) + " / " + num(std::fabs(j.force) * std::cos(j.angle * 0.017453292519943295)), "kN", ""});
     work.lines.push_back({tr("The joint in tension / in compression"), "NRd", num(c->tension) + " / " + num(c->compression), "kN", ""});
@@ -637,6 +806,11 @@ std::optional<JointReport> jointReport(const BraceJoint& given1, const Translate
     check(corner ? tr("the gusset's welds to the column") : tr("the gusset's welds"), c->columnWelds, corner ? "4.5.3.3" : "4.5.3.2");
     check(tr("the gusset's welds to the beam"), c->beamWelds, "4.5.3.3");
     check(tr("the gusset along its welds"), c->gussetEdge, "EN 1993-1-1 6.2.1");
+    if (j.beamHeld())
+        if (c->beamAxial == 0.0)
+            out.checks.push_back({tr("the beam's joint to the column"), num(c->beamShear), num(c->beamJoint), "kN", c->beamJointUse, "3.4 - 3.10"});
+        else
+            out.checks.push_back({tr("the beam's joint to the column") + ", V + N", "", "", "", c->beamJointUse, "3.4 - 3.10"});
     check(tr("the column's web behind the gusset"), c->columnWeb, j.force < 0.0 ? "6.2.6.2" : "6.2.6.3");
     finish(out, tr, translate, c->use, c->notes);
     return out;

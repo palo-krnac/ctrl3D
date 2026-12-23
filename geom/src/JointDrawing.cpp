@@ -274,7 +274,7 @@ core::Document jointDrawing(DrawingBuilder& builder, const core::JointModel& mod
         view.name = part.name;
         view.source = utf8Of(pathOf(assembly).parent_path() / pathOf(part.name + ".ctrl3d"));
         ++drawn;
-        labels.push_back(part.name + " - " + part.grade + " - " + std::to_string(part.places.size()) + "\xC3\x97");
+        labels.push_back(part.name + " - " + part.grade + " - " + std::to_string(part.places.size()) + "\xC3\x97" + (part.remark.empty() ? "" : " - " + part.remark));
         wanted.push_back({part.plateFrom, view});
         cornered.push_back(part.corners);
         if (!part.plateAlso.empty()) {

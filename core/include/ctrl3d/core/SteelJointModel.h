@@ -23,6 +23,7 @@ struct JointPart {
     // this steel. Empty: not one.
     std::string plateFrom, grade;
     std::string plateAlso;  // a second view, of an angle's other leg
+    std::string remark;     // written after its name on its sheet
     bool bar = false;       // a long one: drawn on a sheet of its own kind, not with the plates
     bool corners = false;   // its outline slants: its corners are measured too
 };
@@ -88,6 +89,8 @@ struct JointModel {
 std::optional<JointModel> endPlateModel(const EndPlateJoint& joint, double stub = 0.0, std::string* error = nullptr);
 // The beam and the fin plate bolted to its web; the support is not known.
 std::optional<JointModel> finPlateModel(const FinPlateJoint& joint, double stub = 0.0, std::string* error = nullptr);
+// The beam with the plate welded to its web; on a column or a girder, that and the bolts too.
+std::optional<JointModel> headerPlateModel(const HeaderPlateJoint& joint, double stub = 0.0, std::string* error = nullptr);
 // The beam and its two web angles; with a column, its flange and the bolts to it.
 std::optional<JointModel> cleatModel(const CleatJoint& joint, double stub = 0.0, std::string* error = nullptr);
 // The brace's end, its gusset and the bolts, with the column and the beam the gusset is welded to.
