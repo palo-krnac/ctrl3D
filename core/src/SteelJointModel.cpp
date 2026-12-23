@@ -412,36 +412,90 @@ std::string supportText(const GirderSupport& g, bool column, ToolboxKind kind, c
 }  // namespace
 
 std::optional<JointModel> endPlateModel(const EndPlateJoint& j, double stub, std::string* error) {
-    if (!checkEndPlate(j)) return refuse<JointModel>(error, "the end plate does not fit the beam, or a size is unknown");
+    const auto check = checkEndPlate(j);
+    if (!check) return refuse<JointModel>(error, "the end plate does not fit the beam, or a size is unknown");
+    if (!check->clash.empty()) return refuse<JointModel>(error, check->clash);
     const auto s = rolledDimensions(j.beamKind, j.beamSize);
     const BoltSize* bolt = boltOf(j.size);
     if (!s || bolt == nullptr) return refuse<JointModel>(error, "the beam or the bolt is unknown");
-    const double half = s->h / 2.0, leg = j.af * std::sqrt(2.0);
+    const bool haunched = j.haunchDepth > 0.0;
+    const HaunchShape shape = haunchShape(j, *s);
+    const double lean = j.slope * kPi / 180.0, up = std::cos(lean), rise = std::sin(lean);
+    // The beam's top, the bottom of all of it and the top flange's thickness where the plate cuts it.
+    const double half = shape.top, foot0 = shape.foot, tfCut = s->tf / up, leg = j.af * std::sqrt(2.0), legW = j.aw * std::sqrt(2.0);
     // The rows from the top: above the flange, below it, and the shear rows from the bottom flange up.
     std::vector<double> rows;
     if (j.extended) rows.push_back(half + j.x);
-    for (int i = 0; i < j.innerRows; ++i) rows.push_back(half - s->tf - j.d1 - i * j.p);
-    for (int i = j.shearRows - 1; i >= 0; --i) rows.push_back(-half + s->tf + j.d1 + i * j.p);
+    for (int i = 0; i < j.innerRows; ++i) rows.push_back(half - tfCut - j.d1 - i * j.p);
+    for (int i = j.shearRows - 1; i >= 0; --i) rows.push_back(foot0 + shape.tb + j.d1 + i * j.p);
     for (std::size_t i = 1; i < rows.size(); ++i) {
         if (rows[i - 1] - rows[i] < 2.2 * bolt->d0)
             return refuse<JointModel>(error, "the bolt rows run into each other: " + text(rows[i - 1] - rows[i]) + " mm apart, 2.2 d0 is " +
                                                  text(2.2 * bolt->d0) + " mm");
     }
     JointModel model;
-    model.name = "End plate " + beamName(j.beamKind, j.beamSize) + (j.column ? " on " + beamName(j.columnKind, j.columnSize) : "");
+    model.name = (haunched ? "Frame corner " : "End plate ") + beamName(j.beamKind, j.beamSize) + (j.column ? " on " + beamName(j.columnKind, j.columnSize) : "");
     // The beam with its plate, one welded piece.
-    JointPart beam{beamName(j.beamKind, j.beamSize) + " with end plate", steelPart(beamName(j.beamKind, j.beamSize) + " with end plate"), {Transform{}}};
-    auto profile = section(j.beamKind, j.beamSize, {0, 0, 0}, {1, 0, 0}, {0, 1, 0});
+    const std::string beamPart = beamName(j.beamKind, j.beamSize) + (haunched ? " with haunch" : " with end plate");
+    JointPart beam{beamPart, steelPart(beamPart), {Transform{}}};
+    // A sloping one starts behind the plate and is cut by it.
+    const double back = std::fabs(rise) > 1e-9 ? s->h * std::fabs(shape.tan) + 1.0 : 0.0;
+    auto profile = section(j.beamKind, j.beamSize, {0, -back * rise, -back * up}, {1, 0, 0}, {0, up, -rise});
     if (!profile) return refuse<JointModel>(error, "the beam is unknown");
-    extrude(beam.part, std::move(*profile), stubOf(stub, s->h), "Beam");
+    const double shown = haunched ? std::max(stubOf(stub, s->h), j.haunchLength / up + 0.8 * s->h) : stubOf(stub, s->h);
+    extrude(beam.part, std::move(*profile), back + shown, "Beam");
+    if (back > 0.0) {
+        Sketch off = at({0, 0, 0}, {1, 0, 0}, {0, 1, 0});
+        rectangle(off, -s->b, -2.0 * s->h, s->b, 2.0 * s->h);
+        feature(beam.part, FeatureType::Cut, std::move(off), 2.0 * back + s->h, "Cut to the plate");
+    }
+    if (haunched) {
+        const double th = j.haunchTw > 0.0 ? j.haunchTw : s->tw, L = j.haunchLength, in = shape.inner, high = foot0 + shape.tb;
+        const auto under = [&](double z) { return shape.under + z * shape.tan; };
+        Sketch web = at({-th / 2.0, 0, 0}, {0, 1, 0}, {0, 0, 1});
+        outline(web, {{under(0.0), 0.0}, {high, 0.0}, {under(in), in}});
+        extrude(beam.part, std::move(web), th, "Haunch web");
+        Sketch flange = at({-s->b / 2.0, 0, 0}, {0, 1, 0}, {0, 0, 1});
+        outline(flange, {{foot0, 0.0}, {high, 0.0}, {under(in), in}, {under(L), L}});
+        extrude(beam.part, std::move(flange), s->b, "Haunch flange");
+        // Its welds: along the beam's flange, on the plate, under its own flange.
+        const double run = in * (1.0 - 2.0 * legW / (shape.under - high)) / up, upright = shape.under - high;
+        for (const double side : {1.0, -1.0}) {
+            const double x = side * th / 2.0;
+            Sketch along = at({0, shape.under, 0}, {1, 0, 0}, {0, up, -rise});
+            outline(along, {{x, 0.0}, {x + side * legW, 0.0}, {x, -legW}});
+            extrude(beam.part, std::move(along), run, "Haunch weld");
+            Sketch post = at({0, high, 0}, {0, 0, 1}, {1, 0, 0});
+            outline(post, {{0.0, x}, {0.0, x + side * legW}, {legW, x}});
+            extrude(beam.part, std::move(post), upright, "Haunch weld");
+        }
+        const double steep = j.haunchDepth / L + shape.tan;
+        Sketch below = at({-s->b / 2.0, 0, 0}, {0, 1, 0}, {0, 0, 1});
+        outline(below, {{foot0, 0.0}, {foot0 - leg, 0.0}, {foot0 + leg * steep, leg}});
+        extrude(beam.part, std::move(below), s->b, "Haunch weld");
+        if (j.tipStiffeners) {
+            const double ts = j.ts > 0.0 ? j.ts : s->tf, deep = s->h / 2.0 - s->tf, snip = s->r;
+            // Square to the beam, over the haunch's end.
+            const double z = L / up + (s->h / 2.0) * shape.tan - ts / 2.0;
+            for (const double side : {1.0, -1.0}) {
+                Sketch rib = at({0, z * rise, z * up}, {1, 0, 0}, {0, up, -rise});
+                const double x0 = side * s->tw / 2.0, x1 = side * s->b / 2.0;
+                outline(rib, {{x0, -deep + snip}, {x0 + side * snip, -deep}, {x1, -deep}, {x1, deep}, {x0 + side * snip, deep}, {x0, deep - snip}});
+                extrude(beam.part, std::move(rib), ts, "Haunch stiffener");
+            }
+        }
+    }
     Sketch plate = at({0, 0, -j.tp}, {1, 0, 0}, {0, 1, 0});
     const double top = half + (j.extended ? j.x + j.ex : std::max(15.0, leg + 5.0));
-    const double bottom = -half - std::max({15.0, leg + 5.0, j.tp});
+    const double bottom = foot0 - std::max({15.0, leg + 5.0, j.tp});
     rectangle(plate, -j.bp / 2.0, bottom, j.bp / 2.0, top);
     for (const double y : rows)
         for (const double x : {-j.w / 2.0, j.w / 2.0}) plate.circles.push_back({{x, y}, bolt->d0 / 2.0});
     extrude(beam.part, std::move(plate), j.tp, "End plate");
-    weldSection(beam.part, *s, j.af, j.aw, j.beamKind != ToolboxKind::IBeamN);
+    RolledDimensions cutBeam = *s;  // as the plate sees it
+    cutBeam.h = 2.0 * half;
+    cutBeam.tf = tfCut;
+    weldSection(beam.part, cutBeam, j.af, j.aw, j.beamKind != ToolboxKind::IBeamN);
     model.parts.push_back(std::move(beam));
     // The drawing: the elevation from the side, the plate from the beam's side.
     JointView side{"right", false, {}, {}, {}}, face{"front", false, {}, {}, {}};
@@ -455,9 +509,38 @@ std::optional<JointModel> endPlateModel(const EndPlateJoint& j, double stub, std
         up.push_back({j.bp / 2.0, bottom, 0});
         face.dimensions.push_back({true, up, 0, false});
         face.dimensions.push_back({true, {{j.bp / 2.0, top, 0}, {j.bp / 2.0, bottom, 0}}, 1, false});
-        face.dimensions.push_back({true, {{-s->b / 2.0, half, 0}, {-s->b / 2.0, -half, 0}}, 0, true});
-        face.dimensions.push_back({false, {{-j.w / 2.0, rows.front(), 0}, {j.w / 2.0, rows.front(), 0}}, 0, false});
-        face.dimensions.push_back({false, {{-j.bp / 2.0, top, 0}, {j.bp / 2.0, top, 0}}, 1, false});
+        face.dimensions.push_back({true, haunched ? std::vector<Vec3d>{{-s->b / 2.0, half, 0}, {-s->b / 2.0, shape.under, 0}, {-s->b / 2.0, foot0, 0}}
+                                                 : std::vector<Vec3d>{{-s->b / 2.0, half, 0}, {-s->b / 2.0, foot0, 0}}, 0, true});
+        // Under a section, whose letters are over it.
+        const bool low = haunched || back > 0.0;
+        const double row = low ? rows.back() : rows.front(), edge = low ? bottom : top;
+        face.dimensions.push_back({false, {{-j.w / 2.0, row, 0}, {j.w / 2.0, row, 0}}, 0, low});
+        face.dimensions.push_back({false, {{-j.bp / 2.0, edge, 0}, {j.bp / 2.0, edge, 0}}, 1, low});
+    }
+    if (haunched || back > 0.0) {
+        // Seen from close to the plate, not over the end of a rising beam.
+        const double close = std::min(40.0, haunched ? shape.inner / 2.0 : 40.0);
+        face.cut = std::array<Vec3d, 2>{{{0, bottom - 60.0, close}, {0, top + 60.0, close}}};
+    }
+    if (haunched) {
+        const double tip = shape.under + j.haunchLength * shape.tan, mid = shape.inner / 2.0;
+        side.dimensions.push_back({false, {{0, foot0, 0}, {0, tip, j.haunchLength}}, 0, true});
+        side.welds.push_back({{0, shape.under + mid * shape.tan, mid}, fillet(j.aw), fillet(j.aw), false, {-14.0, -30.0}});
+        const double low = 0.3 * j.haunchLength, deep = 0.18 * j.haunchLength, tfh = j.haunchTf > 0.0 ? j.haunchTf : s->tf;
+        const auto foot = [&](double z) { return foot0 + z * (tip - foot0) / j.haunchLength; };
+        side.callouts.push_back({{0, foot(low), low}, text(s->b) + " x " + text(tfh), {-5.0, -18.0}});
+        side.callouts.push_back({{0, foot(deep) + 0.35 * j.haunchDepth, deep}, "t" + text(j.haunchTw > 0.0 ? j.haunchTw : s->tw), {-3.0, -40.0}});
+        if (j.tipStiffeners)
+            side.callouts.push_back({{s->b / 2.0, tip + 0.6 * s->h, j.haunchLength - 0.6 * s->h * shape.tan}, "2\xC3\x97 t" + text(j.ts > 0.0 ? j.ts : s->tf), {-14.0, 26.0}});
+    }
+    if (std::fabs(rise) > 1e-9) {
+        // Between the beam's top edge and the plate's.
+        JointAngle slopes;
+        slopes.a = {Vec3d{0, half, 0}, Vec3d{0, shown * rise + s->h / 2.0 * up, shown * up - s->h / 2.0 * rise}};
+        slopes.b = {Vec3d{0, half, 0}, Vec3d{0, top, 0}};
+        const double middle = (kPi / 2.0 + lean) / 2.0, far = 0.42 * shown;
+        slopes.at = {0, half + far * std::sin(middle), far * std::cos(middle)};
+        side.angles.push_back(slopes);
     }
     if (!j.column) {
         model.notes.push_back("the support is not known: the beam and its plate alone, without bolts");
@@ -469,11 +552,17 @@ std::optional<JointModel> endPlateModel(const EndPlateJoint& j, double stub, std
     if (!col) return refuse<JointModel>(error, "the column is unknown");
     const std::string columnName = beamName(j.columnKind, j.columnSize) + " column";
     JointPart column{columnName, steelPart(columnName), {Transform{}}};
-    const double reach = top + stubOf(0.0, col->h) / 2.0, foot = -bottom + stubOf(0.0, col->h) / 2.0;
+    const bool ends = j.columnTop > 0.0;
+    const double reach = ends ? half + j.columnTop : top + stubOf(0.0, col->h) / 2.0, foot = -bottom + stubOf(0.0, col->h) / 2.0;
     const double middle = -j.tp - col->h / 2.0;
     auto upright = section(j.columnKind, j.columnSize, {0, reach, middle}, {1, 0, 0}, {0, 0, 1});
     if (!upright) return refuse<JointModel>(error, "the column is unknown");
     extrude(column.part, std::move(*upright), reach + foot, "Column");
+    if (ends && j.cap > 0.0) {
+        Sketch cap = at({0, reach, middle}, {0, 0, 1}, {1, 0, 0});
+        rectangle(cap, -col->h / 2.0, -col->b / 2.0, col->h / 2.0, col->b / 2.0);
+        extrude(column.part, std::move(cap), j.cap, "Cap plate");
+    }
     Sketch holes = at({0, 0, -j.tp}, {1, 0, 0}, {0, 1, 0});
     for (const double y : rows)
         for (const double x : {-j.w / 2.0, j.w / 2.0}) holes.circles.push_back({{x, y}, bolt->d0 / 2.0});
@@ -482,13 +571,13 @@ std::optional<JointModel> endPlateModel(const EndPlateJoint& j, double stub, std
     if (j.webPlate) {
         const double deep = clear - col->r;
         Sketch cover = at({col->tw / 2.0, 0, middle}, {0, 1, 0}, {0, 0, 1});
-        rectangle(cover, bottom, -deep, top, deep);
+        rectangle(cover, bottom, -deep, std::min(top, reach), deep);
         extrude(column.part, std::move(cover), col->tw, "Web plate");
     }
     if (j.stiffeners) {
         const double ts = j.ts > 0.0 ? j.ts : s->tf;
         const double snip = col->r;
-        for (const double y : {half - s->tf / 2.0, -half + s->tf / 2.0}) {
+        for (const double y : {half - tfCut / 2.0, foot0 + shape.tb / 2.0}) {
             for (const double side : {1.0, -1.0}) {
                 const double from = col->tw / 2.0 + (j.webPlate && side > 0.0 ? col->tw : 0.0);
                 Sketch rib = at({0, y - ts / 2.0, middle}, {0, 0, 1}, {1, 0, 0});
@@ -508,11 +597,11 @@ std::optional<JointModel> endPlateModel(const EndPlateJoint& j, double stub, std
     // Its texts clear of the column.
     const double past = 14.0 + col->h / 10.0;
     if (j.stiffeners) {
-        side.welds.push_back({{col->b / 2.0, -half + s->tf / 2.0, middle}, fillet(j.as), fillet(j.as), true, {past, -14.0}});
+        side.welds.push_back({{col->b / 2.0, foot0 + shape.tb / 2.0, middle}, fillet(j.as), fillet(j.as), true, {past, -14.0}});
         const double ts = j.ts > 0.0 ? j.ts : s->tf;
-        side.callouts.push_back({{col->b / 2.0, half - s->tf / 2.0, middle}, "4\xC3\x97 t" + text(ts), {past, 14.0}});
+        side.callouts.push_back({{col->b / 2.0, half - tfCut / 2.0, middle}, "4\xC3\x97 t" + text(ts), {past, 14.0}});
     }
-    face.callouts.push_back({{-j.w / 2.0, rows.back(), 0}, boltsText(model), {-24.0, -22.0}});
+    face.callouts.push_back({{-j.w / 2.0, rows.back(), 0}, boltsText(model), {haunched ? -30.0 : -24.0, haunched ? 8.0 : -22.0}});
     model.views = {side, face, {"isometric", false, {}, {}, {}}};
     return model;
 }

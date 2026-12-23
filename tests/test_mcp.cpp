@@ -703,6 +703,10 @@ TEST_CASE("the toolbox through the server: list, part, standard") {
     CHECK(rpc(server, "tools/call", {{"name", "column_check"}, {"arguments", {{"beams", {{"left", 5}}}}}})["error"]["code"] == -32602);
     const json stacked = call(server, "column_splice_check", {{"upper_size", "200"}, {"lower_size", "260"}, {"contact", false}, {"web_rows", 2}, {"flange_rows", 4}, {"axial", 400}});
     CHECK(stacked["pack_flange"] == 30.0);
+    const json corner = call(server, "end_plate_check", {{"size", "330"}, {"column", true}, {"column_size", "240"}, {"inner_rows", 2}, {"haunch_depth", 300}, {"haunch_length", 800}, {"slope", 5}, {"moment", 100}, {"axial", 30}});
+    CHECK(corner["clash"] == "");
+    CHECK(corner["haunch"]["depth"].get<double>() > 630.0);
+    CHECK(corner["use"].contains("haunch_end"));
     CHECK_FALSE(stacked.contains("buckling"));
     CHECK(call(server, "column_splice_check", {{"axial", 800}, {"length", 4000}, {"above", 1000}})["buckling"]["moment_z"].get<double>() > 1.0);
     CHECK(stacked["clash"] == "");
