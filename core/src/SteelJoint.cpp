@@ -2658,6 +2658,31 @@ void coverSplice(const ColumnSplice& j, const SpliceParts& s, ColumnSpliceCheck&
     }
 }
 
+// What the column's own buckling brings to the splice; "" when it stands, else why not.
+std::string bowOf(const ColumnSplice& j, const SectionValues& v, ColumnSpliceCheck& c) {
+    if (j.length <= 0.0 || j.axial <= 0.0) return {};
+    const auto member = checkMember(j.upperKind, j.upperSize, j.grade, {.N = j.axial, .LcrY = j.length, .LcrZ = j.length});
+    if (!member) return {};
+    const auto alpha = [](char curve) { return curve == '0' ? 0.13 : curve == 'a' ? 0.21 : curve == 'b' ? 0.34 : curve == 'c' ? 0.49 : 0.76; };
+    const double at = kPi * std::clamp(j.above / j.length, 0.0, 1.0);
+    const auto one = [&](double I, double W, char curve, double lambda, double& e0, double& grow, double& M, double& V) {
+        const double Ncr = kPi * kPi * 210000.0 * I / (j.length * j.length) / 1000.0;
+        if (j.axial >= Ncr) return false;
+        grow = 1.0 / (1.0 - j.axial / Ncr);
+        e0 = alpha(curve) * std::max(lambda - 0.2, 0.0) * W / v.area;
+        const double most = j.axial * e0 * grow / 1000.0;  // kN m, halfway up
+        M = most * std::sin(at);
+        V = most * kPi / (j.length / 1000.0) * std::fabs(std::cos(at));
+        return true;
+    };
+    if (!one(v.Iy, v.Wely, member->curveY, member->lambdaY, c.e0Y, c.growY, c.bowY, c.bowShearZ) ||
+        !one(v.Iz, v.Welz, member->curveZ, member->lambdaZ, c.e0Z, c.growZ, c.bowZ, c.bowShearY))
+        return "the column buckles under this force before the splice matters";
+    if (member->worst > 1.0) c.notes.push_back("the column itself does not carry the force in buckling: see its own check");
+    c.notes.push_back("the moments of the column's own buckling are counted: a bow by its buckling curve between the two floors, about one axis at a time (EN 1993-1-1 5.3.2(11)); the column is braced");
+    return {};
+}
+
 void endPlateSplice(const ColumnSplice& j, const SpliceParts& s, ColumnSpliceCheck& c) {
     const RolledDimensions &u = s.up, &l = s.low;
     const double d = s.bolt->d, d0 = s.bolt->d0, root2 = std::sqrt(2.0);
@@ -2787,12 +2812,50 @@ std::optional<ColumnSpliceCheck> checkColumnSplice(const ColumnSplice& j) {
     const bool lowDuctility = s.cls->name == "4.8" || s.cls->name == "5.8" || s.cls->name == "6.8" || s.cls->name == "10.9";
     s.fv = (lowDuctility ? 0.5 : 0.6) * s.cls->fub * s.bolt->As / kGammaM2 / 1000.0;
     ColumnSpliceCheck c;
-    (j.endPlates ? endPlateSplice : coverSplice)(j, s, c);
+    const std::string buckles = bowOf(j, s.section, c);
+    const bool bowed = c.e0Y > 0.0 || c.e0Z > 0.0 || c.growZ > 1.0;
+    const std::vector<std::string> said = std::move(c.notes);
+    c.notes.clear();
+    // The bow about the one axis, then about the other: the worst of the two.
+    for (const bool strong : {true, false}) {
+        ColumnSplice loaded = j;
+        const auto more = [](double given, double by) { return std::fabs(given) + by; };
+        loaded.momentY = more(j.momentY * c.growY, strong ? c.bowY : 0.0);
+        loaded.momentZ = more(j.momentZ * c.growZ, strong ? 0.0 : c.bowZ);
+        loaded.shearZ = more(j.shearZ, strong ? c.bowShearZ : 0.0);
+        loaded.shearY = more(j.shearY, strong ? 0.0 : c.bowShearY);
+        ColumnSpliceCheck one;
+        (j.endPlates ? endPlateSplice : coverSplice)(loaded, s, one);
+        for (SpliceRow& row : one.rows) keepWorst(c.rows, std::move(row));
+        if (strong) {
+            c.packFlange = one.packFlange;
+            c.packWeb = one.packWeb;
+            c.webPlateHeight = one.webPlateHeight;
+            c.FvRd = one.FvRd;
+            c.betaPack = one.betaPack;
+            c.m = one.m;
+            c.FtRd = one.FtRd;
+            c.clash = one.clash;
+            c.notes = std::move(one.notes);
+        }
+        c.flangeForce = std::max(c.flangeForce, one.flangeForce);
+        c.webForce = std::max(c.webForce, one.webForce);
+        c.webMoment = std::max(c.webMoment, one.webMoment);
+        c.pulled = c.pulled || one.pulled;
+        if (!bowed) break;
+    }
     for (const SpliceRow& row : c.rows)
         if (row.use > c.use || c.decides.empty()) { c.use = row.use; c.decides = row.name; }
     if (!c.clash.empty()) c.notes.insert(c.notes.begin(), c.clash);
     mustFit(c.clash, c.use, c.decides);
-    c.notes.push_back("a splice away from a floor: the moments of the column's own buckling (second order) belong to the given ones");
+    if (!buckles.empty()) {
+        c.use = 99.0;
+        c.decides = "the column's own buckling";
+        c.notes.push_back(buckles);
+    }
+    c.notes.insert(c.notes.end(), said.begin(), said.end());
+    if (j.length <= 0.0 && j.axial >= 0.0)
+        c.notes.push_back("a splice away from a floor: the moments of the column's own buckling (second order) belong to the given ones, or give the column's length");
     return c;
 }
 

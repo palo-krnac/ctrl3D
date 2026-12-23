@@ -659,6 +659,11 @@ struct ColumnSplice {
     double af = 6.0, aw = 4.0;
     // kN (+ compression), kN·m about the strong and the weak axis, kN along the web and across it.
     double axial = 0.0, momentY = 0.0, momentZ = 0.0, shearZ = 0.0, shearY = 0.0;
+    // Of a braced column: mm between the floors that hold it (0: its buckling is not counted) and the
+    // splice above the lower one. The compression bows it by the imperfection its buckling curve
+    // stands for (EN 1993-1-1 5.3.2(11)), a half sine wave about one axis at a time, and makes the
+    // given moments larger.
+    double length = 0.0, above = 500.0;
 };
 struct SpliceRow {
     std::string name;
@@ -675,6 +680,9 @@ struct ColumnSpliceCheck {
     double webForce = 0.0, webMoment = 0.0;  // kN, kN·m in the web's
     bool pulled = false;                     // something parts: not all of the section stays pressed
     double m = 0.0, FtRd = 0.0;              // end plates: mm, kN, the T-stub of one side's two bolts
+    // From the column's buckling, at the splice, each about one axis: kN·m, the kN of shear with it,
+    // the bow e0 mm, and how much larger the given moments get, 1 / (1 - N / Ncr).
+    double bowY = 0.0, bowZ = 0.0, bowShearZ = 0.0, bowShearY = 0.0, e0Y = 0.0, e0Z = 0.0, growY = 1.0, growZ = 1.0;
     std::vector<SpliceRow> rows;
     std::string clash;                       // why it does not fit ("": it does)
     double use = 0.0;

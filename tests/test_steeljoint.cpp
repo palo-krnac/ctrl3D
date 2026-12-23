@@ -769,6 +769,53 @@ TEST_CASE("A column's splice", "[joint]") {
     CHECK_FALSE(checkColumnSplice(j));
 }
 
+TEST_CASE("The column's own buckling at its splice", "[joint]") {
+    ColumnSplice j;
+    j.axial = 800.0;
+    j.length = 4000.0;
+    j.above = 2000.0;
+    auto c = checkColumnSplice(j);
+    REQUIRE(c);
+    const auto v = toolboxSection(j.upperKind, j.upperSize);
+    REQUIRE(v);
+    // Worked out apart: HEB 200, 4 m, curves b and c.
+    const double NcrY = 9.8696044 * 210.0 * v->Iy / 16e6, NcrZ = 9.8696044 * 210.0 * v->Iz / 16e6;
+    CHECK(c->growY == Approx(1.0 / (1.0 - 800.0 / NcrY)).epsilon(1e-4));
+    CHECK(c->growZ == Approx(1.0 / (1.0 - 800.0 / NcrZ)).epsilon(1e-4));
+    CHECK(c->bowZ == Approx(800.0 * c->e0Z * c->growZ / 1000.0));
+    CHECK(c->bowShearZ == Approx(0.0).margin(1e-9));
+    // Halfway up, at its buckling resistance, the section is just used up: the curve says the same.
+    const auto member = checkMember(j.upperKind, j.upperSize, j.grade, {.N = 800.0, .LcrY = 4000.0, .LcrZ = 4000.0});
+    REQUIRE(member);
+    for (const bool strong : {true, false}) {
+        ColumnSplice full = j;
+        full.axial = strong ? member->NbRdY : member->NbRdZ;
+        const auto at = checkColumnSplice(full);
+        REQUIRE(at);
+        if (strong && full.axial >= NcrZ) continue;
+        const double bends = strong ? at->bowY * 1e6 / v->Wely : at->bowZ * 1e6 / v->Welz;
+        CHECK(full.axial * 1000.0 / v->area + bends == Approx(235.0).epsilon(2e-3));
+    }
+    // At a floor there is only the shear, lifted there is nothing.
+    j.above = 0.0;
+    c = checkColumnSplice(j);
+    CHECK(c->bowZ == Approx(0.0).margin(1e-9));
+    CHECK(c->bowShearY == Approx(800.0 * c->e0Z * c->growZ / 1000.0 * 3.14159265 / 4.0));
+    j.axial = -200.0;
+    CHECK(checkColumnSplice(j)->growZ == 1.0);
+    // The bow makes the splice more used, and a force over Ncr is not passed.
+    j.axial = 1200.0;
+    j.above = 2000.0;
+    j.endPlates = true;
+    const double use = checkColumnSplice(j)->use;
+    j.length = 0.0;
+    CHECK(use > checkColumnSplice(j)->use);
+    j.length = 9000.0;
+    c = checkColumnSplice(j);
+    CHECK(c->use == 99.0);
+    CHECK(c->decides == "the column's own buckling");
+}
+
 TEST_CASE("The end plate on a column: its flange, web and panel", "[joint]") {
     // The IPE 300 end plate on an unstiffened HEB column (S235, a beam on one side, β = 1).
     // HEB 300: Avc 4742.8, Vwp = 0.9·235·4742.8/√3 = 579.14 kN; the web in compression
@@ -1728,6 +1775,7 @@ TEST_CASE("The calculation of a joint: its checks are the check's own, translate
     plated.endPlates = true;
     plated.momentY = 60.0;
     plated.shearZ = 20.0;
+    plated.length = 4000.0;
     const std::vector<std::pair<std::optional<JointReport>, double>> all = {
         {jointReport(covered), checkColumnSplice(covered)->use}, {jointReport(plated), checkColumnSplice(plated)->use},
         {jointReport(bolts), checkBolts(bolts)->worst},       {jointReport(weld), checkWeld(weld)->use},
@@ -1801,7 +1849,7 @@ TEST_CASE("The calculation of a joint: its checks are the check's own, translate
     known(checkColumnSplice(plated)->notes);
     for (const auto& change : std::vector<void (*)(ColumnSplice&)>{
              [](ColumnSplice&) {}, [](ColumnSplice& j) { j.wf = 170.0; }, [](ColumnSplice& j) { j.wf = 50.0; }, [](ColumnSplice& j) { j.we2 = 60.0; },
-             [](ColumnSplice& j) { j.innerPlates = true; }, [](ColumnSplice& j) { j.contact = true; }, [](ColumnSplice& j) { j.lowerSize = "180"; }}) {
+             [](ColumnSplice& j) { j.innerPlates = true; }, [](ColumnSplice& j) { j.contact = true; }, [](ColumnSplice& j) { j.length = 4000.0; j.axial = 1700.0; }, [](ColumnSplice& j) { j.length = 9000.0; j.axial = 1200.0; }, [](ColumnSplice& j) { j.lowerSize = "180"; }}) {
         ColumnSplice other = covered;
         change(other);
         known(checkColumnSplice(other)->notes);
