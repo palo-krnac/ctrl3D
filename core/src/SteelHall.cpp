@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "ctrl3d/core/TubeJoint.h"
+
 namespace ctrl3d::core {
 
 namespace {
@@ -117,9 +119,110 @@ FlyBrace flyOf(const SteelHall& h, double height, double pressed) {
     b.purlinSpan = h.frame.spacing;
     return b;
 }
+double wideOf(const Purlin& p) {
+    if (const auto d = rolledDimensions(p.kind, p.size)) return d->b;
+    if (const auto t = tubeSize(p.kind, p.size)) return t->b;
+    return 60.0;
+}
+
+// The gates, doors and windows asked for, each with the rails it stops and those its jambs end at.
+std::vector<HallOpening> openingsOf(const SteelHall& h, const HallCheck& c, std::string& refuses) {
+    std::vector<HallOpening> out;
+    const HallOpenings& o = h.openings;
+    const auto jamb = rolledDimensions(ToolboxKind::Channel, o.jamb);
+    const int bays = h.frame.bays, posts = 2 * static_cast<int>(c.posts.size());
+    if (!jamb) {
+        if (o.gateWidth > 0.0 || o.doorWidth > 0.0 || o.windowWidth > 0.0) refuses = "the channels round the openings are unknown";
+        return out;
+    }
+    const auto braced = [&](int bay) {
+        for (int i = 0; i < h.bracing.braced; ++i)
+            if ((i % 2 == 0 ? i / 2 : bays - 1 - i / 2) == bay) return true;
+        return false;
+    };
+    const auto taken = [&](HallSide side, int cell) { return std::any_of(out.begin(), out.end(), [&](const HallOpening& each) { return each.side == side && each.cell == cell; }); };
+    const auto add = [&](OpeningKind kind, HallSide side, int cell, double width, double low, double high) {
+        HallOpening each;
+        each.kind = kind, each.side = side, each.cell = cell, each.width = width, each.low = low, each.high = high;
+        const bool gable = side == HallSide::Start || side == HallSide::End;
+        std::vector<double> rows = c.railsAt;
+        if (gable) {
+            if (posts == 0) return refuses.empty() ? void(refuses = "a gable without posts has no rails to frame an opening with") : void();
+            std::vector<double> at = {0.0};
+            for (const GablePost& p : c.posts) at.push_back(p.from);
+            for (std::size_t i = c.posts.size(); i-- > 0;) at.push_back(h.frame.span - c.posts[i].from);
+            at.push_back(h.frame.span);
+            each.span = at[static_cast<std::size_t>(cell) + 1] - at[static_cast<std::size_t>(cell)];
+            rows = gableRows(h, c, cell);
+        } else {
+            each.span = h.frame.spacing;
+        }
+        const double clear = jamb->b + wideOf(h.rail) / 2.0 + 15.0;
+        if (width > each.span - 2.0 * (jamb->b + 350.0)) return refuses.empty() ? void(refuses = "an opening is too wide for its place") : void();
+        for (int i = 0; i < static_cast<int>(rows.size()); ++i) {
+            const double y = rows[static_cast<std::size_t>(i)];
+            if (y >= high + clear) {
+                each.over = i, each.to = y;
+                break;
+            }
+            if (low <= 0.0 || y > low - clear) each.cut.push_back(i);
+            else each.under = i, each.from = y;
+        }
+        if (each.over < 0) return refuses.empty() ? void(refuses = "no rail runs over an opening: it is too high") : void();
+        if (low > 0.0 && each.under < 0) return refuses.empty() ? void(refuses = "no rail runs under a window: it is too low") : void();
+        out.push_back(std::move(each));
+    };
+    // 0 front gable, 1 back, 2 both, 3 left wall, 4 right, 5 both.
+    const auto place = [&](OpeningKind kind, int where, int bay, double width, double height) {
+        if (width <= 0.0) return;
+        for (const auto& [side, code] : std::vector<std::pair<HallSide, int>>{{HallSide::End, 0}, {HallSide::Start, 1}, {HallSide::Left, 3}, {HallSide::Right, 4}}) {
+            if (where != code && where != (code < 2 ? 2 : 5)) continue;
+            if (code < 2) {
+                int cell = posts / 2;
+                if (taken(side, cell)) cell = posts > 0 ? cell - 1 : cell;
+                add(kind, side, cell, width, 0.0, height);
+            } else {
+                int cell = bays - std::clamp(bay, 1, bays);   // counted from the front
+                if (braced(cell) || taken(side, cell)) {
+                    // The nearest bay that is free.
+                    int found = -1;
+                    for (int off = 1; off < bays && found < 0; ++off)
+                        for (const int each : {cell + off, cell - off})
+                            if (found < 0 && each >= 0 && each < bays && !braced(each) && !taken(side, each)) found = each;
+                    if (found < 0) {
+                        if (refuses.empty()) refuses = "every bay of the wall is braced or taken: no place for an opening";
+                        continue;
+                    }
+                    cell = found;
+                }
+                add(kind, side, cell, width, 0.0, height);
+            }
+        }
+    };
+    place(OpeningKind::Gate, o.gateWhere, o.gateBay, o.gateWidth, o.gateHeight);
+    place(OpeningKind::Door, o.doorWhere, o.doorBay, o.doorWidth, o.doorHeight);
+    if (o.windowWidth > 0.0)
+        for (const auto& [side, code] : std::vector<std::pair<HallSide, int>>{{HallSide::Left, 0}, {HallSide::Right, 1}})
+            if (o.windowWhere == code || o.windowWhere == 2)
+                for (int bay = 0; bay < bays; ++bay)
+                    if (!braced(bay) && !taken(side, bay)) add(OpeningKind::Window, side, bay, o.windowWidth, o.windowSill, o.windowSill + o.windowHeight);
+    return out;
+}
+
 double most(const std::vector<double>& all) { return all.empty() ? 0.0 : *std::max_element(all.begin(), all.end()); }
 
 }  // namespace
+
+std::vector<double> gableRows(const SteelHall& h, const HallCheck& c, int cell) {
+    std::vector<double> rows = c.railsAt;
+    const int posts = 2 * static_cast<int>(c.posts.size()), left = std::min(cell, posts - cell);   // 0 by a column
+    if (left <= 0) return rows;
+    // Two posts of one half, or the two on both sides of the ridge.
+    const std::size_t lower = static_cast<std::size_t>(std::min(left, static_cast<int>(c.posts.size()))) - 1;
+    const double top = c.posts[lower].length - wideOf(h.rail) / 2.0 - 45.0;
+    for (double y = c.railsAt.back() + h.railPitch; y < top; y += h.railPitch) rows.push_back(y);
+    return rows;
+}
 
 std::optional<HallCheck> checkHall(const SteelHall& given) {
     HallCheck out;
@@ -188,6 +291,37 @@ std::optional<HallCheck> checkHall(const SteelHall& given) {
         }
         if (!out.railHolds.empty()) out.flyColumn = *two, decides(two->worst, "the fly braces");
     }
+    // --- Gates, doors, windows ----------------------------------------------------------------------
+    out.openings = openingsOf(h, out, out.openingRefuses);
+    for (const HallOpening& each : out.openings) {
+        const auto c = checkOpening(each, h.openings, h.rail, out.rail);
+        if (!c) return std::nullopt;
+        out.openingChecks.push_back(*c);
+        decides(c->worst, "an opening's frame");
+    }
+    if (!out.openingRefuses.empty()) decides(99.0, out.openingRefuses);
+    // --- Foundations --------------------------------------------------------------------------------
+    if (h.foundations && out.frame.refuses.empty() && out.joints.useBase < 99.0) {
+        const auto under = [&](const ColumnBase& base, std::vector<std::array<double, 3>> loads, std::optional<Footing>& block, FootingCheck& check) {
+            Footing f;
+            f.base = base, f.loads = std::move(loads), f.soil = h.soil, f.depth = h.footingDepth, f.tied = h.tied;
+            // A block as deep as the anchors ask for, if they go deeper than the frost does.
+            f.depth = std::max(f.depth, std::ceil((base.hef + 150.0) / 50.0) * 50.0);
+            block = designFooting(f);
+            if (block) check = *checkFooting(*block);
+            decides(block ? check.worst : 99.0, "a foundation");
+        };
+        std::vector<std::array<double, 3>> feet;
+        for (const FrameCombination& each : out.frame.combinations)
+            if (!each.service)
+                for (const auto& b : {each.baseLeft, each.baseRight}) {
+                    // One that asks no more in any way is left out.
+                    const std::array<double, 3> one = {std::fabs(b[0]), b[1], std::fabs(b[2])};
+                    if (std::none_of(feet.begin(), feet.end(), [&](const auto& k) { return k[0] >= one[0] - 0.2 && std::fabs(k[1] - one[1]) < 2.0 && k[2] >= one[2] - 0.2; })) feet.push_back(one);
+                }
+        under(out.joints.base, feet, out.columnFooting, out.columnBlock);
+        if (!out.posts.empty()) under(out.post.base, {{out.post.V, out.post.N, 0.0}, {out.post.V, 0.0, 0.0}}, out.postFooting, out.postBlock);
+    }
     const auto mass = [](ToolboxKind kind, const std::string& size) { return toolboxSection(kind, size)->mass; };
     const double length = h.frame.bays * h.frame.spacing / 1000.0;
     out.steel = out.frame.ownWeight / 9.81 * 1000.0 * (h.frame.bays + 1) + 2.0 * static_cast<double>(out.frame.purlinsAt.size()) * length * mass(h.purlin.kind, h.purlin.size) +
@@ -204,6 +338,11 @@ std::optional<SteelHall> designHall(const SteelHall& given) {
     h.frame.bracedColumn = h.frame.bracedRafter = 0.0;
     if (h.gablePosts > 0) {
         h.gablePosts = postsFor(h.frame);
+        // A gate in a gable stands between its two middle posts, with a jamb and a hand's room on each side.
+        double widest = 0.0;
+        if (h.openings.gateWhere < 3) widest = std::max(widest, h.openings.gateWidth);
+        if (h.openings.doorWhere < 3) widest = std::max(widest, h.openings.doorWidth);
+        while (h.gablePosts > 2 && h.frame.span / (h.gablePosts + 1) < widest + 900.0) h.gablePosts -= 2;
         // The posts' heads at the nodes of the roof's girder.
         const int step = h.gablePosts + 1;
         while (h.bracing.panels % (2 * step) != 0) ++h.bracing.panels;
@@ -258,6 +397,49 @@ std::optional<SteelHall> designHall(const SteelHall& given) {
         if (!post) return std::nullopt;
         h.post = *post;
     }
+    // The channels round the openings: the lightest that do, near the rails' height.
+    {
+        const auto wall = rolledDimensions(h.rail.kind, h.rail.size);
+        const auto tube = tubeSize(h.rail.kind, h.rail.size);
+        const double high = wall ? wall->h : tube ? tube->h : 160.0;
+        // Flush with the rail outside it may stand out inside, as far as two bolts still go into the rail.
+        const double most1 = std::min(1.6 * high, 2.0 * (high - (wall ? wall->tf + wall->r + 3.0 : 0.0) - 34.0));
+        std::vector<std::pair<double, std::string>> channels;
+        for (const std::string& size : toolboxSizes(ToolboxKind::Channel))
+            if (const auto d = rolledDimensions(ToolboxKind::Channel, size); d && d->h > 0.79 * high && d->h < most1) channels.push_back({d->h, size});
+        std::sort(channels.begin(), channels.end());
+        for (const auto& [height, size] : channels) {
+            h.openings.jamb = size;
+            const auto c = checkHall(h);
+            double worst = 0.0;
+            if (c)
+                for (const OpeningCheck& each : c->openingChecks) worst = std::max({worst, each.jamb.worst, each.useSag, each.header.worst, each.useBolt});
+            if (c && worst <= 1.0) break;
+        }
+        // A rail that takes the jambs too, on the walls and in the gables.
+        std::vector<std::pair<double, std::string>> rails;
+        for (const std::string& size : toolboxSizes(h.rail.kind))
+            if (const auto v = toolboxSection(h.rail.kind, size)) rails.push_back({v->mass, size});
+        std::sort(rails.begin(), rails.end());
+        auto next = rails.begin();
+        while (next != rails.end()) {
+            const auto c = checkHall(h);
+            double worst = 0.0;
+            if (c) {
+                worst = std::max(c->rail.worst, c->gableRail ? c->gableRail->worst : 0.0);
+                for (const OpeningCheck& each : c->openingChecks) worst = std::max(worst, each.useRail);
+            }
+            if (!c || worst <= 1.0) break;
+            // A heavier one only hangs heavier on its cleat: that asks for sag rods.
+            if (h.rail.sagRods < 3 && std::max(c->rail.useCleat, c->gableRail ? c->gableRail->useCleat : 0.0) > 1.0) {
+                ++h.rail.sagRods;
+                continue;
+            }
+            const double now = toolboxSection(h.rail.kind, h.rail.size)->mass;
+            while (next != rails.end() && next->first <= now) ++next;
+            if (next != rails.end()) h.rail.size = next->second;
+        }
+    }
     // The purlins with the braces' pull as well.
     std::vector<std::pair<double, std::string>> sizes;
     for (const std::string& size : toolboxSizes(h.purlin.kind))
@@ -271,7 +453,8 @@ std::optional<SteelHall> designHall(const SteelHall& given) {
         c = checkHall(h);
     }
     h.frame.bracedColumn = h.frame.bracedRafter = 0.0;   // each check finds them itself
-    return c && c->worst <= 1.0 ? std::optional<SteelHall>(h) : std::nullopt;
+    // An opening without a place is for the user to change: the sizes stand, the check says which and why.
+    return c && (c->worst <= 1.0 || !c->openingRefuses.empty()) ? std::optional<SteelHall>(h) : std::nullopt;
 }
 
 }  // namespace ctrl3d::core
