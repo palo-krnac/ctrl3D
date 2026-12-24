@@ -32,6 +32,10 @@ const char* const kNotes[] = {
     FIELD("the fly braces, the cladding and the gables' own posts are not modelled"),
     FIELD("the bracing's diagonals are modelled of angles alone"),
     FIELD("the bracing meets the frames near its nodes, not in them: clear of the haunch, the ridge and the base"),
+    // Why a piece has no NC file (geom/NcExport.cpp).
+    FIELD("a plane through it gives no outline"), FIELD("it is in more pieces than one"), FIELD("its section is unknown"), FIELD("it is no straight extrusion"),
+    FIELD("a round tube with holes or shaped ends: its cut is on the drawing"), FIELD("it is neither a plate nor a profile of the tables"),
+    FIELD("it has features other than extrusions and cuts"), FIELD("nothing of it is left"), FIELD("it is no ctrl3D part"), FIELD("its file has %1 kg and the part %2 kg: check it"),
     FIELD("one of the braced bays; the frames beside it are plain profiles, only to show where it sits"),
     FIELD("a purlin of I section has its flange notched beside the cleat"),
 };
@@ -371,7 +375,7 @@ bool crossBraces(JointModel& model, const HallBracing& b, const BracingBar& bar,
         body.frame = SketchFrame{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
         extrude(plate.part, std::move(body), t, "Loose plate");
         plate.places = {placedBy(lies.x, lies.y, lies.normal, lies.origin)};
-        plate.plateFrom = "front", plate.grade = b.grade;
+        plate.plateFrom = "front", plate.grade = b.grade, plate.corners = true;
         put(model, {plate}, places);
     }
     if (fasteners) bolted(model, std::move(bolts));

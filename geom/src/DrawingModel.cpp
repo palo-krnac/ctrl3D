@@ -4192,7 +4192,22 @@ std::vector<core::Annotation> autoOrdinates(const ProjectedView& seen, const Vie
             return axis == 0 ? a.x < b.x : a.y < b.y;
         });
         // A slanting outline may have no corner at its box's: from the first along each way then.
-        ordinate.points = {corners && !points.empty() && !round ? points.front() : origin};
+        // At the outline's furthest value: the corner standing there nearest 'wanted', which itself may
+        // lie on nothing (a slanted or a shaped end).
+        const auto standing = [&](const core::Point2& wanted) {
+            core::Point2 best = wanted;
+            double nearest = 1e300;
+            for (const ProjectedEdge& edge : seen.edges) {
+                if (edge.kind != ProjectedEdge::Kind::Visible || edge.points.empty()) continue;
+                for (const auto& p : {edge.points.front(), edge.points.back()}) {
+                    if (std::abs(p[axis] - (axis == 0 ? wanted.x : wanted.y)) > near * 0.1) continue;
+                    const double d = std::abs(p[1 - axis] - (axis == 0 ? wanted.y : wanted.x));
+                    if (d < nearest) nearest = d, best = {p[0], p[1]};
+                }
+            }
+            return best;
+        };
+        ordinate.points = {corners && !points.empty() && !round ? points.front() : round ? origin : standing(origin)};
         const auto valueOf = [axis](const core::Point2& p) { return axis == 0 ? p.x : p.y; };
         const auto taken = [&](double v) {
             return std::any_of(ordinate.points.begin(), ordinate.points.end(),
@@ -4204,7 +4219,7 @@ std::vector<core::Annotation> autoOrdinates(const ProjectedView& seen, const Vie
             }
         }
         if (!round) {
-            const core::Point2 far = axis == 0 ? core::Point2{high[0], low[1]} : core::Point2{low[0], high[1]};
+            const core::Point2 far = standing(axis == 0 ? core::Point2{high[0], low[1]} : core::Point2{low[0], high[1]});
             if (!taken(valueOf(far))) {
                 ordinate.points.push_back(far);
             }

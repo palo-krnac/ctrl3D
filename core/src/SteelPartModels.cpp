@@ -19,10 +19,10 @@ namespace {
 
 const char* const kNames[] = {
     FIELD("Tube joint %1"), FIELD("Truss %1"), FIELD("Crane runway %1"), FIELD("Beam on a wall %1"), FIELD("Stairs %1"), FIELD("Platform %1"),
-    FIELD("%1 chord"), FIELD("%1 brace %2"), FIELD("%1 top chord"), FIELD("%1 bottom chord"), FIELD("%1 diagonal %2"), FIELD("%1 runway girder"), FIELD("%1 column with bracket"),
+    FIELD("%1 chord"), FIELD("%1 brace %2"), FIELD("%1 top chord"), FIELD("%1 bottom chord"), FIELD("%1 diagonal %2"), FIELD("%1 post %2"), FIELD("Stringer"), FIELD("Toe board"), FIELD("%1 runway girder"), FIELD("%1 column with bracket"),
     FIELD("Crane rail %1"), FIELD("Concrete wall"), FIELD("Wall plate %1"), FIELD("%1 stringer, flight, %2"), FIELD("%1 stringer, landing, %2"), FIELD("right"), FIELD("left"),
     FIELD("Tread %1"), FIELD("Landing grating %1"), FIELD("Floor grating %1"), FIELD("Railing post %1"), FIELD("%1 handrail %2"), FIELD("%1 knee rail %2"), FIELD("Toe board %1"),
-    FIELD("%1 main beam"), FIELD("%1 joist"), FIELD("%1 joist at the end"), FIELD("%1 joist at the open end"), FIELD("Trimmed to the chord"), FIELD("Trimmed to the other brace"), FIELD("Mitre"), FIELD("Bracket"),
+    FIELD("%1 main beam"), FIELD("%1 joist"), FIELD("%1 joist at the end"), FIELD("%1 joist at the open end"), FIELD("Chord"), FIELD("Brace"), FIELD("Trimmed to the chord"), FIELD("Trimmed to the other brace"), FIELD("Mitre"), FIELD("Bracket"),
     FIELD("Bracket stiffener"), FIELD("Column stiffener"), FIELD("End stiffener"), FIELD("Bearing bars"), FIELD("Cross rods"), FIELD("Post plate"), FIELD("Foot plate"), FIELD("Handrail"), FIELD("Trimmed to the handrail"),
     FIELD("Cut to the floor"), FIELD("Grating"),
 };
@@ -471,7 +471,7 @@ void placeRailing(JointModel& model, Document& beam, const Transform& into, cons
         if (r.mitreEnd) trim(made.part, plus(from, r.dir, r.length), *r.mitreEnd, 400.0, "Mitre");
         made.name = beamName(ToolboxKind::RoundTube, size) + what + text(std::round(L - (r.mitreStart ? 100.0 : 0.0) - (r.mitreEnd ? 100.0 : 0.0)));
         // A round bar is the same on both sides: put in coordinates of its own, along Z.
-        const Transform place = placedBy(n, cross(r.dir, n), r.dir, at0);
+        const Transform place = placedBy(cross(n, r.dir), n, r.dir, at0);
         JointPart own = ownFrame(made, place);
         own.part.setName(own.name);
         forWorkshop(own, "right", r.grade);

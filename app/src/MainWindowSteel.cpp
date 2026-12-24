@@ -15,6 +15,7 @@
 #include <QDoubleSpinBox>
 #include <QFileDialog>
 #include <QFormLayout>
+#include <QInputDialog>
 #include <QLabel>
 #include <QLocale>
 #include <QMessageBox>
@@ -41,6 +42,7 @@
 #include "ctrl3d/core/SteelStudy.h"
 #include "ctrl3d/geom/DrawingExport.h"
 #include "ctrl3d/geom/JointDrawing.h"
+#include "ctrl3d/geom/NcExport.h"
 #include "ctrl3d/io/DocumentFile.h"
 #include "ctrl3d/io/JointFiles.h"
 
@@ -151,6 +153,8 @@ void MainWindow::showSteelStructures() {
     QTimer wait;
     wait.setSingleShot(true);
     wait.setInterval(250);
+    auto* withNc = new QCheckBox(tr("With NC files (DSTV)"), &dialog);
+    withNc->setToolTip(tr("Beside the model a *.nc1 file of every bar and plate for the saw, the drill line and the plate cutter"));
     QPushButton design(tr("Find the Sizes")), model(tr("Create 3D Model and Drawing...")), save(tr("Calculation (PDF)..."));
     bool filling = false;
     const auto changed = [&] {
@@ -287,6 +291,7 @@ void MainWindow::showSteelStructures() {
         page.out->verticalScrollBar()->setValue(was);
         design.setVisible(page.study->canDesign());
         model.setVisible(page.study->hasModel());
+        withNc->setVisible(page.study->hasModel());
         model.setEnabled(page.report.has_value());
         save.setEnabled(page.report.has_value());
     };
@@ -305,6 +310,7 @@ void MainWindow::showSteelStructures() {
         buttons->addButton(each, QDialogButtonBox::ActionRole);
         each->setAutoDefault(false);  // Enter in a field must not start them
     }
+    buttons->addButton(withNc, QDialogButtonBox::ActionRole);
     connect(&design, &QPushButton::clicked, &dialog, [&] {
         QApplication::setOverrideCursor(Qt::WaitCursor);
         const bool found = current().study->design();
@@ -313,6 +319,7 @@ void MainWindow::showSteelStructures() {
         if (!found) QMessageBox::information(&dialog, tr("Find the Sizes"), tr("No size of these kinds carries it."));
     });
     QSettings settings;
+    withNc->setChecked(settings.value(QStringLiteral("steel/nc"), false).toBool());
     const QString start = settings.value(QStringLiteral("joint/modelFolder"), QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)).toString();
     const auto drawingOf = [&](const core::JointModel& joint, const std::string& path) {
         if (!m_drawingBuilder) refreshDrawingBuilder();
@@ -387,11 +394,17 @@ void MainWindow::showSteelStructures() {
         const auto drawing = drawingOf(*joint, path);
         madeDrawing = made.left(made.size() - static_cast<int>(qstrlen("ctrl3dasm"))) + QStringLiteral("ctrl3ddrw");
         const bool ok = ctrl3d::io::save(drawing, madeDrawing.toStdString(), error);
+        std::optional<geom::NcJob> job;
+        const std::string ncFolder = made.left(made.size() - static_cast<int>(qstrlen(".ctrl3dasm"))).toStdString() + " - NC";
+        if (withNc->isChecked()) job = geom::ncJob(*m_kernel, *joint);
+        const bool filed = !job || !geom::writeNc(*job, ncFolder, error).empty();
         QApplication::restoreOverrideCursor();
         if (!ok) {
             failed(tr("Create 3D Model"), error);
             madeDrawing.clear();
         }
+        if (!filed) failed(tr("NC Files"), error);
+        else if (job) showNcResult(*job, QString::fromStdString(ncFolder), &dialog);
         for (const std::string& note : joint->notes) madeNotes << QString::fromStdString(core::jointNote(note, inWindow));
         dialog.accept();
     });
@@ -402,6 +415,7 @@ void MainWindow::showSteelStructures() {
     QTimer::singleShot(0, &dialog, put);  // when the page knows how wide it is
     dialog.exec();
     settings.setValue(QStringLiteral("steel/page"), tabs->currentIndex());
+    settings.setValue(QStringLiteral("steel/nc"), withNc->isChecked());
     // The buttons live here, not in the dialog.
     for (QPushButton* each : {&design, &model, &save}) each->setParent(nullptr);
     if (made.isEmpty()) return;
@@ -412,4 +426,55 @@ void MainWindow::showSteelStructures() {
         openFile(made);
     }
     statusBar()->showMessage(tr("The model is written to %1").arg(made) + (madeNotes.isEmpty() ? QString() : QStringLiteral(" - ") + madeNotes.join(QStringLiteral("; "))), 15000);
+}
+
+void MainWindow::showNcResult(const geom::NcJob& job, const QString& folder, QWidget* over) {
+    int pieces = 0;
+    double weight = 0.0;
+    for (const core::NcPiece& each : job.pieces) pieces += each.quantity, weight += each.quantity * core::ncWeight(each);
+    QMessageBox box(QMessageBox::Information, tr("NC Files"),
+                    tr("%1 files for %2 pieces, %3 kg, are written to\n%4").arg(job.pieces.size()).arg(pieces).arg(weight, 0, 'f', 0).arg(folder), QMessageBox::Ok, over);
+    if (!job.left.empty()) {
+        QStringList left;
+        for (const std::string& each : job.left) {
+            // "name, feature: why" - the reason in the window's language.
+            const auto colon = each.find(": ");
+            left << QString::fromStdString(each.substr(0, colon + 2)) + QString::fromStdString(core::jointNote(each.substr(colon + 2), inWindow));
+        }
+        box.setInformativeText(tr("%1 were left out or are to be checked.").arg(job.left.size()));
+        box.setDetailedText(left.join(QLatin1Char('\n')));
+    }
+    box.exec();
+}
+
+void MainWindow::exportNc() {
+    if (m_document.type() == core::DocumentType::Drawing) {
+        statusBar()->showMessage(tr("A drawing has no bars or plates: open its part or assembly."), 6000);
+        return;
+    }
+    QStringList grades;
+    for (const core::SteelGrade& each : core::steelGrades()) grades << QString::fromStdString(each.name);
+    QSettings settings;
+    bool ok = false;
+    const QString grade = QInputDialog::getItem(this, tr("NC Files"), tr("Steel:"), grades, std::max<qsizetype>(0, grades.indexOf(settings.value(QStringLiteral("nc/grade"), QStringLiteral("S235")).toString())), false, &ok);
+    if (!ok) return;
+    const QString start = m_filePath.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) : QFileInfo(m_filePath).absolutePath();
+    const QString folder = QFileDialog::getExistingDirectory(this, tr("Where the NC files go"), start);
+    if (folder.isEmpty()) return;
+    settings.setValue(QStringLiteral("nc/grade"), grade);
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const geom::NcJob job = geom::ncJob(*m_kernel, m_document, grade.toStdString(), [](const std::string& path, core::Document& out) {
+        std::string why;
+        return ctrl3d::io::load(path, out, why);
+    });
+    std::string error;
+    const bool written = !job.pieces.empty() && !geom::writeNc(job, folder.toStdString(), error).empty();
+    QApplication::restoreOverrideCursor();
+    if (job.pieces.empty()) {
+        QMessageBox::information(this, tr("NC Files"), tr("Nothing here is a bar or a plate."));
+    } else if (!written) {
+        QMessageBox::warning(this, tr("NC Files"), tr("The file could not be saved:\n%1").arg(QString::fromStdString(error)));
+    } else {
+        showNcResult(job, folder, this);
+    }
 }

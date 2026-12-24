@@ -2782,6 +2782,11 @@ void MainWindow::buildMenus() {
     QAction* stl = makeAction("export-stl", "file-export", tr("Export STL for 3D Printing…"));
     connect(stl, &QAction::triggered, this, &MainWindow::exportStl);
     file->addAction(stl);
+    QAction* nc = makeAction("export-nc", "file-code", tr("NC Files of Bars and Plates (DSTV)…"),
+                             tr("A *.nc1 file of every bar and plate, with its holes, notches and slanted ends, "
+                                "for saw and drill lines and plate cutters, and a list of them"));
+    connect(nc, &QAction::triggered, this, &MainWindow::exportNc);
+    file->addAction(nc);
     file->addAction(m_dxfAction);
 
     file->addSeparator();
