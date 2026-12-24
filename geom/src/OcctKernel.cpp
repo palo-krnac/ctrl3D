@@ -20,6 +20,7 @@
 #include <gp_Lin.hxx>
 #include <BOPAlgo_GlueEnum.hxx>
 #include <BRepAlgoAPI_Common.hxx>
+#include <GCPnts_QuasiUniformDeflection.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <gp.hxx>
@@ -2198,6 +2199,97 @@ public:
         } catch (const Standard_Failure&) {
             return std::nullopt;
         }
+    }
+
+    std::vector<core::Profile> crossSection(const Shape& shape, const core::SketchFrame& frame) override {
+        std::vector<core::Profile> out;
+        if (shape.isNull()) {
+            return out;
+        }
+        try {
+            const TopoDS_Shape& occ = unwrap(shape);
+            const gp_Pnt origin(frame.origin[0], frame.origin[1], frame.origin[2]);
+            const gp_Vec x(frame.x[0], frame.x[1], frame.x[2]), y(frame.y[0], frame.y[1], frame.y[2]);
+            Bnd_Box box;
+            BRepBndLib::Add(occ, box);
+            if (box.IsVoid()) {
+                return out;
+            }
+            const double size = std::sqrt(box.SquareExtent()) * 2.0 + 10.0 + 2.0 * std::max(origin.Distance(box.CornerMin()), origin.Distance(box.CornerMax()));
+            const TopoDS_Face plane = BRepBuilderAPI_MakeFace(gp_Pln(gp_Ax3(origin, gp_Dir(x.Crossed(y)), gp_Dir(x))), -size, size, -size, size).Face();
+            bool done = false;
+            TopoDS_Shape cut = keepingInputs<BRepAlgoAPI_Common>(plane, occ, done);
+            if (!done || cut.IsNull()) {
+                return out;
+            }
+            ShapeUpgrade_UnifySameDomain same(cut, true, true, false);
+            same.Build();
+            if (!same.Shape().IsNull()) {
+                cut = same.Shape();
+            }
+            const auto flat = [&](const gp_Pnt& p) {
+                const gp_Vec from(origin, p);
+                return core::Point2{from.Dot(x), from.Dot(y)};
+            };
+            for (TopExp_Explorer at(cut, TopAbs_FACE); at.More(); at.Next()) {
+                const TopoDS_Face face = TopoDS::Face(at.Current());
+                const TopoDS_Wire outer = BRepTools::OuterWire(face);
+                core::Profile profile;
+                for (TopExp_Explorer wires(face, TopAbs_WIRE); wires.More(); wires.Next()) {
+                    const TopoDS_Wire wire = TopoDS::Wire(wires.Current());
+                    core::Loop loop;
+                    for (BRepTools_WireExplorer edges(wire, face); edges.More(); edges.Next()) {
+                        const TopoDS_Edge edge = edges.Current();
+                        BRepAdaptor_Curve curve(edge);
+                        const bool back = edge.Orientation() == TopAbs_REVERSED;
+                        const double from = back ? curve.LastParameter() : curve.FirstParameter(), to = back ? curve.FirstParameter() : curve.LastParameter();
+                        const core::Point2 a = flat(curve.Value(from)), b = flat(curve.Value(to));
+                        core::LoopEdge made;
+                        if (curve.GetType() == GeomAbs_Circle) {
+                            const core::Point2 centre = flat(curve.Circle().Location());
+                            if (std::hypot(b.x - a.x, b.y - a.y) < 1e-6) {
+                                loop.isCircle = true;
+                                loop.center = centre;
+                                loop.radius = curve.Circle().Radius();
+                                break;
+                            }
+                            const core::Point2 middle = flat(curve.Value((from + to) / 2.0));
+                            made.isArc = true;
+                            made.center = centre;
+                            // The way round it goes: from a over the middle.
+                            const double turn = std::remainder(std::atan2(middle.y - centre.y, middle.x - centre.x) - std::atan2(a.y - centre.y, a.x - centre.x), 2.0 * M_PI);
+                            made.counterClockwise = turn > 0.0;
+                        } else if (curve.GetType() != GeomAbs_Line) {
+                            GCPnts_QuasiUniformDeflection points(curve, 0.05);
+                            if (points.IsDone()) {
+                                for (int i = 1; i < points.NbPoints(); ++i) {
+                                    const double u = points.Parameter(back ? points.NbPoints() + 1 - i : i);
+                                    loop.points.push_back(flat(curve.Value(u)));
+                                    loop.edges.push_back({});
+                                }
+                                continue;
+                            }
+                        }
+                        loop.points.push_back(a);
+                        loop.edges.push_back(made);
+                    }
+                    if (!loop.isCircle && loop.points.size() < 2) {
+                        continue;
+                    }
+                    if (wire.IsSame(outer)) {
+                        profile.outer = std::move(loop);
+                    } else {
+                        profile.holes.push_back(std::move(loop));
+                    }
+                }
+                if (profile.outer.isCircle || !profile.outer.points.empty()) {
+                    out.push_back(std::move(profile));
+                }
+            }
+        } catch (const Standard_Failure&) {
+            out.clear();
+        }
+        return out;
     }
 
     std::optional<SectionCut> sectionCut(const Shape& shape, const std::array<double, 3>& point,

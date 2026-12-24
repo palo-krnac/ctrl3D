@@ -353,6 +353,20 @@ inline void put(JointModel& model, std::vector<JointPart> parts, const std::vect
         }
     }
 }
+// Drawn on the sheet of bars, seen from there, of this steel.
+inline void forWorkshop(JointPart& part, const std::string& from, const std::string& grade) {
+    part.bar = true;
+    part.plateFrom = from;
+    part.grade = grade;
+}
+// The same part put into coordinates of its own; it then stands at 'place'.
+inline JointPart ownFrame(const JointPart& from, const Transform& place) {
+    JointPart out = piece(from.name);
+    graft(out.part, from.part, place.inverse(), {});
+    out.bar = from.bar, out.corners = from.corners, out.plateFrom = from.plateFrom, out.grade = from.grade;
+    out.places = {place};
+    return out;
+}
 inline JointView seen(const std::string& from) {
     JointView out;
     out.from = from;

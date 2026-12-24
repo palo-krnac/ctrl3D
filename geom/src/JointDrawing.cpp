@@ -299,13 +299,19 @@ core::Document jointDrawing(DrawingBuilder& builder, const core::JointModel& mod
     }
     using core::SheetFormat;
     const std::vector<Paper> bays = {{SheetFormat::A2, 20.0}, {SheetFormat::A2, 25.0}, {SheetFormat::A1, 20.0}, {SheetFormat::A1, 25.0}, {SheetFormat::A2, 50.0}, {SheetFormat::A1, 50.0}, {SheetFormat::A1, 100.0}};
+    // Of a whole hall the members alone: its bolts and gussets are found by their names.
+    const auto wantsBalloon = [&](const PartsRow& row) {
+        if (!model.large || model.parts.size() <= 16) return true;
+        const auto part = std::find_if(model.parts.begin(), model.parts.end(), [&](const core::JointPart& each) { return row.name == each.name; });
+        return part == model.parts.end() || part->bar;
+    };
     fit(0, model.large ? bays : std::vector<Paper>{{SheetFormat::A3, 5.0}, {SheetFormat::A2, 5.0}, {SheetFormat::A3, 10.0}, {SheetFormat::A2, 10.0}, {SheetFormat::A1, 10.0}, {SheetFormat::A2, 20.0}, {SheetFormat::A1, 20.0}}, [&] {
         annotate(builder, drawing, 0, model.views);
         core::Sheet& sheet = drawing.sheets[0];
         for (std::size_t i = 0; i < model.views.size() && i < sheet.views.size(); ++i) {
             if (model.views[i].from != "isometric") continue;
             const SheetPicture seen = builder.draw(drawing, 0);
-            const auto balloons = builder.autoBalloons(drawing, sheet.views[i].id);
+            const auto balloons = builder.autoBalloons(drawing, sheet.views[i].id, wantsBalloon);
             // Or to its left, when others stand on the right.
             const bool right = std::none_of(balloons.begin(), balloons.end(), [&](const core::Annotation& each) {
                 const auto box = seen.views.find(sheet.views[i].id);
@@ -399,7 +405,7 @@ core::Document jointDrawing(DrawingBuilder& builder, const core::JointModel& mod
                     name.kind = core::AnnotationKind::Note;
                     name.view = view.id;
                     name.text = label;
-                    name.place = frame->second.fromPaper(box[0], box[3] + 9.0);
+                    name.place = frame->second.fromPaper(box[0], box[3] + (bars ? 16.0 : 9.0));  // over the holes' callout
                     made.push_back(std::move(name));
                 }
                 for (core::Annotation& each : autoOrdinates(*seen, frame->second, view.id, {}, corners)) {

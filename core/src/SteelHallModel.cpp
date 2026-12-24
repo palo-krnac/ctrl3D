@@ -48,7 +48,7 @@ struct FrameSolids {
     JointPart column, rafter;            // each in its own coordinates
     Transform columnAt, rafterAt;        // of the left ones
     std::vector<JointPart> fixings;      // bolts, anchors, grout of one frame, all placed
-    double top = 0.0;                    // of the column, Y
+    Vec top{}, ridge{};                  // the column's highest corner, the ridge's
     double ridgeAxis = 0.0;
     double eaves = 0.0, slope = 0.0;
 };
@@ -109,8 +109,34 @@ std::optional<FrameSolids> frameSolids(const PortalFrame& f, const PortalJoints&
     out.rafter.part.setName(rafterName);
     out.rafter.places.clear();
     out.column.places.clear();
-    out.rafter.bar = out.column.bar = false;
-    out.top = f.eaves + col->h / 2.0 * tan + raf->h / 2.0 / cos + corner.columnTop + corner.cap;
+    for (JointPart* each : {&out.rafter, &out.column}) forWorkshop(*each, "right", f.grade), each->corners = true;
+    // Each along Z of its own, so that it lies on the workshop's paper.
+    const auto lain = [&](JointPart& part, Transform& stands, const Transform& own) {
+        JointPart moved = piece(part.name);
+        graft(moved.part, part.part, own.inverse() * stands, {});
+        part = std::move(moved);
+        stands = own;
+    };
+    lain(out.rafter, out.rafterAt, placedBy({0, 0, -1}, {-std::sin(slope), cos, 0}, {cos, std::sin(slope), 0}, {plate, atPlate, 0}));
+    lain(out.column, out.columnAt, placedBy({0, 0, -1}, {-1, 0, 0}, {0, 1, 0}, {0, 0, 0}));
+    // The highest corners there are, for the drawing: of the column's cap and of the ridge's plate.
+    const auto highest = [](const Document& part, const Transform& t, const std::string& but) {
+        Vec best = {0, -1e9, 0};
+        for (const Feature& each : part.features()) {
+            if (each.type != FeatureType::Extrude || each.name == but) continue;
+            const Feature* drawn = each.sketches.empty() ? nullptr : part.find(each.sketches.front());
+            if (drawn == nullptr || !drawn->sketch || !drawn->sketch->frame) continue;
+            const double depth = each.params.count("depth") ? each.params.at("depth") : 0.0;
+            for (const auto& line : drawn->sketch->lines)
+                for (const double up : {0.0, depth}) {
+                    const Vec at = t.apply(drawn->sketch->frame->point(line.a, up));
+                    if (at[1] > best[1] + 1e-6 || (at[1] > best[1] - 1e-6 && at[0] < best[0])) best = at;
+                }
+        }
+        return best;
+    };
+    out.top = highest(out.column.part, out.columnAt, "");
+    out.ridge = highest(ridgeModel->parts.front().part, fromRidge, "Beam");
     out.ridgeAxis = f.eaves + f.span / 2.0 * tan;
     return out;
 }
@@ -193,7 +219,7 @@ JointPart purlinPart(const Purlin& p, const std::string& name, const std::string
             feature(out.part, FeatureType::Cut, std::move(notch), s->b, "Flange notch");
         }
     }
-    out.bar = true;
+    forWorkshop(out, "right", p.grade);
     return out;
 }
 
@@ -293,18 +319,17 @@ bool crossBraces(JointModel& model, const HallBracing& b, const BracingBar& bar,
             auto part = std::find_if(bars.begin(), bars.end(), [&](const JointPart& p) { return p.name == name; });
             if (part == bars.end()) {
                 JointPart made = piece(name);
-                // Along Z of its own, the leg on the gusset flat on y = 0 with the bolts' line on x = 0.
-                if (j.braceKind == ToolboxKind::UnequalAngle) barOn(made.part, j.braceKind, j.braceSize, {-g->g, 0, 0}, {0, 0, 1}, {0, 1, 0}, length, "Diagonal");
-                else barOn(made.part, j.braceKind, j.braceSize, {-g->g, 0, 0}, {0, 0, 1}, {0, 1, 0}, length, "Diagonal");
-                Sketch round = at({0, s->tw + 1.0, 0}, {0, 0, 1}, {1, 0, 0});
+                // Along Z of its own, the leg on the gusset flat on x = 0 with the bolts' line on y = 0.
+                barOn(made.part, j.braceKind, j.braceSize, {0, g->g, 0}, {0, 0, 1}, {1, 0, 0}, length, "Diagonal");
+                Sketch round = at({s->tw + 1.0, 0, 0}, {0, 1, 0}, {0, 0, 1});
                 for (int k = 0; k < j.rows; ++k)
-                    for (const double z : {j.e1 + k * j.p1, length - j.e1 - k * j.p1}) round.circles.push_back({{z, 0.0}, bolt->d0 / 2.0});
+                    for (const double z : {j.e1 + k * j.p1, length - j.e1 - k * j.p1}) round.circles.push_back({{0.0, z}, bolt->d0 / 2.0});
                 feature(made.part, FeatureType::Cut, std::move(round), s->tw + 2.0, "Bolt holes");
-                made.bar = true;
+                forWorkshop(made, "right", b.grade);
                 bars.push_back(std::move(made));
                 part = std::prev(bars.end());
             }
-            part->places.push_back(placedBy(flat, off, dir, plus(line, dir, end)));
+            part->places.push_back(placedBy(off, cross(dir, off), dir, plus(line, dir, end)));
             for (const bool far : {false, true}) {
                 const auto key = std::pair{static_cast<int>(far ? second : first), far};
                 const double z0 = far ? S : 0.0, a0 = nodes[far ? second : first], way = far ? -1.0 : 1.0;
@@ -341,8 +366,12 @@ bool crossBraces(JointModel& model, const HallBracing& b, const BracingBar& bar,
             kept.push_back(each);
             body.circles.push_back({right ? each : Point2{each.y, each.x}, bolt->d0 / 2.0});
         }
+        // In coordinates of its own, flat on the paper.
+        const SketchFrame lies = *body.frame;
+        body.frame = SketchFrame{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
         extrude(plate.part, std::move(body), t, "Loose plate");
-        plate.places = {Transform{}};
+        plate.places = {placedBy(lies.x, lies.y, lies.normal, lies.origin)};
+        plate.plateFrom = "front", plate.grade = b.grade;
         put(model, {plate}, places);
     }
     if (fasteners) bolted(model, std::move(bolts));
@@ -464,8 +493,14 @@ bool placeBracing(JointModel& model, const HallBracing& b, const BracingCheck& c
 // The frame's dimensions for its drawing, seen along the hall.
 void frameDimensions(JointView& view, const PortalFrame& f, const FrameSolids& s, double z) {
     view.dimensions.push_back({false, {{0, 0, z}, {f.span, 0, z}}, 0, true});
-    view.dimensions.push_back({true, {{0, 0, z}, {0, f.eaves, z}}, 1, true});
-    view.dimensions.push_back({true, {{0, 0, z}, {f.span / 2.0, s.ridgeAxis, z}}, 2, true});
+    view.dimensions.push_back({true, {{0, 0, z}, {0, f.eaves, z}}, 0, true});
+    view.dimensions.push_back({true, {{0, 0, z}, {s.top[0], s.top[1], z}}, 1, true});
+    view.dimensions.push_back({true, {{0, 0, z}, {s.ridge[0], s.ridge[1], z}}, 2, true});
+    // The members' axes, what the statics goes by.
+    for (const double side : {0.0, f.span}) {
+        view.axes.push_back({Vec3d{side, 0, z}, Vec3d{side, f.eaves, z}});
+        view.axes.push_back({Vec3d{side, f.eaves, z}, Vec3d{f.span / 2.0, s.ridgeAxis, z}});
+    }
 }
 
 std::string metresText(const PortalFrame& f) { return text(f.span / 1000.0) + " x " + text(f.eaves / 1000.0) + " m"; }
@@ -636,6 +671,10 @@ std::optional<JointModel> bracingModel(const HallBracing& b, std::string* error)
     front.dimensions.push_back({false, {{0, 0, b.spacing}, {b.span, 0, b.spacing}}, 0, true});
     front.dimensions.push_back({true, {{0, 0, b.spacing}, {0, b.eaves, b.spacing}}, 0, true});
     side.dimensions.push_back({false, {{b.span, 0, 0}, {b.span, 0, b.spacing}}, 0, true});
+    for (const double at1 : {0.0, b.span}) {
+        front.axes.push_back({Vec3d{at1, 0, b.spacing}, Vec3d{at1, b.eaves, b.spacing}});
+        front.axes.push_back({Vec3d{at1, b.eaves, b.spacing}, Vec3d{b.span / 2.0, b.eaves + b.span / 2.0 * std::tan(slope), b.spacing}});
+    }
     model.views = {front, side, seen("top"), seen("isometric")};
     model.notes = {"one of the braced bays; the frames beside it are plain profiles, only to show where it sits"};
     model.notes.push_back("the gussets of the bracing are parts of their own: they are welded to the frames' webs");

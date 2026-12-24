@@ -623,7 +623,7 @@ public:
 class StairsStudy : public SteelStudy {
 public:
     SteelStairs s;
-    StairsStudy() { s.size = "140", s.barHeight = 35.0, s.postSize = "42.4 x 3.2"; }
+    StairsStudy() { s.size = "200", s.barHeight = 35.0, s.postSize = "42.4 x 3.2"; }
     const char* id() const override { return "steel_stairs"; }
     const char* title() const override { return FIELD("Stairs"); }
     const char* about() const override {

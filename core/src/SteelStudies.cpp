@@ -337,6 +337,18 @@ std::string fieldText(const SteelField& f) {
     return {};
 }
 
+namespace {
+std::string bare(const std::string& name) {
+    std::string out;
+    for (const char c : name)
+        if (c != ' ') out += c == ',' ? '.' : static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (const auto dash = out.find('-'); dash != std::string::npos && out.rfind("en10", 0) == 0) out.erase(0, dash + 1);
+    for (const std::string kind : {"shs", "rhs", "chs", "tr"})
+        if (out.rfind(kind, 0) == 0) return out.substr(kind.size());
+    return out;
+}
+}  // namespace
+
 bool setField(const SteelField& f, const std::string& text) {
     switch (f.kind) {
         case SteelField::Kind::Number:
@@ -368,12 +380,16 @@ bool setField(const SteelField& f, const std::string& text) {
             *f.text = text;
             return true;
         case SteelField::Kind::Profile:
-            for (const ToolboxKind kind : f.kinds) {
-                for (const std::string& size : toolboxSizes(kind)) {
-                    if (nameOf(kind, size) != text) continue;
-                    *f.profile = kind;
-                    *f.text = size;
-                    return true;
+            // As it is written, then as people write it: "shs 100x100x5", "ipe300", without the standard.
+            for (const bool loose : {false, true}) {
+                for (const ToolboxKind kind : f.kinds) {
+                    for (const std::string& size : toolboxSizes(kind)) {
+                        const std::string name = nameOf(kind, size);
+                        if (loose ? bare(name) != bare(text) : name != text) continue;
+                        *f.profile = kind;
+                        *f.text = size;
+                        return true;
+                    }
                 }
             }
             return false;
