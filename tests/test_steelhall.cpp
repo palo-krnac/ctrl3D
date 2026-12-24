@@ -13,6 +13,7 @@
 #include "ctrl3d/core/SteelAccess.h"
 #include "ctrl3d/core/SteelBracing.h"
 #include "ctrl3d/core/SteelCrane.h"
+#include "ctrl3d/core/SteelFloor.h"
 #include "ctrl3d/core/SteelFrame.h"
 #include "ctrl3d/core/SteelHall.h"
 #include "ctrl3d/core/SteelPurlin.h"
@@ -517,6 +518,134 @@ TEST_CASE("A block under a column by hand", "[hall]") {
     CHECK_FALSE(checkFooting(f));
 }
 
+TEST_CASE("Sheets over the ends of a steep hall's columns", "[hall]") {
+    SteelHall h;
+    h.frame.slope = 15.0;
+    const auto found = designHall(h);
+    REQUIRE(found);
+    const auto c = checkHall(*found);
+    REQUIRE(c);
+    CHECK(c->worst <= 1.0);
+    // The level end of the column under the roof at its outer flange, square to the roof.
+    const auto col = rolledDimensions(found->frame.columnKind, found->frame.columnSize), purlin = rolledDimensions(found->purlin.kind, found->purlin.size);
+    REQUIRE(col);
+    REQUIRE(purlin);
+    const double slope = 15.0 * kPi / 180.0;
+    CHECK(c->purlinLeast > col->h * std::sin(slope));
+    CHECK(purlin->h >= c->purlinLeast);
+    // A lower one is refused.
+    SteelHall low = *found;
+    low.purlin.size = "120";
+    const auto refused = checkHall(low);
+    REQUIRE(refused);
+    CHECK(refused->worst > 1.0);
+}
+
+TEST_CASE("The rain off the hall's roof", "[hall]") {
+    RoofDrain r;
+    r.width = 9.0, r.to = 36.0;
+    for (int k = 0; k <= 6; ++k) r.frames.push_back(6.0 * k);
+    r.pipes = 1;
+    const auto one = designRoofDrain(r);
+    REQUIRE(one);
+    CHECK(one->at == std::vector<int>{3});
+    CHECK(one->run == Approx(18.0));
+    CHECK(one->gutterFlow == Approx(0.03 * 9.0 * 18.0));
+    CHECK(one->pipeFlow == Approx(0.03 * 9.0 * 36.0));
+    // Half round, by hand: 0.9 FL 2.78e-5 A^1.25.
+    const double area = kPi * one->across * one->across / 8.0, slim = 18000.0 / (one->across / 2.0);
+    CHECK(one->lengthFactor == Approx(1.0 - 0.2 * (slim - 50.0) / 150.0));
+    CHECK(one->gutterRd == Approx(0.9 * one->lengthFactor * 2.78e-5 * std::pow(area, 1.25)));
+    CHECK(one->funnel * one->funnel >= 2.0 * one->pipe * one->pipe - 1.0);
+    // A pipe of 100 mm takes 10.7 l/s a third full (EN 12056-3 Table 8).
+    r.pipes = 2, r.rain = 0.055;
+    const auto two = designRoofDrain(r);
+    REQUIRE(two);
+    CHECK(two->at.size() == 2);
+    if (two->pipe == 100) CHECK(two->pipeRd == Approx(10.7).epsilon(0.01));
+    CHECK(two->worst <= 1.0);
+    // Found by itself: with more rain no fewer.
+    r.pipes = 0, r.rain = 0.03;
+    const auto few = designRoofDrain(r);
+    r.rain = 0.08;
+    const auto more = designRoofDrain(r);
+    REQUIRE((few && more));
+    CHECK(more->at.size() >= few->at.size());
+    CHECK(std::set<int>(more->at.begin(), more->at.end()).size() == more->at.size());
+    r.frames.clear();
+    CHECK_FALSE(designRoofDrain(r));
+}
+
+TEST_CASE("The floor under a truck and its ties", "[hall]") {
+    FloorSlab f;
+    f.truck = 2;
+    const auto c = checkFloor(f, 18000.0, 6000.0, 6);
+    REQUIRE(c);
+    CHECK(c->wheel == Approx(1.5 * 1.4 * 20.0));
+    // Westergaard by hand: h 200, E 31476, k 0.05, a wheel on 200 x 200.
+    CHECK(c->stiffness == Approx(813.0).epsilon(0.005));
+    const double b = std::sqrt(1.6 * 40000.0 / kPi + 40000.0) - 135.0;
+    CHECK(c->inside == Approx(0.316 * 42000.0 / 40000.0 * (4.0 * std::log10(c->stiffness / b) + 1.069)));
+    CHECK(c->fctd == Approx(1.4 * 0.7 * 0.3 * std::pow(25.0, 2.0 / 3.0) / 1.5));
+    CHECK(c->across == 3);
+    CHECK(c->along == 6);
+    CHECK(c->given >= c->steel);
+    FloorSlab thick = f;
+    thick.thickness = 260.0;
+    CHECK(checkFloor(thick, 18000.0, 6000.0, 6)->edge < c->edge);
+    f.truck = 0;
+    CHECK(checkFloor(f, 18000.0, 6000.0, 6)->wheel == 0.0);
+    f.thickness = 50.0;
+    CHECK_FALSE(checkFloor(f, 18000.0, 6000.0, 6));
+
+    // 53.9 kN in two bars of 12: 238 N/mm²; fbd = 2.25 · 0.7 · 1.2 = 1.89.
+    const auto t = designTie(53.9, 18000.0, 1000.0, "C25/30");
+    REQUIRE(t);
+    CHECK(t->bars == 2);
+    CHECK(t->d == 12);
+    CHECK(t->stress == Approx(53900.0 / (2.0 * kPi * 36.0)));
+    const double fbd = 2.25 * 0.7 * 0.7 * 0.3 * std::pow(25.0, 2.0 / 3.0) / 1.5;
+    CHECK(t->anchorage == Approx(std::max(0.7 * 3.0 * t->stress / fbd, 0.3 * 3.0 * 500.0 / 1.15 / fbd)));
+    CHECK(t->stretch == Approx(t->stress / 1.5 / 200000.0 * 18000.0));
+    CHECK(designTie(300.0, 18000.0, 1000.0, "C25/30")->bars * designTie(300.0, 18000.0, 1000.0, "C25/30")->d > 2 * 12);
+    CHECK_FALSE(designTie(53.9, 18000.0, 100.0, "C25/30"));   // no room to hold it
+    const auto l = designLoop(25.9, "C25/30");
+    REQUIRE(l);
+    CHECK(l->leg >= 1000.0);
+}
+
+TEST_CASE("The bars of a block", "[hall]") {
+    // A U of 12: outside 1000 x 500, bent round 2.5 d to its middle.
+    Rebar u{BarShape::U, 12, 1000.0, 500.0, {{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0}}};
+    CHECK(u.cut() == Approx(988.0 + 2.0 * 494.0 - 4.0 * 30.0 + kPi * 30.0));
+    CHECK(u.mass() == Approx(u.cut() / 1000.0 * 0.888).epsilon(0.002));
+    Footing f;
+    f.base.anchor = "M20", f.base.hef = 300.0;
+    f.length = 1800.0, f.width = 1200.0;
+    f.loads = {{20.0, 100.0, 0.0}};
+    const auto c = checkFooting(f);
+    REQUIRE(c);
+    const auto bars = blockBars(f, *c, 70.0);
+    CHECK(bars.size() == 5);
+    std::set<std::string> names;
+    double across = 0.0;
+    for (const Rebar& each : bars) {
+        CHECK(names.insert(each.name()).second);
+        CHECK_FALSE(each.places.empty());
+        CHECK(each.cut() > 0.0);
+        // Inside its cover.
+        CHECK(each.a <= f.length - 99.0);
+        if (each.shape == BarShape::U && each.a > 1500.0) across = static_cast<double>(each.places.size());
+        for (const auto& m : each.places) CHECK((std::fabs(m[3]) < f.length / 2.0 - 50.0 && m[7] < -50.0 && m[7] > -f.depth && std::fabs(m[11]) < f.width / 2.0 - 50.0));
+    }
+    // As many as the mesh asks for over the width between the outer ones.
+    CHECK((across - 1.0) * c->pitch >= f.width - 2.0 * (50.0 + 10.0 + 2.0 * c->bar) - c->pitch);
+    // A square one has fewer kinds, as many bars.
+    f.length = f.width = 1500.0;
+    const auto square = blockBars(f, *checkFooting(f), 70.0);
+    CHECK(square.size() < 5);
+}
+
 TEST_CASE("The bracing's force in the frame of its bay", "[hall]") {
     PortalFrame f;
     const auto plain = checkPortal(f);
@@ -754,7 +883,7 @@ void checkHallModel(const JointModel& model, bool drawn = true) {
         }
     }
     const ctrl3d::geom::NcJob job = ctrl3d::geom::ncJob(*kernel, model);
-    CHECK_FALSE(job.pieces.empty());
+    CHECK(job.pieces.empty() == (model.name.find("Floor") == 0 || model.name.find("Reinforcement") == 0));   // bars for concrete are no steel plates
     for (const std::string& each : job.left) {
         INFO(each);
         CHECK(false);   // nothing without a file
@@ -793,9 +922,15 @@ TEST_CASE("The hall and its parts as solids", "[hall][models]") {
         checkHallModel(*model, id != "steel_hall");
         if (id == "steel_hall") {
             // Its foundations have an assembly and a sheet of their own.
-            REQUIRE(model->also.size() == 1);
+            // So have the bars in the blocks, the floor with its ties, and the steel without them.
+            REQUIRE(model->also.size() == 5);
             CHECK(model->also[0].name.find("Foundations") == 0);
-            CHECK_FALSE(model->also[0].views.empty());
+            CHECK(model->also[1].name.find("Reinforcement under the columns") == 0);
+            CHECK(model->also[2].name.find("Reinforcement under the gable posts") == 0);
+            CHECK(model->also[3].name.find("Floor") == 0);
+            for (std::size_t i = 0; i < 4; ++i) CHECK_FALSE(model->also[i].views.empty());
+            for (std::size_t i = 1; i < 4; ++i) checkHallModel(model->also[i]);
+            checkHallModel(*model);
         }
         const auto other = [&](const std::vector<std::pair<std::string, std::string>>& values) {
             for (const auto& [field, value] : values) set(field, value);
@@ -810,9 +945,9 @@ TEST_CASE("The hall and its parts as solids", "[hall][models]") {
             const auto clad = study->model(&error);
             INFO(error);
             REQUIRE(clad);
-            CHECK(clad->also.size() == 3);
+            CHECK(clad->also.size() == 6);
             CHECK(clad->drawnAs.find("Steel structure") == 0);
-            for (const JointModel& each : clad->also) CHECK(each.apart == (each.name.find("Cladding") == 0));
+            for (const JointModel& each : clad->also) CHECK(each.apart == (each.name.find("Cladding") == 0 || each.name.find("Floor") == 0 || each.name.find("Reinforcement") == 0));
             checkHallModel(*clad);
         }
         if (id == "purlin") other({{"profile", "UPE 160"}});
