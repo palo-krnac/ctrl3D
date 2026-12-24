@@ -38,7 +38,7 @@ struct FootingCheck {
     std::string decides;
 };
 std::optional<FootingCheck> checkFooting(const Footing& footing);
-// The least sides, in steps of 100 mm, that do; its length no less than its width.
+// The least sides, in steps of 100 mm, that do; its length no less than its width and no more than twice of it.
 std::optional<Footing> designFooting(const Footing& footing);
 
 }  // namespace ctrl3d::core
