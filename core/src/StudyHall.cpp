@@ -19,12 +19,16 @@ const std::vector<ToolboxKind>& purlinKinds() {
     return all;
 }
 
+std::vector<std::pair<std::string, const char*>> places() {
+    return {{"0", FIELD("the front gable")}, {"1", FIELD("the back gable")}, {"2", FIELD("both gables")}, {"3", FIELD("the left wall")}, {"4", FIELD("the right wall")}, {"5", FIELD("both walls")}};
+}
+
 class HallStudy : public SteelStudy {
 public:
     SteelHall h;
     HallStudy() {
         h.purlin.size = "180";
-        h.rail.size = "160", h.rail.sagRods = 1;
+        h.rail.size = "180", h.rail.sagRods = 1;
         h.rail.rail = true;
         h.post.size = "270";
         h.fly.size = "60 x 6", h.fly.bolt = "M16";
@@ -60,6 +64,26 @@ public:
             .group(FIELD("Fly braces"))
             .profile("fly_brace", FIELD("Fly braces' profile"), h.fly.kind, h.fly.size, {ToolboxKind::EqualAngle})
             .text("fly_bolt", FIELD("Fly braces' bolts"), h.fly.bolt, {"M12", "M16", "M20"})
+            .group(FIELD("Gates, doors, windows"))
+            .number("gate_width", FIELD("Gate's width (0: none)"), h.openings.gateWidth, "mm", 0, 12000, 0)
+            .number("gate_height", FIELD("Gate's height"), h.openings.gateHeight, "mm", 500, 12000, 0).when([this] { return h.openings.gateWidth > 0.0; })
+            .choice("gate_where", FIELD("Gate's place"), h.openings.gateWhere, places()).when([this] { return h.openings.gateWidth > 0.0; })
+            .whole("gate_bay", FIELD("Gate's bay of the wall, from the front"), h.openings.gateBay, 1, 60).when([this] { return h.openings.gateWidth > 0.0 && h.openings.gateWhere > 2; })
+            .number("door_width", FIELD("Door's width (0: none)"), h.openings.doorWidth, "mm", 0, 4000, 0)
+            .number("door_height", FIELD("Door's height"), h.openings.doorHeight, "mm", 500, 6000, 0).when([this] { return h.openings.doorWidth > 0.0; })
+            .choice("door_where", FIELD("Door's place"), h.openings.doorWhere, places()).when([this] { return h.openings.doorWidth > 0.0; })
+            .whole("door_bay", FIELD("Door's bay of the wall, from the front"), h.openings.doorBay, 1, 60).when([this] { return h.openings.doorWidth > 0.0 && h.openings.doorWhere > 2; })
+            .number("window_width", FIELD("Windows' width (0: none)"), h.openings.windowWidth, "mm", 0, 12000, 0)
+            .number("window_height", FIELD("Windows' height"), h.openings.windowHeight, "mm", 300, 6000, 0).when([this] { return h.openings.windowWidth > 0.0; })
+            .number("window_sill", FIELD("Windows' sill over the floor"), h.openings.windowSill, "mm", 300, 12000, 0).when([this] { return h.openings.windowWidth > 0.0; })
+            .choice("window_where", FIELD("Windows in every free bay of"), h.openings.windowWhere, {{"0", FIELD("the left wall")}, {"1", FIELD("the right wall")}, {"2", FIELD("both walls")}}).when([this] { return h.openings.windowWidth > 0.0; })
+            .text("jamb", FIELD("Channels round the openings, UPE"), h.openings.jamb, toolboxSizes(ToolboxKind::Channel))
+            .number("leaf", FIELD("A gate, door or window with its frame"), h.openings.leaf, "kN/m²", 0, 3, 2)
+            .group(FIELD("Foundations"))
+            .flag("foundations", FIELD("Concrete blocks under the columns and posts"), h.foundations)
+            .number("soil", FIELD("What the ground takes, design"), h.soil, "kN/m²", 20, 2000, 0).when([this] { return h.foundations; })
+            .number("footing_depth", FIELD("Blocks' depth, frost-free"), h.footingDepth, "mm", 400, 4000, 0).when([this] { return h.foundations; })
+            .flag("tied", FIELD("Ties in the floor take the columns' thrust"), h.tied).when([this] { return h.foundations; })
             .group(FIELD("Model"))
             .flag("fasteners", FIELD("With the bolts of purlins, rails and bracing"), h.fasteners)
             .flag("sheets", FIELD("With the trapezoidal sheets of roof and walls"), h.sheets)
@@ -170,6 +194,54 @@ public:
             }
             out.sections.push_back(std::move(fly));
         }
+        for (std::size_t i = 0; i < c->openings.size(); ++i) {
+            const HallOpening& o = c->openings[i];
+            const OpeningCheck& k = c->openingChecks[i];
+            // One of each kind and size: the one that decides.
+            bool first = true;
+            for (std::size_t n = 0; n < c->openings.size(); ++n)
+                if (c->openings[n].kind == o.kind && (c->openingChecks[n].worst > k.worst || (c->openingChecks[n].worst == k.worst && n < i))) first = false;
+            if (!first) continue;
+            const char* const what = o.kind == OpeningKind::Gate ? "Gate" : o.kind == OpeningKind::Door ? "Door" : "Windows";
+            const std::string name = tr(what) + std::string(": ");
+            ReportSection s{tr(what), {}};
+            s.lines.push_back({tr("Clear opening / its place's width"), "", num(o.width, 0) + " x " + num(o.high - o.low, 0) + " / " + num(o.span, 0), "mm", ""});
+            s.lines.push_back({tr("Jambs and beam / jamb's length"), "", nameOf(ToolboxKind::Channel, whole.openings.jamb) + " / " + num(o.to - o.from, 0) + " mm", "", ""});
+            s.lines.push_back({tr("Wind on it, design / on a jamb"), "", num(k.wind, 2) + " kN/m² / " + num(k.jambLoad, 2) + " kN/m", "", "EN 1991-1-4"});
+            s.lines.push_back({tr("Jamb: axial force / moment / shear"), "", num(k.N) + " kN / " + num(k.M) + " kN·m / " + num(k.V) + " kN", "", ""});
+            out.sections.push_back(std::move(s));
+            out.checks.push_back({name + tr("jambs, bending and buckling"), num(k.M), num(k.jamb.MbRd), "kN·m", k.jamb.worst, "6.3.3"});
+            out.checks.push_back({name + tr("jambs, deflection"), num(k.sag), num((o.to - o.from) / 200.0), "mm", k.useSag, "EN 1990 A1.4.3"});
+            out.checks.push_back({name + tr("beam over it, bent both ways"), "", "", "", k.header.worst, "6.3.3"});
+            out.checks.push_back({name + tr("the rail that takes the jambs"), num(k.railMoment), num(k.railRd), "kN·m", k.useRail, "6.3.2"});
+            out.checks.push_back({name + tr("a bolt M12 at a jamb's end"), num(k.boltForce), num(k.boltRd), "kN", k.useBolt, "EN 1993-1-8 Tab. 3.4"});
+        }
+        if (!c->openingRefuses.empty()) out.notes.insert(out.notes.begin(), capital(jointNote(c->openingRefuses, translate)));
+        const auto block = [&](const char* what, const std::optional<Footing>& f1, const FootingCheck& k) {
+            const std::string name = tr(what);
+            if (!f1) {
+                out.checks.push_back({name, "", "", "", 99.0, "EN 1997-1"});
+                return;
+            }
+            ReportSection s{name, {}};
+            s.lines.push_back({tr("Block: along the frame / across it / deep"), "", num(f1->length, 0) + " x " + num(f1->width, 0) + " x " + num(f1->depth, 0), "mm", f1->concrete});
+            s.lines.push_back({tr("Its weight"), "G", num(k.weight), "kN", ""});
+            s.lines.push_back({tr(f1->tied ? "Pull in a tie of the floor, design" : "Level force, design"), "H", num(k.slide), "kN", ""});
+            s.lines.push_back({tr("Mesh at the bottom, both ways, B500B"), "", "Ø" + std::to_string(k.bar) + " / " + std::to_string(k.pitch) + " mm", "", "EN 1992-1-1 9.8"});
+            out.sections.push_back(std::move(s));
+            out.checks.push_back({name + ": " + tr("the ground's pressure"), num(k.pressure, 0), num(f1->soil, 0), "kN/m²", k.usePressure, "EN 1997-1 D"});
+            out.checks.push_back({name + ": " + tr("overturning, the force's eccentricity"), num(k.off, 0), num(f1->length / 3.0, 0), "mm", k.useOff, "EN 1997-1 6.5.4"});
+            if (k.lift > 0.0) out.checks.push_back({name + ": " + tr("lifting against 0.9 of its weight"), num(k.lift), num(0.9 * k.weight), "kN", k.useLift, "EN 1997-1 2.4.7.4"});
+            if (!f1->tied) out.checks.push_back({name + ": " + tr("sliding"), "", "", "", k.useSlide, "EN 1997-1 6.5.3"});
+            out.checks.push_back({name + ": " + tr("the mesh"), num(k.steel, 0), num(k.given, 0), "mm²/m", k.useSteel, "EN 1992-1-1 6.1, 9.2"});
+            out.checks.push_back({name + ": " + tr("the anchors by its edges"), "", "", "", k.useAnchors, "EN 1992-4 7.2"});
+        };
+        if (whole.foundations && c->joints.useBase < 99.0) {
+            block("Foundation under the columns", c->columnFooting, c->columnBlock);
+            if (!c->posts.empty()) block("Foundation under the gable posts", c->postFooting, c->postBlock);
+            out.notes.push_back(capital(tr("the ground's resistance is as given: a survey of the site has to confirm it")));
+            if (whole.tied) out.notes.push_back(capital(tr("the columns' thrust goes into ties in the floor or into its slab: they are to be drawn with the floor")));
+        }
         out.worst = c->worst;
         out.verdict = c->worst <= 1.0 ? tr("It carries it.") : tr("It does not carry it.");
         for (ReportSection& s : out.sections)
@@ -178,7 +250,7 @@ public:
     }
 };
 
-[[maybe_unused]] const char* const kParts[] = {FIELD("Frame"), FIELD("Purlins"), FIELD("Wall rails"), FIELD("Bracing"), FIELD("pressed in, bending with the axial force and buckling"), FIELD("pulled out, its inside flange free"), FIELD("deflection"),
+[[maybe_unused]] const char* const kParts[] = {FIELD("Gate"), FIELD("Door"), FIELD("Windows"), FIELD("Pull in a tie of the floor, design"), FIELD("Level force, design"), FIELD("Frame"), FIELD("Purlins"), FIELD("Wall rails"), FIELD("Bracing"), FIELD("pressed in, bending with the axial force and buckling"), FIELD("pulled out, its inside flange free"), FIELD("deflection"),
     FIELD("a bolt of the head, shear"), FIELD("a bolt of the head, bearing in the slot"), FIELD("the fin in bending"), FIELD("the fin's welds"), FIELD("the foot"), FIELD("Fly braces of the rafters"), FIELD("Fly braces of the columns")};
 
 }  // namespace
