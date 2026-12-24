@@ -66,6 +66,9 @@ struct PortalFrame {
     int terrain = 2;             // 0 to 4
     double insidePressure = 0.2, insideSuction = -0.3;   // cpi
     CraneOnFrame crane;
+    // What the hall's bracing adds in the frames of a braced bay with the wind along the hall, kN,
+    // characteristic: in the columns up or down, in the rafters (chords of the roof's girder) by the ridge.
+    double bracedColumn = 0.0, bracedRafter = 0.0;
     // EN 1990: partial and combination factors.
     double gammaG = 1.35, gammaGinf = 1.0, gammaQ = 1.5, gammaCrane = 1.35;
     double psiSnow = 0.5, psiWind = 0.6, psiCrane = 1.0;
@@ -140,6 +143,10 @@ struct PortalCheck {
     JointForces corner, cornerUp, ridge, ridgeUp;
     std::vector<double> purlinsAt;                 // mm along the rafter from the eaves
     std::vector<double> holdsRafter, holdsColumn;  // mm, where both flanges are held
+    // The purlins with a fly brace to the rafter's bottom flange, and the most that flange is
+    // pressed there, kN; of the columns' holds between the base and the corner the same.
+    std::vector<int> flyAt;
+    std::vector<double> flyForce, holdForce;
     double worst = 0.0;
     std::string decides;
     std::string refuses;         // why there is no answer: the frame buckles under a combination

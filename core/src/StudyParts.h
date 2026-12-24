@@ -20,7 +20,7 @@ namespace ctrl3d::core {
 
 void addPartStudies(std::vector<std::unique_ptr<SteelStudy>>& all);
 void addHallStudy(std::vector<std::unique_ptr<SteelStudy>>& all);                        // StudyHall.cpp
-std::vector<SteelField> portalFields(PortalFrame& frame);                                // SteelStudies.cpp
+std::vector<SteelField> portalFields(PortalFrame& frame, bool alone = true);                                // SteelStudies.cpp
 std::optional<JointReport> portalReport(const PortalFrame& frame, const Translate& translate);
 std::optional<JointReport> purlinReport(const Purlin& purlin, const Translate& translate);   // StudyParts.cpp
 std::optional<JointReport> bracingReport(const HallBracing& bracing, const Translate& translate);

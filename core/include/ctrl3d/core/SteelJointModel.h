@@ -18,7 +18,7 @@ namespace ctrl3d::core {
 struct JointPart {
     std::string name;               // also a file name
     Document part;
-    std::vector<Transform> places;  // one for every piece
+    std::vector<Transform> places;  // one for every piece; none: a plate of another part, drawn by itself alone
     // A loose plate is drawn by itself for the workshop: seen from here (a named orientation), of
     // this steel. Empty: not one.
     std::string plateFrom{}, grade{};

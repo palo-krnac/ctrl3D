@@ -29,6 +29,7 @@ struct HallBracing {
     ToolboxKind roofKind = ToolboxKind::EqualAngle, wallKind = ToolboxKind::EqualAngle, postKind = ToolboxKind::SquareTube;
     std::string roofSize = "70 x 7", wallSize = "80 x 8", postSize = "100 x 100 x 4";
     std::string bolt = "M20", boltClass = "8.8";
+    bool counted = false;        // what it adds to the columns is in the frames already
     double gammaQ = 1.5, gammaCrane = 1.35;
     double swayLimit = 400.0;    // of the wall: height divided by
 };
@@ -68,6 +69,8 @@ struct BracingCheck {
 std::optional<BracingCheck> checkBracing(const HallBracing& bracing);
 std::optional<HallBracing> designBracing(const HallBracing& bracing);
 // The joint at the end of a diagonal of it, for the brace's own check.
+// One diagonal of it with this pull: its section, and the fewest bolts and the thinnest gusset that take it.
+BracingBar pulledBar(const HallBracing& bracing, const std::string& name, bool roof, double length, double force);
 BraceJoint bracingJoint(const HallBracing& bracing, const BracingBar& bar, bool roof);
 
 }  // namespace ctrl3d::core

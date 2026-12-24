@@ -23,6 +23,8 @@ constexpr const char* kEurocode3 = FIELD("Clauses without a standard are those o
 constexpr const char* kEurocodeJoints = FIELD("Clauses without a standard are those of EN 1993-1-8.");
 
 const char* const kNotes[] = {
+    FIELD("the gable's posts are guided at the head in upright slots: the rafter does not rest on them"),
+    FIELD("the posts' head forces go through the rafter's stiffeners there into the roof's bracing"),
     FIELD("the cladding has to be of a kind that holds: a trapezoidal sheet screwed in every trough; standing seams and glass do not"),
     FIELD("under suction the free flange is held by the sag rods and the cleats alone; the cladding's help against twisting is not counted"),
     FIELD("the sag rods have to end in the ridge or a strut there: their pull goes over it to the other side"),
@@ -73,6 +75,8 @@ const char* const kNotes[] = {
     FIELD("headroom of 2300 mm over the steps, a knee rail and a toe plate of 100 mm on the landing are to be kept"),
     FIELD("the stringers do not cover the treads' ends: they stand out %1 mm under them"),
     FIELD("the floor swings under 4 Hz: steps are felt on it"),
+    FIELD("the bracing's diagonals work in tension alone; it takes a leaning of 1/200 and a tenth of the load sideways"),
+    FIELD("the girder's top flange is held at each bracket by a plate from the column, its holes long along the girder: the girder may shorten and turn on its bearing"),
     FIELD("the platform is braced both ways, or held by the building: its columns do not sway; the sideways force is given for that"),
     FIELD("the joists' top flanges are free between the main beams; a grating clipped on does not hold them"),
     FIELD("the beams hang on the columns with 100 mm of eccentricity"),
@@ -540,6 +544,9 @@ public:
         check(out, tr("Fatigue: normal stress"), c->rangeSigma, c->allowedSigma, "N/mm²", c->useSigma, "EN 1993-1-9 8");
         check(out, tr("Fatigue: shear stress"), c->rangeTau, c->allowedTau, "N/mm²", c->useTau, "EN 1993-1-9 8");
         check(out, tr("Fatigue: the web under the wheels"), c->rangeWheel, c->allowedWheel, "N/mm²", c->useWheel, "EN 1993-1-9 Tab. 8.10");
+        check(out, tr("Plate that holds the top flange") + ", t " + given(c->holdPlate), c->holdForce, c->holdRd, "kN", c->holdForce / c->holdRd, "EN 1993-1-1 6.3.1");
+        check(out, tr("its bolt M20 in long holes"), c->holdForce, c->holdBoltRd, "kN", c->holdForce / c->holdBoltRd, "EN 1993-1-8 Tab. 3.4");
+        check(out, tr("its weld a4 to the column"), c->holdForce, c->holdWeldRd, "kN", c->holdForce / c->holdWeldRd, "EN 1993-1-8 4.5.3");
         only(out, tr("Bracket in bending and shear"), c->useBracket, "EN 1993-1-1 6.2");
         only(out, tr("Bracket's welds to the column"), c->useBracketWelds, "EN 1993-1-8 4.5.3.2");
         finish(out, tr, translate, c->worst, c->notes, FIELD("Clauses without a standard are those of EN 1993-6."));
@@ -728,6 +735,8 @@ public:
             .profile("column", FIELD("Columns"), p.columnKind, p.column, beamKinds())
             .grade("grade", p.grade)
             .bolt(p.bolt, p.boltClass)
+            .flag("braced", FIELD("Braced with crossed angles in its sides and ends"), p.braced)
+            .text("brace", FIELD("Bracing's angles"), p.brace, toolboxSizes(ToolboxKind::EqualAngle)).when([this] { return p.braced; })
             .group(FIELD("Actions"))
             .number("floor", FIELD("Floor's own weight"), p.floor, "kN/m²", 0, 20, 2)
             .number("load", FIELD("Load on the floor"), p.load, "kN/m²", 0.5, 50, 2)
@@ -755,6 +764,7 @@ public:
         work.lines.push_back({tr("Main beam: moment / shear"), "", num(c->mainMoment) + " kN·m / " + num(c->mainShear) + " kN", "", ""});
         work.lines.push_back({tr("Column's axial force"), "NEd", num(c->columnForce), "kN", ""});
         work.lines.push_back({tr("Sideways, for the bracing of each side"), "", num(c->sideForce), "kN", ""});
+        if (p.braced) work.lines.push_back({tr("What the bracing adds to a column"), "", num(c->braceMore), "kN", ""});
         work.lines.push_back({tr("Floor's frequency"), "f", num(c->floorHz), "Hz", ""});
         work.lines.push_back({tr("Weight of the bars"), "", num(c->mass, 0), "kg", ""});
         const auto fin = [&](const FinPlateJoint& j) { return std::to_string(j.bolts) + "\xC3\x97 " + j.size + " " + j.boltClass + ", t " + given(j.tp); };
@@ -769,6 +779,12 @@ public:
         only(out, tr("Columns") + ": " + tr("buckling with both moments"), c->column.worst, "6.3.3");
         only(out, tr("Joist's fin plate"), c->useJoistFin, "EN 1993-1-8");
         only(out, tr("Main beam's fin plate"), c->useMainFin, "EN 1993-1-8");
+        if (p.braced) {
+            check(out, tr("Side's diagonal") + ": " + tr("tension"), c->sideBrace.force, c->sideBrace.resistance, "kN", c->sideBrace.use, "6.2.3");
+            check(out, tr("Side's diagonal") + ": " + tr("its bolts and net section") + ", " + std::to_string(c->sideBrace.bolts) + "\xC3\x97 M16", c->sideBrace.force, c->sideBrace.jointResistance, "kN", c->sideBrace.useJoint, "EN 1993-1-8");
+            check(out, tr("End's diagonal") + ": " + tr("tension"), c->endBrace.force, c->endBrace.resistance, "kN", c->endBrace.use, "6.2.3");
+            check(out, tr("End's diagonal") + ": " + tr("its bolts and net section") + ", " + std::to_string(c->endBrace.bolts) + "\xC3\x97 M16", c->endBrace.force, c->endBrace.jointResistance, "kN", c->endBrace.useJoint, "EN 1993-1-8");
+        }
         finish(out, tr, translate, c->worst, c->notes, kEurocode3);
         return out;
     }

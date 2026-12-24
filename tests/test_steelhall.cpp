@@ -352,12 +352,132 @@ TEST_CASE("The hall's parts are checked with what the others give them", "[hall]
     const auto c = checkHall(*found);
     REQUIRE(c);
     CHECK(c->worst <= 1.0);
-    const SteelHall whole = hallTogether(*found, &c->frame);
+    const SteelHall& whole = c->together;
     CHECK(whole.purlin.pitch == Approx(c->frame.purlinsAt[1] - c->frame.purlinsAt[0]));
     CHECK(whole.bracing.rafterMoment == Approx(c->frame.rafter.M));
     CHECK(c->railsAt.back() - c->railsAt.front() == Approx(5450.0));
     CHECK(c->steel > 7.0 * 2.0 * 6.0 * 60.0);
     CHECK(c->steel / (18.0 * 36.0) < 80.0);   // kg/m²
+    // The frames carry what the bracing gives them, and that is what this bracing gives.
+    CHECK(whole.frame.bracedColumn == Approx(c->bracing.columnMore / 1.5).epsilon(0.01));
+    CHECK(whole.frame.bracedRafter > 0.0);
+    CHECK(c->rounds < 8);
+    // Each fly brace of a column has its rail.
+    for (const int i : c->railHolds) CHECK(c->railsAt[static_cast<std::size_t>(i)] < c->frame.holdsColumn.back());
+    CHECK(c->railHolds.size() + 1 == c->frame.holdsColumn.size());
+    // Two posts at the thirds, at nodes of the roof's girder; their length to the rafter's underside.
+    REQUIRE(c->posts.size() == 1);
+    CHECK(c->posts[0].from == Approx(6000.0));
+    CHECK(c->posts[0].width == Approx(6000.0));
+    const auto raf = rolledDimensions(whole.frame.rafterKind, whole.frame.rafterSize);
+    CHECK(c->posts[0].length == Approx(6000.0 + 6000.0 * std::tan(6.0 * kPi / 180.0) - raf->h / 2.0 / std::cos(6.0 * kPi / 180.0)));
+    CHECK(whole.bracing.panels % 6 == 0);
+}
+
+TEST_CASE("Gable posts and fly braces by hand", "[hall]") {
+    GablePost p;
+    const auto c = checkGablePost(p);
+    REQUIRE(c);
+    // h/d = 7/36 < 0.25: D = +0.7, E = -0.3; the strip from 3 to 9 m from the corner lies in B (0.8 up to e = 14 m)
+    // but for nothing of A (up to 2.8 m).
+    CHECK(c->cpIn == Approx(0.7 + 0.3));
+    CHECK(c->cpOut == Approx(-0.8 - 0.2));
+    const double w = 1.5 * 1.0 * c->pressure.qp * 6.0;
+    CHECK(c->wIn == Approx(w));
+    CHECK(c->M == Approx(w * 6.2 * 6.2 / 8.0));
+    CHECK(c->head == Approx(w * 3.1));
+    CHECK(c->finMoment == Approx(c->head * 0.06));
+    CHECK(c->boltRd == Approx(0.6 * 800.0 * 157.0 / 1.25 / 1000.0).epsilon(0.01));
+    // By the corner the suction of A counts for its share.
+    GablePost near = p;
+    near.from = 2000.0, near.width = 2000.0;
+    CHECK(checkGablePost(near)->cpOut == Approx(-(1.2 * 0.9 + 0.8 * 0.1) - 0.2));
+    const auto found = designGablePost(p);
+    REQUIRE(found);
+    CHECK(checkGablePost(*found)->worst <= 1.0);
+
+    FlyBrace b;
+    const auto f = checkFlyBrace(b);
+    REQUIRE(f);
+    CHECK(f->hold == Approx(15.0));
+    CHECK(f->force == Approx(15.0 * std::sqrt(2.0)));
+    CHECK(f->length == Approx(480.0 * std::sqrt(2.0)));
+    CHECK(f->purlinMoment == Approx(15.0 * 0.48 * (1.0 - 480.0 / 6000.0)));
+    b.pressed = 2000.0;
+    const auto more = designFlyBrace(b);
+    REQUIRE(more);
+    CHECK(checkFlyBrace(*more)->worst <= 1.0);
+    CHECK(checkFlyBrace(b)->worst > 1.0);
+}
+
+TEST_CASE("The bracing's force in the frame of its bay", "[hall]") {
+    PortalFrame f;
+    const auto plain = checkPortal(f);
+    REQUIRE(plain);
+    f.bracedColumn = 40.0;
+    const auto more = checkPortal(f);
+    REQUIRE(more);
+    CHECK(more->cases.size() == plain->cases.size() + 4);
+    // Lifted: the base's pull grows by as much, times 1.5.
+    const auto lift = [](const PortalCheck& c) {
+        double least = 1e9;
+        for (const FrameCombination& each : c.combinations)
+            if (!each.service) least = std::min(least, each.stations.front().N);
+        return least;
+    };
+    CHECK(lift(*plain) - lift(*more) > 0.0);
+    // Once it decides, every kN of it is 1.5 more of pull.
+    f.bracedColumn = 80.0;
+    const auto twice = checkPortal(f);
+    REQUIRE(twice);
+    CHECK(lift(*more) - lift(*twice) == Approx(60.0).epsilon(0.01));
+}
+
+TEST_CASE("A slanted tube rolled out flat", "[hall]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    if (!kernel->isExact()) return;
+    // CHS 60.3 x 4 along Z, its end cut at 30°: the cut's edge is a sine of r tan 30°.
+    Document part(DocumentType::Part, "tube");
+    const auto profile = toolboxPart(Standard::Iso, ToolboxKind::RoundTube, "60.3 x 4", 0.0);
+    REQUIRE(profile);
+    Sketch ring;
+    for (const Feature& each : profile->features())
+        if (each.sketch) ring = *each.sketch;
+    ring.frame = SketchFrame{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+    const auto add = [&](FeatureType type, Sketch sketch, double depth, const char* name) {
+        Feature drawn, made;
+        drawn.type = FeatureType::Sketch, drawn.sketch = std::move(sketch);
+        made.type = type, made.name = name, made.sketches = {part.addFeature(std::move(drawn))}, made.params = {{"depth", depth}};
+        part.addFeature(std::move(made));
+    };
+    add(FeatureType::Extrude, ring, 500.0, "Tube");
+    Sketch wedge;   // in the plane of X and Z, cut both ways along Y
+    wedge.frame = SketchFrame{{0, 100, 0}, {0, 0, 1}, {1, 0, 0}, {0, 1, 0}};
+    const double t = std::tan(kPi / 6.0);
+    const std::vector<Point2> corners = {{400.0 - 100.0 * t, -100.0}, {900.0, -100.0}, {900.0, 100.0}, {400.0 + 100.0 * t, 100.0}};
+    for (std::size_t i = 0; i < 4; ++i) wedge.lines.push_back({corners[i], corners[(i + 1) % 4]});
+    add(FeatureType::Cut, wedge, 200.0, "Slant");
+    ctrl3d::geom::NcJob job;
+    ctrl3d::geom::addNc(job, *kernel, part, "tube", "S235", 3);
+    ctrl3d::geom::sortNc(job, "test");
+    CHECK(job.left.empty());
+    REQUIRE(job.tubes.size() == 1);
+    const auto& tube = job.tubes[0];
+    CHECK(tube.quantity == 3);
+    CHECK(tube.diameter == Approx(60.3));
+    const double r = 60.3 / 2.0 - 0.4;   // a tenth of the wall in
+    CHECK(tube.length == Approx(400.0 + r * t).margin(0.2));
+    const std::size_t n = tube.start.size() - 1;
+    CHECK(tube.start.back().x == Approx(kPi * 60.3));
+    double high = 0.0, low = 1e9;
+    for (std::size_t i = 0; i < n; ++i) {
+        CHECK(tube.start[i].y == Approx(0.0).margin(0.01));
+        high = std::max(high, tube.stop[i].y), low = std::min(low, tube.stop[i].y);
+        // Opposite lines are as much over the middle as under it.
+        CHECK(tube.stop[i].y + tube.stop[(i + n / 2) % n].y == Approx(800.0).margin(0.1));
+    }
+    CHECK(high - low == Approx(2.0 * r * t).margin(0.2));
+    CHECK(ctrl3d::geom::templateDxf(tube).find("POLYLINE") != std::string::npos);
 }
 
 TEST_CASE("Every study: its fields, its report, its texts", "[hall]") {
@@ -469,12 +589,12 @@ void checkHallModel(const JointModel& model, bool drawn = true) {
     for (const JointPart& part : model.parts) {
         INFO(part.name);
         CHECK(names.insert(part.name).second);   // each is a file of its own
-        CHECK_FALSE(part.places.empty());
+        if (part.places.empty()) CHECK_FALSE((part.plateFrom.empty() || part.remark.empty()));   // a plate of another part, drawn alone
         pieces += part.places.size();
         // Every bar of it is on the workshop's sheet.
         if (part.bar) CHECK_FALSE(part.plateFrom.empty());
         const auto is = [&](const char* what) { return part.name.find(what) != std::string::npos; };
-        if (model.name.find("Bracing") == std::string::npos && (is(" column") || is(" rafter") || is(" purlin") || is(" rail") || is(" post") || is(" strut")) && !is("knee")) CHECK(part.bar);
+        if (model.name.find("Bracing") == std::string::npos && (is(" column") || is(" rafter") || is(" purlin") || is(" rail") || is(" post") || is(" strut")) && !is("knee") && !is("plate") && !is("Grout")) CHECK(part.bar);
     }
     {
         // Every name can be said in another language.
@@ -529,7 +649,7 @@ void checkHallModel(const JointModel& model, bool drawn = true) {
     CHECK_FALSE(job.pieces.empty());
     for (const std::string& each : job.left) {
         INFO(each);
-        CHECK(each.find("round tube") != std::string::npos);   // the only thing without a file
+        CHECK(false);   // nothing without a file
     }
     for (const NcPiece& each : job.pieces) {
         const auto back = ncFrom(ncText(each), &error);
@@ -541,7 +661,8 @@ void checkHallModel(const JointModel& model, bool drawn = true) {
     const auto again = ctrl3d::geom::ncJob(*kernel, assembly, "S235", [&](const std::string& file, Document& part) { return ctrl3d::io::load(file, part, error); });
     CHECK(again.pieces.size() == job.pieces.size());
     const auto files = ctrl3d::geom::writeNc(job, (folder / "nc").string(), error);
-    CHECK(files.size() == job.pieces.size() + 1);
+    CHECK(again.tubes.size() == job.tubes.size());
+    CHECK(files.size() == job.pieces.size() + job.tubes.size() + 1);
     fs::remove_all(folder);
 }
 }  // namespace

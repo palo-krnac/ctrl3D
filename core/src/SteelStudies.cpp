@@ -26,6 +26,8 @@ const char* const kNotes[] = {
     QT_TRANSLATE_NOOP("Joint", "wind from the left: the roof's near side %1, its far side %2, %3 inside"),
     QT_TRANSLATE_NOOP("Joint", "wind from the right: the roof's near side %1, its far side %2, %3 inside"),
     QT_TRANSLATE_NOOP("Joint", "wind along the ridge, %1 inside"),
+    QT_TRANSLATE_NOOP("Joint", "wind along the ridge, %1 inside, the bracing lifting the columns"),
+    QT_TRANSLATE_NOOP("Joint", "wind along the ridge, %1 inside, the bracing pressing the columns"),
     QT_TRANSLATE_NOOP("Joint", "pressed"),
     QT_TRANSLATE_NOOP("Joint", "sucked"),
     QT_TRANSLATE_NOOP("Joint", "pressure"),
@@ -173,7 +175,7 @@ ReportFigure swayFigure(const PortalFrame& f, const PortalCheck& c, const Writer
 
 }  // namespace
 
-std::vector<SteelField> portalFields(PortalFrame& f) {
+std::vector<SteelField> portalFields(PortalFrame& f, bool alone) {
     const auto crane = [&f] { return f.crane.height > 0.0; };
     return Form()
         .group(FIELD("Geometry"))
@@ -212,6 +214,9 @@ std::vector<SteelField> portalFields(PortalFrame& f) {
         .number("crane_most", FIELD("Runway's reaction at the crab"), f.crane.most, "kN", 0, 5000).when(crane)
         .number("crane_least", FIELD("Runway's reaction at the far column"), f.crane.least, "kN", 0, 5000).when(crane)
         .number("crane_across", FIELD("Level force on each column"), f.crane.across, "kN", 0, 1000).when(crane)
+        .group(FIELD("From the hall's bracing"))
+        .number("braced_column", FIELD("In a column of the braced bay, up or down, characteristic"), f.bracedColumn, "kN", 0, 5000).when([alone] { return alone; })
+        .number("braced_rafter", FIELD("In its rafters as chords of the roof's girder, characteristic"), f.bracedRafter, "kN", 0, 5000).when([alone] { return alone; })
         .group(FIELD("Limits"))
         .number("sway_limit", FIELD("Sway at the eaves: height divided by"), f.swayLimit, "", 50, 1000, 0)
         .number("sag_limit", FIELD("Sag at the ridge: span divided by"), f.sagLimit, "", 50, 1000, 0)

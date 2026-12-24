@@ -432,8 +432,10 @@ void MainWindow::showNcResult(const geom::NcJob& job, const QString& folder, QWi
     int pieces = 0;
     double weight = 0.0;
     for (const core::NcPiece& each : job.pieces) pieces += each.quantity, weight += each.quantity * core::ncWeight(each);
+    for (const geom::TubeTemplate& each : job.tubes) pieces += each.quantity, weight += each.quantity * each.mass;
     QMessageBox box(QMessageBox::Information, tr("NC Files"),
-                    tr("%1 files for %2 pieces, %3 kg, are written to\n%4").arg(job.pieces.size()).arg(pieces).arg(weight, 0, 'f', 0).arg(folder), QMessageBox::Ok, over);
+                    tr("%1 files for %2 pieces, %3 kg, are written to\n%4").arg(job.pieces.size() + job.tubes.size()).arg(pieces).arg(weight, 0, 'f', 0).arg(folder), QMessageBox::Ok, over);
+    if (!job.tubes.empty()) box.setInformativeText(tr("%1 of them are the cuts of round tubes rolled out flat (DXF, 1:1): to print and wrap round the tube.").arg(job.tubes.size()));
     if (!job.left.empty()) {
         QStringList left;
         for (const std::string& each : job.left) {
@@ -441,7 +443,7 @@ void MainWindow::showNcResult(const geom::NcJob& job, const QString& folder, QWi
             const auto colon = each.find(": ");
             left << QString::fromStdString(each.substr(0, colon + 2)) + QString::fromStdString(core::jointNote(each.substr(colon + 2), inWindow));
         }
-        box.setInformativeText(tr("%1 were left out or are to be checked.").arg(job.left.size()));
+        box.setInformativeText(box.informativeText() + (job.tubes.empty() ? QString() : QStringLiteral("\n")) + tr("%1 were left out or are to be checked.").arg(job.left.size()));
         box.setDetailedText(left.join(QLatin1Char('\n')));
     }
     box.exec();
@@ -468,9 +470,9 @@ void MainWindow::exportNc() {
         return ctrl3d::io::load(path, out, why);
     });
     std::string error;
-    const bool written = !job.pieces.empty() && !geom::writeNc(job, folder.toStdString(), error).empty();
+    const bool written = (!job.pieces.empty() || !job.tubes.empty()) && !geom::writeNc(job, folder.toStdString(), error).empty();
     QApplication::restoreOverrideCursor();
-    if (job.pieces.empty()) {
+    if (job.pieces.empty() && job.tubes.empty()) {
         QMessageBox::information(this, tr("NC Files"), tr("Nothing here is a bar or a plate."));
     } else if (!written) {
         QMessageBox::warning(this, tr("NC Files"), tr("The file could not be saved:\n%1").arg(QString::fromStdString(error)));

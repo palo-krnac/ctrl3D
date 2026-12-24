@@ -150,7 +150,32 @@ std::optional<CraneCheck> checkRunway(const CraneRunway& r) {
     const double webWeld = c.bracketShear * 1000.0 * std::sqrt(3.0) / (2.0 * r.bracketWeb * (bd->h - 2.0 * bd->tf - 2.0 * bd->r)) / fw;
     c.useBracketWelds = std::max(flangeWeld, webWeld);
 
+    // --- What holds the top flange sideways ---------------------------------------------------------------
+    {
+        c.holdForce = r.gammaQ * c.across;
+        c.holdWide = std::min(160.0, cd->b - 20.0);
+        const double gauge = std::max(d->tw / 2.0 + d->r + 24.0, d->b / 4.0);
+        c.holdFree = r.off - gauge - cd->h / 2.0;
+        const auto rows = boltSizes();
+        const auto m20 = std::find_if(rows.begin(), rows.end(), [](const BoltSize& b) { return b.name == "M20"; });
+        c.holdBoltRd = 0.6 * 800.0 * m20->As / 1.25 / 1000.0;
+        for (const double t : {10.0, 12.0, 15.0, 20.0}) {
+            c.holdPlate = t;
+            // Pressed as a strip fixed at the column and guided at the flange: curve c.
+            const double lambda = 0.7 * c.holdFree / (t / std::sqrt(12.0)) / (93.9 * std::sqrt(235.0 / grade->fy40));
+            const double phi = 0.5 * (1.0 + 0.49 * (lambda - 0.2) + lambda * lambda), chi = std::min(1.0, 1.0 / (phi + std::sqrt(std::max(phi * phi - lambda * lambda, 0.0))));
+            const double net = 0.9 * (c.holdWide - 2.0 * m20->d0) * t * grade->fu / 1.25, bearing = 0.6 * 2.5 * 0.6 * grade->fu * 20.0 * std::min(t, d->tf) / 1.25;
+            c.holdRd = std::min(chi * c.holdWide * t * grade->fy40, net) / 1000.0;
+            c.holdBoltRd = std::min(0.6 * 800.0 * m20->As / 1.25, bearing) / 1000.0;
+            c.holdWeldRd = 2.0 * 4.0 * c.holdWide * grade->fu / (std::sqrt(2.0) * betaOf(r.grade) * 1.25) / 1000.0;
+            // One wheel stands on one girder: its own bolt takes all of it.
+            c.useHold = std::max({c.holdForce / c.holdRd, c.holdForce / c.holdBoltRd, c.holdForce / c.holdWeldRd});
+            if (c.useHold <= 1.0) break;
+        }
+    }
+
     const auto decides = [&](double use, const char* what) { if (use > c.worst) c.worst = use, c.decides = what; };
+    decides(c.useHold, "what holds the top flange");
     decides(c.useBending, "bending about both axes");
     decides(c.useBuckling, "lateral-torsional buckling with the push across");
     decides(c.useShear, "the girder in shear");
@@ -166,6 +191,7 @@ std::optional<CraneCheck> checkRunway(const CraneRunway& r) {
     c.notes.push_back("the rail is welded or clamped tight to the flange and worn by a quarter of its height");
     c.notes.push_back("where the wheels stand so far apart that each makes its own cycle, take the damage class one higher");
     c.notes.push_back("the column needs stiffeners level with the bracket's flanges; its buffers and their force (EN 1991-3 2.11) are another check");
+    c.notes.push_back("the girder's top flange is held at each bracket by a plate from the column, its holes long along the girder: the girder may shorten and turn on its bearing");
     c.notes.push_back("the push along the runway goes to the wall's bracing");
     return c;
 }
@@ -181,6 +207,8 @@ std::optional<CraneRunway> designRunway(const CraneRunway& given) {
     bool carries = false;
     for (const auto& [mass, size] : ordered(r.kind)) {
         r.size = size;
+        // Room for its bolts beside the root radius.
+        if (const auto d = rolledDimensions(r.kind, size); !d || std::max(d->tw / 2.0 + d->r + 24.0, d->b / 4.0) + 25.0 > d->b / 2.0) continue;
         const auto c = checkRunway(r);
         if (!c) continue;
         if (std::max({c->useBending, c->useBuckling, c->useShear, c->useWeb, c->usePatch, c->useSag, c->useSway, c->useFatigue}) <= 1.0) {
@@ -192,6 +220,7 @@ std::optional<CraneRunway> designRunway(const CraneRunway& given) {
     for (const auto& [mass, size] : ordered(r.bracketKind)) {
         r.bracketSize = size;
         const auto d = rolledDimensions(r.bracketKind, size);
+        if (!d || d->b < 150.0) continue;   // two girders' bolts on it, one behind the other
         r.bracketFlange = std::max(4.0, std::ceil(0.55 * d->tf));
         r.bracketWeb = std::max(4.0, std::ceil(0.5 * d->tw));
         const auto c = checkRunway(r);

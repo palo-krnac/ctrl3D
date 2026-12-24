@@ -5,6 +5,7 @@
 #include <cmath>
 #include <map>
 
+#include "HallParts.h"
 #include "JointParts.h"
 #include "ReportWriter.h"
 #include "StudyParts.h"
@@ -18,6 +19,7 @@ namespace {
 #define FIELD(text) QT_TRANSLATE_NOOP("Joint", text)
 
 const char* const kNames[] = {
+    FIELD("Holder plate"),
     FIELD("Tube joint %1"), FIELD("Truss %1"), FIELD("Crane runway %1"), FIELD("Beam on a wall %1"), FIELD("Stairs %1"), FIELD("Platform %1"),
     FIELD("%1 chord"), FIELD("%1 brace %2"), FIELD("%1 top chord"), FIELD("%1 bottom chord"), FIELD("%1 diagonal %2"), FIELD("%1 post %2"), FIELD("Stringer"), FIELD("Toe board"), FIELD("%1 runway girder"), FIELD("%1 column with bracket"),
     FIELD("Crane rail %1"), FIELD("Concrete wall"), FIELD("Wall plate %1"), FIELD("%1 stringer, flight, %2"), FIELD("%1 stringer, landing, %2"), FIELD("right"), FIELD("left"),
@@ -30,12 +32,11 @@ const char* const kNotes[] = {
     FIELD("the welds round the braces are on the drawing, not modelled: a%1"),
     FIELD("the welds round the diagonals are on the drawing, not modelled"),
     FIELD("the truss ends in plates for bolting to the columns: their bolts are to be checked"),
-    FIELD("the girder's top flange has to be held sideways by the column at each bracket: that holder is not modelled"),
     FIELD("the wall is a block round the plate; its reinforcement is not modelled"),
     FIELD("the treads are welded to these stringers: only a channel's web takes their bolts"),
     FIELD("the stairs' foot and top are fixed by their plates: the anchors and bolts there are to be checked"),
     FIELD("one end is left open for the stairs"),
-    FIELD("the bracing of the platform's sides is not modelled"),
+    FIELD("the gussets of the bracing are parts of their own: they are welded to the columns"),
     FIELD("the floor's grating is modelled as its outline"),
     FIELD("the joists' joint does not fit the main beam: %1"),
     FIELD("the profile is unknown"),
@@ -271,6 +272,28 @@ std::optional<JointModel> runwayModel(const CraneRunway& r, std::string* error) 
         weldSection(welds, *b, r.bracketFlange, r.bracketWeb, r.bracketKind != ToolboxKind::IBeamN);
         graft(column.part, welds, placedBy({0, 0, -1}, {0, 1, 0}, {1, 0, 0}, {face, -b->h / 2.0, 0}), {});
     }
+    // Under the top flange, between the girders' end stiffeners, to the column's face.
+    const double hold = g->h - g->tf - c->holdPlate, reachHold = r.off - gauge + 1.6 * size->d0, halfHold = c->holdWide / 2.0;
+    const bool stiffened = halfHold > 85.0;
+    if (stiffened) return refuse<JointModel>(error, "the check refuses it");
+    {
+        Sketch plate = at({0, hold, 0}, {0, 0, 1}, {1, 0, 0});
+        rectangle(plate, -halfHold, face, halfHold, std::min(reachHold, r.off - g->tw / 2.0 - g->r - 2.0));
+        const double x = r.off - gauge, r0 = size->d0 / 2.0, run = 10.0;      // long holes along the girder
+        for (const double z : {-over, over}) {
+            plate.lines.push_back({{z - run, x - r0}, {z + run, x - r0}});
+            plate.arcs.push_back({{z + run, x}, {z + run, x - r0}, {z + run, x + r0}});
+            plate.lines.push_back({{z + run, x + r0}, {z - run, x + r0}});
+            plate.arcs.push_back({{z - run, x}, {z - run, x + r0}, {z - run, x - r0}});
+        }
+        extrude(column.part, std::move(plate), c->holdPlate, "Holder plate");
+        const double leg = 4.0 * std::sqrt(2.0);
+        for (const double side : {1.0, -1.0}) {
+            Sketch weld = at({face, side > 0.0 ? hold + c->holdPlate : hold, -halfHold}, {1, 0, 0}, {0, 1, 0});
+            outline(weld, {{0, 0}, {leg, 0}, {0, side * leg}});
+            extrude(column.part, std::move(weld), 2.0 * halfHold, "Weld");
+        }
+    }
     column.places = {Transform{}, Transform::translation(0, 0, r.span)};
     JointPart girder = piece(girderName + " runway girder");
     const double gap = 5.0, L = r.span - 2.0 * gap;
@@ -280,6 +303,9 @@ std::optional<JointModel> runwayModel(const CraneRunway& r, std::string* error) 
         for (const double z : {over, r.span - over})
             for (const double x : {-gauge, gauge}) holes.circles.push_back({{z, r.off + x}, size->d0 / 2.0});
         feature(girder.part, FeatureType::Cut, std::move(holes), g->tf, "Bolt holes");
+        Sketch top = at({0, g->h, 0}, {0, 0, 1}, {1, 0, 0});
+        for (const double z : {over, r.span - over}) top.circles.push_back({{z, r.off - gauge}, size->d0 / 2.0});
+        feature(girder.part, FeatureType::Cut, std::move(top), g->tf, "Bolt holes");
         const double t = 12.0, inner = g->h - 2.0 * g->tf, snip = g->r + 2.0;
         for (const double z : {gap + 95.0, r.span - gap - 95.0 - t})
             for (const double side : {-1.0, 1.0}) {
@@ -302,6 +328,7 @@ std::optional<JointModel> runwayModel(const CraneRunway& r, std::string* error) 
     BoltSet bolts(bolt, "8.8");
     for (const double z : {over, r.span - over})
         for (const double x : {-gauge, gauge}) bolts.add({r.off + x, g->tf, z}, {0, 1, 0}, g->tf + b->tf);
+    for (const double z : {over, r.span - over}) bolts.add({r.off - gauge, g->h, z}, {0, 1, 0}, g->tf + c->holdPlate);
     bolted(model, std::move(bolts));
     JointView front = seen("front"), side = seen("right");
     const double z = r.span + col->b / 2.0;
@@ -310,7 +337,6 @@ std::optional<JointModel> runwayModel(const CraneRunway& r, std::string* error) 
     front.welds.push_back({{face, r.bracketFlange * std::sqrt(2.0) / 2.0, z}, fillet(r.bracketFlange), fillet(r.bracketFlange), false, {-20.0, 26.0}});
     side.dimensions.push_back({false, {{r.off, 0, 0}, {r.off, 0, r.span}}, 0, true});
     model.views = {front, side, seen("isometric")};
-    model.notes = {"the girder's top flange has to be held sideways by the column at each bracket: that holder is not modelled"};
     return model;
 }
 
@@ -692,7 +718,7 @@ std::optional<JointModel> platformModel(const SteelPlatform& p, std::string* err
     base.columnKind = p.columnKind, base.columnSize = p.column, base.columnGrade = base.plateGrade = p.grade;
     base.anchor = "M16", base.ea = 45.0, base.tp = 20.0, base.af = 5.0, base.aw = 4.0, base.hef = 150.0;
     base.lp = std::ceil((col->h + 180.0) / 10.0) * 10.0, base.bp = std::ceil((col->b + 80.0) / 10.0) * 10.0, base.wa = std::ceil(col->b / 20.0) * 10.0 + 20.0;
-    base.axial = c->columnForce;
+    base.axial = c->columnForce + c->braceMore;
     const double onPlate = base.grout + base.tp;
     const auto feet = columnBaseModel(base, 0.0, error);
     if (!feet) return std::nullopt;
@@ -809,6 +835,14 @@ std::optional<JointModel> platformModel(const SteelPlatform& p, std::string* err
         for (int i = 0; i < count; ++i) floor.places.push_back(Transform::translation(x0, p.height, -w / 2.0 + i * wide + 2.0));
         put(model, {floor}, {Transform{}});
     }
+    if (p.braced) {
+        const std::vector<double> nodes = {260.0, 260.0 + c->braceTall};
+        // At the ends between the columns' webs, in the sides between their flanges.
+        if (!crossBraces(model, c->bracing, c->endBrace, false, {{0, 0, 0}, Y, minus(X), col->tw, p.width, col->b / 2.0 + 10.0}, nodes, true, {Transform::translation(0, 0, -half), Transform::translation(p.length, 0, -half)}, error)) return std::nullopt;
+        std::vector<Transform> sides;
+        for (const double side : {-half, half}) sides.push_back(placedBy(minus(Z), Y, X, {(p.bays / 2) * bay, 0, side}));
+        if (!crossBraces(model, c->bracing, c->sideBrace, true, {{0, 0, 0}, Y, minus(X), col->h, bay, 0.0}, nodes, true, sides, error)) return std::nullopt;
+    }
     std::vector<JointPart> bars = {column, main, closed, joist};
     model.parts.insert(model.parts.begin(), bars.begin(), bars.end());
     for (const Transform& place : model.parts.front().places) put(model, anchors, {place * stood});
@@ -829,7 +863,8 @@ std::optional<JointModel> platformModel(const SteelPlatform& p, std::string* err
     plan.dimensions.push_back({false, joists, 0, true});
     for (const Vec3d& each : joists) plan.axes.push_back({each, Vec3d{each[0], p.height, -half}});
     model.views = {front, side, plan, seen("isometric")};
-    model.notes = {"one end is left open for the stairs", "the bracing of the platform's sides is not modelled", "the floor's grating is modelled as its outline"};
+    model.notes = {"one end is left open for the stairs", "the floor's grating is modelled as its outline"};
+    if (p.braced) model.notes.push_back("the gussets of the bracing are parts of their own: they are welded to the columns");
     return model;
 }
 

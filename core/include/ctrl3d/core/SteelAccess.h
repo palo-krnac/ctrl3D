@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "ctrl3d/core/SteelBracing.h"
 #include "ctrl3d/core/SteelJoint.h"
 #include "ctrl3d/core/Toolbox.h"
 
@@ -111,6 +112,8 @@ struct SteelPlatform {
     double limit = 250.0;
     double gammaG = 1.35, gammaQ = 1.5;
     std::string bolt = "M16", boltClass = "8.8";
+    bool braced = true;                    // crossed angles in one bay of each long side and at both ends
+    std::string brace = "50 x 5";          // equal angles
 };
 struct PlatformCheck {
     int joists = 0;                        // in one bay, with the end ones
@@ -121,6 +124,10 @@ struct PlatformCheck {
     double floorHz = 0.0;                  // the joist's own frequency
     FinPlateJoint joistFin, mainFin;
     double useJoistFin = 99.0, useMainFin = 99.0;
+    double endForce = 0.0, braceMore = 0.0;   // kN: sideways on each end, what the bracing adds to a column
+    double braceTall = 0.0;                // mm between the diagonals' ends
+    HallBracing bracing;                   // as what its bars are checked and modelled
+    BracingBar sideBrace, endBrace;
     double mass = 0.0;
     double worst = 0.0;
     std::string decides;
