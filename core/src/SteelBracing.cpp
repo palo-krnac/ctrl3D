@@ -30,6 +30,29 @@ BraceJoint bracingJoint(const HallBracing& b, const BracingBar& bar, bool roof) 
     return j;
 }
 
+BracingBar pulledBar(const HallBracing& b, const std::string& name, bool isRoof, double len, double force) {
+    const auto v = toolboxSection(isRoof ? b.roofKind : b.wallKind, isRoof ? b.roofSize : b.wallSize);
+    const SteelGrade* grade = findSteelGrade(b.grade);
+    BracingBar out{name, len, force, v && grade != nullptr ? v->area * grade->fy40 / 1000.0 : 0.0, "6.2.3", 0.0, 0, 0.0, 0.0, 10.0};
+    out.use = out.resistance > 0.0 ? force / out.resistance : 99.0;
+    double best = 0.0;
+    for (int n = 1; n <= 6; ++n) {
+        out.bolts = n;
+        BraceJoint j = bracingJoint(b, out, isRoof);
+        for (const double thick : {8.0, 10.0, 12.0, 15.0}) {
+            j.tg = j.tt = thick;
+            const auto joint = checkBrace(j);
+            if (!joint || !braceClash(j).empty()) continue;
+            if (joint->tension > best + 0.1) best = joint->tension, out.gusset = thick;
+            if (best >= force) break;
+        }
+        out.jointResistance = best;
+        if (best >= force) break;
+    }
+    out.useJoint = best > 0.0 ? force / best : 99.0;
+    return out;
+}
+
 std::optional<BracingCheck> checkBracing(const HallBracing& b) {
     const auto roof = toolboxSection(b.roofKind, b.roofSize), wall = toolboxSection(b.wallKind, b.wallSize), post = toolboxSection(b.postKind, b.postSize);
     if (!roof || !wall || !post || findSteelGrade(b.grade) == nullptr || b.span < 2000.0 || b.eaves < 1000.0 || b.slope < 0.0 || b.slope > 45.0 || b.spacing < 1000.0 || b.bays < 1 ||
@@ -120,24 +143,7 @@ std::optional<BracingCheck> checkBracing(const HallBracing& b) {
         if (use > c.worst) c.worst = use, c.decides = what;
     };
     const auto pulled = [&](const char* name, bool isRoof, double len, double force) {
-        const auto& v = isRoof ? *roof : *wall;
-        BracingBar out{name, len, force, v.area * grade->fy40 / 1000.0, "6.2.3", 0.0, 0, 0.0, 0.0, 10.0};
-        out.use = force / out.resistance;
-        double best = 0.0;
-        for (int n = 1; n <= 6; ++n) {
-            out.bolts = n;
-            BraceJoint j = bracingJoint(b, out, isRoof);
-            for (const double thick : {8.0, 10.0, 12.0, 15.0}) {
-                j.tg = j.tt = thick;
-                const auto joint = checkBrace(j);
-                if (!joint || !braceClash(j).empty()) continue;
-                if (joint->tension > best + 0.1) best = joint->tension, out.gusset = thick;
-                if (best >= force) break;
-            }
-            out.jointResistance = best;
-            if (best >= force) break;
-        }
-        out.useJoint = best > 0.0 ? force / best : 99.0;
+        const BracingBar out = pulledBar(b, name, isRoof, len, force);
         decides(out.use, std::string(name) + ": the bar");
         decides(out.useJoint, std::string(name) + ": its bolts and net section");
         c.bars.push_back(out);
@@ -174,7 +180,7 @@ std::optional<BracingCheck> checkBracing(const HallBracing& b) {
     c.notes.push_back("the diagonals work in tension alone; of each cross the pressed one is left out");
     c.notes.push_back("the full wind stands beside the rafters' and columns' largest forces: on the safe side");
     if (b.braced == 1) c.notes.push_back("one braced bay: the purlins and rails take the wind of the far gable to it");
-    c.notes.push_back("the columns of the braced bay and their anchors have this much more to carry, up and down");
+    if (!b.counted) c.notes.push_back("the columns of the braced bay and their anchors have this much more to carry, up and down");
     return c;
 }
 

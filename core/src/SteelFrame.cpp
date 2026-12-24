@@ -246,6 +246,7 @@ double part(double a, double b, double from, double to) { return std::max(0.0, s
 struct Action {
     std::string symbol, text;
     FrameLoad load;
+    double chord = 0.0;          // kN pressing the rafters by the ridge, as chords of the roof's girder
 };
 
 }  // namespace
@@ -318,13 +319,20 @@ std::optional<PortalCheck> checkPortal(const PortalFrame& f) {
     Layout probe = layOut(f, *column, *rafter, {}, {});
     if (probe.under < 1000.0) return std::nullopt;
     const double faceAt = probe.face, haunchEnd = f.haunchDepth > 0.0 ? faceAt + f.haunchLength : faceAt, ridgeStart = f.ridgeDepth > 0.0 ? rafterLength - f.ridgeLength : rafterLength;
-    c.holdsRafter = {faceAt};
-    if (haunchEnd > faceAt) c.holdsRafter.push_back(haunchEnd);
+    // The fly braces hang on purlins: the ones nearest to the haunches' ends, and every so many between.
+    const auto purlinAt = [&](int i) { return c.purlinsAt[static_cast<std::size_t>(i)]; };
+    const auto nearest = [&](double s) { return std::clamp(static_cast<int>(std::lround((s - first) / pitch)), 0, spaces); };
+    const int early = haunchEnd > faceAt ? nearest(haunchEnd) : 0, late = ridgeStart < rafterLength ? nearest(ridgeStart) : spaces;
+    if (haunchEnd > faceAt && purlinAt(early) > faceAt + 100.0) c.flyAt.push_back(early);
     if (f.flyEvery > 0)
         for (int i = f.flyEvery; i < spaces; i += f.flyEvery)
-            if (c.purlinsAt[static_cast<std::size_t>(i)] > haunchEnd + 0.4 * pitch && c.purlinsAt[static_cast<std::size_t>(i)] < ridgeStart - 0.4 * pitch) c.holdsRafter.push_back(c.purlinsAt[static_cast<std::size_t>(i)]);
-    if (ridgeStart < rafterLength) c.holdsRafter.push_back(ridgeStart);
+            if (i > early && i < late && purlinAt(i) > faceAt + 100.0) c.flyAt.push_back(i);
+    if (ridgeStart < rafterLength && late > early && purlinAt(late) < rafterLength - 100.0) c.flyAt.push_back(late);
+    c.holdsRafter = {faceAt};
+    for (const int i : c.flyAt) c.holdsRafter.push_back(purlinAt(i));
     c.holdsRafter.push_back(rafterLength);
+    c.flyForce.assign(c.flyAt.size(), 0.0);
+    c.holdForce.assign(static_cast<std::size_t>(f.columnHolds + 1), 0.0);
     for (int i = 0; i <= f.columnHolds + 1; ++i) c.holdsColumn.push_back(probe.under * i / (f.columnHolds + 1));
 
     // The wind's zones, on the plan from the windward eaves.
@@ -425,7 +433,16 @@ std::optional<PortalCheck> checkPortal(const PortalFrame& f) {
                 const double plan = (p.from + p.to) / 2.0 * plain.cos;
                 return pressed(p, edge * (plan < eAlong / 4.0 ? along[0] : along[1]) + next * along[2] + rest * along[3] - inside);
             });
-            wind.push_back({"W" + std::to_string(wind.size() + 1), std::string("wind along the ridge, ") + (blown ? "pressure" : "suction") + " inside", std::move(load)});
+            const std::string words = std::string("wind along the ridge, ") + (blown ? "pressure" : "suction") + " inside";
+            wind.push_back({"W" + std::to_string(wind.size() + 1), words, load});
+            if (f.bracedColumn <= 0.0 && f.bracedRafter <= 0.0) continue;
+            // In a braced bay: the frame the wind comes to is pulled up at its columns while its
+            // rafters are pressed, the next one the other way round.
+            for (const double way : {1.0, -1.0}) {
+                FrameLoad more = load;
+                for (const int node : {plain.leftEaves, plain.rightEaves}) more.nodes[static_cast<std::size_t>(node)][1] += way * f.bracedColumn * 1000.0;
+                wind.push_back({"W" + std::to_string(wind.size() + 1), words + (way > 0.0 ? ", the bracing lifting the columns" : ", the bracing pressing the columns"), std::move(more), way * f.bracedRafter});
+            }
         }
     }
     if (f.crane.height > 0.0 && (f.crane.most != 0.0 || f.crane.across != 0.0)) {
@@ -523,6 +540,8 @@ std::optional<PortalCheck> checkPortal(const PortalFrame& f) {
             out.name += (out.name.empty() ? "" : " + ") + (factor == 1.0 ? std::string() : factorText(factor) + " ") + action->symbol;
         }
         const std::string name = out.name;
+        double chord = 0.0;
+        for (const auto& [factor, action] : mix.parts) chord += factor * action->chord;
         for (int side = 0; side < (mix.service ? 1 : 2); ++side) {
             const PlaneFrame& frame = mix.service ? plain.frame : imperfect[static_cast<std::size_t>(side + (mix.light ? 2 : 0))];
             const auto result = frame.solve(load, true);
@@ -539,7 +558,8 @@ std::optional<PortalCheck> checkPortal(const PortalFrame& f) {
                 for (std::size_t end = 0; end < 2; ++end) {
                     const BarEnd& e = result->bars[i][end];
                     const FrameNode& n = plain.frame.nodes[i + end];
-                    one.stations.push_back({n.x, n.y, end == 0 ? p.from : p.to, e.N / 1000.0, e.V / 1000.0, e.M / 1e6});
+                    const double s = end == 0 ? p.from : p.to, off = 1.0 - s / rafterLength;
+                    one.stations.push_back({n.x, n.y, s, e.N / 1000.0 + (isRafter(p) ? chord * (1.0 - off * off) : 0.0), e.V / 1000.0, e.M / 1e6});
                     one.moved.push_back({result->moves[i + end][0], result->moves[i + end][1]});
                 }
             }
@@ -636,6 +656,16 @@ std::optional<PortalCheck> checkPortal(const PortalFrame& f) {
                 }
                 return FrameStation{};
             };
+            // What the inside flange is pressed with where a brace holds it.
+            const auto pressedAt = [&](double s, double height, double& most) {
+                const FrameStation here = at(s);
+                most = std::max(most, std::max(-here.M, 0.0) * 1000.0 / height + here.N / 2.0);
+            };
+            if (isColumn) {
+                for (std::size_t i = 0; i < c.holdForce.size(); ++i) pressedAt(holds[i + 1], r.d.h - r.d.tf, c.holdForce[i]);
+            } else {
+                for (std::size_t i = 0; i < c.flyAt.size(); ++i) pressedAt(holds[i + 1], r.d.h - r.d.tf + haunchAt(f, plain, holds[i + 1]), c.flyForce[i]);
+            }
             for (std::size_t h = 0; h + 1 < holds.size(); ++h) {
                 const double from1 = holds[h], to1 = holds[h + 1], L = to1 - from1;
                 if (L < 50.0) continue;
@@ -650,7 +680,7 @@ std::optional<PortalCheck> checkPortal(const PortalFrame& f) {
                     N = std::max(N, s.N);
                 }
                 const double C1 = shapeOf(std::max(inner, outer), at(from1 + L / 4.0).M, at(from1 + L / 2.0).M, at(from1 + 3.0 * L / 4.0).M);
-                const bool haunched = !isColumn && (to1 <= haunchEnd + 1.0 || from1 >= ridgeStart - 1.0) && haunchAt(f, plain, (from1 + to1) / 2.0) > r.d.tf;
+                const bool haunched = !isColumn && haunchAt(f, plain, (from1 + to1) / 2.0) > r.d.tf;
                 const double lambda1 = isColumn ? lambda1c : lambda1r;
                 if (!haunched) {
                     const int cls = classUnder(r, N);

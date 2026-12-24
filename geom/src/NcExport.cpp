@@ -134,6 +134,83 @@ std::string joined(std::string text) {
     return text;
 }
 
+const char* const kRolledOut = "a round tube with holes or shaped ends";
+
+// Its outside, line by line along it: where there is steel and where not.
+std::optional<TubeTemplate> rolledOut(Kernel& kernel, const Shape& shape, const SketchFrame& f, const core::TubeSize& tube) {
+    TubeTemplate out;
+    const double r = tube.h / 2.0, at = r - 0.1 * tube.t;
+    out.diameter = tube.h;
+    const int half = std::clamp(static_cast<int>(std::ceil(std::numbers::pi * tube.h / 2.5 / 2.0)), 36, 120), n = 2 * half;
+    std::vector<std::vector<std::array<double, 2>>> steel(static_cast<std::size_t>(n));
+    for (int i = 0; i < half; ++i) {
+        const double a = std::numbers::pi * i / half;
+        const Vec y = plus({f.x[0] * std::cos(a), f.x[1] * std::cos(a), f.x[2] * std::cos(a)}, f.y, std::sin(a)), Z = f.normal;
+        const SketchFrame plane{f.origin, Z, y, {Z[1] * y[2] - Z[2] * y[1], Z[2] * y[0] - Z[0] * y[2], Z[0] * y[1] - Z[1] * y[0]}};
+        const std::vector<core::Profile> cut = kernel.crossSection(shape, plane);
+        if (cut.empty()) return std::nullopt;
+        for (const int side : {0, 1}) {
+            const double level = side == 0 ? at : -at;
+            std::vector<double> met;
+            for (const core::Profile& each : cut) {
+                const auto cross = [&](const std::vector<Point2>& p) {
+                    for (std::size_t k = 0; k < p.size(); ++k) {
+                        const Point2 &one = p[k], &two = p[(k + 1) % p.size()];
+                        if ((one.y > level) != (two.y > level)) met.push_back(one.x + (two.x - one.x) * (level - one.y) / (two.y - one.y));
+                    }
+                };
+                cross(core::outline(each.outer));
+                for (const auto& hole : each.holes) cross(core::outline(hole));
+            }
+            std::sort(met.begin(), met.end());
+            if (met.size() < 2 || met.size() % 2 != 0) return std::nullopt;
+            auto& line = steel[static_cast<std::size_t>(i + side * half)];
+            for (std::size_t k = 0; k + 1 < met.size(); k += 2) line.push_back({met[k], met[k + 1]});
+        }
+    }
+    double low = 1e300, high = -1e300;
+    for (const auto& line : steel) low = std::min(low, line.front()[0]), high = std::max(high, line.back()[1]);
+    out.length = high - low;
+    const double step = std::numbers::pi * tube.h / n;
+    for (int i = 0; i <= n; ++i) {
+        const auto& line = steel[static_cast<std::size_t>(i % n)];
+        out.start.push_back({i * step, line.front()[0] - low});
+        out.stop.push_back({i * step, line.back()[1] - low});
+    }
+    // The gaps of neighbouring lines that lie beside each other are one hole.
+    struct Open {
+        std::vector<Point2> lower, upper;
+        double a, b;
+        int last;
+    };
+    std::vector<Open> open;
+    // From a line without a gap on, so that none is cut by the paper's edge if it can be helped.
+    int first = 0;
+    for (int i = 0; i < n; ++i)
+        if (steel[static_cast<std::size_t>(i)].size() == 1) { first = i; break; }
+    for (int k = 0; k < n; ++k) {
+        const int i = first + k;
+        const auto& line = steel[static_cast<std::size_t>(i % n)];
+        for (std::size_t g = 0; g + 1 < line.size(); ++g) {
+            const double a = line[g][1] - low, b = line[g + 1][0] - low;
+            auto same = std::find_if(open.begin(), open.end(), [&](const Open& o) { return o.last == i - 1 && a < o.b && b > o.a; });
+            if (same == open.end()) open.push_back({{}, {}, a, b, i}), same = std::prev(open.end());
+            same->lower.push_back({i * step, a}), same->upper.push_back({i * step, b});
+            same->a = a, same->b = b, same->last = i;
+        }
+    }
+    for (Open& each : open) {
+        std::vector<Point2> closed;
+        // Half a step on at both its sides, where it closes.
+        closed.push_back({each.lower.front().x - step / 2.0, (each.lower.front().y + each.upper.front().y) / 2.0});
+        closed.insert(closed.end(), each.lower.begin(), each.lower.end());
+        closed.push_back({each.lower.back().x + step / 2.0, (each.lower.back().y + each.upper.back().y) / 2.0});
+        closed.insert(closed.end(), each.upper.rbegin(), each.upper.rend());
+        out.holes.push_back(std::move(closed));
+    }
+    return out;
+}
+
 bool profilePiece(NcPiece& piece, Kernel& kernel, const Shape& shape, const SketchFrame& f, core::ToolboxKind kind, const std::string& size, std::string& why) {
     using K = core::ToolboxKind;
     const auto values = core::toolboxSection(kind, size);
@@ -164,8 +241,8 @@ bool profilePiece(NcPiece& piece, Kernel& kernel, const Shape& shape, const Sket
             }
             for (const Vec& way : {f.x, f.y})
                 for (const core::Profile& each : kernel.crossSection(shape, slice(f.origin, way)))
-                    if (each.outer.points.size() != 4) return why = "a round tube with holes or shaped ends: its cut is on the drawing", false;
-            if (first - low > 0.05 || high - last > 0.05) return why = "a round tube with holes or shaped ends: its cut is on the drawing", false;
+                    if (each.outer.points.size() != 4) return why = kRolledOut, false;
+            if (first - low > 0.05 || high - last > 0.05) return why = kRolledOut, false;
             piece.length = high - low;
             return true;
         }
@@ -365,8 +442,15 @@ void addNc(NcJob& job, Kernel& kernel, const core::Document& part, const std::st
         std::string why;
         const auto profile = core::profileOfSketch(*drawn->sketch);
         const bool ok = profile && profile->first != core::ToolboxKind::FlatBar ? profilePiece(piece, kernel, built.shape, frame, profile->first, profile->second, why) : platePiece(piece, kernel, built.shape, frame, made, why);
+        if (!ok && why == kRolledOut)
+            if (auto tube = rolledOut(kernel, built.shape, frame, *core::tubeSize(profile->first, profile->second))) {
+                tube->remark = piece.remark, tube->profile = piece.profile, tube->grade = grade, tube->quantity = quantity;
+                tube->mass = kernel.properties(built.shape).volume * 7.85e-6;
+                job.tubes.push_back(std::move(*tube));
+                continue;
+            }
         if (!ok) {
-            left(made.name, why);
+            left(made.name, why == kRolledOut ? "a round tube with holes or shaped ends: its cut is on the drawing" : why);
             continue;
         }
         if (piece.code != "B") {
@@ -413,13 +497,45 @@ void sortNc(NcJob& job, const std::string& order) {
         each.drawing = each.name;
     }
     job.pieces = std::move(out);
+    // The tubes: alike ones have the same cut to a hundredth.
+    std::vector<TubeTemplate> tubes;
+    for (TubeTemplate& each : job.tubes) {
+        const auto alike = [&](const TubeTemplate& o) {
+            if (o.profile != each.profile || o.grade != each.grade || std::fabs(o.length - each.length) > 0.05 || std::fabs(o.mass - each.mass) > 0.001 || o.start.size() != each.start.size() || o.holes.size() != each.holes.size()) return false;
+            for (std::size_t i = 0; i < o.holes.size(); ++i)
+                if (o.holes[i].size() != each.holes[i].size() || std::hypot(o.holes[i][0].x - each.holes[i][0].x, o.holes[i][0].y - each.holes[i][0].y) > 0.1) return false;
+            // Turned round its axis or end for end it is the same; one with holes is only looked at as it lies.
+            const std::size_t n = o.start.size() - 1;
+            for (const bool ends : {false, true})
+                for (std::size_t shift = 0; shift < (o.holes.empty() ? n : 1); ++shift) {
+                    bool same = true;
+                    for (std::size_t i = 0; i < n && same; ++i) {
+                        const std::size_t k = ends ? (n + shift - i) % n : (i + shift) % n;
+                        const double a = ends ? each.length - each.stop[k].y : each.start[k].y, b = ends ? each.length - each.start[k].y : each.stop[k].y;
+                        same = std::fabs(o.start[i].y - a) < 0.1 && std::fabs(o.stop[i].y - b) < 0.1;
+                    }
+                    if (same) return true;
+                    if (ends && !o.holes.empty()) break;
+                }
+            return false;
+        };
+        if (const auto same = std::find_if(tubes.begin(), tubes.end(), alike); same != tubes.end()) {
+            same->quantity += each.quantity;
+            if (same->remark != each.remark && same->remark.find("...") == std::string::npos) same->remark += "...";
+        } else {
+            tubes.push_back(std::move(each));
+        }
+    }
+    std::stable_sort(tubes.begin(), tubes.end(), [](const TubeTemplate& a, const TubeTemplate& b) { return a.profile != b.profile ? a.diameter > b.diameter : a.length > b.length; });
+    for (std::size_t i = 0; i < tubes.size(); ++i) tubes[i].name = "T" + std::to_string(i + 1);
+    job.tubes = std::move(tubes);
 }
 
 namespace {
 // Concrete, and what is bought by the piece: bolts and what goes with them, gratings.
 bool isBought(const core::Document& part) {
     if (part.appearance().material == "concrete") return true;
-    static const std::vector<std::string> names = {"Head", "Nut", "Washer", "Anchor rod", "Bearing bars", "Grating"};
+    static const std::vector<std::string> names = {"Head", "Nut", "Washer", "Anchor rod", "Bearing bars", "Grating", "Trapezoidal sheet"};
     return std::any_of(part.features().begin(), part.features().end(), [](const Feature& each) {
         return each.type == FeatureType::Extrude && (std::find(names.begin(), names.end(), each.name) != names.end() || (each.params.count("nc") && each.params.at("nc") < 0.0));
     });
@@ -432,7 +548,7 @@ NcJob ncJob(Kernel& kernel, const core::JointModel& model, const std::function<b
     for (const core::JointPart& part : model.parts) {
         if (go && !go(done, static_cast<int>(model.parts.size()))) break;
         ++done;
-        if (!isBought(part.part)) addNc(job, kernel, part.part, part.name, part.grade.empty() ? "S235" : part.grade, static_cast<int>(part.places.size()));
+        if (!part.places.empty() && !isBought(part.part)) addNc(job, kernel, part.part, part.name, part.grade.empty() ? "S235" : part.grade, static_cast<int>(part.places.size()));
     }
     sortNc(job, model.name);
     return job;
@@ -478,6 +594,32 @@ NcJob ncJob(Kernel& kernel, const core::Document& document, const std::string& g
     return job;
 }
 
+std::string templateDxf(const TubeTemplate& t) {
+    std::string out = "0\r\nSECTION\r\n2\r\nHEADER\r\n9\r\n$ACADVER\r\n1\r\nAC1009\r\n9\r\n$INSUNITS\r\n70\r\n4\r\n0\r\nENDSEC\r\n0\r\nSECTION\r\n2\r\nENTITIES\r\n";
+    char row[128];
+    const auto line = [&](const std::vector<Point2>& points, bool closed, const char* layer, int colour) {
+        std::snprintf(row, sizeof row, "0\r\nPOLYLINE\r\n8\r\n%s\r\n62\r\n%d\r\n66\r\n1\r\n70\r\n%d\r\n10\r\n0\r\n20\r\n0\r\n30\r\n0\r\n", layer, colour, closed ? 1 : 0);
+        out += row;
+        for (const Point2& p : points) {
+            std::snprintf(row, sizeof row, "0\r\nVERTEX\r\n8\r\n%s\r\n10\r\n%.4f\r\n20\r\n%.4f\r\n30\r\n0\r\n", layer, p.x, p.y);
+            out += row;
+        }
+        out += "0\r\nSEQEND\r\n";
+    };
+    // The outline to cut, the holes, and four lines along the tube to lay it on by.
+    std::vector<Point2> around = t.start;
+    around.insert(around.end(), t.stop.rbegin(), t.stop.rend());
+    line(around, true, "CUT", 7);
+    for (const auto& hole : t.holes) line(hole, true, "CUT", 7);
+    const std::size_t n = t.start.size() - 1;
+    for (std::size_t q = 0; q <= 4; ++q) line({t.start[q * n / 4], t.stop[q * n / 4]}, false, "AXES", 1);
+    std::string what = t.name + " " + t.profile + " " + t.grade + " " + std::to_string(t.quantity) + "x " + t.remark;
+    std::replace_if(what.begin(), what.end(), [](char c) { return c == '\n' || c == '\r'; }, ' ');
+    std::snprintf(row, sizeof row, "0\r\nTEXT\r\n8\r\nTEXT\r\n62\r\n8\r\n10\r\n0\r\n20\r\n%.1f\r\n30\r\n0\r\n40\r\n%.1f\r\n1\r\n", -t.diameter / 8.0 - 5.0, std::max(3.0, t.diameter / 20.0));
+    out += row + what + "\r\n0\r\nENDSEC\r\n0\r\nEOF\r\n";
+    return out;
+}
+
 std::vector<std::string> writeNc(const NcJob& job, const std::string& folder, std::string& error) {
     namespace fs = std::filesystem;
     const fs::path home(std::u8string(folder.begin(), folder.end()));
@@ -506,6 +648,16 @@ std::vector<std::string> writeNc(const NcJob& job, const std::string& folder, st
         std::string line = row;
         std::replace(line.begin(), line.end(), '.', ',');
         list += p.name + line + p.remark + "\r\n";
+    }
+    for (const TubeTemplate& t : job.tubes) {
+        if (!write(t.name + ".dxf", templateDxf(t))) {
+            error = "the file could not be written: " + t.name + ".dxf";
+            return {};
+        }
+        std::snprintf(row, sizeof row, ";%d;%s;%s;%.1f;%.1f;%.1f;%.2f;%zu;", t.quantity, t.profile.c_str(), t.grade.c_str(), t.length, 0.0, 0.0, t.mass, t.holes.size());
+        std::string line = row;
+        std::replace(line.begin(), line.end(), '.', ',');
+        list += t.name + line + t.remark + "\r\n";
     }
     if (!write("pieces.csv", list)) {
         error = "the file could not be written: pieces.csv";

@@ -359,7 +359,21 @@ std::optional<PlatformCheck> checkPlatform(const SteelPlatform& p) {
     c.columnForce = c.mainShear * (p.bays > 1 ? 2.0 : 1.0) + p.gammaG * column->mass * g * p.height / 1000.0;
     // What pushes sideways: a leaning of 1/200 and a tenth of the load for what is pulled along it.
     c.sideForce = 0.1 * p.gammaQ * p.load * W * B / 2.0;
-    const auto cm = checkMember(p.columnKind, p.column, p.grade, {.N = c.columnForce, .My = c.columnForce * 0.1, .LcrY = p.height, .LcrZ = p.height, .LcrLT = p.height, .C1 = 1.77});
+    if (p.braced) {
+        // Each long side in one bay, and each end: half of all that pushes that way.
+        const double all = 0.1 * p.gammaQ * p.load * W * p.length / 1000.0 + (p.gammaG * p.floor + p.gammaQ * p.load) * W * p.length / 1000.0 / 200.0;
+        c.sideForce = c.endForce = all / 2.0;
+        c.braceTall = p.height - 30.0 - md->h - 150.0 - 260.0;
+        if (c.braceTall < 500.0) return std::nullopt;
+        HallBracing& b = c.bracing;
+        b.roofKind = b.wallKind = ToolboxKind::EqualAngle, b.roofSize = b.wallSize = p.brace, b.grade = p.grade, b.bolt = "M16", b.boltClass = p.boltClass;
+        if (!toolboxSection(b.wallKind, p.brace)) return std::nullopt;
+        const double side = std::hypot(bay, c.braceTall), end = std::hypot(p.width, c.braceTall);
+        c.sideBrace = pulledBar(b, "Side's diagonal", true, side, c.sideForce * side / bay);
+        c.endBrace = pulledBar(b, "End's diagonal", false, end, c.endForce * end / p.width);
+        c.braceMore = std::max(c.sideForce * c.braceTall / bay, c.endForce * c.braceTall / p.width);
+    }
+    const auto cm = checkMember(p.columnKind, p.column, p.grade, {.N = c.columnForce + c.braceMore, .My = c.columnForce * 0.1, .LcrY = p.height, .LcrZ = p.height, .LcrLT = p.height, .C1 = 1.77});
     if (!jm || !mm || !cm) return std::nullopt;
     c.joist = *jm, c.main = *mm, c.column = *cm;
     c.joistSag = 5.0 / 384.0 * (qk + p.load * a) * std::pow(p.width, 4.0) / (kE * joist->Iy);
@@ -387,8 +401,10 @@ std::optional<PlatformCheck> checkPlatform(const SteelPlatform& p) {
     decides(c.column.worst, "a column");
     decides(c.useJoistFin, "a joist's joint");
     decides(c.useMainFin, "a main beam's joint");
+    if (p.braced) decides(std::max({c.sideBrace.use, c.sideBrace.useJoint, c.endBrace.use, c.endBrace.useJoint}), "the bracing");
     if (c.floorHz < 4.0) c.notes.push_back("the floor swings under 4 Hz: steps are felt on it");
-    c.notes.push_back("the platform is braced both ways, or held by the building: its columns do not sway; the sideways force is given for that");
+    if (p.braced) c.notes.push_back("the bracing's diagonals work in tension alone; it takes a leaning of 1/200 and a tenth of the load sideways");
+    else c.notes.push_back("the platform is braced both ways, or held by the building: its columns do not sway; the sideways force is given for that");
     c.notes.push_back("the joists' top flanges are free between the main beams; a grating clipped on does not hold them");
     c.notes.push_back("the beams hang on the columns with 100 mm of eccentricity");
     return c;
@@ -398,7 +414,13 @@ std::optional<SteelPlatform> designPlatform(const SteelPlatform& given) {
     SteelPlatform p = given;
     const auto joists = byMass(p.joistKind), mains = byMass(p.mainKind), columns = byMass(p.columnKind);
     std::size_t i = 0, j = 0, k = 0;
-    while (i < joists.size() && j < mains.size() && k < columns.size()) {
+    std::vector<std::pair<double, std::string>> angles;
+    for (const std::string& size : toolboxSizes(ToolboxKind::EqualAngle))
+        if (const auto v = toolboxSection(ToolboxKind::EqualAngle, size); v && v->area > 470.0) angles.push_back({v->mass, size});
+    std::sort(angles.begin(), angles.end());
+    std::size_t l = 0;
+    while (i < joists.size() && j < mains.size() && k < columns.size() && l < angles.size()) {
+        if (p.braced) p.brace = angles[l].second;
         p.joist = joists[i], p.main = mains[j], p.column = columns[k];
         const auto c = checkPlatform(p);
         if (!c) return std::nullopt;
@@ -411,6 +433,7 @@ std::optional<SteelPlatform> designPlatform(const SteelPlatform& given) {
         if (std::max({c->joist.worst, c->useJoistSag, c->useJoistFin}) > 1.0) ++i;
         if (std::max({c->main.worst, c->useMainSag, c->useMainFin}) > 1.0) ++j;
         if (c->column.worst > 1.0) ++k;
+        if (p.braced && std::max({c->sideBrace.use, c->sideBrace.useJoint, c->endBrace.use, c->endBrace.useJoint}) > 1.0) ++l;
     }
     return std::nullopt;
 }

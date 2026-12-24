@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
+#include <map>
 #include <cstdio>
 #include <filesystem>
 
@@ -147,6 +149,117 @@ void spread(DrawingBuilder& builder, core::Drawing& drawing, std::size_t index) 
             case core::ViewSide::Above: view.offset += lead[3] + gap - mine[1]; break;
             case core::ViewSide::Below: view.offset += mine[3] + gap - lead[1]; break;
         }
+    }
+}
+
+// The pieces of a large structure on as many sheets as they need, at the largest scale the longest one
+// fits at: row by row, each with all that is written at it.
+void shelve(DrawingBuilder& builder, core::Drawing& drawing, std::size_t index, bool bars, const std::function<void()>& measure) {
+    using Box = std::array<double, 4>;
+    const double margin = core::styleOf(drawing.sheets[index].standard).margin + 6.0, left = 28.0, gap = 9.0, titleWide = 190.0, titleHigh = 62.0;
+    struct Group {
+        std::vector<core::DrawingView> views;
+        Box box{1e300, 1e300, -1e300, -1e300};
+        double x = 0.0, y = 0.0;   // where its box's upper left goes
+        std::size_t page = 0;
+    };
+    const core::SheetFormat largest = bars ? core::SheetFormat::A1 : core::SheetFormat::A2;
+    std::vector<Group> groups;
+    const auto sizeOf = [&](core::SheetFormat format) {
+        core::Sheet s = drawing.sheets[index];
+        s.format = format;
+        return s.size();
+    };
+    for (const double denominator : bars ? std::vector<double>{10.0, 20.0, 25.0, 50.0, 100.0} : std::vector<double>{2.0, 5.0, 10.0, 20.0}) {
+        core::Sheet& sheet = drawing.sheets[index];
+        sheet.format = largest;
+        sheet.scaleNumerator = 1.0, sheet.scaleDenominator = denominator;
+        measure();
+        spread(builder, drawing, index);
+        const SheetPicture picture = builder.draw(drawing, index);
+        groups.clear();
+        std::map<core::ViewId, std::size_t> of;
+        for (const core::DrawingView& view : sheet.views) {
+            if (view.projected() && of.count(view.parent)) {
+                of[view.id] = of[view.parent];
+            } else {
+                of[view.id] = groups.size();
+                groups.push_back({});
+            }
+            groups[of[view.id]].views.push_back(view);
+        }
+        const auto take = [&](std::size_t group, const Box& b) {
+            Box& all = groups[group].box;
+            all = {std::min(all[0], b[0]), std::min(all[1], b[1]), std::max(all[2], b[2]), std::max(all[3], b[3])};
+        };
+        for (const auto& [id, box] : picture.views) take(of[id], box);
+        for (const core::Annotation& each : sheet.annotations)
+            if (const auto at = picture.annotations.find(each.id); at != picture.annotations.end()) take(of[each.view], at->second);
+        const auto size = sizeOf(largest);
+        const bool fits = std::all_of(groups.begin(), groups.end(), [&](const Group& g) { return g.box[2] - g.box[0] < size[0] - margin - left && g.box[3] - g.box[1] < size[1] - 2.0 * margin - titleHigh; });
+        // Plates as large as half the paper are more than are needed to read them.
+        const bool handy = bars || std::all_of(groups.begin(), groups.end(), [&](const Group& g) { return g.box[3] - g.box[1] < 0.62 * size[1]; });
+        if (fits && handy) break;
+    }
+    // The tallest first; what is alike in height stands in one row.
+    std::vector<std::size_t> order(groups.size());
+    for (std::size_t i = 0; i < order.size(); ++i) order[i] = i;
+    std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return groups[a].box[3] - groups[a].box[1] > groups[b].box[3] - groups[b].box[1] + 1.0; });
+    const auto pack = [&](core::SheetFormat format) {
+        const auto size = sizeOf(format);
+        const double right = size[0] - margin, top = size[1] - margin, low = margin;
+        struct Row {
+            std::size_t page;
+            double top, high, x;
+        };
+        std::vector<Row> rows;
+        std::vector<double> below = {top};      // of each page: where its next row begins
+        for (const std::size_t i : order) {
+            Group& g = groups[i];
+            const double w = g.box[2] - g.box[0], h = g.box[3] - g.box[1];
+            const auto room = [&](double rowTop, double high) { return rowTop - high < low + titleHigh ? right - titleWide : right; };
+            auto row = std::find_if(rows.begin(), rows.end(), [&](const Row& r) { return h <= r.high + 0.01 && r.x + w <= room(r.top, r.high); });
+            if (row == rows.end()) {
+                std::size_t page = 0;
+                while (page < below.size() && (below[page] - h < low || left + w > room(below[page], h))) ++page;
+                if (page == below.size()) {
+                    below.push_back(top);
+                    if (top - h < low) return std::size_t{0};
+                }
+                rows.push_back({page, below[page], h, left});
+                below[page] -= h + gap;
+                row = std::prev(rows.end());
+            }
+            g.page = row->page, g.x = row->x, g.y = row->top;
+            row->x += w + gap;
+        }
+        return below.size();
+    };
+    core::SheetFormat format = largest;
+    std::size_t pages = 0;
+    for (const core::SheetFormat each : {core::SheetFormat::A3, core::SheetFormat::A2, core::SheetFormat::A1}) {
+        format = each;
+        pages = pack(each);
+        if (pages == 1 || each == largest) break;
+    }
+    pages = std::max<std::size_t>(pages, 1);
+    const core::Sheet all = drawing.sheets[index];
+    for (std::size_t page = 0; page < pages; ++page) {
+        core::Sheet sheet = all;
+        sheet.format = format;
+        sheet.views.clear(), sheet.annotations.clear();
+        if (page > 0) sheet.name += " " + std::to_string(page + 1);
+        for (const Group& g : groups) {
+            if (g.page != page) continue;
+            for (core::DrawingView view : g.views) {
+                if (!view.projected()) view.position.x += g.x - g.box[0], view.position.y += g.y - g.box[3];
+                for (const core::Annotation& each : all.annotations)
+                    if (each.view == view.id) sheet.annotations.push_back(each);
+                sheet.views.push_back(std::move(view));
+            }
+        }
+        if (page == 0) drawing.sheets[index] = std::move(sheet);
+        else drawing.sheets.push_back(std::move(sheet));
     }
 }
 
@@ -355,7 +468,7 @@ core::Document jointDrawing(DrawingBuilder& builder, const core::JointModel& mod
         view.name = part.name;
         view.source = utf8Of(pathOf(assembly).parent_path() / pathOf(part.name + ".ctrl3d"));
         ++drawn;
-        labels.push_back(part.name + " - " + part.grade + " - " + std::to_string(part.places.size()) + "\xC3\x97" + (part.remark.empty() ? "" : " - " + part.remark));
+        labels.push_back(part.name + " - " + part.grade + (part.places.empty() ? std::string() : " - " + std::to_string(part.places.size()) + "\xC3\x97") + (part.remark.empty() ? "" : " - " + part.remark));
         wanted.push_back({part.plateFrom, view});
         cornered.push_back(part.corners);
         if (!part.plateAlso.empty()) {
@@ -388,7 +501,7 @@ core::Document jointDrawing(DrawingBuilder& builder, const core::JointModel& mod
         const std::vector<Paper> papers = bars ? std::vector<Paper>{{SheetFormat::A3, 10.0}, {SheetFormat::A2, 10.0}, {SheetFormat::A3, 20.0}, {SheetFormat::A2, 20.0}, {SheetFormat::A2, 25.0}, {SheetFormat::A1, 25.0}, {SheetFormat::A1, 50.0}}
                                          : model.large ? std::vector<Paper>{{SheetFormat::A3, 2.0}, {SheetFormat::A2, 2.0}, {SheetFormat::A3, 5.0}, {SheetFormat::A2, 5.0}}
                                          : std::vector<Paper>{{SheetFormat::A3, 1.0}, {SheetFormat::A3, 2.0}, {SheetFormat::A3, 5.0}, {SheetFormat::A2, 5.0}, {SheetFormat::A2, 10.0}};
-        fit(index, papers, [&] {
+        const auto measure = [&] {
             core::Sheet& sheet = drawing.sheets[index];
             sheet.annotations.clear();
             const SheetPicture picture = builder.draw(drawing, index);
@@ -421,7 +534,9 @@ core::Document jointDrawing(DrawingBuilder& builder, const core::JointModel& mod
                     sheet.annotations.push_back(std::move(each));
                 }
             }
-        });
+        };
+        if (model.large) shelve(builder, drawing, index, bars, measure);
+        else fit(index, papers, measure);
     }
     }
     builder.anchorAnnotations(drawing);

@@ -60,6 +60,9 @@ struct CraneCheck {
     // On the column, characteristic: what checkPortal takes.
     double reactionMost = 0.0, reactionLeast = 0.0, reactionAcross = 0.0, reactionAlong = 0.0;
     double bracketMoment = 0.0, bracketShear = 0.0, bracketArm = 0.0;   // design, at the column's face
+    // The plate that holds the top flange sideways: from the column under the flange, bolted to it.
+    double holdForce = 0.0, holdPlate = 10.0, holdWide = 160.0, holdFree = 0.0;   // kN, mm thick, mm wide, mm long
+    double holdRd = 0.0, holdBoltRd = 0.0, holdWeldRd = 0.0, useHold = 0.0;        // kN: buckling, a bolt, the weld
     double useBracket = 0.0, useBracketWelds = 0.0, bracketFlangeForce = 0.0;
     double worst = 0.0;
     std::string decides;

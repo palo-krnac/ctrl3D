@@ -3155,7 +3155,7 @@ struct Server::Impl {
             "Writes an NC file (DSTV, *.nc1) of every bar and plate of the open part or assembly into 'folder', with a list of them "
             "(pieces.csv): for saw and drill lines and plate cutters. Each extrusion of a part is a piece, a profile of the toolbox by its name, "
             "anything else a plate; what is cut out of it later is in its holes (BO) and contours (AK, IK), also slanted and notched ends. "
-            "Bolts, concrete, gratings and welds are left out. 'grade' of the steel (S235). Answers the pieces and 'left_out': what has no file and why.",
+            "Bolts, concrete, gratings and welds are left out. 'grade' of the steel (S235). Round tubes with shaped ends or holes get their cut rolled out flat as a DXF (T1.dxf, 1:1, to wrap round the tube). Answers the pieces, 'templates' and 'left_out': what has no file and why.",
             objectSchema({{"folder", {{"type", "string"}}}, {"grade", {{"type", "string"}}}}, {"folder"}),
             [this](const json& args) {
                 if (!args.contains("folder") || !args["folder"].is_string() || args["folder"].get<std::string>().empty()) throw ParamError("'folder' must be a non-empty string");
@@ -3165,7 +3165,7 @@ struct Server::Impl {
                     std::string why;
                     return io::load(path, out, why);
                 });
-                if (job.pieces.empty()) throw ToolError("Nothing here is a bar or a plate" + (job.left.empty() ? std::string() : ": " + job.left.front()));
+                if (job.pieces.empty() && job.tubes.empty()) throw ToolError("Nothing here is a bar or a plate" + (job.left.empty() ? std::string() : ": " + job.left.front()));
                 std::string error;
                 if (geom::writeNc(job, folder, error).empty()) throw ToolError("Writing the NC files failed: " + error);
                 return ncJson(job, folder);
@@ -4349,7 +4349,10 @@ struct Server::Impl {
         for (const core::NcPiece& p : job.pieces)
             pieces.push_back({{"name", p.name}, {"quantity", p.quantity}, {"profile", p.profile}, {"code", p.code}, {"grade", p.grade}, {"length", p.length}, {"height", p.height},
                               {"holes", p.holes.size()}, {"contours", p.contours.size()}, {"kg", core::ncWeight(p)}, {"of", p.remark}});
-        return {{"folder", folder}, {"pieces", pieces}, {"left_out", job.left}};
+        json tubes = json::array();
+        for (const geom::TubeTemplate& t : job.tubes)
+            tubes.push_back({{"name", t.name}, {"quantity", t.quantity}, {"profile", t.profile}, {"grade", t.grade}, {"length", t.length}, {"holes", t.holes.size()}, {"kg", t.mass}, {"of", t.remark}});
+        return {{"folder", folder}, {"pieces", pieces}, {"templates", tubes}, {"left_out", job.left}};
     }
 
     void withJointModel(json& out, const json& args, const std::optional<core::JointReport>& report,

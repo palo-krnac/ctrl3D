@@ -9,6 +9,7 @@
 
 #include "ctrl3d/core/SteelBracing.h"
 #include "ctrl3d/core/SteelFrame.h"
+#include "ctrl3d/core/SteelGable.h"
 #include "ctrl3d/core/SteelJointModel.h"
 #include "ctrl3d/core/SteelPurlin.h"
 
@@ -19,7 +20,11 @@ struct SteelHall {
     Purlin purlin, rail;         // what the frame does not say of them: section, cladding, cleat
     double railPitch = 1500.0;   // mm between the rails at most
     HallBracing bracing;
+    int gablePosts = 2;          // in each gable, even (0: none)
+    GablePost post;              // their section and their heads
+    FlyBrace fly;                // of the rafters from the purlins and of the columns from the rails
     bool fasteners = true;       // the purlins' and bracing's bolts in the model too
+    bool sheets = false;         // the trapezoidal sheets on roof and walls in the model
 };
 // The hall with what its parts have to know of one another put in: the spans, the slope, the wind,
 // the frame's forces on the bracing.
@@ -30,10 +35,23 @@ struct HallCheck {
     PurlinCheck purlin, rail;
     BracingCheck bracing;
     std::vector<double> railsAt;  // mm over the base
+    std::vector<int> railHolds;   // those of them with a fly brace to the column's inside flange
+    // The gable's posts of the left half: from the hall's corner, as each is checked.
+    std::vector<GablePost> posts;
+    GablePostCheck post;          // the decisive one's, with the base they all get
+    std::optional<PurlinCheck> gableRail;   // where the posts stand wider apart than the frames
+    double gableSpan = 0.0;       // mm, the widest between them
+    FlyCheck flyRafter, flyColumn;
+    double usePurlinFly = 0.0;    // the purlin with what the braces add
+    SteelHall together;           // the hall as it was checked: what its parts give one another
+    int rounds = 0;               // until frames and bracing agreed
     double steel = 0.0;           // kg, of the bars
     double worst = 0.0;
     std::string decides;
 };
+// The rafter's underside over the base at x from the left column's axis, mm, its haunch with it, and
+// how far the haunches reach (from the left, and back from the ridge).
+double rafterUnderside(const PortalFrame& frame, double x);
 std::optional<HallCheck> checkHall(const SteelHall& hall);
 std::optional<SteelHall> designHall(const SteelHall& hall);
 
