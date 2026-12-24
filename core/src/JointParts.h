@@ -59,6 +59,13 @@ inline FeatureId feature(Document& part, FeatureType type, Sketch sketch, double
     made.name = name;
     made.sketches = {part.addFeature(std::move(drawn))};
     made.params = {{"depth", depth}};
+    // For the NC files, whatever the names are translated to: 0 a weld, no piece of its own; -1 on a
+    // part that is bought.
+    if (type == FeatureType::Extrude) {
+        static const std::vector<std::string> bought = {"Head", "Nut", "Washer", "Anchor rod", "Bearing bars", "Grating"};
+        if (name.find("eld") != std::string::npos) made.params["nc"] = 0.0;
+        else if (std::find(bought.begin(), bought.end(), name) != bought.end()) made.params["nc"] = -1.0;
+    }
     return part.addFeature(std::move(made));
 }
 

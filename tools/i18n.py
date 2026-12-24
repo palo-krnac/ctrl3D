@@ -14,7 +14,7 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-SOURCES = sorted((ROOT / "app" / "src").glob("*.cpp")) + [ROOT / "core" / "src" / name for name in ("JointReport.cpp", "ReportWriter.h", "SteelStudies.cpp")] + sorted((ROOT / "core" / "src").glob("Study*.cpp"))
+SOURCES = sorted((ROOT / "app" / "src").glob("*.cpp")) + [ROOT / "core" / "src" / name for name in ("JointReport.cpp", "ReportWriter.h", "SteelStudies.cpp", "SteelHallModel.cpp", "SteelPartModels.cpp")] + sorted((ROOT / "core" / "src").glob("Study*.cpp"))
 TABLES = ROOT / "app" / "resources" / "i18n"
 
 # tr(, FIELD( or QT_TRANSLATE_NOOP("Context", followed by one or more string literals.

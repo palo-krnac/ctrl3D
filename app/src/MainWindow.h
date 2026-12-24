@@ -19,6 +19,7 @@
 #include "ctrl3d/geom/Collision.h"
 #include "ctrl3d/geom/Model.h"
 #include "ctrl3d/geom/DrawingModel.h"
+#include "ctrl3d/geom/NcExport.h"
 
 #include "Settings.h"
 #include "Viewport.h"
@@ -166,6 +167,8 @@ private:
     void importStepFile(const QString& path);
     void exportStep();
     void exportStl();
+    void exportNc();
+    void showNcResult(const ctrl3d::geom::NcJob& job, const QString& folder, QWidget* over);
     void exportFlatPattern();
     void showRender();
     void insertToolboxPart(int kind);

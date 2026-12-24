@@ -322,7 +322,7 @@ void addNc(NcJob& job, Kernel& kernel, const core::Document& part, const std::st
     }
     for (std::size_t i = 0; i < all.size(); ++i) {
         const Feature& made = all[i];
-        if (made.type != FeatureType::Extrude || made.suppressed || !part.isActive(made.id) || isWeld(made.name)) continue;
+        if (made.type != FeatureType::Extrude || made.suppressed || !part.isActive(made.id) || isWeld(made.name) || (made.params.count("nc") && made.params.at("nc") <= 0.0)) continue;
         core::Document alone(core::DocumentType::Part, name);
         const auto copy = [&](const Feature& from) {
             Feature one = from;
@@ -378,7 +378,7 @@ void addNc(NcJob& job, Kernel& kernel, const core::Document& part, const std::st
         if (std::fabs(solid - filed) > 0.02 * solid + 0.03) {
             char kg[64];
             std::snprintf(kg, sizeof kg, "its file has %.2f kg and the part %.2f kg", filed, solid);
-            left(made.name, std::string("written, but check it: ") + kg);
+            left(made.name, std::string(kg) + ": check it");
         }
         job.pieces.push_back(std::move(piece));
     }
@@ -420,7 +420,7 @@ bool isBought(const core::Document& part) {
     if (part.appearance().material == "concrete") return true;
     static const std::vector<std::string> names = {"Head", "Nut", "Washer", "Anchor rod", "Bearing bars", "Grating"};
     return std::any_of(part.features().begin(), part.features().end(), [](const Feature& each) {
-        return each.type == FeatureType::Extrude && std::find(names.begin(), names.end(), each.name) != names.end();
+        return each.type == FeatureType::Extrude && (std::find(names.begin(), names.end(), each.name) != names.end() || (each.params.count("nc") && each.params.at("nc") < 0.0));
     });
 }
 }  // namespace
