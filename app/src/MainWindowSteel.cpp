@@ -327,11 +327,13 @@ void MainWindow::showSteelStructures() {
         core::Drawing named = made.drawing();
         named.sheets[0].name = words(current().study->title()).toStdString();
         nameDrawingViews(named);
-        for (std::size_t i = 1; i < named.sheets.size() && i < 3; ++i) {
-            QString name = QString::fromStdString(i == 1 ? joint.plates : joint.bars);
-            if (name.isEmpty()) continue;
-            name[0] = name[0].toUpper();
-            named.sheets[i].name = name.toStdString();
+        // Each kind may go on over several sheets: "Bars 2".
+        for (std::size_t i = 1; i < named.sheets.size(); ++i) {
+            const QString old = QString::fromStdString(named.sheets[i].name);
+            for (const auto& [from, to] : {std::pair{QStringLiteral("Plates"), QString::fromStdString(joint.plates)}, std::pair{QStringLiteral("Bars"), QString::fromStdString(joint.bars)}, std::pair{QStringLiteral("Parts list"), tr("Parts list")}}) {
+                if (to.isEmpty() || (old != from && !old.startsWith(from + QLatin1Char(' ')))) continue;
+                named.sheets[i].name = (to.at(0).toUpper() + to.mid(1) + old.mid(from.size())).toStdString();
+            }
         }
         made.setDrawing(std::move(named));
         return made;

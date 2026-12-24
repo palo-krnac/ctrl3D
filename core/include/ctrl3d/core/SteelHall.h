@@ -9,8 +9,10 @@
 
 #include "ctrl3d/core/SteelBracing.h"
 #include "ctrl3d/core/SteelFrame.h"
+#include "ctrl3d/core/SteelFooting.h"
 #include "ctrl3d/core/SteelGable.h"
 #include "ctrl3d/core/SteelJointModel.h"
+#include "ctrl3d/core/SteelOpening.h"
 #include "ctrl3d/core/SteelPurlin.h"
 
 namespace ctrl3d::core {
@@ -23,6 +25,10 @@ struct SteelHall {
     int gablePosts = 2;          // in each gable, even (0: none)
     GablePost post;              // their section and their heads
     FlyBrace fly;                // of the rafters from the purlins and of the columns from the rails
+    HallOpenings openings;       // gates, doors and windows
+    bool foundations = true;     // blocks under the columns and the gables' posts
+    double soil = 200.0, footingDepth = 1000.0;   // kN/m², mm
+    bool tied = true;            // ties in the floor take the columns' thrust
     bool fasteners = true;       // the purlins' and bracing's bolts in the model too
     bool sheets = false;         // the trapezoidal sheets on roof and walls in the model
 };
@@ -43,6 +49,11 @@ struct HallCheck {
     double gableSpan = 0.0;       // mm, the widest between them
     FlyCheck flyRafter, flyColumn;
     double usePurlinFly = 0.0;    // the purlin with what the braces add
+    std::vector<HallOpening> openings;      // as they lie between the rails
+    std::vector<OpeningCheck> openingChecks;
+    std::string openingRefuses;   // why one has no place
+    std::optional<Footing> columnFooting, postFooting;
+    FootingCheck columnBlock, postBlock;
     SteelHall together;           // the hall as it was checked: what its parts give one another
     int rounds = 0;               // until frames and bracing agreed
     double steel = 0.0;           // kg, of the bars
@@ -52,6 +63,9 @@ struct HallCheck {
 // The rafter's underside over the base at x from the left column's axis, mm, its haunch with it, and
 // how far the haunches reach (from the left, and back from the ridge).
 double rafterUnderside(const PortalFrame& frame, double x);
+// The heights of the gable's rails between two of its posts (cell 0 is by the left column): the walls'
+// ones and over them as many as fit under both posts' heads.
+std::vector<double> gableRows(const SteelHall& hall, const HallCheck& check, int cell);
 std::optional<HallCheck> checkHall(const SteelHall& hall);
 std::optional<SteelHall> designHall(const SteelHall& hall);
 

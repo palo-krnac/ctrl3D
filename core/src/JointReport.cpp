@@ -479,7 +479,9 @@ std::string jointNote(const std::string& note, const Translate& translate) {
 
 void nameJoint(JointModel& model, const Translate& translate) {
     if (!translate) return;
+    for (JointModel& each : model.also) nameJoint(each, translate);
     model.name = nameIn(model.name, translate);
+    if (!model.drawnAs.empty()) model.drawnAs = nameIn(model.drawnAs, translate);
     model.plates = nameIn(model.plates, translate);
     model.bars = nameIn(model.bars, translate);
     for (JointPart& each : model.parts) {

@@ -1876,15 +1876,48 @@ std::vector<core::Annotation> DrawingBuilder::autoBalloons(const core::Drawing& 
         if (fresh) known->second = m_kernel.projectEdges(shape->second, looks.eye, looks.right, false, false, tolerance, 400);
         const ProjectedView& alone = known->second;
         std::vector<std::array<double, 2>> candidates;
+        std::vector<std::array<double, 2>> along;   // to a neighbour on the same edge, a little away
+        std::vector<char> sure;                      // its edge ends in a corner that is seen too
+        // Where two of its edges are seen to meet: one that only happens to lie on another part's line has none.
+        std::map<std::array<long long, 2>, std::vector<std::array<double, 2>>> meeting;
+        const auto spot = [&](const std::array<double, 2>& p) { return std::array<long long, 2>{std::llround(p[0] * scale / 0.05), std::llround(p[1] * scale / 0.05)}; };
+        const auto ends = [&](const ProjectedEdge& edge, auto&& use) {
+            const std::size_t n = edge.points.size();
+            for (const auto& [at, next] : {std::pair{edge.points[0], edge.points[1]}, std::pair{edge.points[n - 1], edge.points[n - 2]}}) use(at, next);
+        };
+        for (const ProjectedEdge& edge : alone.edges) {
+            if (edge.kind != ProjectedEdge::Kind::Visible || edge.points.size() < 2) continue;
+            ends(edge, [&](const std::array<double, 2>& at, const std::array<double, 2>& next) {
+                const double dx = next[0] - at[0], dy = next[1] - at[1], gap = std::hypot(dx, dy);
+                if (gap < 1e-9) return;
+                const double step = std::min(1.5 / scale / gap, 0.4);
+                if (onView(at) && onView({at[0] + dx * step, at[1] + dy * step})) meeting[spot(at)].push_back({dx / gap, dy / gap});
+            });
+        }
+        const auto corner = [&](const std::array<double, 2>& p) {
+            const auto found1 = meeting.find(spot(p));
+            if (found1 == meeting.end()) return false;
+            for (const auto& a : found1->second)
+                if (std::fabs(a[0] * found1->second.front()[1] - a[1] * found1->second.front()[0]) > 0.05) return true;
+            return false;
+        };
         for (const ProjectedEdge& edge : alone.edges) {
             if (edge.kind != ProjectedEdge::Kind::Visible) {
                 continue;
             }
+            bool seenEnd = false;
+            if (edge.points.size() > 1) ends(edge, [&](const std::array<double, 2>& at, const std::array<double, 2>&) { seenEnd = seenEnd || corner(at); });
             for (std::size_t i = 0; i < edge.points.size(); ++i) {
-                candidates.push_back(edge.points[i]);
+                const auto& at = edge.points[i];
+                const auto& next = i + 1 < edge.points.size() ? edge.points[i + 1] : edge.points[i > 0 ? i - 1 : i];
+                const double dx = next[0] - at[0], dy = next[1] - at[1], gap = std::hypot(dx, dy);
+                const double step = gap > 1e-9 ? std::min(1.5 / scale / gap, 0.4) : 0.0;
+                candidates.push_back(at);
+                sure.insert(sure.end(), i + 1 < edge.points.size() ? 2 : 1, seenEnd);
+                along.push_back({dx * step, dy * step});
                 if (i + 1 < edge.points.size()) {
-                    candidates.push_back({(edge.points[i][0] + edge.points[i + 1][0]) / 2.0,
-                                          (edge.points[i][1] + edge.points[i + 1][1]) / 2.0});
+                    candidates.push_back({(at[0] + next[0]) / 2.0, (at[1] + next[1]) / 2.0});
+                    along.push_back({dx * step, dy * step});
                 }
             }
         }
@@ -1899,12 +1932,25 @@ std::vector<core::Annotation> DrawingBuilder::autoBalloons(const core::Drawing& 
         // The seen point nearest the middle of the part.
         double best = 1e300;
         std::optional<std::array<double, 2>> tip;
-        for (const auto& c : candidates) {
-            const double d = std::hypot(c[0] - middle[0], c[1] - middle[1]);
-            if (d < best && onView(c)) {
-                best = d;
-                tip = c;
+        const auto look = [&](bool only) {
+            for (std::size_t i = 0; i < candidates.size(); ++i) {
+                if (only && !sure[i]) continue;
+                const auto& c = candidates[i];
+                const double d = std::hypot(c[0] - middle[0], c[1] - middle[1]);
+                // Its edge runs there, not only another one across a part that is behind.
+                if (d < best && onView(c) && onView({c[0] + along[i][0], c[1] + along[i][1]})) {
+                    best = d;
+                    tip = c;
+                }
             }
+        };
+        look(true);
+        if (!tip) {
+            // No corner of it is seen: only when a good part of its lines is, the rest lies behind others.
+            std::size_t lies = 0;
+            for (std::size_t i = 0; i < candidates.size(); ++i)
+                if (onView(candidates[i]) && onView({candidates[i][0] + along[i][0], candidates[i][1] + along[i][1]})) ++lies;
+            if (lies * 10 >= candidates.size() * 3) look(false);
         }
         if (tip) {
             pending.push_back({item, frame->second.toPaper({(*tip)[0], (*tip)[1]})});
@@ -1920,6 +1966,8 @@ std::vector<core::Annotation> DrawingBuilder::autoBalloons(const core::Drawing& 
     const double x0 = box->second[0] - away, y0 = box->second[1] - away, x1 = box->second[2] + away, y1 = box->second[3] + away;
     const double cx = (x0 + x1) / 2.0, cy = (y0 + y1) / 2.0;
     std::array<std::vector<std::size_t>, 4> sides;  // left, right, below, above
+    // With many of them the rows above and below keep clear of the columns' ends.
+    const double corner = pending.size() > 20 ? 2.0 * spacing : 0.0;
     for (std::size_t i = 0; i < pending.size(); ++i) {
         const double dx = (pending[i].tip[0] - cx) / std::max(1e-9, x1 - cx), dy = (pending[i].tip[1] - cy) / std::max(1e-9, y1 - cy);
         const int side = std::abs(dx) >= std::abs(dy) ? (dx < 0.0 ? 0 : 1) : (dy < 0.0 ? 2 : 3);
@@ -1930,7 +1978,7 @@ std::vector<core::Annotation> DrawingBuilder::autoBalloons(const core::Drawing& 
         for (int side = 0; side < 4; ++side) {
             auto& list = sides[side];
             const bool upright = side < 2;
-            const std::size_t room = static_cast<std::size_t>(std::max(1.0, std::floor((upright ? y1 - y0 : x1 - x0) / spacing)));
+            const std::size_t room = static_cast<std::size_t>(std::max(1.0, std::floor((upright ? y1 - y0 : x1 - x0 - corner) / spacing)));
             const auto along = [&](std::size_t i) { return upright ? pending[i].tip[1] : pending[i].tip[0]; };
             std::sort(list.begin(), list.end(), [&](std::size_t a, std::size_t b) { return along(a) < along(b); });
             while (list.size() > room) {
@@ -1957,7 +2005,7 @@ std::vector<core::Annotation> DrawingBuilder::autoBalloons(const core::Drawing& 
             along[k] = std::max(along[k], along[k - 1] + spacing);
         }
         // Pushed past the side's end: back the whole run up.
-        const double end = upright ? y1 : x1;
+        const double end = upright ? y1 : x1 - corner / 2.0;
         if (!along.empty() && along.back() > end) {
             const double back = along.back() - end;
             for (double& a : along) {
@@ -3245,7 +3293,7 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
                 return column.key.rfind("prop:", 0) == 0 ? column.key.substr(5) : column.key;
             };
             const auto writeRow = [&](double y, const std::vector<std::string>& words, double height, Pen pen) {
-                rectangle(items, x0, y, right, y + line, pen, "PARTS");
+                rectangle(items, columns.front(), y, columns.back(), y + line, pen, "PARTS");
                 for (std::size_t c = 1; c < n; ++c) {
                     Item divide = line_(columns[c], y, columns[c], y + line);
                     divide.layer = "PARTS";
@@ -3268,12 +3316,22 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
                 captions.push_back(headerOf(column));
             }
             writeRow(bottom, captions, style.captionHeight * 1.2, Pen::Frame);
-            double y = bottom + line;
+            double y = bottom + line, highest = y, lowest = bottom, leftmost = x0;
+            const double shift = right - x0 + 3.0, ceiling = picture.height - (y0 > 0.0 ? y0 : style.margin);
             for (const auto& cells : parts.rows) {
+                // Up to the frame; what is left goes on beside it, over captions of its own.
+                if (y + line > ceiling + 0.01 && leftmost - shift > y0) {
+                    for (double& c : columns) c -= shift;
+                    leftmost -= shift;
+                    lowest = y0;
+                    writeRow(y0, captions, style.captionHeight * 1.2, Pen::Frame);
+                    y = y0 + line;
+                }
                 writeRow(y, cells, std::min(style.textHeight, 3.0), Pen::Thin);
                 y += line;
+                highest = std::max(highest, y);
             }
-            picture.partsList = std::array<double, 4>{x0, bottom, right, y};
+            picture.partsList = std::array<double, 4>{leftmost, lowest, right, highest};
         }
         // The fit table (ISO 286): each class the sheet's dimensions carry with its limit
         // deviations, over the parts list or the title block, half as wide, on the right.
@@ -3912,6 +3970,14 @@ void DrawingBuilder::anchorAnnotations(core::Drawing& drawing) {
     }
 }
 
+namespace {
+double awayFromSegment(const core::Point2& p, const core::Point2& a, const core::Point2& b) {
+    const double dx = b.x - a.x, dy = b.y - a.y, long2 = dx * dx + dy * dy;
+    const double t = long2 > 0.0 ? std::clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / long2, 0.0, 1.0) : 0.0;
+    return std::hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
+}
+}  // namespace
+
 std::vector<LostAnnotation> DrawingBuilder::lostAnnotations(const core::Drawing& drawing, std::size_t sheetIndex) {
     std::vector<LostAnnotation> out;
     if (sheetIndex >= drawing.sheets.size()) {
@@ -3919,11 +3985,12 @@ std::vector<LostAnnotation> DrawingBuilder::lostAnnotations(const core::Drawing&
     }
     const core::Sheet& sheet = drawing.sheets[sheetIndex];
     std::map<core::ViewId, std::shared_ptr<const SeenGeometry>> views;
-    // Where a centre line drawn by hand ends: axes meet there with no edge by, and are measured to.
-    const auto atAxisEnd = [&](core::ViewId view, const core::Point2& p, double tol) {
+    // On a centre line drawn by hand: axes have no edge by them, and are measured to.
+    const auto onAxis = [&](core::ViewId view, const core::Point2& p, double tol) {
         return std::any_of(sheet.annotations.begin(), sheet.annotations.end(), [&](const core::Annotation& each) {
             return each.kind == core::AnnotationKind::CentreLine && each.view == view &&
-                   std::any_of(each.points.begin(), each.points.end(), [&](const core::Point2& q) { return std::hypot(q.x - p.x, q.y - p.y) < tol; });
+                   (each.points.size() == 2 ? awayFromSegment(p, each.points[0], each.points[1]) < tol
+                                            : std::any_of(each.points.begin(), each.points.end(), [&](const core::Point2& q) { return std::hypot(q.x - p.x, q.y - p.y) < tol; }));
         });
     };
     for (const core::Annotation& a : sheet.annotations) {
@@ -3985,7 +4052,7 @@ std::vector<LostAnnotation> DrawingBuilder::lostAnnotations(const core::Drawing&
             const bool ok = was == 1   ? seen->atVertex(p)
                             : was == 3 ? seen->atCentre(p)
                             : was == 2 ? seen->grid->onEdge(p, seen->tol)
-                                       : a.kind == core::AnnotationKind::CentreLine || seen->anchorOf(p) != 0 || atAxisEnd(a.view, p, seen->tol);
+                                       : a.kind == core::AnnotationKind::CentreLine || seen->anchorOf(p) != 0 || onAxis(a.view, p, seen->tol);
             if (!ok) {
                 lost.points.push_back(static_cast<int>(i));
             }

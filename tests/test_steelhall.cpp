@@ -410,6 +410,113 @@ TEST_CASE("Gable posts and fly braces by hand", "[hall]") {
     CHECK(checkFlyBrace(b)->worst > 1.0);
 }
 
+TEST_CASE("Gates, doors and windows in the walls", "[hall]") {
+    // By hand: a gate of 4 x 4 m in a cell of 6 m, its jambs from the ground to a rail at 5 m.
+    Purlin rail;
+    rail.rail = true, rail.size = "180", rail.pitch = 1200.0;
+    const auto checked = checkPurlin(rail);
+    REQUIRE(checked);
+    HallOpenings all;
+    HallOpening o;
+    o.width = 4000.0, o.high = 4000.0, o.to = 5000.0;
+    const auto c = checkOpening(o, all, rail, *checked);
+    REQUIRE(c);
+    double q = 0.0;
+    for (const PurlinCase& each : checked->cases) q = std::max(q, std::fabs(each.qz));
+    CHECK(c->wind == Approx(q / 1.2));
+    CHECK(c->jambLoad == Approx(c->wind * 2.5));                 // (4 + 1) / 2 m of the wall
+    CHECK(c->M == Approx(c->jambLoad * 25.0 / 8.0));
+    CHECK(c->V == Approx(c->jambLoad * 2.5));
+    CHECK(c->headerMoment == Approx(c->wind * 2.5 * 16.0 / 8.0));   // half of the leaf, half of the way to the rail
+    CHECK(c->railMoment == Approx(q * 36.0 / 8.0 + c->V * 1.0));
+    CHECK(c->boltForce == Approx(c->V / 2.0));
+    HallOpening none = o;
+    none.width = 6000.0;
+    CHECK_FALSE(checkOpening(none, all, rail, *checked));
+    none = o, none.to = 4000.0;
+    CHECK_FALSE(checkOpening(none, all, rail, *checked));
+
+    // In a hall: which rails stop, where the jambs end.
+    SteelHall h;
+    h.rail.rail = true, h.rail.size = "180";
+    h.openings.windowWidth = 2400.0;
+    const auto hall = checkHall(h);
+    REQUIRE(hall);
+    CHECK(hall->openingRefuses.empty());
+    CHECK(hall->openings.size() == hall->openingChecks.size());
+    int gates = 0, doors = 0, windows = 0;
+    std::set<std::pair<int, int>> places;
+    for (const HallOpening& each : hall->openings) {
+        (each.kind == OpeningKind::Gate ? gates : each.kind == OpeningKind::Door ? doors : windows)++;
+        CHECK(places.insert({static_cast<int>(each.side), each.cell}).second);   // one to a place
+        const bool gable = each.side == HallSide::Start || each.side == HallSide::End;
+        const auto rows = gable ? gableRows(h, *hall, each.cell) : hall->railsAt;
+        REQUIRE(each.over >= 0);
+        CHECK(each.to == Approx(rows[static_cast<std::size_t>(each.over)]));
+        CHECK(each.to > each.high);
+        for (const int i : each.cut) CHECK((rows[static_cast<std::size_t>(i)] < each.to && rows[static_cast<std::size_t>(i)] > each.from));
+        if (each.kind == OpeningKind::Window) CHECK((each.under >= 0 && each.from < each.low));
+        else CHECK((each.under == -1 && each.from == 0.0 && !each.cut.empty()));
+        // Never in a braced bay: the end ones.
+        if (!gable) CHECK((each.cell > 0 && each.cell < h.frame.bays - 1));
+    }
+    CHECK(gates == 1);
+    CHECK(doors == 1);
+    CHECK(windows == 2 * (h.frame.bays - 2) - 1);
+
+    const auto refused = [&](auto change) {
+        SteelHall other = h;
+        change(other);
+        const auto found = checkHall(other);
+        REQUIRE(found);
+        CHECK_FALSE(found->openingRefuses.empty());
+        CHECK(found->worst > 1.0);
+        CHECK(jointNote(found->openingRefuses, [](const char* text) { return "#" + std::string(text); })[0] == '#');
+    };
+    refused([](SteelHall& x) { x.openings.gateHeight = 9000.0; });
+    refused([](SteelHall& x) { x.openings.gateWidth = 5800.0; });
+    refused([](SteelHall& x) { x.openings.windowSill = 300.0; });
+    refused([](SteelHall& x) { x.openings.jamb = "no"; });
+    refused([](SteelHall& x) { x.gablePosts = 0; });
+    refused([](SteelHall& x) { x.frame.bays = 2, x.openings.windowWidth = 0.0; });   // both bays are braced: no place for the door
+}
+
+TEST_CASE("A block under a column by hand", "[hall]") {
+    Footing f;
+    f.base.anchor = "M20", f.base.hef = 300.0;
+    f.length = 1600.0, f.width = 1200.0, f.depth = 1000.0;
+    f.loads = {{20.0, 100.0, 0.0}};
+    const auto c = checkFooting(f);
+    REQUIRE(c);
+    CHECK(c->weight == Approx(24.0 * 1.6 * 1.2));
+    CHECK(c->off == Approx(0.0));
+    CHECK(c->pressure == Approx((100.0 + 1.35 * c->weight) / (1.6 * 1.2)));
+    CHECK(c->useSlide == Approx(0.0));   // the floor's ties take it
+    CHECK(c->slide == Approx(20.0));
+    CHECK(c->given >= c->steel);
+    // Without ties the thrust turns the block over its height and slides it, worst with the least load.
+    f.tied = false;
+    const auto free = checkFooting(f);
+    REQUIRE(free);
+    const double least = 100.0 + 0.9 * free->weight, lever = 1.0 + (f.base.grout + f.base.tp) / 1000.0;
+    CHECK(free->off == Approx(20.0 * lever / least * 1000.0));
+    CHECK(free->useOff == Approx(20.0 * lever / least / (1.6 / 3.0)));
+    CHECK(free->useSlide == Approx(20.0 / (least * 0.45)));
+    CHECK(free->pressure > c->pressure);
+    // Wind that lifts it: held by nine tenths of its weight.
+    f.tied = true, f.loads = {{5.0, -30.0, 0.0}};
+    CHECK(checkFooting(f)->useLift == Approx(30.0 / (0.9 * c->weight)));
+    f.loads = {{5.0, -60.0, 0.0}};
+    CHECK(checkFooting(f)->worst > 1.0);
+    const auto found = designFooting(f);
+    REQUIRE(found);
+    CHECK(checkFooting(*found)->worst <= 1.0);
+    CHECK(found->length <= 2.0 * found->width);
+    CHECK(0.9 * 24.0 * found->length * found->width * found->depth / 1e9 >= 60.0);
+    f.width = 200.0;
+    CHECK_FALSE(checkFooting(f));
+}
+
 TEST_CASE("The bracing's force in the frame of its bay", "[hall]") {
     PortalFrame f;
     const auto plain = checkPortal(f);
@@ -594,7 +701,7 @@ void checkHallModel(const JointModel& model, bool drawn = true) {
         // Every bar of it is on the workshop's sheet.
         if (part.bar) CHECK_FALSE(part.plateFrom.empty());
         const auto is = [&](const char* what) { return part.name.find(what) != std::string::npos; };
-        if (model.name.find("Bracing") == std::string::npos && (is(" column") || is(" rafter") || is(" purlin") || is(" rail") || is(" post") || is(" strut")) && !is("knee") && !is("plate") && !is("Grout")) CHECK(part.bar);
+        if (model.name.find("Bracing") == std::string::npos && (is(" column") || is(" rafter") || is(" purlin") || is(" rail") || is(" post") || is(" strut")) && !is("Foundation") && !is("knee") && !is("plate") && !is("Grout")) CHECK(part.bar);
     }
     {
         // Every name can be said in another language.
@@ -602,6 +709,7 @@ void checkHallModel(const JointModel& model, bool drawn = true) {
         nameJoint(told, marked);
         CHECK(told.name[0] == '#');
         CHECK(told.bars[0] == '#');
+        if (!told.drawnAs.empty()) CHECK(std::any_of(told.also.begin(), told.also.end(), [&](const JointModel& m) { return m.name == told.drawnAs; }));
         CHECK(told.plates[0] == '#');
         for (std::size_t i = 0; i < told.parts.size(); ++i) {
             INFO(model.parts[i].name);
@@ -640,7 +748,7 @@ void checkHallModel(const JointModel& model, bool drawn = true) {
             const auto picture = drawer.draw(sheets.drawing(), i);
             CHECK(picture.warnings.empty());
             for (const auto& lost : drawer.lostAnnotations(sheets.drawing(), i)) {
-                INFO("lost " << dimensionText(*sheets.drawing().findAnnotation(lost.id), sheets.drawing().sheets[i].numbers()));
+                INFO(sheets.drawing().sheets[i].name << " lost " << dimensionText(*sheets.drawing().findAnnotation(lost.id), sheets.drawing().sheets[i].numbers()));
                 CHECK(false);
             }
         }
@@ -677,12 +785,18 @@ TEST_CASE("The hall and its parts as solids", "[hall][models]") {
                 if (f.id == field) CHECK(setField(f, value));
         };
         // A small hall: four frames are as good as forty.
-        if (id == "steel_hall") set("bays", "3"), set("span", "12000"), set("eaves", "4500"), set("panels", "4"), study->design();
+        if (id == "steel_hall") set("bays", "3"), set("span", "12000"), set("eaves", "4500"), set("panels", "4"), set("gate_width", "3000"), set("gate_height", "3000"), study->design();
         std::string error;
         const auto model = study->model(&error);
         INFO(error);
         REQUIRE(model);
         checkHallModel(*model, id != "steel_hall");
+        if (id == "steel_hall") {
+            // Its foundations have an assembly and a sheet of their own.
+            REQUIRE(model->also.size() == 1);
+            CHECK(model->also[0].name.find("Foundations") == 0);
+            CHECK_FALSE(model->also[0].views.empty());
+        }
         const auto other = [&](const std::vector<std::pair<std::string, std::string>>& values) {
             for (const auto& [field, value] : values) set(field, value);
             const auto changed = study->model(&error);
@@ -690,6 +804,17 @@ TEST_CASE("The hall and its parts as solids", "[hall][models]") {
             REQUIRE(changed);
             checkHallModel(*changed);
         };
+        if (id == "steel_hall") {
+            // Clad, with a window in the free bay: the steel is drawn without its cladding, that has its own sheet.
+            set("sheets", "true"), set("window_width", "2400"), set("gate_where", "2");
+            const auto clad = study->model(&error);
+            INFO(error);
+            REQUIRE(clad);
+            CHECK(clad->also.size() == 3);
+            CHECK(clad->drawnAs.find("Steel structure") == 0);
+            for (const JointModel& each : clad->also) CHECK(each.apart == (each.name.find("Cladding") == 0));
+            checkHallModel(*clad);
+        }
         if (id == "purlin") other({{"profile", "UPE 160"}});
         if (id == "tube_joint") other({{"gap", "-30"}}), other({{"type", "x"}, {"gap", "20"}});
         if (id == "tube_truss") other({{"posts", "true"}, {"rise", "600"}});
