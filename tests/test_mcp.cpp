@@ -6018,3 +6018,45 @@ TEST_CASE("gear: a pair designed and rated, its shifts fitted to a centre distan
     std::error_code cleanup;
     std::filesystem::remove_all(folder, cleanup);
 }
+
+TEST_CASE("an agent can design a steel hall, its parts and their NC files", "[hall]") {
+    Server server;
+    for (const char* tool : {"purlin", "wall_rail", "hall_bracing", "tube_joint", "tube_truss", "crane_runway", "beam_on_wall", "steel_stairs", "steel_platform", "portal_frame", "steel_hall"}) {
+        INFO(tool);
+        const json found = call(server, tool);
+        // What the fields start with carries, so a first look is a good one.
+        CHECK(found["carries"] == true);
+        CHECK(found["worst"].get<double>() <= 1.0);
+        CHECK(found["checks"].size() >= 3);
+        CHECK(rpc(server, "tools/call", {{"name", tool}, {"arguments", {{"no_such_field", 1}}}}).contains("error"));
+    }
+    // More snow, more use.
+    CHECK(call(server, "portal_frame", {{"snow", 2.5}})["worst"].get<double>() > call(server, "portal_frame")["worst"].get<double>());
+
+    // The panel's diagonal stiffeners take part of its shear, thin ones none.
+    json corner = {{"size", "330"}, {"column", true}, {"column_size", "240"}, {"inner_rows", 2}, {"haunch_depth", 300}, {"haunch_length", 800}, {"slope", 5}, {"moment", 100}, {"stiffeners", true}, {"ts", 10}, {"as", 5}};
+    const json plain = call(server, "end_plate_check", corner);
+    corner["diagonal"] = 10;
+    const json diagonal = call(server, "end_plate_check", corner);
+    CHECK(diagonal["Vwp_Rd"].get<double>() > plain["Vwp_Rd"].get<double>() + 80.0);
+    CHECK(diagonal["Mj_Rd"].get<double>() > plain["Mj_Rd"].get<double>());
+    corner["diagonal"] = 4;
+    CHECK(call(server, "end_plate_check", corner)["Vwp_Rd"].get<double>() == Catch::Approx(plain["Vwp_Rd"].get<double>()));
+
+    if (!call(server, "get_model").value("exactKernel", false)) return;  // the files need the solids
+    const auto folder = std::filesystem::temp_directory_path() / "ctrl3d_nc_test";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+    const json made = call(server, "purlin", {{"model_folder", folder.string()}, {"nc", true}});
+    REQUIRE(made.contains("model"));
+    REQUIRE(made.contains("nc"));
+    CHECK(made["nc"]["pieces"].size() == 2);  // the purlin and its cleat
+    call(server, "open_document", {{"path", made["model"]}});
+    const json files = call(server, "export_nc", {{"folder", (folder / "again").string()}});
+    CHECK(files["pieces"].size() >= 2);
+    CHECK(std::filesystem::exists(folder / "again" / "pieces.csv"));
+    call(server, "new_document", json::object());
+    callExpectingToolError(server, "export_nc", {{"folder", (folder / "none").string()}});
+    std::error_code cleanup;
+    std::filesystem::remove_all(folder, cleanup);
+}

@@ -133,7 +133,7 @@ public:
     int zone = 1, spans = 0;
     explicit PurlinStudy(bool rail) {
         p.rail = rail;
-        if (rail) p.size = "160", p.sagRods = 1;
+        if (rail) p.size = "180", p.sagRods = 1;
         else p.size = "180";
     }
     const char* id() const override { return p.rail ? "wall_rail" : "purlin"; }
@@ -474,13 +474,13 @@ public:
             .number("capacity", FIELD("Hoist load"), r.capacity, "kN", 1, 5000)
             .number("bridge", FIELD("Bridge's weight"), r.bridge, "kN", 1, 5000)
             .number("crab", FIELD("Crab's weight"), r.crab, "kN", 0, 1000)
-            .number("crane_span", FIELD("Between the rails"), r.craneSpan, "mm", 1000, 60000, 0)
+            .number("crane_span", FIELD("Between the runway's two rails"), r.craneSpan, "mm", 1000, 60000, 0)
             .number("approach", FIELD("Hook's least distance from the rail"), r.approach, "mm", 0, 5000, 0)
             .number("wheels", FIELD("Between the two wheels on a rail"), r.wheels, "mm", 200, 10000, 0)
             .number("hoist_speed", FIELD("Hoisting speed"), r.hoistSpeed, "m/min", 0, 100)
             .choice("hoisting", FIELD("Hoisting class"), r.hoisting, {{"HC1", "HC1"}, {"HC2", "HC2"}, {"HC3", "HC3"}, {"HC4", "HC4"}})
             .choice("damage", FIELD("Class of fatigue"), r.damage, {{"S0", "S0"}, {"S1", "S1"}, {"S2", "S2"}, {"S3", "S3"}, {"S4", "S4"}, {"S5", "S5"}, {"S6", "S6"}, {"S7", "S7"}, {"S8", "S8"}, {"S9", "S9"}})
-            .group(FIELD("Girder"))
+            .group(FIELD("Runway girder"))
             .profile("girder", FIELD("Profile"), r.kind, r.size, beamKinds())
             .grade("grade", r.grade)
             .number("span", FIELD("Between the brackets"), r.span, "mm", 1000, 20000, 0)
@@ -648,7 +648,7 @@ public:
             .group(FIELD("Railing"))
             .number("railing", FIELD("Railing's height"), s.railing, "mm", 500, 1500, 0)
             .number("posts", FIELD("Posts at most so far apart"), s.posts, "mm", 200, 3000, 0)
-            .profile("post", FIELD("Posts"), s.postKind, s.postSize, {ToolboxKind::RoundTube, ToolboxKind::SquareTube, ToolboxKind::HotSquareTube})
+            .profile("post", FIELD("Railing's posts"), s.postKind, s.postSize, {ToolboxKind::RoundTube, ToolboxKind::SquareTube, ToolboxKind::HotSquareTube})
             .text("rail", FIELD("Handrail, a round tube"), s.railSize, toolboxSizes(ToolboxKind::RoundTube))
             .number("push", FIELD("Push on the handrail"), s.push, "kN/m", 0.1, 5, 2)
             .group(FIELD("Actions"))
@@ -671,7 +671,7 @@ public:
         const Writer tr(translate);
         JointReport out = begin(tr, tr("Stairs") + " " + given(s.rise) + " mm, " + std::to_string(c->steps) + " x " + num(c->riser) + " / " + given(c->going), "EN 1993-1-1");
         giveFields(out, tr, fields());
-        ReportSection work{tr("Steps"), {}};
+        ReportSection work{tr("Steps of the stairs"), {}};
         work.lines.push_back({tr("Risers / height of each"), "n / h", std::to_string(c->steps) + " / " + num(c->riser), "mm", ""});
         work.lines.push_back({tr("Going / stride"), "g / 2h + g", num(c->going, 0) + " / " + num(c->stride, 0), "mm", ""});
         work.lines.push_back({tr("Angle"), "α", num(c->angle), "°", ""});

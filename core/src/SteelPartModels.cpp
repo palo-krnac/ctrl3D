@@ -381,7 +381,7 @@ std::optional<JointModel> wallPlateModel(const WallPlate& p, std::string* error)
     up.push_back({middle - p.width / 2.0, -H / 2.0, 0});
     face.dimensions.push_back({true, up, 0, true, true});
     face.dimensions.push_back({false, across, 0, true, true});
-    model.views.front().dimensions.push_back({false, {{0, -low, -p.tp - p.wall}, {0, -low, -p.tp}}, 0, true});
+    model.views.front().dimensions.push_back({false, {{0, -low, -p.tp - p.wall}, {0, -low, -p.tp}}, 2, true});
     model.views.front().dimensions.push_back({false, {{0, -low, -p.tp - p.hef}, {0, -low, -p.tp}}, 1, true});
     model.views.front().hiddenLines = true;
     model.views = {model.views.front(), face, seen("isometric")};

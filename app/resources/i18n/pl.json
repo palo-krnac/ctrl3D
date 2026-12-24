@@ -4828,8 +4828,8 @@
  "Forces under the load, kN (+ pulls)": "Siły pod obciążeniem, kN (+ rozciąganie)",
  "Crane runway": "Belka podsuwnicowa",
  "Hoist load": "Udźwig",
- "Bridge's weight": "Masa mostu",
- "Crab's weight": "Masa wózka",
+ "Bridge's weight": "Ciężar mostu",
+ "Crab's weight": "Ciężar wózka",
  "Hook's least distance from the rail": "Najmniejsza odległość haka od szyny",
  "Between the two wheels on a rail": "Między dwoma kołami na szynie",
  "Hoisting speed": "Prędkość podnoszenia",
@@ -4950,5 +4950,9 @@
  "Joist's fin plate": "Blacha belki drugorzędnej",
  "%1 post %2": "Słupek %1 %2",
  "Main beam's fin plate": "Blacha belki głównej",
- "Stringer": "Belka policzkowa"
+ "Stringer": "Belka policzkowa",
+ "Between the runway's two rails": "Rozpiętość suwnicy między szynami",
+ "Runway girder": "Belka podsuwnicowa",
+ "Railing's posts": "Słupki balustrady",
+ "Steps of the stairs": "Stopnie"
 }

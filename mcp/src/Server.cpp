@@ -4309,6 +4309,11 @@ struct Server::Impl {
                 std::unique_ptr<core::SteelStudy> study;
                 for (auto& each : core::steelStudies())
                     if (id == each->id()) study = std::move(each);
+                // A misspelt field would leave its usual value in the calculation without a word.
+                std::set<std::string> known = {"report", "project", "author", "design", "model_folder", "drawing", "nc"};
+                for (const core::SteelField& f : study->fields()) known.insert(f.id);
+                for (const auto& [name, value] : args.items())
+                    if (!known.contains(name)) throw ParamError("'" + name + "' is no field of this tool");
                 for (const core::SteelField& f : study->fields()) {
                     if (!args.contains(f.id)) continue;
                     const json& given = args[f.id];

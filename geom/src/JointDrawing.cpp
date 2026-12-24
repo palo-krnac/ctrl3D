@@ -608,7 +608,8 @@ std::vector<SheetPicture> jointReportPages(const core::JointReport& report, cons
         page.y = 275.0;
     });
     out.y = 272.0;
-    out.text(Pages::kLeft, report.subtitle, 5.0);
+    const double wide = textWidthOf(report.subtitle, 5.0);
+    out.text(Pages::kLeft, report.subtitle, std::max(3.0, std::min(5.0, 5.0 * 0.96 * (Pages::kRight - Pages::kLeft) / std::max(wide, 1.0))));
     out.y -= 6.0;
     std::string who;
     for (const std::string& each : {header.company, header.author, header.date})

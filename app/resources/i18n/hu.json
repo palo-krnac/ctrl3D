@@ -4828,8 +4828,8 @@
  "Forces under the load, kN (+ pulls)": "Erők a teher alatt, kN (+ húzás)",
  "Crane runway": "Darupálya",
  "Hoist load": "Emelt teher",
- "Bridge's weight": "A híd tömege",
- "Crab's weight": "A macska tömege",
+ "Bridge's weight": "A híd súlya",
+ "Crab's weight": "A macska súlya",
  "Hook's least distance from the rail": "A horog legkisebb távolsága a síntől",
  "Between the two wheels on a rail": "Egy sínen lévő két kerék között",
  "Hoisting speed": "Emelési sebesség",
@@ -4950,5 +4950,9 @@
  "Joist's fin plate": "A fióktartó bekötőlemeze",
  "%1 post %2": "Oszloprúd %1 %2",
  "Main beam's fin plate": "A főtartó bekötőlemeze",
- "Stringer": "Pofagerenda"
+ "Stringer": "Pofagerenda",
+ "Between the runway's two rails": "A daru fesztávja a sínek között",
+ "Runway girder": "Pályatartó",
+ "Railing's posts": "Korlátoszlopok",
+ "Steps of the stairs": "Fokok"
 }
