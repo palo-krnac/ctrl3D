@@ -201,7 +201,8 @@ bool isIorH(ToolboxKind kind) {
 
 HaunchShape haunchShape(const EndPlateJoint& j, const RolledDimensions& s) {
     HaunchShape out;
-    const double slope = j.slope * kPi / 180.0;
+    const double slope = (j.ridge ? -j.slope : j.slope) * kPi / 180.0;
+    out.lean = slope;
     out.tan = std::tan(slope);
     out.top = s.h / std::cos(slope) / 2.0;
     out.under = out.foot = -out.top;
@@ -214,7 +215,11 @@ HaunchShape haunchShape(const EndPlateJoint& j, const RolledDimensions& s) {
     return out;
 }
 
-std::optional<EndPlateCheck> checkEndPlate(const EndPlateJoint& j) {
+namespace {
+
+// The joint with its top or its bottom pulled: 'extended' and 'innerRows' at the pulled flange,
+// 'shearRows' at the other. 'first' for the moment the joint is made for.
+std::optional<EndPlateCheck> pulledEndPlate(const EndPlateJoint& j, bool pullsTop, bool first) {
     const BoltSize* size = findBoltSize(j.size);
     const BoltClass* cls = findBoltClass(j.boltClass);
     const SteelGrade* plateSteel = findSteelGrade(j.plateGrade);
@@ -229,9 +234,13 @@ std::optional<EndPlateCheck> checkEndPlate(const EndPlateJoint& j) {
     const bool haunched = j.haunchDepth > 0.0;
     const HaunchShape shape = haunchShape(j, *dims);
     if (haunched && shape.inner <= 0.0) return std::nullopt;
-    const double h = shape.top - shape.foot, tw = dims->tw, tf = dims->tf / std::cos(j.slope * kPi / 180.0), tb = shape.tb;
+    const double h = shape.top - shape.foot, tw = dims->tw, flat = std::cos(shape.lean), topCut = dims->tf / flat;
+    // The pulled flange's thickness at the plate and the pressed one's; depths are from the pulled face.
+    const double tf = pullsTop ? topCut : shape.tb, tb = pullsTop ? shape.tb : topCut, axis = pullsTop ? shape.top : h - shape.top;
     const double tfHaunch = haunched && j.haunchTf > 0.0 ? j.haunchTf : dims->tf, twHaunch = haunched && j.haunchTw > 0.0 ? j.haunchTw : tw;
-    const double angle = haunched ? std::atan(j.haunchDepth / j.haunchLength + shape.tan) - j.slope * kPi / 180.0 : 0.0;
+    const double angle = haunched ? std::atan(j.haunchDepth / j.haunchLength + shape.tan) - shape.lean : 0.0;
+    const double twPulled = pullsTop ? tw : std::min(tw, twHaunch);  // the web behind the pulled rows
+    c.pullsTop = pullsTop;
     c.depth = h;
     c.haunchAngle = angle * 180.0 / kPi;
     const double fyp = yieldOf(*plateSteel, j.tp), fyb = yieldOf(*beamSteel, std::max(dims->tf, tfHaunch));
@@ -251,7 +260,7 @@ std::optional<EndPlateCheck> checkEndPlate(const EndPlateJoint& j) {
     c.alpha = j.alpha > 0.0 ? j.alpha : alphaFigure611(m / (m + e), m2 / (m + e));
     const double hc = h - tb / 2.0;  // the compression flange's centre, from the top
     // The axial force acts in the beam's axis: about the compression's centre it takes from the moment.
-    const double axisArm = hc - shape.top;
+    const double axisArm = hc - axis;
     c.momentThere = std::max(std::fabs(j.moment) - j.axial * axisArm / 1000.0, 0.0);
     const double FtPlate = boltIn(j.tp, plateSteel->fu);
     const auto plateStub = [&](double l1, double l2, double mm, double ee, int bolts) {
@@ -278,7 +287,7 @@ std::optional<EndPlateCheck> checkEndPlate(const EndPlateJoint& j) {
         mc = (j.w - col->tw) / 2.0 - 0.8 * col->r;
         ec = (col->b - j.w) / 2.0;
         if (mc <= 0.0 || ec <= 0.0) return std::nullopt;
-        if (j.columnTop > 0.0 && j.columnTop + depth[0] < 1.2 * size->d0) c.clash = "the column ends too near its top bolt row";
+        if (pullsTop && j.columnTop > 0.0 && j.columnTop + depth[0] < 1.2 * size->d0) c.clash = "the column ends too near its top bolt row";
         fyc = yieldOf(*colSteel, col->tf);
         FtCol = boltIn(col->tf, colSteel->fu);
     }
@@ -302,7 +311,7 @@ std::optional<EndPlateCheck> checkEndPlate(const EndPlateJoint& j) {
     };
     // Stiffeners level with the tension flange part the column's flange: the rows next to them are
     // stiffened (Table 6.5, α of Figure 6.11) and no group runs across them.
-    const double ts = j.ts > 0.0 ? j.ts : tf;
+    const double ts = j.ts > 0.0 ? j.ts : topCut;
     const bool parted = j.column && j.stiffeners;
     const auto nextToStiffener = [&](int r) { return parted && ((j.extended && r == 0) || r == ext); };
     const auto alphaColumn = [&](int r) {
@@ -314,7 +323,7 @@ std::optional<EndPlateCheck> checkEndPlate(const EndPlateJoint& j) {
     // Row r as a member of the column flange's group a..b: its circular and other lengths.
     const auto columnMember = [&](int r, int a, int b, double& cp, double& nc) {
         // By the column's end (e1 to it) the top row's lengths are cut (Tables 6.4 and 6.5).
-        const double e1 = j.columnTop > 0.0 && r == 0 ? j.columnTop + depth[0] : 0.0;
+        const double e1 = pullsTop && j.columnTop > 0.0 && r == 0 ? j.columnTop + depth[0] : 0.0;
         const double open = 2.0 * mc + 0.625 * ec;
         if (a == b) {
             cp = 2.0 * kPi * mc;
@@ -363,7 +372,8 @@ std::optional<EndPlateCheck> checkEndPlate(const EndPlateJoint& j) {
         // The section at the plate without the flange between (6.2.6.7(1)), the haunch's flange by
         // what it pushes level; its web plastic, elastic or not counted by its slenderness.
         const double t = std::min(tw, twHaunch), hw = h - tf - tb, eps = std::sqrt(235.0 / fyb);
-        const double top = dims->b * dims->tf * std::cos(j.slope * kPi / 180.0), foot = dims->b * tfHaunch * std::cos(std::atan(j.haunchDepth / j.haunchLength + shape.tan));
+        double top = dims->b * dims->tf * flat, foot = dims->b * tfHaunch * std::cos(std::atan(j.haunchDepth / j.haunchLength + shape.tan));
+        if (!pullsTop) std::swap(top, foot);
         double W = 0.0;
         if (hw / t <= 83.0 * eps) {
             const double y = std::clamp((foot - top + t * hw) / (2.0 * t), 0.0, hw);
@@ -389,7 +399,8 @@ std::optional<EndPlateCheck> checkEndPlate(const EndPlateJoint& j) {
         c.VwpRd = 0.9 * fyc * Avc / (std::sqrt(3.0) * kGammaM0) / 1000.0;
         // beff = tfb + 2√2 ab + 5 (tfc + s) + sp: s the root radius, sp the plate's spread at 45°
         // (2 tp, the plate running on below the flange by tp at least).
-        const double beff = tb + 2.0 * sqrt2 * j.af + 5.0 * (tfc + col->r) + 2.0 * j.tp;
+        double beff = tb + 2.0 * sqrt2 * j.af + 5.0 * (tfc + col->r) + 2.0 * j.tp;
+        if (!pullsTop && j.columnTop > 0.0) beff = std::min(beff, beff / 2.0 + j.columnTop + tb / 2.0);  // no further than its end
         const double omega = omegaOf(beff);
         const double dwc = col->h - 2.0 * (tfc + col->r);
         const double lambdaP = 0.932 * std::sqrt(beff * dwc * fyc / (210000.0 * twc * twc));
@@ -450,7 +461,7 @@ std::optional<EndPlateCheck> checkEndPlate(const EndPlateJoint& j) {
             const double cpAlone = 2.0 * kPi * m;
             const double ncAlone = i == 0 ? c.alpha * m : 4.0 * m + 1.25 * e;
             const TStubResistance t = plateStub(std::min(cpAlone, ncAlone), ncAlone, m, emin, 2);
-            const double web = std::min(cpAlone, ncAlone) * tw * fyb / kGammaM0 / 1000.0;
+            const double web = std::min(cpAlone, ncAlone) * twPulled * fyb / kGammaM0 / 1000.0;
             row.alone = std::min(t.FTRd, web);
             row.mode = t.mode;
             if (web < t.FTRd) row.limit = EndPlateLimit::BeamWeb;
@@ -483,7 +494,7 @@ std::optional<EndPlateCheck> checkEndPlate(const EndPlateJoint& j) {
                 nc += ncRow;
             }
             const TStubResistance group = plateStub(std::min(cp, nc), nc, m, emin, 2 * (i - k + 1));
-            const double web = std::min(cp, nc) * tw * fyb / kGammaM0 / 1000.0;
+            const double web = std::min(cp, nc) * twPulled * fyb / kGammaM0 / 1000.0;
             const double rest = std::min(group.FTRd, web) - before(k + ext);
             if (rest < limit) {
                 limit = std::max(rest, 0.0);
@@ -550,6 +561,7 @@ std::optional<EndPlateCheck> checkEndPlate(const EndPlateJoint& j) {
             const double other = j.column ? col->tf : j.tp;  // a splice's other plate as thick
             const double Lb = j.tp + other + 2.0 * 0.15 * d + (0.625 * d + 0.9 * d) / 2.0;
             double flex = 1.0 / (0.9 * leffPlate * std::pow(j.tp, 3.0) / std::pow(mPlate, 3.0)) + 1.0 / (1.6 * size->As / Lb);
+            if (j.ridge) flex += 1.0 / (0.9 * leffPlate * std::pow(j.tp, 3.0) / std::pow(mPlate, 3.0));  // the other plate
             if (j.column) {
                 double cp = 0.0, nc = 0.0;
                 columnMember(r, r, r, cp, nc);
@@ -631,7 +643,8 @@ std::optional<EndPlateCheck> checkEndPlate(const EndPlateJoint& j) {
     // Notes.
     if (j.tp > 0.36 * size->d * std::sqrt(cls->fub / fyp))
         c.notes.push_back("the plate thicker than 0.36 d √(fub/fy): little rotation capacity (6.4.2)");
-    if (!j.column) c.notes.push_back("the support taken as rigid: a column's flange and web are not in this check");
+    if (j.ridge) c.notes.push_back("two equal beams plate to plate, the same moment on both");
+    else if (!j.column) c.notes.push_back("the support taken as rigid: a column's flange and web are not in this check");
     else if (!j.stiffeners && j.columnTop > 0.0) c.notes.push_back("an unstiffened column that ends over the joint");
     else if (!j.stiffeners) c.notes.push_back("an unstiffened column that runs on past the joint");
     else c.notes.push_back("the stiffeners taken as welded to both flanges and the web, level with the beam's flanges; their welds to the flanges are not in this check");
@@ -647,7 +660,7 @@ std::optional<EndPlateCheck> checkEndPlate(const EndPlateJoint& j) {
         for (const EndPlateRow& row : c.rows) pulled += row.Ft;
         // With nothing pulled the axial force and the moment share it between the two flanges.
         c.FcEd = c.momentThere > 0.0 ? pulled * ratio + j.axial
-                                     : std::max((std::fabs(j.moment) * 1000.0 + j.axial * (shape.top - tf / 2.0)) / (hc - tf / 2.0), 0.0);
+                                     : std::max((std::fabs(j.moment) * 1000.0 + j.axial * (axis - tf / 2.0)) / (hc - tf / 2.0), 0.0);
         c.useCompression = push > 0.0 ? c.FcEd / push : 99.0;
         // The flange: across, 2F / (√2 a L) ≤ fuw -> F = fuw a L / √2.
         w.flangeLength = dims->b + (dims->b - tw - 2.0 * dims->r);
@@ -693,7 +706,13 @@ std::optional<EndPlateCheck> checkEndPlate(const EndPlateJoint& j) {
     if (haunched) {
         // Where the haunch ends: the push of its flange across the beam's web, on the length its
         // flange stands on (6.2.6.7(2), 6.2.6.2), the web taken as stressed along to its yield.
-        c.tipForce = std::max(c.FcEd, 0.0) * std::tan(angle);
+        double held = c.FcEd;  // kN in the haunch's flange: the push, or the rows' pull
+        if (!pullsTop) {
+            held = 0.0;
+            for (const EndPlateRow& row : c.rows) held += c.MjRd > 0.0 ? row.Ft * std::min(c.momentThere / c.MjRd, 1e3) : 0.0;
+        }
+        held = std::max(held, 0.0);
+        c.tipForce = held * std::tan(angle);
         const double stiff = tfHaunch / std::sin(angle), dwb = dims->h - 2.0 * (dims->tf + dims->r);
         const double beff = stiff + 5.0 * (dims->tf + dims->r), part = beff * tw / section->Avz;
         const double omega = 1.0 / std::sqrt(1.0 + 1.3 * part * part), lambda = 0.932 * std::sqrt(beff * dwb * fyb / (210000.0 * tw * tw));
@@ -702,28 +721,68 @@ std::optional<EndPlateCheck> checkEndPlate(const EndPlateJoint& j) {
         if (j.tipStiffeners) c.tipRd += (dims->b - tw - 2.0 * dims->r) * (j.ts > 0.0 ? j.ts : dims->tf) * fyb / kGammaM0 / 1000.0;
         c.useTip = c.tipForce / c.tipRd;
         // The haunch hands its flange's force to the beam along the two fillets of its web.
-        c.haunchWeldForce = std::max(c.FcEd, 0.0) / std::cos(j.slope * kPi / 180.0);
-        c.haunchWeldRd = 2.0 * j.aw * shape.inner / std::cos(j.slope * kPi / 180.0) * beamSteel->fu / (std::sqrt(3.0) * betaW(j.beamGrade) * kGammaM2) / 1000.0;
+        c.haunchWeldForce = held / flat;
+        c.haunchWeldRd = 2.0 * j.aw * shape.inner / flat * beamSteel->fu / (std::sqrt(3.0) * betaW(j.beamGrade) * kGammaM2) / 1000.0;
         c.useHaunchWeld = c.haunchWeldForce / c.haunchWeldRd;
         const auto clash = [&](bool when, const char* why) { if (when && c.clash.empty()) c.clash = why; };
         clash(angle > kPi / 4.0 + 1e-9, "the haunch is steeper than 45° to the beam (6.2.6.7(2))");
-        // No bolt on the beam's own bottom flange, which runs on to the plate.
-        const double from = 2.0 * shape.top - tf - j.aw * sqrt2 - 0.95 * size->d, to = 2.0 * shape.top + j.aw * sqrt2 + 0.95 * size->d;
+        // No bolt on the beam's own bottom flange, which runs on to the plate (depths from the top).
+        const double from = 2.0 * shape.top - topCut - j.aw * sqrt2 - 0.95 * size->d, to = 2.0 * shape.top + j.aw * sqrt2 + 0.95 * size->d;
         std::vector<double> all = depth;
         for (int i = 0; i < j.shearRows; ++i) all.push_back(h - tb - j.d1 - i * j.p);
-        for (const double at : all) clash(at > from && at < to, "a bolt row sits on the beam's bottom flange inside the haunch");
+        for (const double each : all) {
+            const double at = pullsTop ? each : h - each;
+            clash(at > from && at < to, "a bolt row sits on the beam's bottom flange inside the haunch");
+        }
         if (tfHaunch < dims->tf || twHaunch < tw) c.notes.push_back("the haunch's flange and web should be no thinner than the beam's (6.2.6.7(2))");
-        c.notes.push_back("the beam's bottom flange inside the haunch is not counted; the beam past the haunch and the column need their own check");
-        c.notes.push_back("the moment pulls the top; wind that lifts the roof and turns it is another check");
+        c.notes.push_back(j.ridge ? "the beam's bottom flange inside the haunch is not counted; the beam past the haunch needs its own check"
+                                  : "the beam's bottom flange inside the haunch is not counted; the beam past the haunch and the column need their own check");
     }
     if (j.columnTop > 0.0 && j.cap > 0.0) c.notes.push_back("the plate on the column's end is not counted as a stiffener of its flange");
     c.useMoment = c.MjRd > 0.0 ? c.momentThere / c.MjRd : 99.0;
     c.useShear = c.VRd > 0.0 ? std::fabs(j.shear) / c.VRd : 99.0;
     c.worst = std::max({c.useMoment, c.useShear, c.welds.use, c.useCompression, c.useTip, c.useHaunchWeld});
-    if (!c.clash.empty()) {
+    if (first && !c.clash.empty()) {
         c.worst = 99.0;
         c.notes.insert(c.notes.begin(), c.clash);
     }
+    return c;
+}
+
+}  // namespace
+
+std::optional<EndPlateCheck> checkEndPlate(const EndPlateJoint& given) {
+    EndPlateJoint j = given;
+    if (j.ridge) {
+        j.column = false;
+        j.columnTop = j.cap = 0.0;
+    }
+    auto c = pulledEndPlate(j, !j.ridge, true);
+    if (!c) return std::nullopt;
+    if (j.momentUp == 0.0 && j.shearUp == 0.0 && j.axialUp == 0.0) {
+        if (j.ridge) c->notes.push_back("the moment pulls the bottom; wind that lifts the roof turns it: give its forces too");
+        else if (j.haunchDepth > 0.0) c->notes.push_back("the moment pulls the top; wind that lifts the roof turns it: give its forces too");
+        return c;
+    }
+    // Turned: the rows at the other flange pull, all the rest are far from it.
+    EndPlateJoint up = j;
+    up.extended = false;
+    up.innerRows = j.shearRows;
+    up.shearRows = j.innerRows + (j.extended ? 1 : 0);
+    up.alpha = 0.0;
+    up.moment = j.momentUp;
+    up.shear = j.shearUp;
+    up.axial = j.axialUp;
+    auto turned = pulledEndPlate(up, j.ridge, false);
+    if (!turned) {
+        c->worst = 99.0;
+        c->notes.push_back("no bolt row at the other flange takes the moment turned by the wind");
+        return c;
+    }
+    for (const std::string& note : turned->notes)
+        if (std::find(c->notes.begin(), c->notes.end(), note) == c->notes.end()) c->notes.push_back(note);
+    c->worst = std::max(c->worst, turned->worst);
+    c->turned.push_back(std::move(*turned));
     return c;
 }
 

@@ -5,6 +5,9 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- Hrebeňový spoj rámu haly (Zváranie – Posúdenie spoja, karta „Rámový roh / hrebeň“; MCP `end_plate_check` s `ridge`): dva rovnaké nosníky čelnými doskami na seba v sklone strechy, s nábehom alebo bez neho. Moment ťahá spodok, v tuhosti sa počítajú obe dosky. Model, výkres a protokol.
+- Rámový roh aj hrebeň sa posúdia aj na nadvihnutie strechy vetrom: zadá sa otočený moment so šmykom a osovou silou, ťah prenášajú skrutky pri druhej pásnici. Výsledky sú v okne aj v protokole zvlášť (MCP: `moment_up`, `shear_up`, `axial_up`).
+- Výkres spoja: rez sa zarovná s nárysom len vtedy, keď pri tom nenabehne na susedný pohľad.
 - Rámový roh haly (Zváranie – Posúdenie spoja, nová karta „Rámový roh“; MCP `end_plate_check`): nosník s čelnou doskou a nábehom na stĺpe, ktorý nad ním končí alebo pokračuje. Zadá sa sklon priečle, osová sila, výstuhy stĺpa, doska na stojine, doska na konci stĺpa a výstuhy na konci nábehu. Posúdenie po komponentoch podľa EN 1993-1-8 vrátane stojiny nosníka na konci nábehu a zvarov nábehu, s modelom, výkresom a protokolom.
 - Čelná doska: pri nosníku vyššom než 600 mm prenáša stojina najviac pätinu tlaku (6.2.6.7(1)).
 - Montážny styk stĺpa (Zváranie – Posúdenie spoja, nová karta „Styk stĺpa“; MCP `column_splice_check`): príložkami na pásniciach a stojine, s dosadnutím koncov alebo s medzerou, alebo čelnými doskami so štyrmi skrutkami. Horný stĺp môže byť menší než spodný, vložky pod príložky si program doplní sám a zníži podľa nich únosnosť skrutiek. Zaťaženie je tlak alebo ťah, momenty okolo oboch osí a šmyky; bez dosadnutia sa počíta aspoň s minimálnymi silami podľa 6.2.7.1. Model, výkres s výkresmi príložiek a vložiek a protokol v PDF.

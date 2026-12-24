@@ -851,6 +851,99 @@ TEST_CASE("A portal frame's corner", "[joint]") {
     CHECK(error == checkEndPlate(bare)->clash);
 }
 
+TEST_CASE("The ridge of a portal frame and the moment turned by the wind", "[joint]") {
+    // Worked out apart: two IPE 360 falling 6° each way, a haunch 250 by 1000, 14 and 10 thick.
+    EndPlateJoint j;
+    j.ridge = true;
+    j.beamSize = "360";
+    j.tp = 20.0;
+    j.bp = 200.0;
+    j.w = 110.0;
+    j.size = "M24";
+    j.x = 50.0;
+    j.ex = 45.0;
+    j.d1 = 50.0;
+    j.p = 80.0;
+    j.innerRows = j.shearRows = 2;
+    j.haunchDepth = 250.0;
+    j.haunchLength = 1000.0;
+    j.haunchTf = 14.0;
+    j.haunchTw = 10.0;
+    j.tipStiffeners = true;
+    j.slope = 6.0;
+    j.af = 8.0;
+    j.aw = 5.0;
+    j.moment = 180.0;
+    j.shear = 20.0;
+    j.axial = 60.0;
+    const auto noWind = checkEndPlate(j);
+    REQUIRE(noWind);
+    CHECK(noWind->turned.empty());
+    CHECK_FALSE(noWind->pullsTop);
+    j.momentUp = 70.0;
+    j.shearUp = 10.0;
+    j.axialUp = -40.0;
+    auto c = checkEndPlate(j);
+    REQUIRE(c);
+    CHECK(c->clash.empty());
+    CHECK(c->MjRd == Approx(noWind->MjRd));
+    CHECK(c->depth == Approx(611.983).epsilon(1e-5));
+    CHECK(c->haunchAngle == Approx(14.2445).epsilon(1e-4));
+    CHECK(c->momentThere == Approx(169.5236).epsilon(1e-5));  // the axis is 174.6 over the pressed top flange
+    CHECK(c->FcfbRd == Approx(630.73).epsilon(1e-4));         // the beam's own flange and a fifth in the web
+    CHECK(c->rows.front().h == Approx(655.598).epsilon(1e-5));
+    CHECK(c->rows.front().alone == Approx(229.554).epsilon(1e-4));
+    REQUIRE(c->turned.size() == 1);
+    const EndPlateCheck& up = c->turned.front();
+    CHECK(up.pullsTop);
+    CHECK(up.momentThere == Approx(86.9567).epsilon(1e-5));
+    CHECK(up.rows.size() == 2);
+    CHECK(up.rows[0].h == Approx(542.140).epsilon(1e-5));
+    CHECK(up.MjRd == Approx((up.rows[0].Ft * up.rows[0].h + up.rows[1].Ft * up.rows[1].h) / 1000.0));
+    CHECK(up.FcEd == Approx((up.rows[0].Ft + up.rows[1].Ft) * up.useMoment - 40.0));
+    CHECK(c->worst == Approx(std::max(noWind->worst, up.worst)));
+    j.momentUp = 400.0;  // the wind can govern
+    CHECK(checkEndPlate(j)->worst > 1.0);
+    CHECK(checkEndPlate(j)->worst == Approx(checkEndPlate(j)->turned.front().worst));
+
+    // Level beams alike above and below: which side pulls makes no difference, nor does the ridge.
+    EndPlateJoint level;
+    level.extended = false;
+    level.innerRows = level.shearRows = 1;
+    level.moment = level.momentUp = 40.0;
+    level.shear = level.shearUp = 20.0;
+    level.axial = level.axialUp = 15.0;
+    c = checkEndPlate(level);
+    REQUIRE((c && c->turned.size() == 1));
+    CHECK(c->turned.front().MjRd == Approx(c->MjRd));
+    CHECK(c->turned.front().useMoment == Approx(c->useMoment));
+    level.ridge = true;
+    CHECK(checkEndPlate(level)->MjRd == Approx(c->MjRd));
+    CHECK(checkEndPlate(level)->Sj < c->Sj);  // two plates bend
+
+    // Turned at the eaves: the haunch's flange pulls, the rows by it carry.
+    EndPlateJoint corner;
+    corner.beamSize = "360";
+    corner.column = corner.stiffeners = true;
+    corner.columnSize = "240";
+    corner.haunchDepth = 350.0;
+    corner.haunchLength = 1000.0;
+    corner.slope = 6.0;
+    corner.innerRows = 2;
+    corner.shearRows = 1;
+    corner.moment = 150.0;
+    corner.momentUp = 60.0;
+    c = checkEndPlate(corner);
+    REQUIRE((c && c->turned.size() == 1));
+    CHECK(c->turned.front().rows.size() == 1);
+    CHECK_FALSE(c->turned.front().pullsTop);
+    CHECK(c->turned.front().tipForce > 0.0);
+    corner.shearRows = 0;  // nothing there to pull
+    c = checkEndPlate(corner);
+    REQUIRE(c);
+    CHECK(c->worst >= 1.0);
+}
+
 TEST_CASE("The column's own buckling at its splice", "[joint]") {
     ColumnSplice j;
     j.axial = 800.0;
@@ -1735,6 +1828,17 @@ TEST_CASE("The joints as solid models", "[joint]") {
     const auto haunched = endPlateModel(corner, 0.0, &error);
     REQUIRE(haunched);
     checkModel(*haunched, 2 + 3 * 8, {"800", "300", "240", "90"});
+    EndPlateJoint ridge = corner;
+    ridge.ridge = true;
+    ridge.shearRows = 2;
+    const auto top = endPlateModel(ridge, 0.0, &error);
+    REQUIRE(top);
+    checkModel(*top, 2 + 3 * 10, {"800", "300"});
+    ridge.haunchDepth = 0.0;
+    ridge.innerRows = ridge.shearRows = 1;
+    const auto unhaunched = endPlateModel(ridge, 0.0, &error);
+    REQUIRE(unhaunched);
+    checkModel(*unhaunched, 2 + 3 * 6);
     ColumnSplice stacked;
     const auto onIt = columnSpliceModel(stacked, 0.0, &error);
     REQUIRE(onIt);
@@ -1872,6 +1976,14 @@ TEST_CASE("The calculation of a joint: its checks are the check's own, translate
     corner.slope = 5.0;
     corner.moment = 60.0;
     corner.axial = 20.0;
+    EndPlateJoint ridge = corner;
+    ridge.ridge = true;
+    ridge.column = false;
+    ridge.momentUp = 90.0;
+    ridge.shearUp = 10.0;
+    ridge.axialUp = -20.0;
+    EndPlateJoint lifted = corner;
+    lifted.momentUp = 80.0;
     ColumnSplice covered, plated;
     covered.axial = plated.axial = 500.0;
     covered.contact = false;
@@ -1883,6 +1995,7 @@ TEST_CASE("The calculation of a joint: its checks are the check's own, translate
     plated.length = 4000.0;
     const std::vector<std::pair<std::optional<JointReport>, double>> all = {
         {jointReport(corner), checkEndPlate(corner)->worst},
+        {jointReport(ridge), checkEndPlate(ridge)->worst},     {jointReport(lifted), checkEndPlate(lifted)->worst},
         {jointReport(covered), checkColumnSplice(covered)->use}, {jointReport(plated), checkColumnSplice(plated)->use},
         {jointReport(bolts), checkBolts(bolts)->worst},       {jointReport(weld), checkWeld(weld)->use},
         {jointReport(end), checkEndPlate(end)->worst},        {jointReport(fin), checkFinPlate(fin)->use},
@@ -1952,6 +2065,10 @@ TEST_CASE("The calculation of a joint: its checks are the check's own, translate
     known(checkBeamSplice(splice)->notes);
     known(checkColumnBase(base)->notes);
     known(checkEndPlate(corner)->notes);
+    known(checkEndPlate(ridge)->notes);
+    known(checkEndPlate(lifted)->notes);
+    ridge.momentUp = ridge.shearUp = ridge.axialUp = 0.0;
+    known(checkEndPlate(ridge)->notes);
     for (const auto& change : std::vector<void (*)(EndPlateJoint&)>{
              [](EndPlateJoint& e) { e.haunchLength = 200.0; }, [](EndPlateJoint& e) { e.columnTop = 50.0; }, [](EndPlateJoint& e) { e.shearRows = 3; },
              [](EndPlateJoint& e) { e.haunchDepth = 900.0; e.haunchLength = 2000.0; e.haunchTw = 5.0; }}) {
@@ -1981,7 +2098,7 @@ TEST_CASE("The calculation of a joint: its checks are the check's own, translate
     splice.beamSize = "400";
     splice.wf = 100.0;
     end.webPlate = true;
-    for (auto model : {endPlateModel(end), finPlateModel(fin), cleatModel(cleats), braceModel(brace), braceModel(tube), braceModel(crossed), braceModel(tubesCrossed), beamSpliceModel(splice), columnBaseModel(base), columnSpliceModel(covered), columnSpliceModel(plated), endPlateModel(corner)}) {
+    for (auto model : {endPlateModel(end), finPlateModel(fin), cleatModel(cleats), braceModel(brace), braceModel(tube), braceModel(crossed), braceModel(tubesCrossed), beamSpliceModel(splice), columnBaseModel(base), columnSpliceModel(covered), columnSpliceModel(plated), endPlateModel(corner), endPlateModel(ridge)}) {
         REQUIRE(model);
         nameJoint(*model, loud);
         CHECK(model->name.find('<') != std::string::npos);
