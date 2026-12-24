@@ -20,6 +20,7 @@
 #include <gp_Lin.hxx>
 #include <BOPAlgo_GlueEnum.hxx>
 #include <BRepAlgoAPI_Common.hxx>
+#include <GCPnts_QuasiUniformDeflection.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <gp.hxx>
@@ -86,6 +87,7 @@
 #include <GProp_GProps.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepClass_FaceClassifier.hxx>
+#include <BRepTopAdaptor_FClass2d.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <Geom2d_Curve.hxx>
@@ -2200,6 +2202,97 @@ public:
         }
     }
 
+    std::vector<core::Profile> crossSection(const Shape& shape, const core::SketchFrame& frame) override {
+        std::vector<core::Profile> out;
+        if (shape.isNull()) {
+            return out;
+        }
+        try {
+            const TopoDS_Shape& occ = unwrap(shape);
+            const gp_Pnt origin(frame.origin[0], frame.origin[1], frame.origin[2]);
+            const gp_Vec x(frame.x[0], frame.x[1], frame.x[2]), y(frame.y[0], frame.y[1], frame.y[2]);
+            Bnd_Box box;
+            BRepBndLib::Add(occ, box);
+            if (box.IsVoid()) {
+                return out;
+            }
+            const double size = std::sqrt(box.SquareExtent()) * 2.0 + 10.0 + 2.0 * std::max(origin.Distance(box.CornerMin()), origin.Distance(box.CornerMax()));
+            const TopoDS_Face plane = BRepBuilderAPI_MakeFace(gp_Pln(gp_Ax3(origin, gp_Dir(x.Crossed(y)), gp_Dir(x))), -size, size, -size, size).Face();
+            bool done = false;
+            TopoDS_Shape cut = keepingInputs<BRepAlgoAPI_Common>(plane, occ, done);
+            if (!done || cut.IsNull()) {
+                return out;
+            }
+            ShapeUpgrade_UnifySameDomain same(cut, true, true, false);
+            same.Build();
+            if (!same.Shape().IsNull()) {
+                cut = same.Shape();
+            }
+            const auto flat = [&](const gp_Pnt& p) {
+                const gp_Vec from(origin, p);
+                return core::Point2{from.Dot(x), from.Dot(y)};
+            };
+            for (TopExp_Explorer at(cut, TopAbs_FACE); at.More(); at.Next()) {
+                const TopoDS_Face face = TopoDS::Face(at.Current());
+                const TopoDS_Wire outer = BRepTools::OuterWire(face);
+                core::Profile profile;
+                for (TopExp_Explorer wires(face, TopAbs_WIRE); wires.More(); wires.Next()) {
+                    const TopoDS_Wire wire = TopoDS::Wire(wires.Current());
+                    core::Loop loop;
+                    for (BRepTools_WireExplorer edges(wire, face); edges.More(); edges.Next()) {
+                        const TopoDS_Edge edge = edges.Current();
+                        BRepAdaptor_Curve curve(edge);
+                        const bool back = edge.Orientation() == TopAbs_REVERSED;
+                        const double from = back ? curve.LastParameter() : curve.FirstParameter(), to = back ? curve.FirstParameter() : curve.LastParameter();
+                        const core::Point2 a = flat(curve.Value(from)), b = flat(curve.Value(to));
+                        core::LoopEdge made;
+                        if (curve.GetType() == GeomAbs_Circle) {
+                            const core::Point2 centre = flat(curve.Circle().Location());
+                            if (std::hypot(b.x - a.x, b.y - a.y) < 1e-6) {
+                                loop.isCircle = true;
+                                loop.center = centre;
+                                loop.radius = curve.Circle().Radius();
+                                break;
+                            }
+                            const core::Point2 middle = flat(curve.Value((from + to) / 2.0));
+                            made.isArc = true;
+                            made.center = centre;
+                            // The way round it goes: from a over the middle.
+                            const double turn = std::remainder(std::atan2(middle.y - centre.y, middle.x - centre.x) - std::atan2(a.y - centre.y, a.x - centre.x), 2.0 * M_PI);
+                            made.counterClockwise = turn > 0.0;
+                        } else if (curve.GetType() != GeomAbs_Line) {
+                            GCPnts_QuasiUniformDeflection points(curve, 0.05);
+                            if (points.IsDone()) {
+                                for (int i = 1; i < points.NbPoints(); ++i) {
+                                    const double u = points.Parameter(back ? points.NbPoints() + 1 - i : i);
+                                    loop.points.push_back(flat(curve.Value(u)));
+                                    loop.edges.push_back({});
+                                }
+                                continue;
+                            }
+                        }
+                        loop.points.push_back(a);
+                        loop.edges.push_back(made);
+                    }
+                    if (!loop.isCircle && loop.points.size() < 2) {
+                        continue;
+                    }
+                    if (wire.IsSame(outer)) {
+                        profile.outer = std::move(loop);
+                    } else {
+                        profile.holes.push_back(std::move(loop));
+                    }
+                }
+                if (profile.outer.isCircle || !profile.outer.points.empty()) {
+                    out.push_back(std::move(profile));
+                }
+            }
+        } catch (const Standard_Failure&) {
+            out.clear();
+        }
+        return out;
+    }
+
     std::optional<SectionCut> sectionCut(const Shape& shape, const std::array<double, 3>& point,
                                          const std::array<double, 3>& eye, const std::array<double, 3>& right,
                                          double tolerance) override {
@@ -2573,6 +2666,166 @@ public:
         return out;
     }
 
+    // The outlines of long round bars (rails, tubes, shafts) in a view worked out from the mesh. There
+    // the two lines along a bar lie just on the rim of its own facets, so rounding hides one now and
+    // then. Both are worked out here from the cylinder itself, and what the view lacks is added.
+    static void addRoundOutlines(const TopoDS_Shape& occ, const std::array<double, 3>& eye, const std::array<double, 3>& right,
+                                 ProjectedView& view) {
+        const gp_Vec e(gp_Dir(eye[0], eye[1], eye[2])), r(gp_Dir(right[0], right[1], right[2])), up = e.Crossed(r);
+        const auto seen = [&](const gp_Pnt& p) {
+            const gp_Vec v(p.XYZ());
+            return std::array<double, 3>{v.Dot(r), v.Dot(up), v.Dot(e)};
+        };
+        struct Line {
+            std::array<double, 3> from, to;  // on the paper, and how near to the eye
+            std::array<double, 2> out;       // away from the bar's middle, on the paper
+            double radius;
+        };
+        std::vector<Line> lines;
+        for (TopExp_Explorer at(occ, TopAbs_FACE); at.More(); at.Next()) {
+            const TopoDS_Face& face = TopoDS::Face(at.Current());
+            const BRepAdaptor_Surface surface(face);
+            if (surface.GetType() != GeomAbs_Cylinder) {
+                continue;
+            }
+            const gp_Cylinder round = surface.Cylinder();
+            const double radius = round.Radius(), low = surface.FirstVParameter(), high = surface.LastVParameter();
+            // A bore turns its face inwards: its outline is never seen from the side.
+            const bool bore = (face.Orientation() == TopAbs_REVERSED) == round.Position().Direct();
+            if (bore || high - low < 8.0 * radius) {
+                continue;
+            }
+            const double x = gp_Vec(round.Position().XDirection()).Dot(e), y = gp_Vec(round.Position().YDirection()).Dot(e);
+            if (std::hypot(x, y) < 0.05) {
+                continue;  // seen along its axis
+            }
+            const BRepTopAdaptor_FClass2d inside(face, 1e-7);
+            for (int side = 0; side < 2; ++side) {
+                double u = std::atan2(-x, y) + side * M_PI;
+                while (u < surface.FirstUParameter() - 1e-6) {
+                    u += 2.0 * M_PI;
+                }
+                while (u > surface.LastUParameter() + 1e-6) {
+                    u -= 2.0 * M_PI;
+                }
+                if (u < surface.FirstUParameter() - 1e-6) {
+                    continue;
+                }
+                // Where along the bar the face is there: its ends may be cut askew.
+                const auto there = [&](double v) { return inside.Perform(gp_Pnt2d(u, v)) != TopAbs_OUT; };
+                const double middle = 0.5 * (low + high);
+                if (!there(middle)) {
+                    continue;
+                }
+                const auto end = [&](double far) {
+                    if (there(far)) {
+                        return far;
+                    }
+                    double in = middle, out = far;
+                    for (int i = 0; i < 30; ++i) {
+                        const double half = 0.5 * (in + out);
+                        (there(half) ? in : out) = half;
+                    }
+                    return in;
+                };
+                gp_Pnt p;
+                gp_Vec du, dv;
+                surface.D1(u, middle, p, du, dv);
+                const gp_Vec outward(round.Axis().Location(), p);
+                const gp_Vec away = outward - gp_Vec(round.Axis().Direction()) * outward.Dot(gp_Vec(round.Axis().Direction()));
+                Line line{seen(surface.Value(u, end(low))), seen(surface.Value(u, end(high))), {away.Dot(r), away.Dot(up)}, radius};
+                const double size = std::hypot(line.out[0], line.out[1]);
+                if (size < 1e-9 || std::hypot(line.to[0] - line.from[0], line.to[1] - line.from[1]) < 4.0 * radius) {
+                    continue;
+                }
+                line.out = {line.out[0] / size, line.out[1] / size};
+                lines.push_back(line);
+            }
+        }
+        if (lines.empty() || lines.size() > 4000) {
+            return;
+        }
+        std::vector<std::array<std::array<double, 3>, 3>> facets;
+        for (TopExp_Explorer at(occ, TopAbs_FACE); at.More(); at.Next()) {
+            TopLoc_Location where;
+            const Handle(Poly_Triangulation) mesh = BRep_Tool::Triangulation(TopoDS::Face(at.Current()), where);
+            if (mesh.IsNull()) {
+                continue;
+            }
+            std::vector<std::array<double, 3>> nodes(static_cast<std::size_t>(mesh->NbNodes()));
+            for (int i = 1; i <= mesh->NbNodes(); ++i) {
+                nodes[static_cast<std::size_t>(i - 1)] = seen(mesh->Node(i).Transformed(where.Transformation()));
+            }
+            for (int i = 1; i <= mesh->NbTriangles(); ++i) {
+                int a = 0, b = 0, c = 0;
+                mesh->Triangle(i).Get(a, b, c);
+                facets.push_back({nodes[static_cast<std::size_t>(a - 1)], nodes[static_cast<std::size_t>(b - 1)], nodes[static_cast<std::size_t>(c - 1)]});
+            }
+        }
+        for (const Line& line : lines) {
+            const double length = std::hypot(line.to[0] - line.from[0], line.to[1] - line.from[1]);
+            const double dx = (line.to[0] - line.from[0]) / length, dy = (line.to[1] - line.from[1]) / length;
+            const double rise = (line.to[2] - line.from[2]) / length, clear = 0.02 * line.radius;
+            const auto alongOf = [&](double x, double y) { return (x - line.from[0]) * dx + (y - line.from[1]) * dy; };
+            const auto offOf = [&](double x, double y) { return (x - line.from[0]) * line.out[0] + (y - line.from[1]) * line.out[1]; };
+            // The stretches that need no line: behind something, or drawn already. The bar's own facets
+            // lie inside it, so a line a little way out of it meets only what is another body's.
+            std::vector<std::array<double, 2>> taken;
+            for (const auto& facet : facets) {
+                std::array<double, 3> off{};
+                for (std::size_t i = 0; i < 3; ++i) {
+                    off[i] = offOf(facet[i][0], facet[i][1]) - clear;
+                }
+                if ((off[0] > 0) == (off[1] > 0) && (off[1] > 0) == (off[2] > 0)) {
+                    continue;
+                }
+                std::array<std::array<double, 2>, 2> met{};  // along the line, and how far in front of it
+                std::size_t count = 0;
+                for (std::size_t i = 0; i < 3 && count < 2; ++i) {
+                    const std::size_t j = (i + 1) % 3;
+                    if ((off[i] > 0) == (off[j] > 0)) {
+                        continue;
+                    }
+                    const double t = off[i] / (off[i] - off[j]);
+                    const double along = alongOf(facet[i][0] + t * (facet[j][0] - facet[i][0]), facet[i][1] + t * (facet[j][1] - facet[i][1]));
+                    met[count++] = {along, facet[i][2] + t * (facet[j][2] - facet[i][2]) - (line.from[2] + along * rise) - clear};
+                }
+                if (count < 2 || (met[0][1] <= 0 && met[1][1] <= 0)) {
+                    continue;
+                }
+                if ((met[0][1] > 0) != (met[1][1] > 0)) {
+                    const double t = met[0][1] / (met[0][1] - met[1][1]);
+                    const double turn = met[0][0] + t * (met[1][0] - met[0][0]);
+                    met[met[0][1] > 0 ? 1 : 0][0] = turn;
+                }
+                taken.push_back({std::min(met[0][0], met[1][0]), std::max(met[0][0], met[1][0])});
+            }
+            for (const ProjectedEdge& edge : view.edges) {
+                if (edge.kind != ProjectedEdge::Kind::Visible || edge.points.size() != 2) {
+                    continue;
+                }
+                const auto& a = edge.points[0];
+                const auto& b = edge.points[1];
+                if (std::abs(offOf(a[0], a[1])) < 0.05 * line.radius && std::abs(offOf(b[0], b[1])) < 0.05 * line.radius) {
+                    const double from = alongOf(a[0], a[1]), to = alongOf(b[0], b[1]);
+                    taken.push_back({std::min(from, to), std::max(from, to)});
+                }
+            }
+            std::sort(taken.begin(), taken.end());
+            taken.push_back({length, length});
+            double free = 0.0;
+            for (const auto& [from, to] : taken) {
+                const double stop = std::min(from, length);
+                if (stop - free > 0.3 * line.radius) {
+                    ProjectedEdge edge;
+                    edge.points = {{line.from[0] + dx * free, line.from[1] + dy * free}, {line.from[0] + dx * stop, line.from[1] + dy * stop}};
+                    view.edges.push_back(std::move(edge));
+                }
+                free = std::max(free, to);
+            }
+        }
+    }
+
     ProjectedView projectEdges(const Shape& shape, const std::array<double, 3>& eye, const std::array<double, 3>& right,
                                bool hidden, bool smooth, double tolerance, int meshAbove) override {
         ProjectedView view;
@@ -2580,10 +2833,55 @@ public:
             return view;
         }
         try {
-            const TopoDS_Shape occ = unwrap(shape);
+            TopoDS_Shape occ = unwrap(shape);
             int faces = 0;
             for (TopExp_Explorer at(occ, TopAbs_FACE); at.More(); at.Next()) {
                 ++faces;
+            }
+            if (faces > 15000) {
+                // A whole hall: its bolts are dots on the paper and take nearly all of the time.
+                const auto across = [](const TopoDS_Shape& each) {
+                    Bnd_Box box;
+                    BRepBndLib::AddClose(each, box);
+                    return box.IsVoid() ? 0.0 : std::sqrt(box.SquareExtent());
+                };
+                const double least = across(occ) / 250.0;
+                TopoDS_Compound kept;
+                BRep_Builder builder;
+                builder.MakeCompound(kept);
+                // The same body stands in many places: measured once.
+                std::map<const TopoDS_TShape*, bool> known;
+                int left = 0, stay = 0;
+                for (TopExp_Explorer at(occ, TopAbs_SOLID); at.More(); at.Next()) {
+                    const auto [entry, fresh] = known.try_emplace(at.Current().TShape().get(), false);
+                    if (fresh) {
+                        entry->second = across(at.Current().Located(TopLoc_Location())) >= least;
+                    }
+                    if (entry->second) {
+                        builder.Add(kept, at.Current());
+                        ++stay;
+                    } else {
+                        ++left;
+                    }
+                }
+                if (left > 0 && stay > 0) {
+                    occ = kept;
+                    view.smallLeftOut = true;
+                    faces = 0;
+                    for (TopExp_Explorer at(occ, TopAbs_FACE); at.More(); at.Next()) {
+                        ++faces;
+                    }
+                }
+            }
+            // Many bodies take the exact way far longer than one with as many faces: each hides all others.
+            if (faces > 2000 && faces <= meshAbove) {
+                int bodies = 0;
+                for (TopExp_Explorer at(occ, TopAbs_SOLID); at.More(); at.Next()) {
+                    ++bodies;
+                }
+                if (bodies > 25) {
+                    meshAbove = 2000;
+                }
             }
             const gp_Ax2 axes(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(eye[0], eye[1], eye[2]), gp_Dir(right[0], right[1], right[2]));
             const HLRAlgo_Projector projector(axes);
@@ -2600,7 +2898,7 @@ public:
                     // Views worked out side by side may mesh the same body: one at a time.
                     static std::mutex meshing;
                     const std::lock_guard<std::mutex> lock(meshing);
-                    BRepMesh_IncrementalMesh mesh(occ, std::max(tolerance, 0.01), false, 0.35, true);
+                    BRepMesh_IncrementalMesh mesh(occ, std::max(tolerance, 0.01), false, 0.2, true);
                 }
                 Handle(HLRBRep_PolyAlgo) algo = new HLRBRep_PolyAlgo();
                 algo->Load(occ);
@@ -2709,6 +3007,9 @@ public:
             }
             if (x1 >= x0) {
                 view.box = {x0, y0, x1, y1};
+            }
+            if (view.fromMesh) {
+                addRoundOutlines(occ, eye, right, view);
             }
             view.axes = sideAxes(occ, eye, right);
             // A hidden edge that lies on a visible straight one (a hole's rim seen edge-on along the

@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "ctrl3d/core/Sketch.h"
 #include "ctrl3d/core/SteelJoint.h"
 
 namespace ctrl3d::core {
@@ -25,6 +26,25 @@ struct ReportCheck {
     double use = 0.0;
     std::string clause;
 };
+// A picture drawn from the numbers: a frame with its moments, a truss with its forces. In units of
+// its own, y up; whoever shows it scales it.
+struct ReportFigure {
+    enum class Pen { Heavy, Light, Good, Bad, Fill };  // the steel, dimensions and axes, curves, their areas
+    struct Line {
+        std::vector<Point2> points;
+        Pen pen = Pen::Heavy;
+        bool dashed = false;
+    };
+    struct Label {
+        Point2 at;
+        std::string text;
+        int align = 1;         // 0 left, 1 middle, 2 right
+        Pen pen = Pen::Light;
+    };
+    std::string caption;
+    std::vector<Line> lines;
+    std::vector<Label> labels;
+};
 struct JointReport {
     std::string title;     // "Joint calculation"
     std::string standard = "EN 1993-1-8";
@@ -37,6 +57,7 @@ struct JointReport {
     std::string notesHeading;
     std::vector<std::string> notes;
     std::string page;      // "Page"
+    std::vector<ReportFigure> figures;
 };
 
 // The report in another language: gives each English text's translation. Empty: English.

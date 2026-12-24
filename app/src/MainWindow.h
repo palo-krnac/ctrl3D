@@ -19,6 +19,7 @@
 #include "ctrl3d/geom/Collision.h"
 #include "ctrl3d/geom/Model.h"
 #include "ctrl3d/geom/DrawingModel.h"
+#include "ctrl3d/geom/NcExport.h"
 
 #include "Settings.h"
 #include "Viewport.h"
@@ -166,6 +167,8 @@ private:
     void importStepFile(const QString& path);
     void exportStep();
     void exportStl();
+    void exportNc();
+    void showNcResult(const ctrl3d::geom::NcJob& job, const QString& folder, QWidget* over);
     void exportFlatPattern();
     void showRender();
     void insertToolboxPart(int kind);
@@ -273,6 +276,7 @@ private:
     void addStructuralMember();
     void showCutList();
     void showJointCheck();  // bolts and fillet welds by EN 1993-1-8
+    void showSteelStructures();  // frames, purlins, bracing, trusses... with their models
     bool askMember(std::map<std::string, double>& params);
     // Asks for the sizes of a sheet; 'bent' also for its bends and depth.
     bool askFlange(std::map<std::string, double>& params, bool bent);

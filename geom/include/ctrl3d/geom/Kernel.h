@@ -93,14 +93,20 @@ struct ProjectedView {
     std::array<double, 4> box{0.0, 0.0, 0.0, 0.0};
     // Worked out from the body's mesh rather than its exact faces (big bodies).
     bool fromMesh = false;
+    // Of a very large assembly the bodies too small to be seen at its scale are left out.
+    bool smallLeftOut = false;
     // The axes of round faces (holes, shafts, bosses: at least half a turn of a cylinder or a
     // cone) that lie square to the eye, where they are seen from the side: from end to end on
     // the view's plane, with the largest radius along it. Coaxial faces make one axis.
     struct Axis {
         std::array<double, 2> a{}, b{};
         double radius = 0.0;
+        // Whether its outline is among the edges, without and with the hidden ones (-1: not looked yet).
+        mutable std::array<signed char, 2> outlined{-1, -1};
     };
     std::vector<Axis> axes;
+    // What DrawingBuilder found among the edges, kept for the next time it draws the view.
+    mutable std::shared_ptr<const void> looked;
 };
 
 // The single interface to the geometry kernel. Nothing outside this layer
@@ -350,6 +356,10 @@ public:
                                                  const std::array<double, 3>& /*right*/, double /*tolerance*/) {
         return std::nullopt;
     }
+
+    // The faces a plane makes through a body, in the coordinates of 'frame': lines and arcs as
+    // they are, other curves by short lines. Empty when the plane misses the body.
+    virtual std::vector<core::Profile> crossSection(const Shape& /*shape*/, const core::SketchFrame& /*frame*/) { return {}; }
 
     // A broken-out section: what lies inside 'outline' (a closed polygon in the view's plane,
     // x along 'right', y along eye × right) from the shape's front down to 'depth' behind it is

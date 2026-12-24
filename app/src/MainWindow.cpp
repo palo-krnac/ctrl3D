@@ -957,6 +957,11 @@ QWidget* MainWindow::buildRibbon() {
                                          "tension, the plate, the spacings; the welds along or across"));
     connect(jointAction, &QAction::triggered, this, &MainWindow::showJointCheck);
     weldments->addAction(jointAction);
+    QAction* steelAction = makeAction("steel-structures", "building-warehouse", tr("Steel Structures"),
+                                      tr("A hall and what belongs to it: the frame with its snow and wind, purlins, "
+                                         "bracing, trusses, crane runways, stairs; checked, modelled and drawn"));
+    connect(steelAction, &QAction::triggered, this, &MainWindow::showSteelStructures);
+    weldments->addAction(steelAction);
 
     QToolBar* evaluate = addRibbonTab(tr("Evaluate"));
     evaluate->addAction(m_dimensionAction);  // outside a sketch it measures the model
@@ -2777,6 +2782,11 @@ void MainWindow::buildMenus() {
     QAction* stl = makeAction("export-stl", "file-export", tr("Export STL for 3D Printing…"));
     connect(stl, &QAction::triggered, this, &MainWindow::exportStl);
     file->addAction(stl);
+    QAction* nc = makeAction("export-nc", "file-code", tr("NC Files of Bars and Plates (DSTV)…"),
+                             tr("A *.nc1 file of every bar and plate, with its holes, notches and slanted ends, "
+                                "for saw and drill lines and plate cutters, and a list of them"));
+    connect(nc, &QAction::triggered, this, &MainWindow::exportNc);
+    file->addAction(nc);
     file->addAction(m_dxfAction);
 
     file->addSeparator();

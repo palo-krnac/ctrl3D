@@ -397,6 +397,14 @@ std::optional<EndPlateCheck> pulledEndPlate(const EndPlateJoint& j, bool pullsTo
     if (j.column) {
         const double twc = twEff, tfc = col->tf;
         c.VwpRd = 0.9 * fyc * Avc / (std::sqrt(3.0) * kGammaM0) / 1000.0;
+        if (j.diagonal > 0.0) {
+            // Two struts across the panel: what they carry level (their yield in what is welded on).
+            const double wide = (col->b - col->tw) / 2.0 - col->r, across = col->h - 2.0 * col->tf, upright = hc - tf / 2.0;
+            const double level = across / std::hypot(across, upright);
+            if (j.stiffeners && wide / j.diagonal <= 14.0 * std::sqrt(235.0 / fyc)) c.VwpRd += 2.0 * wide * j.diagonal * fyc / kGammaM0 * level / 1000.0;
+            else c.notes.push_back(j.stiffeners ? "the diagonal stiffeners are too slender to count (over 14 ε)" : "diagonal stiffeners count only between level ones");
+            c.notes.push_back("the diagonal stiffeners are to be welded to the flanges as strong as they are themselves");
+        }
         // beff = tfb + 2√2 ab + 5 (tfc + s) + sp: s the root radius, sp the plate's spread at 45°
         // (2 tp, the plate running on below the flange by tp at least).
         double beff = tb + 2.0 * sqrt2 * j.af + 5.0 * (tfc + col->r) + 2.0 * j.tp;
@@ -647,7 +655,7 @@ std::optional<EndPlateCheck> pulledEndPlate(const EndPlateJoint& j, bool pullsTo
     else if (!j.column) c.notes.push_back("the support taken as rigid: a column's flange and web are not in this check");
     else if (!j.stiffeners && j.columnTop > 0.0) c.notes.push_back("an unstiffened column that ends over the joint");
     else if (!j.stiffeners) c.notes.push_back("an unstiffened column that runs on past the joint");
-    else c.notes.push_back("the stiffeners taken as welded to both flanges and the web, level with the beam's flanges; their welds to the flanges are not in this check");
+    else c.notes.push_back("the stiffeners taken as welded to both flanges and the web, level with the beam's flanges");
     // The welds (4.5.3.2): σ⊥ = τ⊥ = q / (√2 a) for q per mm across a fillet, τ∥ along it; the
     // combined √(σ⊥² + 3 (τ⊥² + τ∥²)) ≤ fu / (βw γM2), σ⊥ ≤ 0.9 fu / γM2 never governs a fillet.
     {
@@ -693,10 +701,12 @@ std::optional<EndPlateCheck> pulledEndPlate(const EndPlateJoint& j, bool pullsTo
             const double fuc = std::min(colSteel->fu, plateSteel->fu);
             const double fvw = fuc / std::sqrt(3.0) / (betaW(j.columnGrade) * kGammaM2);
             w.stiffenerRd = 4.0 * j.as * w.stiffenerLength * fvw / 1000.0;
+            // The push comes in across the fillets on the flange: a L fu / (√2 βw γM2) (4.5.3.2).
+            w.stiffenerFlangeRd = 4.0 * j.as * ((col->b - col->tw) / 2.0 - col->r) * fuc / (std::sqrt(2.0) * betaW(j.columnGrade) * kGammaM2) / 1000.0;
         }
         const auto use = [&](double flange, double web, double stiffener) {
             double u = std::max(flange / w.flangeRd, web / w.fuw);
-            if (w.stiffenerRd > 0.0) u = std::max(u, stiffener / w.stiffenerRd);
+            if (w.stiffenerRd > 0.0) u = std::max({u, stiffener / w.stiffenerRd, stiffener / w.stiffenerFlangeRd});
             return u;
         };
         w.use = use(w.flangeEd, w.webStress, w.stiffenerForce);

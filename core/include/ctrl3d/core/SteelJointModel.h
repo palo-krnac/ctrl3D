@@ -18,12 +18,12 @@ namespace ctrl3d::core {
 struct JointPart {
     std::string name;               // also a file name
     Document part;
-    std::vector<Transform> places;  // one for every piece
+    std::vector<Transform> places;  // one for every piece; none: a plate of another part, drawn by itself alone
     // A loose plate is drawn by itself for the workshop: seen from here (a named orientation), of
     // this steel. Empty: not one.
-    std::string plateFrom, grade;
-    std::string plateAlso;  // a second view, of an angle's other leg
-    std::string remark;     // written after its name on its sheet
+    std::string plateFrom{}, grade{};
+    std::string plateAlso{};  // a second view, of an angle's other leg
+    std::string remark{};     // written after its name on its sheet
     bool bar = false;       // a long one: drawn on a sheet of its own kind, not with the plates
     bool corners = false;   // its outline slants: its corners are measured too
 };
@@ -61,15 +61,15 @@ struct JointView {
     std::vector<JointDimension> dimensions;
     std::vector<JointWeld> welds;
     std::vector<JointCallout> callouts;
-    std::vector<JointAngle> angles;
-    std::vector<std::array<Vec3d, 2>> axes;  // centre lines
+    std::vector<JointAngle> angles{};
+    std::vector<std::array<Vec3d, 2>> axes{};  // centre lines
     // A detail of the first view, what lies in a circle round 'about', at a scale of its own (1 : this).
     Vec3d about{};
     double radius = 0.0;        // 0: not a detail
     double denominator = 5.0;
     char letter = 'A';
     // A section of the first view along this line instead; 'from' is the direction it is then seen from.
-    std::optional<std::array<Vec3d, 2>> cut;
+    std::optional<std::array<Vec3d, 2>> cut{};
 };
 
 struct JointModel {
@@ -88,7 +88,8 @@ struct JointModel {
 // not fit beside each other.
 // The beam with its plate and, with 'column', the column with its stiffeners and web plate and the
 // bolts between them; onto a rigid support the beam and plate alone.
-std::optional<JointModel> endPlateModel(const EndPlateJoint& joint, double stub = 0.0, std::string* error = nullptr);
+// 'below' is how far the column goes down from the beam's axis at the plate (0: a stub).
+std::optional<JointModel> endPlateModel(const EndPlateJoint& joint, double stub = 0.0, std::string* error = nullptr, double below = 0.0);
 // The beam and the fin plate bolted to its web; the support is not known.
 std::optional<JointModel> finPlateModel(const FinPlateJoint& joint, double stub = 0.0, std::string* error = nullptr);
 // The beam with the plate welded to its web; on a column or a girder, that and the bolts too.

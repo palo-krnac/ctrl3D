@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <map>
+#include <mutex>
 #include <tuple>
 #include <utility>
 
@@ -1771,7 +1772,8 @@ SectionValues sectionValues(const Profile& profile, bool heightAlongX) {
     return v;
 }
 
-std::optional<SectionValues> toolboxSection(ToolboxKind kind, const std::string& size) {
+namespace {
+std::optional<SectionValues> workedOutSection(ToolboxKind kind, const std::string& size) {
     const bool boxed = kind == ToolboxKind::SquareTube || kind == ToolboxKind::RectTube ||
                        kind == ToolboxKind::HotSquareTube || kind == ToolboxKind::HotRectTube;
     const bool hollow = boxed || kind == ToolboxKind::RoundTube || kind == ToolboxKind::FlatBar;
@@ -1841,6 +1843,18 @@ std::optional<SectionValues> toolboxSection(ToolboxKind kind, const std::string&
     }
     v.Iw = 0.0;
     return v;
+}
+
+}  // namespace
+
+// The checks ask for the same few sections thousands of times: each is worked out once.
+std::optional<SectionValues> toolboxSection(ToolboxKind kind, const std::string& size) {
+    static std::mutex guard;
+    static std::map<std::pair<ToolboxKind, std::string>, std::optional<SectionValues>> known;
+    const std::lock_guard<std::mutex> lock(guard);
+    const auto [at, fresh] = known.try_emplace({kind, size});
+    if (fresh) at->second = workedOutSection(kind, size);
+    return at->second;
 }
 
 std::optional<RolledDimensions> rolledDimensions(ToolboxKind kind, const std::string& size) {

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <optional>
+#include <unordered_map>
 #include <chrono>
 #include <fstream>
 #include <cstring>
@@ -317,7 +318,7 @@ bool take(const std::string& in, std::size_t& at, T& value) {
     return true;
 }
 constexpr std::uint32_t kProjectionMagic = 0x50443343;  // "C3DP"
-constexpr std::uint32_t kProjectionVersion = 1;
+constexpr std::uint32_t kProjectionVersion = 3;
 
 std::string projectionBytes(const ProjectedView& view) {
     std::string out;
@@ -337,7 +338,7 @@ std::string projectionBytes(const ProjectedView& view) {
         }
     }
     put(out, view.box);
-    put(out, static_cast<std::uint8_t>(view.fromMesh ? 1 : 0));
+    put(out, static_cast<std::uint8_t>((view.fromMesh ? 1 : 0) | (view.smallLeftOut ? 2 : 0)));
     put(out, static_cast<std::uint64_t>(view.axes.size()));
     for (const ProjectedView::Axis& axis : view.axes) {
         put(out, axis.a);
@@ -380,7 +381,8 @@ std::optional<ProjectedView> projectionFrom(const std::string& in) {
     if (!take(in, at, view.box) || !take(in, at, mesh) || !take(in, at, axes) || axes > in.size()) {
         return std::nullopt;
     }
-    view.fromMesh = mesh != 0;
+    view.fromMesh = (mesh & 1) != 0;
+    view.smallLeftOut = (mesh & 2) != 0;
     view.axes.resize(static_cast<std::size_t>(axes));
     for (ProjectedView::Axis& axis : view.axes) {
         if (!take(in, at, axis.a) || !take(in, at, axis.b) || !take(in, at, axis.radius)) {
@@ -1718,7 +1720,114 @@ std::vector<core::Annotation> DrawingBuilder::modelDimensions(const core::Drawin
     return made;
 }
 
-std::vector<core::Annotation> DrawingBuilder::autoBalloons(const core::Drawing& drawing, core::ViewId viewId) {
+namespace {
+
+// The edges of a view in a grid, to find quickly whether a point lies on one.
+class EdgeGrid {
+public:
+    explicit EdgeGrid(const ProjectedView& seen, bool visibleOnly = false) : m_seen(seen) {
+        m_x0 = seen.box[0];
+        m_y0 = seen.box[1];
+        const double w = std::max(seen.box[2] - seen.box[0], 1e-6), h = std::max(seen.box[3] - seen.box[1], 1e-6);
+        m_cell = std::max(w, h) / 64.0;
+        m_nx = static_cast<int>(w / m_cell) + 1;
+        m_ny = static_cast<int>(h / m_cell) + 1;
+        m_cells.resize(static_cast<std::size_t>(m_nx * m_ny));
+        for (std::size_t e = 0; e < seen.edges.size(); ++e) {
+            const ProjectedEdge& edge = seen.edges[e];
+            if (visibleOnly && edge.kind != ProjectedEdge::Kind::Visible) {
+                continue;
+            }
+            if (edge.round) {
+                add(e, edge.centre[0] - edge.radius, edge.centre[1] - edge.radius, edge.centre[0] + edge.radius,
+                    edge.centre[1] + edge.radius);
+                continue;
+            }
+            for (std::size_t i = 0; i + 1 < edge.points.size(); ++i) {
+                const auto& a = edge.points[i];
+                const auto& b = edge.points[i + 1];
+                add(e, std::min(a[0], b[0]), std::min(a[1], b[1]), std::max(a[0], b[0]), std::max(a[1], b[1]));
+            }
+        }
+    }
+
+    // Whether the point lies on an edge, within 'tol'.
+    bool onEdge(const core::Point2& p, double tol) const {
+        const int cx = cellX(p.x), cy = cellY(p.y);
+        for (int y = cy - 1; y <= cy + 1; ++y) {
+            for (int x = cx - 1; x <= cx + 1; ++x) {
+                if (x < 0 || y < 0 || x >= m_nx || y >= m_ny) {
+                    continue;
+                }
+                for (const std::size_t e : m_cells[static_cast<std::size_t>(y * m_nx + x)]) {
+                    if (distance(m_seen.edges[e], p) <= tol) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+private:
+    static double distance(const ProjectedEdge& edge, const core::Point2& p) {
+        if (edge.round) {
+            const double dx = p.x - edge.centre[0], dy = p.y - edge.centre[1];
+            const double off = std::fabs(std::hypot(dx, dy) - edge.radius);
+            if (edge.to - edge.from >= 2.0 * kPi - 1e-6) {
+                return off;
+            }
+            double a = std::atan2(dy, dx);
+            while (a < edge.from - 1e-9) a += 2.0 * kPi;
+            while (a > edge.from + 2.0 * kPi) a -= 2.0 * kPi;
+            if (a <= edge.to + 1e-6) {
+                return off;
+            }
+            double best = std::numeric_limits<double>::max();
+            for (const auto& end : {edge.points.front(), edge.points.back()}) {
+                best = std::min(best, std::hypot(p.x - end[0], p.y - end[1]));
+            }
+            return edge.points.empty() ? off : best;
+        }
+        double best = std::numeric_limits<double>::max();
+        for (std::size_t i = 0; i + 1 < edge.points.size(); ++i) {
+            const auto& a = edge.points[i];
+            const auto& b = edge.points[i + 1];
+            const double vx = b[0] - a[0], vy = b[1] - a[1], len2 = vx * vx + vy * vy;
+            double t = len2 > 0.0 ? ((p.x - a[0]) * vx + (p.y - a[1]) * vy) / len2 : 0.0;
+            t = std::clamp(t, 0.0, 1.0);
+            best = std::min(best, std::hypot(p.x - (a[0] + t * vx), p.y - (a[1] + t * vy)));
+        }
+        if (edge.points.size() == 1) {
+            best = std::hypot(p.x - edge.points[0][0], p.y - edge.points[0][1]);
+        }
+        return best;
+    }
+    int cellX(double x) const { return static_cast<int>(std::floor((x - m_x0) / m_cell)); }
+    int cellY(double y) const { return static_cast<int>(std::floor((y - m_y0) / m_cell)); }
+    void add(std::size_t edge, double x0, double y0, double x1, double y1) {
+        const int ax = std::clamp(cellX(x0), 0, m_nx - 1), bx = std::clamp(cellX(x1), 0, m_nx - 1);
+        const int ay = std::clamp(cellY(y0), 0, m_ny - 1), by = std::clamp(cellY(y1), 0, m_ny - 1);
+        for (int y = ay; y <= by; ++y) {
+            for (int x = ax; x <= bx; ++x) {
+                auto& cell = m_cells[static_cast<std::size_t>(y * m_nx + x)];
+                if (cell.empty() || cell.back() != edge) {
+                    cell.push_back(edge);
+                }
+            }
+        }
+    }
+
+    const ProjectedView& m_seen;
+    double m_x0 = 0.0, m_y0 = 0.0, m_cell = 1.0;
+    int m_nx = 1, m_ny = 1;
+    std::vector<std::vector<std::size_t>> m_cells;
+};
+
+}  // namespace
+
+std::vector<core::Annotation> DrawingBuilder::autoBalloons(const core::Drawing& drawing, core::ViewId viewId,
+                                                           const std::function<bool(const PartsRow&)>& wanted) {
     std::vector<core::Annotation> made;
     const core::DrawingView* view = drawing.findView(viewId);
     const auto sheetIndex = drawing.sheetOf(viewId);
@@ -1743,23 +1852,8 @@ std::vector<core::Annotation> DrawingBuilder::autoBalloons(const core::Drawing& 
     const double tolerance = std::clamp(extent * 2e-4, 0.002, 0.05);
     const double near = 0.3 / scale;  // in the view's plane
     // The visible edges of the whole view: a point of a part on one of them is seen.
-    const auto onView = [&](const std::array<double, 2>& p) {
-        for (const ProjectedEdge& edge : seen->edges) {
-            if (edge.kind != ProjectedEdge::Kind::Visible) {
-                continue;
-            }
-            for (std::size_t i = 0; i + 1 < edge.points.size(); ++i) {
-                const auto& a = edge.points[i];
-                const auto& b = edge.points[i + 1];
-                const double ex = b[0] - a[0], ey = b[1] - a[1], ll = ex * ex + ey * ey;
-                const double t = ll < 1e-18 ? 0.0 : std::clamp(((p[0] - a[0]) * ex + (p[1] - a[1]) * ey) / ll, 0.0, 1.0);
-                if (std::hypot(p[0] - a[0] - t * ex, p[1] - a[1] - t * ey) < near) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    };
+    const EdgeGrid grid(*seen, true);
+    const auto onView = [&](const std::array<double, 2>& p) { return grid.onEdge({p[0], p[1]}, near); };
     const core::DrawingStyle style = sheet.style();
     struct Pending {
         std::string item;
@@ -1773,10 +1867,14 @@ std::vector<core::Annotation> DrawingBuilder::autoBalloons(const core::Drawing& 
                    (a.text == item || std::find(a.stack.begin(), a.stack.end(), item) != a.stack.end());
         });
         const auto shape = found.rowShapes.find(row.file);
-        if (has || shape == found.rowShapes.end() || shape->second.isNull()) {
+        if ((wanted && !wanted(row)) || has || shape == found.rowShapes.end() || shape->second.isNull()) {
             continue;
         }
-        const ProjectedView alone = m_kernel.projectEdges(shape->second, looks.eye, looks.right, false, false, tolerance);
+        char way[160];
+        std::snprintf(way, sizeof way, " %.9g %.9g %.9g %.9g %.9g %.9g", looks.eye[0], looks.eye[1], looks.eye[2], looks.right[0], looks.right[1], looks.right[2]);
+        const auto [known, fresh] = found.alone.try_emplace(row.file + way);
+        if (fresh) known->second = m_kernel.projectEdges(shape->second, looks.eye, looks.right, false, false, tolerance, 400);
+        const ProjectedView& alone = known->second;
         std::vector<std::array<double, 2>> candidates;
         for (const ProjectedEdge& edge : alone.edges) {
             if (edge.kind != ProjectedEdge::Kind::Visible) {
@@ -1826,6 +1924,23 @@ std::vector<core::Annotation> DrawingBuilder::autoBalloons(const core::Drawing& 
         const double dx = (pending[i].tip[0] - cx) / std::max(1e-9, x1 - cx), dy = (pending[i].tip[1] - cy) / std::max(1e-9, y1 - cy);
         const int side = std::abs(dx) >= std::abs(dy) ? (dx < 0.0 ? 0 : 1) : (dy < 0.0 ? 2 : 3);
         sides[side].push_back(i);
+    }
+    // More than a side has room for: those nearest its ends go round the corner.
+    for (int round = 0; round < 3; ++round) {
+        for (int side = 0; side < 4; ++side) {
+            auto& list = sides[side];
+            const bool upright = side < 2;
+            const std::size_t room = static_cast<std::size_t>(std::max(1.0, std::floor((upright ? y1 - y0 : x1 - x0) / spacing)));
+            const auto along = [&](std::size_t i) { return upright ? pending[i].tip[1] : pending[i].tip[0]; };
+            std::sort(list.begin(), list.end(), [&](std::size_t a, std::size_t b) { return along(a) < along(b); });
+            while (list.size() > room) {
+                const int low = upright ? 2 : 0, high = upright ? 3 : 1;   // the sides at this one's ends
+                const bool toLow = sides[low].size() < sides[high].size();
+                if (std::min(sides[low].size(), sides[high].size()) + 1 >= list.size()) break;
+                sides[toLow ? low : high].push_back(toLow ? list.front() : list.back());
+                list.erase(toLow ? list.begin() : std::prev(list.end()));
+            }
+        }
     }
     std::vector<std::array<double, 2>> places(pending.size());
     for (int side = 0; side < 4; ++side) {
@@ -1892,7 +2007,11 @@ std::map<std::string, std::string> DrawingBuilder::modelProperties(const std::st
     if (found.massKg > 0.0) {
         all["Mass"] = massText(found.massKg);
     }
-    if (const auto box = found.shape.isNull() ? std::nullopt : m_kernel.boundingBox(found.shape)) {
+    // Every drawing of the sheet asks: worked out once.
+    if (found.box.first != found.shape.impl()) {
+        found.box = {found.shape.impl(), found.shape.isNull() ? std::nullopt : m_kernel.boundingBox(found.shape)};
+    }
+    if (const auto& box = found.box.second) {
         std::array<double, 3> sides{(*box)[3] - (*box)[0], (*box)[4] - (*box)[1], (*box)[5] - (*box)[2]};
         std::sort(sides.begin(), sides.end(), std::greater<>());
         std::string size;
@@ -2079,6 +2198,7 @@ SheetPicture DrawingBuilder::draw(const core::Drawing& drawing, std::size_t shee
                     ProjectedView::Axis kept = axis;
                     kept.a = parts.front()[0];
                     kept.b = parts.back()[1];
+                    kept.outlined = {-1, -1};
                     shown.axes.push_back(kept);
                 }
             }
@@ -3703,105 +3823,6 @@ const ProjectedView* DrawingBuilder::viewProjection(const core::Drawing& drawing
 
 namespace {
 
-// The edges of a view in a grid, to find quickly whether a point lies on one.
-class EdgeGrid {
-public:
-    explicit EdgeGrid(const ProjectedView& seen) : m_seen(seen) {
-        m_x0 = seen.box[0];
-        m_y0 = seen.box[1];
-        const double w = std::max(seen.box[2] - seen.box[0], 1e-6), h = std::max(seen.box[3] - seen.box[1], 1e-6);
-        m_cell = std::max(w, h) / 64.0;
-        m_nx = static_cast<int>(w / m_cell) + 1;
-        m_ny = static_cast<int>(h / m_cell) + 1;
-        m_cells.resize(static_cast<std::size_t>(m_nx * m_ny));
-        for (std::size_t e = 0; e < seen.edges.size(); ++e) {
-            const ProjectedEdge& edge = seen.edges[e];
-            if (edge.round) {
-                add(e, edge.centre[0] - edge.radius, edge.centre[1] - edge.radius, edge.centre[0] + edge.radius,
-                    edge.centre[1] + edge.radius);
-                continue;
-            }
-            for (std::size_t i = 0; i + 1 < edge.points.size(); ++i) {
-                const auto& a = edge.points[i];
-                const auto& b = edge.points[i + 1];
-                add(e, std::min(a[0], b[0]), std::min(a[1], b[1]), std::max(a[0], b[0]), std::max(a[1], b[1]));
-            }
-        }
-    }
-
-    // Whether the point lies on an edge, within 'tol'.
-    bool onEdge(const core::Point2& p, double tol) const {
-        const int cx = cellX(p.x), cy = cellY(p.y);
-        for (int y = cy - 1; y <= cy + 1; ++y) {
-            for (int x = cx - 1; x <= cx + 1; ++x) {
-                if (x < 0 || y < 0 || x >= m_nx || y >= m_ny) {
-                    continue;
-                }
-                for (const std::size_t e : m_cells[static_cast<std::size_t>(y * m_nx + x)]) {
-                    if (distance(m_seen.edges[e], p) <= tol) {
-                        return true;
-                    }
-                }
-            }
-        }
-        return false;
-    }
-
-private:
-    static double distance(const ProjectedEdge& edge, const core::Point2& p) {
-        if (edge.round) {
-            const double dx = p.x - edge.centre[0], dy = p.y - edge.centre[1];
-            const double off = std::fabs(std::hypot(dx, dy) - edge.radius);
-            if (edge.to - edge.from >= 2.0 * kPi - 1e-6) {
-                return off;
-            }
-            double a = std::atan2(dy, dx);
-            while (a < edge.from - 1e-9) a += 2.0 * kPi;
-            while (a > edge.from + 2.0 * kPi) a -= 2.0 * kPi;
-            if (a <= edge.to + 1e-6) {
-                return off;
-            }
-            double best = std::numeric_limits<double>::max();
-            for (const auto& end : {edge.points.front(), edge.points.back()}) {
-                best = std::min(best, std::hypot(p.x - end[0], p.y - end[1]));
-            }
-            return edge.points.empty() ? off : best;
-        }
-        double best = std::numeric_limits<double>::max();
-        for (std::size_t i = 0; i + 1 < edge.points.size(); ++i) {
-            const auto& a = edge.points[i];
-            const auto& b = edge.points[i + 1];
-            const double vx = b[0] - a[0], vy = b[1] - a[1], len2 = vx * vx + vy * vy;
-            double t = len2 > 0.0 ? ((p.x - a[0]) * vx + (p.y - a[1]) * vy) / len2 : 0.0;
-            t = std::clamp(t, 0.0, 1.0);
-            best = std::min(best, std::hypot(p.x - (a[0] + t * vx), p.y - (a[1] + t * vy)));
-        }
-        if (edge.points.size() == 1) {
-            best = std::hypot(p.x - edge.points[0][0], p.y - edge.points[0][1]);
-        }
-        return best;
-    }
-    int cellX(double x) const { return static_cast<int>(std::floor((x - m_x0) / m_cell)); }
-    int cellY(double y) const { return static_cast<int>(std::floor((y - m_y0) / m_cell)); }
-    void add(std::size_t edge, double x0, double y0, double x1, double y1) {
-        const int ax = std::clamp(cellX(x0), 0, m_nx - 1), bx = std::clamp(cellX(x1), 0, m_nx - 1);
-        const int ay = std::clamp(cellY(y0), 0, m_ny - 1), by = std::clamp(cellY(y1), 0, m_ny - 1);
-        for (int y = ay; y <= by; ++y) {
-            for (int x = ax; x <= bx; ++x) {
-                auto& cell = m_cells[static_cast<std::size_t>(y * m_nx + x)];
-                if (cell.empty() || cell.back() != edge) {
-                    cell.push_back(edge);
-                }
-            }
-        }
-    }
-
-    const ProjectedView& m_seen;
-    double m_x0 = 0.0, m_y0 = 0.0, m_cell = 1.0;
-    int m_nx = 1, m_ny = 1;
-    std::vector<std::vector<std::size_t>> m_cells;
-};
-
 }  // namespace
 
 namespace {
@@ -3813,11 +3834,15 @@ struct SeenGeometry {
     std::unique_ptr<EdgeGrid> grid;
     ViewGeometry geometry;
     double tol = 1e-3, reach = 5.0;
+    const ProjectedEdge* first = nullptr;
+    std::size_t count = 0;
 
     explicit SeenGeometry(const ProjectedView* view) : seen(view) {
         if (seen == nullptr) {
             return;
         }
+        first = seen->edges.data();
+        count = seen->edges.size();
         grid = std::make_unique<EdgeGrid>(*seen);
         geometry = viewGeometry(*seen, true);
         const double size = std::max(seen->box[2] - seen->box[0], seen->box[3] - seen->box[1]);
@@ -3838,6 +3863,18 @@ struct SeenGeometry {
     }
 };
 
+// A view's edges sorted for looking things up; the ones made before while the view is the same.
+std::shared_ptr<const SeenGeometry> lookedAt(const ProjectedView* view) {
+    if (view == nullptr) return std::make_shared<const SeenGeometry>(nullptr);
+    auto known = std::static_pointer_cast<const SeenGeometry>(view->looked);
+    // A copy of a view brings along what was made for the other one.
+    if (!known || known->seen != view || known->count != view->edges.size() || known->first != view->edges.data()) {
+        known = std::make_shared<const SeenGeometry>(view);
+        view->looked = known;
+    }
+    return known;
+}
+
 // The dimensions whose points are checked against the edges, and those that sit on a circle.
 bool checkedPoints(const core::Annotation& a) {
     using K = core::AnnotationKind;
@@ -3852,7 +3889,7 @@ bool checkedCircle(const core::Annotation& a) {
 }  // namespace
 
 void DrawingBuilder::anchorAnnotations(core::Drawing& drawing) {
-    std::map<core::ViewId, std::unique_ptr<SeenGeometry>> views;
+    std::map<core::ViewId, std::shared_ptr<const SeenGeometry>> views;
     for (core::Sheet& sheet : drawing.sheets) {
         for (core::Annotation& a : sheet.annotations) {
             if (!checkedPoints(a) || a.anchorsHold()) {
@@ -3861,7 +3898,7 @@ void DrawingBuilder::anchorAnnotations(core::Drawing& drawing) {
             auto& seen = views[a.view];
             if (!seen) {
                 const core::DrawingView* view = drawing.findView(a.view);
-                seen = std::make_unique<SeenGeometry>(view != nullptr ? viewProjection(drawing, *view) : nullptr);
+                seen = lookedAt(view != nullptr ? viewProjection(drawing, *view) : nullptr);
             }
             if (seen->seen == nullptr) {
                 continue;
@@ -3881,7 +3918,14 @@ std::vector<LostAnnotation> DrawingBuilder::lostAnnotations(const core::Drawing&
         return out;
     }
     const core::Sheet& sheet = drawing.sheets[sheetIndex];
-    std::map<core::ViewId, std::unique_ptr<SeenGeometry>> views;
+    std::map<core::ViewId, std::shared_ptr<const SeenGeometry>> views;
+    // Where a centre line drawn by hand ends: axes meet there with no edge by, and are measured to.
+    const auto atAxisEnd = [&](core::ViewId view, const core::Point2& p, double tol) {
+        return std::any_of(sheet.annotations.begin(), sheet.annotations.end(), [&](const core::Annotation& each) {
+            return each.kind == core::AnnotationKind::CentreLine && each.view == view &&
+                   std::any_of(each.points.begin(), each.points.end(), [&](const core::Point2& q) { return std::hypot(q.x - p.x, q.y - p.y) < tol; });
+        });
+    };
     for (const core::Annotation& a : sheet.annotations) {
         const bool round = checkedCircle(a);
         if (!checkedPoints(a) && !round) {
@@ -3890,7 +3934,7 @@ std::vector<LostAnnotation> DrawingBuilder::lostAnnotations(const core::Drawing&
         auto& slot = views[a.view];
         if (!slot) {
             const core::DrawingView* view = drawing.findView(a.view);
-            slot = std::make_unique<SeenGeometry>(view != nullptr ? viewProjection(drawing, *view) : nullptr);
+            slot = lookedAt(view != nullptr ? viewProjection(drawing, *view) : nullptr);
         }
         const SeenGeometry* seen = slot.get();
         if (seen->seen == nullptr) {
@@ -3941,7 +3985,7 @@ std::vector<LostAnnotation> DrawingBuilder::lostAnnotations(const core::Drawing&
             const bool ok = was == 1   ? seen->atVertex(p)
                             : was == 3 ? seen->atCentre(p)
                             : was == 2 ? seen->grid->onEdge(p, seen->tol)
-                                       : seen->anchorOf(p) != 0;
+                                       : a.kind == core::AnnotationKind::CentreLine || seen->anchorOf(p) != 0 || atAxisEnd(a.view, p, seen->tol);
             if (!ok) {
                 lost.points.push_back(static_cast<int>(i));
             }
@@ -4006,16 +4050,40 @@ std::vector<LostAnnotation> DrawingBuilder::lostAnnotations(const core::Drawing&
     return out;
 }
 
-ViewGeometry viewGeometry(const ProjectedView& seen, bool hidden) {
-    ViewGeometry geometry;
-    const auto known = [&](const core::Point2& p) {
-        for (const core::Point2& q : geometry.vertices) {
-            if (std::hypot(p.x - q.x, p.y - q.y) < 1e-6) {
-                return true;
+namespace {
+
+// Points met before, found by the square they lie in: a large assembly's view has tens of thousands.
+class PointsMet {
+public:
+    // Whether one was there already (within 1e-6 mm, of the same radius); if not, it is from now on.
+    bool met(const core::Point2& p, double radius = 0.0) {
+        const long long x = std::llround(p.x / kCell), y = std::llround(p.y / kCell);
+        for (long long i = x - 1; i <= x + 1; ++i) {
+            for (long long k = y - 1; k <= y + 1; ++k) {
+                const auto range = m_cells.equal_range(key(i, k));
+                for (auto each = range.first; each != range.second; ++each) {
+                    const auto& [q, r] = each->second;
+                    if (std::abs(r - radius) < 1e-6 && std::hypot(p.x - q.x, p.y - q.y) < 1e-6) return true;
+                }
             }
         }
+        m_cells.emplace(key(x, y), std::pair{p, radius});
         return false;
-    };
+    }
+
+private:
+    static constexpr double kCell = 1e-3;
+    static std::uint64_t key(long long x, long long y) {
+        return static_cast<std::uint64_t>(x) * 0x9E3779B97F4A7C15ull ^ static_cast<std::uint64_t>(y);
+    }
+    std::unordered_multimap<std::uint64_t, std::pair<core::Point2, double>> m_cells;
+};
+
+}  // namespace
+
+ViewGeometry viewGeometry(const ProjectedView& seen, bool hidden) {
+    ViewGeometry geometry;
+    PointsMet corners, middles;
     for (const ProjectedEdge& edge : seen.edges) {
         const bool isHidden = edge.kind == ProjectedEdge::Kind::Hidden || edge.kind == ProjectedEdge::Kind::HiddenSmooth;
         if ((isHidden && !hidden) || edge.kind == ProjectedEdge::Kind::HiddenSmooth) {
@@ -4027,16 +4095,12 @@ ViewGeometry viewGeometry(const ProjectedView& seen, bool hidden) {
             circle.radius = edge.radius;
             circle.whole = edge.to - edge.from > 2.0 * kPi - 1e-6;
             circle.hidden = isHidden;
-            const bool twice = std::any_of(geometry.circles.begin(), geometry.circles.end(), [&](const auto& other) {
-                return std::hypot(other.centre.x - circle.centre.x, other.centre.y - circle.centre.y) < 1e-6 &&
-                       std::abs(other.radius - circle.radius) < 1e-6;
-            });
-            if (!twice) {
+            if (!middles.met(circle.centre, circle.radius)) {
                 geometry.circles.push_back(circle);
             }
             if (!circle.whole && !edge.points.empty()) {
                 for (const auto& end : {edge.points.front(), edge.points.back()}) {
-                    if (!known({end[0], end[1]})) {
+                    if (!corners.met({end[0], end[1]})) {
                         geometry.vertices.push_back({end[0], end[1]});
                     }
                 }
@@ -4052,7 +4116,7 @@ ViewGeometry viewGeometry(const ProjectedView& seen, bool hidden) {
             geometry.lines.push_back({a, b});
         }
         for (const core::Point2& p : {a, b}) {
-            if (!known(p)) {
+            if (!corners.met(p)) {
                 geometry.vertices.push_back(p);
             }
         }
@@ -4128,7 +4192,22 @@ std::vector<core::Annotation> autoOrdinates(const ProjectedView& seen, const Vie
             return axis == 0 ? a.x < b.x : a.y < b.y;
         });
         // A slanting outline may have no corner at its box's: from the first along each way then.
-        ordinate.points = {corners && !points.empty() && !round ? points.front() : origin};
+        // At the outline's furthest value: the corner standing there nearest 'wanted', which itself may
+        // lie on nothing (a slanted or a shaped end).
+        const auto standing = [&](const core::Point2& wanted) {
+            core::Point2 best = wanted;
+            double nearest = 1e300;
+            for (const ProjectedEdge& edge : seen.edges) {
+                if (edge.kind != ProjectedEdge::Kind::Visible || edge.points.empty()) continue;
+                for (const auto& p : {edge.points.front(), edge.points.back()}) {
+                    if (std::abs(p[axis] - (axis == 0 ? wanted.x : wanted.y)) > near * 0.1) continue;
+                    const double d = std::abs(p[1 - axis] - (axis == 0 ? wanted.y : wanted.x));
+                    if (d < nearest) nearest = d, best = {p[0], p[1]};
+                }
+            }
+            return best;
+        };
+        ordinate.points = {corners && !points.empty() && !round ? points.front() : round ? origin : standing(origin)};
         const auto valueOf = [axis](const core::Point2& p) { return axis == 0 ? p.x : p.y; };
         const auto taken = [&](double v) {
             return std::any_of(ordinate.points.begin(), ordinate.points.end(),
@@ -4140,7 +4219,7 @@ std::vector<core::Annotation> autoOrdinates(const ProjectedView& seen, const Vie
             }
         }
         if (!round) {
-            const core::Point2 far = axis == 0 ? core::Point2{high[0], low[1]} : core::Point2{low[0], high[1]};
+            const core::Point2 far = standing(axis == 0 ? core::Point2{high[0], low[1]} : core::Point2{low[0], high[1]});
             if (!taken(valueOf(far))) {
                 ordinate.points.push_back(far);
             }
@@ -4642,7 +4721,29 @@ const ProjectedView* DrawingBuilder::detailOf(const std::string& source, const c
     key << keyOf(source, orientation) << "|detail|" << centre.x << ',' << centre.y << ',' << radius;
     auto at = m_details.find(key.str());
     if (at == m_details.end()) {
-        ProjectedView made;
+        ProjectedView made, near;
+        if (whole->smallLeftOut) {
+            // Enlarged they are seen: what stands there is worked out by itself, with them.
+            const Model& found = model(source);
+            const core::Vec3d &eye = orientation.eye, &right = orientation.right;
+            const core::Vec3d up{eye[1] * right[2] - eye[2] * right[1], eye[2] * right[0] - eye[0] * right[2], eye[0] * right[1] - eye[1] * right[0]};
+            std::vector<Shape> there;
+            for (const auto& [id, shape] : found.components) {
+                const auto box = m_kernel.boundingBox(shape);
+                if (!box) continue;
+                std::array<double, 4> flat{1e300, 1e300, -1e300, -1e300};
+                for (int corner = 0; corner < 8; ++corner) {
+                    const std::array<double, 3> p{(*box)[corner & 1 ? 3 : 0], (*box)[corner & 2 ? 4 : 1], (*box)[corner & 4 ? 5 : 2]};
+                    const double x = p[0] * right[0] + p[1] * right[1] + p[2] * right[2], y = p[0] * up[0] + p[1] * up[1] + p[2] * up[2];
+                    flat = {std::min(flat[0], x), std::min(flat[1], y), std::max(flat[2], x), std::max(flat[3], y)};
+                }
+                if (flat[0] < centre.x + radius && flat[2] > centre.x - radius && flat[1] < centre.y + radius && flat[3] > centre.y - radius) there.push_back(shape);
+            }
+            if (!there.empty()) {
+                near = m_kernel.projectEdges(m_kernel.compound(there), eye, right, true, true, std::clamp(radius * 4e-4, 0.002, 0.05));
+                if (!near.edges.empty()) whole = &near;
+            }
+        }
         for (const ProjectedEdge& edge : whole->edges) {
             // A circle or an arc wholly inside stays one.
             bool inside = !edge.points.empty();
