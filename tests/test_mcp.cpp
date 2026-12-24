@@ -707,6 +707,10 @@ TEST_CASE("the toolbox through the server: list, part, standard") {
     CHECK(corner["clash"] == "");
     CHECK(corner["haunch"]["depth"].get<double>() > 630.0);
     CHECK(corner["use"].contains("haunch_end"));
+    CHECK_FALSE(corner.contains("turned"));
+    const json ridge = call(server, "end_plate_check", {{"ridge", true}, {"size", "360"}, {"slope", 6}, {"moment", 60}, {"moment_up", 30}, {"axial_up", -20}});
+    CHECK(ridge["turned"]["Mj_Rd"].get<double>() > 30.0);
+    CHECK(ridge["worst"].get<double>() >= ridge["turned"]["worst"].get<double>());
     CHECK_FALSE(stacked.contains("buckling"));
     CHECK(call(server, "column_splice_check", {{"axial", 800}, {"length", 4000}, {"above", 1000}})["buckling"]["moment_z"].get<double>() > 1.0);
     CHECK(stacked["clash"] == "");

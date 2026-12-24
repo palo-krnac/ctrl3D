@@ -3318,7 +3318,10 @@ struct Server::Impl {
             "'braced' for the classification. A portal frame's corner: 'haunch_depth' under the beam at the plate and "
             "'haunch_length' along, its plates 'haunch_tf' and 'haunch_tw' (0: as the beam's), 'tip_stiffeners' in the beam where "
             "it ends; the beam rising by 'slope' degrees; 'axial' kN in it (+ compression); the column ending 'column_top' mm over "
-            "the beam's top (0: it runs on) under a plate 'cap' thick; the moment pulls the top. Answers each row's lever arm, resistance alone, share and stiffness, with what "
+            "the beam's top (0: it runs on) under a plate 'cap' thick; the moment pulls the top. Or 'ridge': two equal beams plate to plate, each falling away "
+            "by 'slope', no column; there the moment pulls the bottom and 'extended', 'inner_rows' are counted from it, 'shear_rows' "
+            "at the top. 'moment_up', 'shear_up', 'axial_up': the forces when wind lifts the roof and the moment pulls the other "
+            "side; 'turned' answers for them. Answers each row's lever arm, resistance alone, share and stiffness, with what "
             "limits it (T-stub modes, groups, the web in tension, the compression flange, 6.2.7.2(9)), Mj,Rd, "
             "Vj,Rd, the stiffness Sj,ini and Sj at the moment (kN·m/rad, 6.3) with k1, k2, zeq, keq, the classes by "
             "stiffness and strength (5.2), the welds of the flange, the web and the stiffeners at the moment and at Mj,Rd "
@@ -3344,6 +3347,8 @@ struct Server::Impl {
                           {"haunch_depth", {{"type", "number"}}}, {"haunch_length", {{"type", "number"}}}, {"haunch_tf", {{"type", "number"}}},
                           {"haunch_tw", {{"type", "number"}}}, {"tip_stiffeners", {{"type", "boolean"}}}, {"slope", {{"type", "number"}}},
                           {"axial", {{"type", "number"}}}, {"column_top", {{"type", "number"}}}, {"cap", {{"type", "number"}}},
+                          {"ridge", {{"type", "boolean"}}}, {"moment_up", {{"type", "number"}}}, {"shear_up", {{"type", "number"}}},
+                          {"axial_up", {{"type", "number"}}},
                           {"beta", {{"type", "number"}}}, {"sigma_com", {{"type", "number"}}}}),
             [this](const json& args) {
                 core::EndPlateJoint j;
@@ -3397,6 +3402,10 @@ struct Server::Impl {
                 j.columnTop = args.value("column_top", 0.0);
                 j.cap = args.value("cap", 0.0);
                 j.tipStiffeners = args.value("tip_stiffeners", false);
+                j.ridge = args.value("ridge", false);
+                j.momentUp = args.value("moment_up", 0.0);
+                j.shearUp = args.value("shear_up", 0.0);
+                j.axialUp = args.value("axial_up", 0.0);
                 const auto c = core::checkEndPlate(j);
                 if (!c) throw ParamError("Not an I or H beam of the toolbox, an unknown bolt, class or grade, or a geometry with no room (m, e under zero)");
                 json rows = json::array();
@@ -3426,6 +3435,14 @@ struct Server::Impl {
                                      {"tip_Rd", c->tipRd}, {"weld_force", c->haunchWeldForce}, {"weld_Rd", c->haunchWeldRd}};
                     out["use"]["haunch_end"] = c->useTip;
                     out["use"]["haunch_welds"] = c->useHaunchWeld;
+                }
+                if (!c->turned.empty()) {
+                    const core::EndPlateCheck& up = c->turned.front();
+                    json pulls = json::array();
+                    for (const auto& row : up.rows) pulls.push_back({{"lever_arm", row.h}, {"alone", row.alone}, {"Ft", row.Ft}, {"governs", row.governs}});
+                    out["turned"] = {{"rows", pulls}, {"Mj_Rd", up.MjRd}, {"V_Rd", up.VRd}, {"Fc_Rd", up.FcRd}, {"Fc_Ed", up.FcEd}, {"worst", up.worst},
+                                     {"use", {{"moment", up.useMoment}, {"shear", up.useShear}, {"compression", up.useCompression}, {"welds", up.welds.use},
+                                              {"haunch_end", up.useTip}, {"haunch_welds", up.useHaunchWeld}}}};
                 }
                 withJointModel(out, args, core::jointReport(j), [&](double stub, std::string* why) { return core::endPlateModel(j, stub, why); });
                 return out;

@@ -151,33 +151,48 @@ void spread(DrawingBuilder& builder, core::Drawing& drawing, std::size_t index) 
 }
 
 // An upright section in the same row as its parent stands level with it, unless it would then run
-// into the title block or the parts list.
+// into another view, the title block or the parts list; then the parent comes level with it.
 void level(DrawingBuilder& builder, core::Drawing& drawing, std::size_t index) {
     core::Sheet& sheet = drawing.sheets[index];
+    using Box = std::array<double, 4>;
     for (core::DrawingView& view : sheet.views) {
-        const core::DrawingView* lead = view.kind == core::ViewKind::Section ? drawing.findView(view.parent) : nullptr;
+        core::DrawingView* lead = nullptr;
+        for (core::DrawingView& each : sheet.views)
+            if (view.kind == core::ViewKind::Section && each.id == view.parent) lead = &each;
         if (lead == nullptr || std::fabs(view.cut[0].x - view.cut[1].x) > 1e-6) continue;
         const double by = lead->position.y - view.position.y;
         if (std::fabs(by) > 40.0) continue;
         const SheetPicture picture = builder.draw(drawing, index);
-        const auto own = picture.views.find(view.id);
-        if (own == picture.views.end()) continue;
-        double low = own->second[1], right = own->second[2], top = 0.0, left = 1e300;
-        for (const core::Annotation& a : sheet.annotations) {
-            const auto at = picture.annotations.find(a.id);
-            if (a.view != view.id || at == picture.annotations.end()) continue;
-            low = std::min(low, at->second[1]);
-            right = std::max(right, at->second[2]);
-        }
+        // Each view with its dimensions and notes, and the title block with the parts list.
+        const auto boxOf = [&](core::ViewId id) {
+            Box box{1e300, 1e300, -1e300, -1e300};
+            const auto take = [&](const Box& b) { box = {std::min(box[0], b[0]), std::min(box[1], b[1]), std::max(box[2], b[2]), std::max(box[3], b[3])}; };
+            if (const auto own = picture.views.find(id); own != picture.views.end()) take(own->second);
+            for (const core::Annotation& a : sheet.annotations)
+                if (const auto at = picture.annotations.find(a.id); a.view == id && at != picture.annotations.end()) take(at->second);
+            return box;
+        };
+        Box title{1e300, 1e300, -1e300, -1e300};
         for (const DrawingItem& item : picture.items) {
             if (item.view != 0 || (item.layer != "TITLE" && item.layer != "PARTS")) continue;
-            for (const auto& p : item.points) {
-                top = std::max(top, p[1]);
-                left = std::min(left, p[0]);
-            }
+            for (const auto& p : item.points) title = {std::min(title[0], p[0]), std::min(title[1], p[1]), std::max(title[2], p[0]), std::max(title[3], p[1])};
         }
-        if (by < 0.0 && right > left - 3.0 && low + by < top + 3.0) continue;
-        view.position.y += by;
+        const double top = sheet.size()[1] - core::styleOf(sheet.standard).margin - 3.0;
+        const auto clear = [&](core::ViewId id, double dy) {
+            Box box = boxOf(id);
+            if (box[0] > box[2]) return false;
+            box = {box[0] - 3.0, box[1] + dy - 3.0, box[2] + 3.0, box[3] + dy + 3.0};
+            if (box[3] > top + 3.0) return false;
+            const auto meets = [&](const Box& other) { return box[0] < other[2] && box[2] > other[0] && box[1] < other[3] && box[3] > other[1]; };
+            if (meets(title)) return false;
+            return std::none_of(sheet.views.begin(), sheet.views.end(), [&](const core::DrawingView& each) { return each.id != id && meets(boxOf(each.id)); });
+        };
+        if (clear(view.id, by)) {
+            view.position.y += by;
+        } else if (std::none_of(sheet.views.begin(), sheet.views.end(), [&](const core::DrawingView& each) { return each.projected() && each.parent == view.parent; }) &&
+                   clear(lead->id, -by)) {
+            lead->position.y -= by;
+        }
     }
 }
 

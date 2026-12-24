@@ -137,6 +137,13 @@ struct EndPlateJoint {
     double slope = 0.0, axial = 0.0;
     double columnTop = 0.0, cap = 0.0;
     bool tipStiffeners = false;
+    // The ridge of the frame: two equal beams plate to plate, each falling away by 'slope', no column.
+    // There the moment pulls the bottom, and the rows above are counted from it: 'extended' under the
+    // lowest flange, 'innerRows' over it, 'shearRows' at the top.
+    bool ridge = false;
+    // Wind that lifts the roof turns the moment: kN·m that pull the other side, with their shear and
+    // axial force. The 'shearRows' take the pull then.
+    double momentUp = 0.0, shearUp = 0.0, axialUp = 0.0;
 };
 // What limits a bolt row of an end plate.
 enum class EndPlateLimit { Plate, BeamWeb, Group, GroupWeb, StiffRow, Compression, ColumnFlange, ColumnWeb, ColumnGroup,
@@ -200,6 +207,8 @@ struct EndPlateCheck {
     double haunchAngle = 0.0, tipForce = 0.0, tipRd = 0.0, useTip = 0.0;
     double haunchWeldForce = 0.0, haunchWeldRd = 0.0, useHaunchWeld = 0.0;
     std::string clash;              // why the corner does not fit ("": it does)
+    bool pullsTop = true;           // which side the moment pulls
+    std::vector<EndPlateCheck> turned;  // the same joint under the turned moment, when one is given
     std::vector<std::string> notes;
 };
 // The haunch in the plane of the joint: u along z from the plate, v up from the beam's axis there.
@@ -207,7 +216,7 @@ struct HaunchShape {
     double top = 0.0, under = 0.0, foot = 0.0;  // the beam's top and bottom and the haunch's, at the plate
     double tb = 0.0;                // its flange's thickness measured straight up
     double inner = 0.0;             // where its flange's inner side meets the beam
-    double tan = 0.0;               // of the beam's slope
+    double lean = 0.0, tan = 0.0;   // the beam's slope from the plate, up +, radians and its tangent
 };
 HaunchShape haunchShape(const EndPlateJoint& joint, const RolledDimensions& beam);
 std::optional<EndPlateCheck> checkEndPlate(const EndPlateJoint& joint);
