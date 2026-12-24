@@ -311,9 +311,53 @@ void level(DrawingBuilder& builder, core::Drawing& drawing, std::size_t index) {
 
 }  // namespace
 
-core::Document jointDrawing(DrawingBuilder& builder, const core::JointModel& model, const std::string& assembly,
+core::Document jointDrawing(DrawingBuilder& builder, const core::JointModel& given, const std::string& whole,
                             const core::Sheet& fresh) {
+    // The parts of it that have sheets of their own come first, so that all the views have numbers of their own.
+    std::vector<core::Sheet> others;
     core::Drawing drawing;
+    core::JointModel model = given;
+    const auto beside = [&](const core::JointModel& each) {
+        const auto folder = pathOf(whole).parent_path();
+        return utf8Of((each.apart ? folder / pathOf(each.name) : folder) / pathOf(each.name + ".ctrl3dasm"));
+    };
+    std::string assembly = whole;
+    if (const auto stand = std::find_if(model.also.begin(), model.also.end(), [&](const core::JointModel& m) { return m.name == model.drawnAs; }); !model.drawnAs.empty() && stand != model.also.end()) {
+        assembly = beside(*stand);
+        model.also.erase(stand);
+    }
+    // A long parts list has a sheet of its own, with the view its numbers stand in.
+    const auto stands = std::count_if(model.parts.begin(), model.parts.end(), [](const core::JointPart& p) { return !p.places.empty(); });
+    const auto isometric = std::find_if(model.views.begin(), model.views.end(), [](const core::JointView& v) { return v.from == "isometric"; });
+    const bool listed = model.large && (stands > 45 || model.apart) && model.views.size() > 1 && isometric != model.views.end();
+    if (listed) {
+        core::JointModel list = model;
+        list.also.clear(), list.views = {*isometric};
+        for (core::JointPart& p : list.parts) p.plateFrom.clear();
+        model.views.erase(isometric);
+        model.also.insert(model.also.begin(), std::move(list));
+    }
+    for (const core::JointModel& each : model.also) {
+        const bool list = listed && &each == &model.also.front();
+        core::Document made = jointDrawing(builder, each, list ? assembly : beside(each), fresh);
+        const core::Drawing& own = made.drawing();
+        const core::ViewId views = drawing.nextViewId;
+        const core::AnnotationId notes = drawing.nextAnnotationId;
+        for (std::size_t n = 0; n < own.sheets.size(); ++n) {
+            core::Sheet sheet = own.sheets[n];
+            if (n == 0) sheet.name = list ? "Parts list" : each.name;
+            for (core::DrawingView& view : sheet.views) {
+                view.id += views;
+                if (view.parent != 0) view.parent += views;
+            }
+            for (core::Annotation& a : sheet.annotations) {
+                a.id += notes;
+                if (a.view != 0) a.view += views;
+            }
+            others.push_back(std::move(sheet));
+        }
+        drawing.nextViewId += own.nextViewId, drawing.nextAnnotationId += own.nextAnnotationId;
+    }
     core::Sheet blank = fresh;
     blank.views.clear();
     blank.annotations.clear();
@@ -333,7 +377,7 @@ core::Document jointDrawing(DrawingBuilder& builder, const core::JointModel& mod
             sheet.scaleNumerator = 1.0;
             sheet.scaleDenominator = paper.denominator;
             for (core::DrawingView& view : sheet.views) {
-                if (view.name == "isometric") view.scale = 0.5 / paper.denominator;
+                if (view.name == "isometric" && model.views.size() > 1) view.scale = 0.5 / paper.denominator;
             }
             // Projected views as near each other as their dimensions leave them.
             notes();
@@ -355,7 +399,7 @@ core::Document jointDrawing(DrawingBuilder& builder, const core::JointModel& mod
     core::Sheet& first = drawing.sheets[0];
     first.name = "Joint";
     first.titleBlock.fields["title"] = model.name;
-    first.partsList = true;
+    first.partsList = !listed;
     std::vector<std::pair<std::string, core::DrawingView>> wanted;
     for (const core::JointView& each : model.views) {
         core::DrawingView view;
@@ -423,6 +467,7 @@ core::Document jointDrawing(DrawingBuilder& builder, const core::JointModel& mod
         core::Sheet& sheet = drawing.sheets[0];
         for (std::size_t i = 0; i < model.views.size() && i < sheet.views.size(); ++i) {
             if (model.views[i].from != "isometric") continue;
+            if (model.views.size() == 1) sheet.views[i].position.x += 24.0;   // room for the balloons on its left
             const SheetPicture seen = builder.draw(drawing, 0);
             const auto balloons = builder.autoBalloons(drawing, sheet.views[i].id, wantsBalloon);
             // Or to its left, when others stand on the right.
@@ -443,11 +488,12 @@ core::Document jointDrawing(DrawingBuilder& builder, const core::JointModel& mod
                 if (const auto box = seen.views.find(sheet.views[i].id); box != seen.views.end()) {
                     const ViewFrame& frame = seen.frames.at(sheet.views[i].id);
                     if (frame.toPaper(balloon.place)[1] < box->second[1]) {
-                        // Clear of the others, further down if need be.
-                        const double x = right ? box->second[2] + 12.0 : box->second[0] - 12.0;
-                        double y = box->second[1] + 28.0;
+                        // Clear of the others: the nearest place down or up.
+                        const double x = right ? box->second[2] + 12.0 : std::max(box->second[0] - 12.0, sheet.style().leftMargin + 10.0);
+                        const double start = box->second[1] + 28.0;
+                        double y = start;
                         const auto taken = [&] { return std::any_of(put.begin(), put.end(), [&](const std::array<double, 2>& p) { return std::hypot(p[0] - x, p[1] - y) < 16.0; }); };
-                        for (int tries = 0; tries < 60 && taken(); ++tries) y -= 2.0;
+                        for (int tries = 0; tries < 500 && (taken() || y < 20.0); ++tries) y = start + (tries % 2 == 0 ? -1.0 : 1.0) * (tries / 2 + 1);
                         balloon.place = frame.fromPaper(x, y);
                         put.push_back({x, y});
                     }
@@ -466,7 +512,7 @@ core::Document jointDrawing(DrawingBuilder& builder, const core::JointModel& mod
         if (part.plateFrom.empty() || part.bar != bars) continue;
         core::DrawingView view;
         view.name = part.name;
-        view.source = utf8Of(pathOf(assembly).parent_path() / pathOf(part.name + ".ctrl3d"));
+        view.source = utf8Of(pathOf(whole).parent_path() / pathOf(part.name + ".ctrl3d"));
         ++drawn;
         labels.push_back(part.name + " - " + part.grade + (part.places.empty() ? std::string() : " - " + std::to_string(part.places.size()) + "\xC3\x97") + (part.remark.empty() ? "" : " - " + part.remark));
         wanted.push_back({part.plateFrom, view});
@@ -539,6 +585,7 @@ core::Document jointDrawing(DrawingBuilder& builder, const core::JointModel& mod
         else fit(index, papers, measure);
     }
     }
+    for (core::Sheet& sheet : others) drawing.sheets.push_back(std::move(sheet));
     builder.anchorAnnotations(drawing);
     core::Document out(core::DocumentType::Drawing, model.name);
     out.setDrawing(std::move(drawing));

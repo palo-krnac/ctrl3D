@@ -79,6 +79,11 @@ struct JointModel {
     bool large = false;         // a whole bay: a smaller scale, its details beside it
     std::string bars = "bars";
     std::string plates = "plates";  // what the drawing's sheet of loose plates is called
+    // Parts of it shown by themselves on sheets of their own (a plan of the foundations): assemblies of
+    // the same part files, written beside it.
+    std::vector<JointModel> also{};
+    bool apart = false;         // one of those with part files of its own, in a folder of its name
+    std::string drawnAs{};      // the one of them that stands for this model in its own views (the steel without its cladding)
     // What the model leaves open, for the user to know.
     std::vector<std::string> notes;
 };

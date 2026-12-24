@@ -322,7 +322,10 @@ std::optional<PortalCheck> checkPortal(const PortalFrame& f) {
     // The fly braces hang on purlins: the ones nearest to the haunches' ends, and every so many between.
     const auto purlinAt = [&](int i) { return c.purlinsAt[static_cast<std::size_t>(i)]; };
     const auto nearest = [&](double s) { return std::clamp(static_cast<int>(std::lround((s - first) / pitch)), 0, spaces); };
-    const int early = haunchEnd > faceAt ? nearest(haunchEnd) : 0, late = ridgeStart < rafterLength ? nearest(ridgeStart) : spaces;
+    int early = haunchEnd > faceAt ? nearest(haunchEnd) : 0, late = ridgeStart < rafterLength ? nearest(ridgeStart) : spaces;
+    // Not where the haunch's stiffeners stand: the brace would run into them.
+    if (haunchEnd > faceAt && early < spaces && std::fabs(purlinAt(early) - haunchEnd) < 150.0) ++early;
+    if (ridgeStart < rafterLength && late > 0 && std::fabs(purlinAt(late) - ridgeStart) < 150.0) --late;
     if (haunchEnd > faceAt && purlinAt(early) > faceAt + 100.0) c.flyAt.push_back(early);
     if (f.flyEvery > 0)
         for (int i = f.flyEvery; i < spaces; i += f.flyEvery)
