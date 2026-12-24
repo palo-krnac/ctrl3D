@@ -20,6 +20,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "ctrl3d/core/SteelStudy.h"
 #include "ctrl3d/core/Document.h"
 #include "ctrl3d/core/History.h"
 #include "ctrl3d/core/Motion.h"
@@ -44,6 +45,7 @@
 #include "ctrl3d/geom/CurveFollow.h"
 #include "ctrl3d/geom/DrawingExport.h"
 #include "ctrl3d/geom/JointDrawing.h"
+#include "ctrl3d/geom/NcExport.h"
 #include "ctrl3d/geom/DrawingModel.h"
 #include "ctrl3d/geom/DxfImport.h"
 #include "ctrl3d/geom/Nesting.h"
@@ -3145,8 +3147,29 @@ struct Server::Impl {
 
         addRender();
         addToolbox();
+        addSteelStudies();
         registerPipingTools();
         addDrawings();
+
+        add("export_nc",
+            "Writes an NC file (DSTV, *.nc1) of every bar and plate of the open part or assembly into 'folder', with a list of them "
+            "(pieces.csv): for saw and drill lines and plate cutters. Each extrusion of a part is a piece, a profile of the toolbox by its name, "
+            "anything else a plate; what is cut out of it later is in its holes (BO) and contours (AK, IK), also slanted and notched ends. "
+            "Bolts, concrete, gratings and welds are left out. 'grade' of the steel (S235). Round tubes with shaped ends or holes get their cut rolled out flat as a DXF (T1.dxf, 1:1, to wrap round the tube). Answers the pieces, 'templates' and 'left_out': what has no file and why.",
+            objectSchema({{"folder", {{"type", "string"}}}, {"grade", {{"type", "string"}}}}, {"folder"}),
+            [this](const json& args) {
+                if (!args.contains("folder") || !args["folder"].is_string() || args["folder"].get<std::string>().empty()) throw ParamError("'folder' must be a non-empty string");
+                if (document.type() == DocumentType::Drawing) throw ToolError("A drawing has no pieces: open its part or assembly");
+                const std::string folder = args["folder"].get<std::string>();
+                const geom::NcJob job = geom::ncJob(*kernel, document, args.value("grade", std::string("S235")), [](const std::string& path, Document& out) {
+                    std::string why;
+                    return io::load(path, out, why);
+                });
+                if (job.pieces.empty() && job.tubes.empty()) throw ToolError("Nothing here is a bar or a plate" + (job.left.empty() ? std::string() : ": " + job.left.front()));
+                std::string error;
+                if (geom::writeNc(job, folder, error).empty()) throw ToolError("Writing the NC files failed: " + error);
+                return ncJson(job, folder);
+            });
 
         add("export_stl",
             "Writes the current body as a binary STL file in millimetres, for 3D printing. The "
@@ -3331,10 +3354,10 @@ struct Server::Impl {
             "'drawing' (true) adds its drawing beside it (views, dimensions, weld symbols, parts list, the plates) "
             "and the calculation as a PDF; 'report' is a PDF path for the calculation alone or elsewhere, for "
             "a 'project' by an 'author'.",
-            objectSchema({{"model_folder", {{"type", "string"}}}, {"drawing", {{"type", "boolean"}}}, {"report", {{"type", "string"}}},
+            objectSchema({{"model_folder", {{"type", "string"}}}, {"drawing", {{"type", "boolean"}}}, {"nc", {{"type", "boolean"}}}, {"report", {{"type", "string"}}},
                           {"project", {{"type", "string"}}}, {"author", {{"type", "string"}}}, {"stub", {{"type", "number"}}},
                           {"kind", {{"type", "string"}}}, {"size", {{"type", "string"}}}, {"beam_grade", {{"type", "string"}}},
-                          {"stiffeners", {{"type", "boolean"}}}, {"ts", {{"type", "number"}}}, {"as", {{"type", "number"}}}, {"web_plate", {{"type", "boolean"}}},
+                          {"stiffeners", {{"type", "boolean"}}}, {"ts", {{"type", "number"}}}, {"as", {{"type", "number"}}}, {"web_plate", {{"type", "boolean"}}}, {"diagonal", {{"type", "number"}}},
                           {"beam_length", {{"type", "number"}}}, {"braced", {{"type", "boolean"}}},
                           {"tp", {{"type", "number"}}}, {"bp", {{"type", "number"}}}, {"plate_grade", {{"type", "string"}}},
                           {"bolt", {{"type", "string"}}}, {"class", {{"type", "string"}}}, {"w", {{"type", "number"}}},
@@ -3391,6 +3414,7 @@ struct Server::Impl {
                 j.ts = args.value("ts", 0.0);
                 j.as = args.value("as", j.as);
                 j.webPlate = args.value("web_plate", false);
+                j.diagonal = args.value("diagonal", 0.0);
                 j.beamLength = args.value("beam_length", 0.0);
                 j.braced = args.value("braced", false);
                 j.haunchDepth = args.value("haunch_depth", 0.0);
@@ -3462,7 +3486,7 @@ struct Server::Impl {
             "'drawing' (true) adds its drawing beside it (views, dimensions, weld symbols, parts list, the plates) "
             "and the calculation as a PDF; 'report' is a PDF path for the calculation alone or elsewhere, for "
             "a 'project' by an 'author'.",
-            objectSchema({{"model_folder", {{"type", "string"}}}, {"drawing", {{"type", "boolean"}}}, {"report", {{"type", "string"}}},
+            objectSchema({{"model_folder", {{"type", "string"}}}, {"drawing", {{"type", "boolean"}}}, {"nc", {{"type", "boolean"}}}, {"report", {{"type", "string"}}},
                           {"project", {{"type", "string"}}}, {"author", {{"type", "string"}}}, {"stub", {{"type", "number"}}},
                           {"kind", {{"type", "string"}}}, {"size", {{"type", "string"}}}, {"beam_grade", {{"type", "string"}}},
                           {"plate_grade", {{"type", "string"}}}, {"bolt", {{"type", "string"}}}, {"class", {{"type", "string"}}},
@@ -3605,7 +3629,7 @@ struct Server::Impl {
                           {"moment_y", {{"type", "number"}}}, {"moment_z", {{"type", "number"}}}, {"shear_z", {{"type", "number"}}},
                           {"shear_y", {{"type", "number"}}}, {"length", {{"type", "number"}}}, {"above", {{"type", "number"}}}, {"upper_kind", {{"type", "string"}}}, {"lower_kind", {{"type", "string"}}},
                           {"model_folder", {{"type", "string"}}}, {"report", {{"type", "string"}}}, {"project", {{"type", "string"}}},
-                          {"author", {{"type", "string"}}}, {"drawing", {{"type", "boolean"}}}, {"stub", {{"type", "number"}}}}),
+                          {"author", {{"type", "string"}}}, {"drawing", {{"type", "boolean"}}}, {"nc", {{"type", "boolean"}}}, {"stub", {{"type", "number"}}}}),
             [this](const json& args) {
                 core::ColumnSplice j;
                 const auto kind = [&](const char* key, core::ToolboxKind& into) {
@@ -3705,7 +3729,7 @@ struct Server::Impl {
             "'drawing' (true) adds its drawing beside it (views, dimensions, weld symbols, parts list, the plates) "
             "and the calculation as a PDF; 'report' is a PDF path for the calculation alone or elsewhere, for "
             "a 'project' by an 'author'.",
-            objectSchema({{"model_folder", {{"type", "string"}}}, {"drawing", {{"type", "boolean"}}}, {"report", {{"type", "string"}}},
+            objectSchema({{"model_folder", {{"type", "string"}}}, {"drawing", {{"type", "boolean"}}}, {"nc", {{"type", "boolean"}}}, {"report", {{"type", "string"}}},
                           {"project", {{"type", "string"}}}, {"author", {{"type", "string"}}}, {"stub", {{"type", "number"}}},
                           {"kind", {{"type", "string"}}}, {"size", {{"type", "string"}}}, {"column_grade", {{"type", "string"}}},
                           {"moment_z", {{"type", "number"}}}, {"hef", {{"type", "number"}}}, {"dh", {{"type", "number"}}},
@@ -3798,7 +3822,7 @@ struct Server::Impl {
             "'drawing' (true) adds its drawing beside it (views, dimensions, weld symbols, parts list, the plates) "
             "and the calculation as a PDF; 'report' is a PDF path for the calculation alone or elsewhere, for "
             "a 'project' by an 'author'.",
-            objectSchema({{"model_folder", {{"type", "string"}}}, {"drawing", {{"type", "boolean"}}}, {"report", {{"type", "string"}}},
+            objectSchema({{"model_folder", {{"type", "string"}}}, {"drawing", {{"type", "boolean"}}}, {"nc", {{"type", "boolean"}}}, {"report", {{"type", "string"}}},
                           {"project", {{"type", "string"}}}, {"author", {{"type", "string"}}}, {"stub", {{"type", "number"}}},
                           {"bolt", {{"type", "string"}}}, {"class", {{"type", "string"}}}, {"bolts", {{"type", "integer"}}},
                           {"p1", {{"type", "number"}}}, {"e1", {{"type", "number"}}}, {"e2", {{"type", "number"}}},
@@ -3872,7 +3896,7 @@ struct Server::Impl {
             "'drawing' (true) adds its drawing beside it (views, dimensions, parts list, the angles) "
             "and the calculation as a PDF; 'report' is a PDF path for the calculation alone or elsewhere, for "
             "a 'project' by an 'author'.",
-            objectSchema({{"model_folder", {{"type", "string"}}}, {"drawing", {{"type", "boolean"}}}, {"report", {{"type", "string"}}},
+            objectSchema({{"model_folder", {{"type", "string"}}}, {"drawing", {{"type", "boolean"}}}, {"nc", {{"type", "boolean"}}}, {"report", {{"type", "string"}}},
                           {"project", {{"type", "string"}}}, {"author", {{"type", "string"}}}, {"stub", {{"type", "number"}}},
                           {"bolt", {{"type", "string"}}}, {"class", {{"type", "string"}}}, {"bolts", {{"type", "integer"}}},
                           {"p1", {{"type", "number"}}}, {"e1", {{"type", "number"}}}, {"angle", {{"type", "string"}}},
@@ -3947,7 +3971,7 @@ struct Server::Impl {
             "'drawing' (true) adds its drawing beside it (views, dimensions, parts list, the plate) "
             "and the calculation as a PDF; 'report' is a PDF path for the calculation alone or elsewhere, for "
             "a 'project' by an 'author'.",
-            objectSchema({{"model_folder", {{"type", "string"}}}, {"drawing", {{"type", "boolean"}}}, {"report", {{"type", "string"}}},
+            objectSchema({{"model_folder", {{"type", "string"}}}, {"drawing", {{"type", "boolean"}}}, {"nc", {{"type", "boolean"}}}, {"report", {{"type", "string"}}},
                           {"project", {{"type", "string"}}}, {"author", {{"type", "string"}}}, {"stub", {{"type", "number"}}},
                           {"bolt", {{"type", "string"}}}, {"class", {{"type", "string"}}}, {"bolts", {{"type", "integer"}}},
                           {"p1", {{"type", "number"}}}, {"e1", {{"type", "number"}}}, {"w", {{"type", "number"}}}, {"e2", {{"type", "number"}}},
@@ -4022,7 +4046,7 @@ struct Server::Impl {
             "'drawing' (true) adds its drawing beside it (views, dimensions, parts list, the plates) "
             "and the calculation as a PDF; 'report' is a PDF path for the calculation alone or elsewhere, for "
             "a 'project' by an 'author'.",
-            objectSchema({{"model_folder", {{"type", "string"}}}, {"drawing", {{"type", "boolean"}}}, {"report", {{"type", "string"}}},
+            objectSchema({{"model_folder", {{"type", "string"}}}, {"drawing", {{"type", "boolean"}}}, {"nc", {{"type", "boolean"}}}, {"report", {{"type", "string"}}},
                           {"project", {{"type", "string"}}}, {"author", {{"type", "string"}}}, {"stub", {{"type", "number"}}},
                           {"brace_kind", {{"type", "string"}}}, {"brace", {{"type", "string"}}}, {"brace_grade", {{"type", "string"}}},
                           {"two", {{"type", "boolean"}}}, {"long_on_gusset", {{"type", "boolean"}}},
@@ -4237,8 +4261,100 @@ struct Server::Impl {
 
     // ---- Piping ---------------------------------------------------------------------------
 
+    // The checks of a steel structure, each a tool made of its own list of fields.
+    void addSteelStudies() {
+        for (const auto& made : core::steelStudies()) {
+            json properties = {{"report", {{"type", "string"}}}, {"project", {{"type", "string"}}}, {"author", {{"type", "string"}}}};
+            std::string about = made->about();
+            about += " Fields left out keep the value given in brackets; mm, kN, kN·m, kN/m².";
+            if (made->canDesign()) {
+                properties["design"] = {{"type", "boolean"}};
+                about += " 'design' true finds the lightest sizes that carry it first and answers with them in 'fields'.";
+            }
+            if (made->hasModel()) {
+                properties["model_folder"] = {{"type", "string"}};
+                properties["drawing"] = {{"type", "boolean"}};
+                properties["nc"] = {{"type", "boolean"}};
+                about += " 'model_folder' writes it as solids with a drawing and the calculation; with 'nc' true also an NC file (DSTV *.nc1) of every bar and plate for the saw, the drill line and the plate cutter.";
+            }
+            about += " 'report' writes the calculation as a PDF. Fields:";
+            for (const core::SteelField& f : made->fields()) {
+                json one;
+                std::string words = f.label;
+                switch (f.kind) {
+                    case core::SteelField::Kind::Number:
+                    case core::SteelField::Kind::Whole:
+                        one = {{"type", f.kind == core::SteelField::Kind::Number ? "number" : "integer"}, {"minimum", f.low}, {"maximum", f.high}};
+                        if (!f.unit.empty()) words += ", " + f.unit;
+                        break;
+                    case core::SteelField::Kind::Flag: one = {{"type", "boolean"}}; break;
+                    case core::SteelField::Kind::Choice: {
+                        json ids = json::array();
+                        for (const auto& [id, label] : f.choices) {
+                            ids.push_back(id);
+                            if (id != label) words += std::string("; ") + id + " = " + label;
+                        }
+                        one = {{"type", "string"}, {"enum", ids}};
+                        break;
+                    }
+                    case core::SteelField::Kind::Text: one = {{"type", "string"}, {"enum", f.options}}; break;
+                    case core::SteelField::Kind::Profile: one = {{"type", "string"}}; words += ", a profile as toolbox names it"; break;
+                }
+                one["description"] = words + " [" + core::fieldText(f) + "]";
+                properties[f.id] = std::move(one);
+                about += " " + f.id;
+            }
+            add(made->id(), about, objectSchema(std::move(properties)), [this, id = std::string(made->id())](const json& args) {
+                // Each call starts from the usual values.
+                std::unique_ptr<core::SteelStudy> study;
+                for (auto& each : core::steelStudies())
+                    if (id == each->id()) study = std::move(each);
+                // A misspelt field would leave its usual value in the calculation without a word.
+                std::set<std::string> known = {"report", "project", "author", "design", "model_folder", "drawing", "nc"};
+                for (const core::SteelField& f : study->fields()) known.insert(f.id);
+                for (const auto& [name, value] : args.items())
+                    if (!known.contains(name)) throw ParamError("'" + name + "' is no field of this tool");
+                // One after another: a kind that is chosen changes what the fields after it may hold.
+                for (std::size_t i = 0; i < study->fields().size(); ++i) {
+                    const core::SteelField f = study->fields()[i];
+                    if (!args.contains(f.id)) continue;
+                    const json& given = args[f.id];
+                    if (!core::setField(f, given.is_string() ? given.get<std::string>() : given.dump())) throw ParamError("'" + f.id + "': not one of its values, or out of its range");
+                }
+                if (args.value("design", false) && !study->design()) throw ToolError("No size of these kinds carries it");
+                const auto report = study->report();
+                if (!report) throw ToolError("These sizes make no sense together");
+                json out = {{"title", report->subtitle}, {"worst", report->worst}, {"carries", report->worst <= 1.0}, {"notes", report->notes}};
+                json fields = json::object();
+                for (const core::SteelField& f : study->fields())
+                    if (!f.shown || f.shown()) fields[f.id] = core::fieldText(f);
+                out["fields"] = std::move(fields);
+                for (const core::ReportCheck& c : report->checks) out["checks"].push_back({{"name", c.text}, {"use", c.use}, {"acting", c.acting}, {"resistance", c.resistance}, {"unit", c.unit}, {"clause", c.clause}});
+                for (const core::ReportSection& s : report->sections) {
+                    json lines = json::array();
+                    for (const core::ReportLine& l : s.lines) lines.push_back(l.text + (l.symbol.empty() ? "" : " " + l.symbol) + (l.value.empty() ? "" : " = " + l.value) + (l.unit.empty() ? "" : " " + l.unit));
+                    out["worked_out"][s.heading] = std::move(lines);
+                }
+                if (study->hasModel()) withJointModel(out, args, report, [&](double, std::string* why) { return study->model(why); });
+                else withJointModel(out, args, report);
+                return out;
+            });
+        }
+    }
+
     // Writes a checked joint as solids where 'model_folder' asks for it, with its drawing and its
     // calculation beside it, and the calculation alone where 'report' does; the paths go in 'out'.
+    static json ncJson(const geom::NcJob& job, const std::string& folder) {
+        json pieces = json::array();
+        for (const core::NcPiece& p : job.pieces)
+            pieces.push_back({{"name", p.name}, {"quantity", p.quantity}, {"profile", p.profile}, {"code", p.code}, {"grade", p.grade}, {"length", p.length}, {"height", p.height},
+                              {"holes", p.holes.size()}, {"contours", p.contours.size()}, {"kg", core::ncWeight(p)}, {"of", p.remark}});
+        json tubes = json::array();
+        for (const geom::TubeTemplate& t : job.tubes)
+            tubes.push_back({{"name", t.name}, {"quantity", t.quantity}, {"profile", t.profile}, {"grade", t.grade}, {"length", t.length}, {"holes", t.holes.size()}, {"kg", t.mass}, {"of", t.remark}});
+        return {{"folder", folder}, {"pieces", pieces}, {"templates", tubes}, {"left_out", job.left}};
+    }
+
     void withJointModel(json& out, const json& args, const std::optional<core::JointReport>& report,
                         const std::function<std::optional<core::JointModel>(double, std::string*)>& make = {}) {
         const std::string folder = make ? args.value("model_folder", std::string()) : std::string();
@@ -4276,6 +4392,12 @@ struct Server::Impl {
                 out["drawing"] = stem + ".ctrl3ddrw";
                 if (file.empty()) file = stem + " - calculation.pdf";
             }
+        }
+        if (!folder.empty() && args.value("nc", false)) {
+            const std::string stem = path.substr(0, path.size() - std::string(".ctrl3dasm").size());
+            const geom::NcJob job = geom::ncJob(*kernel, *model);
+            if (geom::writeNc(job, stem + " - NC", error).empty()) throw ToolError("Writing the NC files failed: " + error);
+            out["nc"] = ncJson(job, stem + " - NC");
         }
         if (report && !file.empty()) {
             geom::ReportHeader header;

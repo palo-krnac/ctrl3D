@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
+#include <map>
 #include <cstdio>
 #include <filesystem>
 
@@ -150,6 +152,117 @@ void spread(DrawingBuilder& builder, core::Drawing& drawing, std::size_t index) 
     }
 }
 
+// The pieces of a large structure on as many sheets as they need, at the largest scale the longest one
+// fits at: row by row, each with all that is written at it.
+void shelve(DrawingBuilder& builder, core::Drawing& drawing, std::size_t index, bool bars, const std::function<void()>& measure) {
+    using Box = std::array<double, 4>;
+    const double margin = core::styleOf(drawing.sheets[index].standard).margin + 6.0, left = 28.0, gap = 9.0, titleWide = 190.0, titleHigh = 62.0;
+    struct Group {
+        std::vector<core::DrawingView> views;
+        Box box{1e300, 1e300, -1e300, -1e300};
+        double x = 0.0, y = 0.0;   // where its box's upper left goes
+        std::size_t page = 0;
+    };
+    const core::SheetFormat largest = bars ? core::SheetFormat::A1 : core::SheetFormat::A2;
+    std::vector<Group> groups;
+    const auto sizeOf = [&](core::SheetFormat format) {
+        core::Sheet s = drawing.sheets[index];
+        s.format = format;
+        return s.size();
+    };
+    for (const double denominator : bars ? std::vector<double>{10.0, 20.0, 25.0, 50.0, 100.0} : std::vector<double>{2.0, 5.0, 10.0, 20.0}) {
+        core::Sheet& sheet = drawing.sheets[index];
+        sheet.format = largest;
+        sheet.scaleNumerator = 1.0, sheet.scaleDenominator = denominator;
+        measure();
+        spread(builder, drawing, index);
+        const SheetPicture picture = builder.draw(drawing, index);
+        groups.clear();
+        std::map<core::ViewId, std::size_t> of;
+        for (const core::DrawingView& view : sheet.views) {
+            if (view.projected() && of.count(view.parent)) {
+                of[view.id] = of[view.parent];
+            } else {
+                of[view.id] = groups.size();
+                groups.push_back({});
+            }
+            groups[of[view.id]].views.push_back(view);
+        }
+        const auto take = [&](std::size_t group, const Box& b) {
+            Box& all = groups[group].box;
+            all = {std::min(all[0], b[0]), std::min(all[1], b[1]), std::max(all[2], b[2]), std::max(all[3], b[3])};
+        };
+        for (const auto& [id, box] : picture.views) take(of[id], box);
+        for (const core::Annotation& each : sheet.annotations)
+            if (const auto at = picture.annotations.find(each.id); at != picture.annotations.end()) take(of[each.view], at->second);
+        const auto size = sizeOf(largest);
+        const bool fits = std::all_of(groups.begin(), groups.end(), [&](const Group& g) { return g.box[2] - g.box[0] < size[0] - margin - left && g.box[3] - g.box[1] < size[1] - 2.0 * margin - titleHigh; });
+        // Plates as large as half the paper are more than are needed to read them.
+        const bool handy = bars || std::all_of(groups.begin(), groups.end(), [&](const Group& g) { return g.box[3] - g.box[1] < 0.62 * size[1]; });
+        if (fits && handy) break;
+    }
+    // The tallest first; what is alike in height stands in one row.
+    std::vector<std::size_t> order(groups.size());
+    for (std::size_t i = 0; i < order.size(); ++i) order[i] = i;
+    std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return groups[a].box[3] - groups[a].box[1] > groups[b].box[3] - groups[b].box[1] + 1.0; });
+    const auto pack = [&](core::SheetFormat format) {
+        const auto size = sizeOf(format);
+        const double right = size[0] - margin, top = size[1] - margin, low = margin;
+        struct Row {
+            std::size_t page;
+            double top, high, x;
+        };
+        std::vector<Row> rows;
+        std::vector<double> below = {top};      // of each page: where its next row begins
+        for (const std::size_t i : order) {
+            Group& g = groups[i];
+            const double w = g.box[2] - g.box[0], h = g.box[3] - g.box[1];
+            const auto room = [&](double rowTop, double high) { return rowTop - high < low + titleHigh ? right - titleWide : right; };
+            auto row = std::find_if(rows.begin(), rows.end(), [&](const Row& r) { return h <= r.high + 0.01 && r.x + w <= room(r.top, r.high); });
+            if (row == rows.end()) {
+                std::size_t page = 0;
+                while (page < below.size() && (below[page] - h < low || left + w > room(below[page], h))) ++page;
+                if (page == below.size()) {
+                    below.push_back(top);
+                    if (top - h < low) return std::size_t{0};
+                }
+                rows.push_back({page, below[page], h, left});
+                below[page] -= h + gap;
+                row = std::prev(rows.end());
+            }
+            g.page = row->page, g.x = row->x, g.y = row->top;
+            row->x += w + gap;
+        }
+        return below.size();
+    };
+    core::SheetFormat format = largest;
+    std::size_t pages = 0;
+    for (const core::SheetFormat each : {core::SheetFormat::A3, core::SheetFormat::A2, core::SheetFormat::A1}) {
+        format = each;
+        pages = pack(each);
+        if (pages == 1 || each == largest) break;
+    }
+    pages = std::max<std::size_t>(pages, 1);
+    const core::Sheet all = drawing.sheets[index];
+    for (std::size_t page = 0; page < pages; ++page) {
+        core::Sheet sheet = all;
+        sheet.format = format;
+        sheet.views.clear(), sheet.annotations.clear();
+        if (page > 0) sheet.name += " " + std::to_string(page + 1);
+        for (const Group& g : groups) {
+            if (g.page != page) continue;
+            for (core::DrawingView view : g.views) {
+                if (!view.projected()) view.position.x += g.x - g.box[0], view.position.y += g.y - g.box[3];
+                for (const core::Annotation& each : all.annotations)
+                    if (each.view == view.id) sheet.annotations.push_back(each);
+                sheet.views.push_back(std::move(view));
+            }
+        }
+        if (page == 0) drawing.sheets[index] = std::move(sheet);
+        else drawing.sheets.push_back(std::move(sheet));
+    }
+}
+
 // An upright section in the same row as its parent stands level with it, unless it would then run
 // into another view, the title block or the parts list; then the parent comes level with it.
 void level(DrawingBuilder& builder, core::Drawing& drawing, std::size_t index) {
@@ -250,6 +363,8 @@ core::Document jointDrawing(DrawingBuilder& builder, const core::JointModel& mod
         view.source = assembly;
         view.hiddenLines = each.hiddenLines;
         view.tangentLines = false;
+        // A whole hall's bolts are dots at its scale: no centre lines on them.
+        if (model.large && each.radius <= 0.0) view.centreMarks = view.centreLines = false;
         if (each.radius > 0.0) {
             view.kind = core::ViewKind::Detail;
             view.detailRadius = each.radius;
@@ -297,13 +412,19 @@ core::Document jointDrawing(DrawingBuilder& builder, const core::JointModel& mod
     }
     using core::SheetFormat;
     const std::vector<Paper> bays = {{SheetFormat::A2, 20.0}, {SheetFormat::A2, 25.0}, {SheetFormat::A1, 20.0}, {SheetFormat::A1, 25.0}, {SheetFormat::A2, 50.0}, {SheetFormat::A1, 50.0}, {SheetFormat::A1, 100.0}};
+    // Of a whole hall the members alone: its bolts and gussets are found by their names.
+    const auto wantsBalloon = [&](const PartsRow& row) {
+        if (!model.large || model.parts.size() <= 16) return true;
+        const auto part = std::find_if(model.parts.begin(), model.parts.end(), [&](const core::JointPart& each) { return row.name == each.name; });
+        return part == model.parts.end() || part->bar;
+    };
     fit(0, model.large ? bays : std::vector<Paper>{{SheetFormat::A3, 5.0}, {SheetFormat::A2, 5.0}, {SheetFormat::A3, 10.0}, {SheetFormat::A2, 10.0}, {SheetFormat::A1, 10.0}, {SheetFormat::A2, 20.0}, {SheetFormat::A1, 20.0}}, [&] {
         annotate(builder, drawing, 0, model.views);
         core::Sheet& sheet = drawing.sheets[0];
         for (std::size_t i = 0; i < model.views.size() && i < sheet.views.size(); ++i) {
             if (model.views[i].from != "isometric") continue;
             const SheetPicture seen = builder.draw(drawing, 0);
-            const auto balloons = builder.autoBalloons(drawing, sheet.views[i].id);
+            const auto balloons = builder.autoBalloons(drawing, sheet.views[i].id, wantsBalloon);
             // Or to its left, when others stand on the right.
             const bool right = std::none_of(balloons.begin(), balloons.end(), [&](const core::Annotation& each) {
                 const auto box = seen.views.find(sheet.views[i].id);
@@ -347,7 +468,7 @@ core::Document jointDrawing(DrawingBuilder& builder, const core::JointModel& mod
         view.name = part.name;
         view.source = utf8Of(pathOf(assembly).parent_path() / pathOf(part.name + ".ctrl3d"));
         ++drawn;
-        labels.push_back(part.name + " - " + part.grade + " - " + std::to_string(part.places.size()) + "\xC3\x97" + (part.remark.empty() ? "" : " - " + part.remark));
+        labels.push_back(part.name + " - " + part.grade + (part.places.empty() ? std::string() : " - " + std::to_string(part.places.size()) + "\xC3\x97") + (part.remark.empty() ? "" : " - " + part.remark));
         wanted.push_back({part.plateFrom, view});
         cornered.push_back(part.corners);
         if (!part.plateAlso.empty()) {
@@ -370,13 +491,17 @@ core::Document jointDrawing(DrawingBuilder& builder, const core::JointModel& mod
             view.position = {150.0, 150.0};
             view.tangentLines = false;
             // An angle's other leg lies beside its first.
-            if (labels[drawing.sheets[index].views.size()].empty()) project(view, drawing.sheets[index].views.back());
+            if (const std::size_t at = drawing.sheets[index].views.size(); labels[at].empty()) {
+                project(view, drawing.sheets[index].views.back());
+                // The name stands over both of them.
+                if (view.parent != 0 && view.side == core::ViewSide::Above) std::swap(labels[at - 1], labels[at]);
+            }
             drawing.sheets[index].views.push_back(std::move(view));
         }
         const std::vector<Paper> papers = bars ? std::vector<Paper>{{SheetFormat::A3, 10.0}, {SheetFormat::A2, 10.0}, {SheetFormat::A3, 20.0}, {SheetFormat::A2, 20.0}, {SheetFormat::A2, 25.0}, {SheetFormat::A1, 25.0}, {SheetFormat::A1, 50.0}}
                                          : model.large ? std::vector<Paper>{{SheetFormat::A3, 2.0}, {SheetFormat::A2, 2.0}, {SheetFormat::A3, 5.0}, {SheetFormat::A2, 5.0}}
                                          : std::vector<Paper>{{SheetFormat::A3, 1.0}, {SheetFormat::A3, 2.0}, {SheetFormat::A3, 5.0}, {SheetFormat::A2, 5.0}, {SheetFormat::A2, 10.0}};
-        fit(index, papers, [&] {
+        const auto measure = [&] {
             core::Sheet& sheet = drawing.sheets[index];
             sheet.annotations.clear();
             const SheetPicture picture = builder.draw(drawing, index);
@@ -397,7 +522,7 @@ core::Document jointDrawing(DrawingBuilder& builder, const core::JointModel& mod
                     name.kind = core::AnnotationKind::Note;
                     name.view = view.id;
                     name.text = label;
-                    name.place = frame->second.fromPaper(box[0], box[3] + 9.0);
+                    name.place = frame->second.fromPaper(box[0], box[3] + (bars ? 16.0 : 9.0));  // over the holes' callout
                     made.push_back(std::move(name));
                 }
                 for (core::Annotation& each : autoOrdinates(*seen, frame->second, view.id, {}, corners)) {
@@ -409,7 +534,9 @@ core::Document jointDrawing(DrawingBuilder& builder, const core::JointModel& mod
                     sheet.annotations.push_back(std::move(each));
                 }
             }
-        });
+        };
+        if (model.large) shelve(builder, drawing, index, bars, measure);
+        else fit(index, papers, measure);
     }
     }
     builder.anchorAnnotations(drawing);
@@ -546,6 +673,47 @@ void putPicture(Pages& out, const core::Drawing& drawing, DrawingBuilder& builde
 
 }  // namespace
 
+double figureItems(const core::ReportFigure& figure, double x, double y, double wide, double high, std::vector<DrawingItem>& items) {
+    constexpr double kText = 2.2;
+    std::array<double, 4> box{1e300, 1e300, -1e300, -1e300};
+    const auto take = [&](const core::Point2& p) { box = {std::min(box[0], p.x), std::min(box[1], p.y), std::max(box[2], p.x), std::max(box[3], p.y)}; };
+    for (const auto& line : figure.lines)
+        for (const auto& p : line.points) take(p);
+    for (const auto& label : figure.labels) take(label.at);
+    if (box[0] > box[2]) return 0.0;
+    // Room for the labels past the lines.
+    const double across = std::max(box[2] - box[0], 1e-9), up = std::max(box[3] - box[1], 1e-9), margin = 8.0;
+    const double k = std::min((wide - 2.0 * margin) / across, (high - 8.0) / up);
+    const double x0 = x + (wide - across * k) / 2.0, y0 = y + 4.0;
+    const auto at = [&](const core::Point2& p) { return std::array<double, 2>{x0 + (p.x - box[0]) * k, y0 + (p.y - box[1]) * k}; };
+    using Pen = core::ReportFigure::Pen;
+    const auto colour = [](Pen pen) { return pen == Pen::Good ? 0x1f5fa8 : pen == Pen::Bad ? 0xb0402a : pen == Pen::Fill ? 0xe9eef5 : pen == Pen::Light ? 0x666666 : -1; };
+    for (const auto& line : figure.lines) {
+        DrawingItem item;
+        item.kind = DrawingItem::Kind::Polyline;
+        item.pen = line.dashed ? DrawingItem::Pen::Hidden : DrawingItem::Pen::Thin;
+        for (const auto& p : line.points) item.points.push_back(at(p));
+        item.filled = line.pen == Pen::Fill;
+        item.colour = colour(line.pen);
+        item.width = line.pen == Pen::Heavy ? 0.5 : line.pen == Pen::Fill ? 0.05 : line.pen == Pen::Light ? 0.13 : 0.25;
+        if (item.filled && !item.points.empty()) item.points.push_back(item.points.front());
+        items.push_back(std::move(item));
+    }
+    for (const auto& label : figure.labels) {
+        DrawingItem item;
+        item.kind = DrawingItem::Kind::Text;
+        item.pen = DrawingItem::Pen::Text;
+        item.points = {at(label.at)};
+        item.text = label.text;
+        item.height = kText;
+        item.align = label.align;
+        item.valign = 1;
+        item.colour = colour(label.pen == Pen::Heavy ? Pen::Light : label.pen);
+        items.push_back(std::move(item));
+    }
+    return up * k + 8.0;
+}
+
 std::vector<SheetPicture> jointReportPages(const core::JointReport& report, const ReportHeader& header,
                                            const core::Drawing* drawing, DrawingBuilder* builder) {
     constexpr double kText = 2.3, kPitch = 4.6;
@@ -559,7 +727,8 @@ std::vector<SheetPicture> jointReportPages(const core::JointReport& report, cons
         page.y = 275.0;
     });
     out.y = 272.0;
-    out.text(Pages::kLeft, report.subtitle, 5.0);
+    const double wide = textWidthOf(report.subtitle, 5.0);
+    out.text(Pages::kLeft, report.subtitle, std::max(3.0, std::min(5.0, 5.0 * 0.96 * (Pages::kRight - Pages::kLeft) / std::max(wide, 1.0))));
     out.y -= 6.0;
     std::string who;
     for (const std::string& each : {header.company, header.author, header.date})
@@ -573,6 +742,19 @@ std::vector<SheetPicture> jointReportPages(const core::JointReport& report, cons
     out.text(Pages::kRight - 3.0, report.useHeading + " " + percentText(report.worst), 3.0, 2, good ? kGood : kBad);
     out.y -= 8.0;
     if (drawing != nullptr && builder != nullptr) putPicture(out, *drawing, *builder);
+    for (const core::ReportFigure& figure : report.figures) {
+        std::vector<DrawingItem> items;
+        const double high = figureItems(figure, Pages::kLeft, 0.0, Pages::kRight - Pages::kLeft, 72.0, items);
+        if (high <= 0.0) continue;
+        out.need(high + 12.0);
+        out.text(Pages::kLeft, figure.caption, 2.3, 0, kGrey);
+        out.y -= 2.0;
+        for (DrawingItem& item : items) {
+            for (auto& p : item.points) p[1] += out.y - high;
+            out.pages.back().items.push_back(std::move(item));
+        }
+        out.y -= high + 7.0;
+    }
 
     const auto heading = [&](const std::string& text) {
         out.need(kPitch * 3.0 + 4.0);

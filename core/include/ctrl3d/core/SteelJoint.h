@@ -123,6 +123,9 @@ struct EndPlateJoint {
     double ts = 0.0;
     double as = 5.0;                       // the throat of the stiffeners' fillet welds to the column's web
     bool webPlate = false;
+    // A stiffener on each side of the web from the one flange's to the other's across the panel, mm
+    // thick (0: none): it carries part of the panel's shear as a strut (6.2.6.1(7)).
+    double diagonal = 0.0;
     // The classification by stiffness (5.2.2.5): the beam's span mm (0: not classified) and the frame
     // braced (kb = 8) or not (kb = 25).
     double beamLength = 0.0;
@@ -195,6 +198,7 @@ struct EndPlateCheck {
         double stiffenerForce = 0.0, stiffenerForceAtMj = 0.0;  // kN on the compression stiffeners
         double stiffenerLength = 0.0;         // mm, each fillet
         double stiffenerRd = 0.0;             // kN, the four fillets along
+        double stiffenerFlangeRd = 0.0;       // kN, the four across, on the flange that is pushed
         double use = 0.0, useAtMj = 0.0;      // the worst at the moment and at Mj,Rd
     } welds;
     double useMoment = 0.0, useShear = 0.0, worst = 0.0;

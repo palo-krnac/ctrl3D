@@ -251,7 +251,8 @@ public:
     // Balloons for every part of an assembly's view that has none there yet: each leader on an
     // edge of its part that the view shows, the balloons in rows and columns round the view in
     // the order of their leaders so that these do not cross. Empty for a part's view.
-    std::vector<core::Annotation> autoBalloons(const core::Drawing& drawing, core::ViewId view);
+    std::vector<core::Annotation> autoBalloons(const core::Drawing& drawing, core::ViewId view,
+                                               const std::function<bool(const PartsRow&)>& wanted = {});
     // The dimensions a part was modelled with, for a view of it: the driving dimensions of each
     // sketch seen square on (lengths, distances, diameters, radii, angles, where they were put
     // in the sketch) and the depths of extrusions and cuts seen from the side. Those the view
@@ -295,6 +296,8 @@ private:
         std::vector<std::string> cutMaterials;  // the material id of each solid a section cuts, in order
         std::vector<std::array<core::Vec3d, 2>> trails;  // an exploded view's: each moved part's middle, from and to
         std::map<std::string, Shape> rowShapes;  // an assembly: the first component of each parts list row, placed
+        mutable std::pair<std::shared_ptr<void>, std::optional<std::array<double, 6>>> box;  // of this shape
+        mutable std::map<std::string, ProjectedView> alone;  // each of them seen by itself, for its balloon
         std::map<core::ComponentId, Shape> components;  // an assembly: each top-level component, placed
         std::map<std::string, std::string> properties;  // its document's own
         // What it was made from: its files and when each was written (empty: not known), so a
