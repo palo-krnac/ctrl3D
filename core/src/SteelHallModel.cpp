@@ -55,7 +55,41 @@ struct FrameSolids {
     Vec top{}, ridge{};                  // the column's highest corner, the ridge's
     double ridgeAxis = 0.0;
     double eaves = 0.0, slope = 0.0;
+    std::vector<JointView> details;      // the corner, the ridge and the base, with their own drawings' dimensions
 };
+
+// What a joint's own drawing says in its first view, put on a detail of the hall's.
+JointView detailOf(const JointModel& joint, const Transform& stands, const Vec& about, double radius, char letter) {
+    JointView out = seen("front");
+    out.about = about, out.radius = radius, out.letter = letter, out.denominator = 10.0;
+    const auto within = [&](const Vec3d& p) { return std::hypot(p[0] - about[0], p[1] - about[1]) < 0.92 * radius; };
+    if (joint.views.empty()) return out;
+    const JointView& own = joint.views.front();
+    for (JointDimension each : own.dimensions) {
+        std::vector<Vec3d> kept;
+        for (const Vec3d& p : each.points)
+            if (const Vec3d q = stands.apply(p); within(q)) kept.push_back(q);
+        if (kept.size() < 2 || kept.size() < each.points.size()) continue;
+        each.points = std::move(kept);
+        if (!each.vertical) each.before = true;   // the detail's letter stands over it
+        out.dimensions.push_back(std::move(each));
+    }
+    // The plate's height with its rows of bolts, from the view onto it.
+    if (letter != 'C' && joint.views.size() > 1)
+        for (JointDimension each : joint.views[1].dimensions) {
+            if (!each.vertical || each.points.size() < 4) continue;
+            for (Vec3d& p : each.points) p = stands.apply(p);
+            if (!std::all_of(each.points.begin(), each.points.end(), within)) continue;
+            each.near = false, each.before = false;
+            out.dimensions.push_back(std::move(each));
+            break;
+        }
+    for (JointWeld each : own.welds)
+        if (each.at = stands.apply(each.at); within(each.at)) out.welds.push_back(std::move(each));
+    for (JointCallout each : own.callouts)
+        if (each.at = stands.apply(each.at); within(each.at)) out.callouts.push_back(std::move(each));
+    return out;
+}
 
 Transform turnedRound(double span) { return Transform::translation(span, 0, 0) * Transform::rotation(0, 1, 0, kPi); }
 
@@ -81,6 +115,10 @@ std::optional<FrameSolids> frameSolids(const PortalFrame& f, const PortalJoints&
     const Transform fromRidge = placedBy({0, 0, 1}, {0, 1, 0}, {-1, 0, 0}, {toRidge, atRidge, 0});
     const Transform fromBase = placedBy({0, 0, 1}, {1, 0, 0}, {0, 1, 0}, {0, base.tp, 0});
     out.columnAt = out.rafterAt = fromCorner;
+    const double around = std::max(1.25 * raf->h, 0.8 * (raf->h + f.haunchDepth));
+    out.details.push_back(detailOf(*cornerModel, fromCorner, {plate, atPlate - 0.5 * f.haunchDepth, 0}, around, 'A'));
+    out.details.push_back(detailOf(*ridgeModel, fromRidge, {f.span / 2.0, atRidge, 0}, 0.9 * raf->h, 'B'));
+    out.details.push_back(detailOf(*baseModel, placedBy({0, 0, -1}, {0, 1, 0}, {1, 0, 0}, {0, base.tp, 0}), {0, 0, 0}, std::max(1.3 * col->h, 1.1 * base.hef), 'C'));
     const Transform round = turnedRound(f.span);
     for (const JointPart& each : cornerModel->parts) {
         if (each.name.find(" with haunch") != std::string::npos || each.name.find(" with end plate") != std::string::npos) out.rafter = each;
@@ -113,7 +151,6 @@ std::optional<FrameSolids> frameSolids(const PortalFrame& f, const PortalJoints&
     out.rafter.part.setName(rafterName);
     out.rafter.places.clear();
     out.column.places.clear();
-    for (JointPart* each : {&out.rafter, &out.column}) forWorkshop(*each, "right", f.grade), each->corners = true;
     // Each along Z of its own, so that it lies on the workshop's paper.
     const auto lain = [&](JointPart& part, Transform& stands, const Transform& own) {
         JointPart moved = piece(part.name);
@@ -123,6 +160,8 @@ std::optional<FrameSolids> frameSolids(const PortalFrame& f, const PortalJoints&
     };
     lain(out.rafter, out.rafterAt, placedBy({0, 0, -1}, {-std::sin(slope), cos, 0}, {cos, std::sin(slope), 0}, {plate, atPlate, 0}));
     lain(out.column, out.columnAt, placedBy({0, 0, -1}, {-1, 0, 0}, {0, 1, 0}, {0, 0, 0}));
+    for (JointPart* each : {&out.rafter, &out.column}) forWorkshop(*each, "right", f.grade), each->corners = true;
+        out.column.plateAlso = "bottom";  // the holes in its flange
     // The highest corners there are, for the drawing: of the column's cap and of the ridge's plate.
     const auto highest = [](const Document& part, const Transform& t, const std::string& but) {
         Vec best = {0, -1e9, 0};
@@ -397,7 +436,8 @@ JointPart postPart(const HallBracing& b, double clear, const std::string& name, 
         for (const double side : {-0.5, 0.5}) plate.circles.push_back({{side * apart, 0.0}, bolt->d0 / 2.0});
         extrude(out.part, std::move(plate), tp, "End plate");
     }
-    out.bar = true;
+    forWorkshop(out, "right", b.grade);
+    out.plateAlso = "front";          // the end plate
     return out;
 }
 
@@ -536,6 +576,7 @@ std::optional<JointModel> portalModel(const PortalFrame& f, std::string* error) 
     JointView front = seen("front");
     frameDimensions(front, f, *s, 0.0);
     model.views = {front, seen("isometric")};
+    model.views.insert(model.views.end(), s->details.begin(), s->details.end());
     return model;
 }
 
@@ -635,6 +676,7 @@ std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) 
     for (int k = 0; k <= f.bays; ++k) axes.push_back({f.span, 0, k * f.spacing});
     side.dimensions.push_back({false, axes, 0, true});
     model.views = {front, side, seen("isometric")};
+    model.views.insert(model.views.end(), s->details.begin(), s->details.end());
     model.notes = {"the gussets of the bracing are parts of their own: they are welded to the frames' webs", "the fly braces, the cladding and the gables' own posts are not modelled",
                    "the bracing meets the frames near its nodes, not in them: clear of the haunch, the ridge and the base"};
     return model;

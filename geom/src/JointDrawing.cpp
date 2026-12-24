@@ -378,7 +378,11 @@ core::Document jointDrawing(DrawingBuilder& builder, const core::JointModel& mod
             view.position = {150.0, 150.0};
             view.tangentLines = false;
             // An angle's other leg lies beside its first.
-            if (labels[drawing.sheets[index].views.size()].empty()) project(view, drawing.sheets[index].views.back());
+            if (const std::size_t at = drawing.sheets[index].views.size(); labels[at].empty()) {
+                project(view, drawing.sheets[index].views.back());
+                // The name stands over both of them.
+                if (view.parent != 0 && view.side == core::ViewSide::Above) std::swap(labels[at - 1], labels[at]);
+            }
             drawing.sheets[index].views.push_back(std::move(view));
         }
         const std::vector<Paper> papers = bars ? std::vector<Paper>{{SheetFormat::A3, 10.0}, {SheetFormat::A2, 10.0}, {SheetFormat::A3, 20.0}, {SheetFormat::A2, 20.0}, {SheetFormat::A2, 25.0}, {SheetFormat::A1, 25.0}, {SheetFormat::A1, 50.0}}
