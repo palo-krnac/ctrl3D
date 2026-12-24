@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <numbers>
 
 #include "ctrl3d/core/SteelJoint.h"
 #include "ctrl3d/core/TubeJoint.h"
@@ -55,11 +56,11 @@ std::vector<NcPoint> pointsOf(const Loop& loop, bool inner) {
             const double r = std::hypot(a.x - c.x, a.y - c.y);
             const bool ccw = loop.edges[i].counterClockwise;
             double sweep = std::atan2(b.y - c.y, b.x - c.x) - std::atan2(a.y - c.y, a.x - c.x);
-            if (ccw && sweep < 0.0) sweep += 2.0 * M_PI;
-            if (!ccw && sweep > 0.0) sweep -= 2.0 * M_PI;
+            if (ccw && sweep < 0.0) sweep += 2.0 * std::numbers::pi;
+            if (!ccw && sweep > 0.0) sweep -= 2.0 * std::numbers::pi;
             const double sign = ccw == (turned > 0.0) ? 1.0 : -1.0;
             // No more than half a turn at once.
-            const int parts = std::fabs(sweep) > M_PI + 1e-6 ? 2 : 1;
+            const int parts = std::fabs(sweep) > std::numbers::pi + 1e-6 ? 2 : 1;
             for (int k = 0; k < parts; ++k) {
                 const double angle = std::atan2(a.y - c.y, a.x - c.x) + sweep * k / parts;
                 out.push_back(k == 0 ? NcPoint{a.x, a.y, sign * r} : NcPoint{c.x + r * std::cos(angle), c.y + r * std::sin(angle), sign * r});

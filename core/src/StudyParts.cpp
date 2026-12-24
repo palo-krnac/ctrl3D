@@ -318,6 +318,9 @@ public:
     }
     std::vector<SteelField> fields() override {
         const auto pair = [this] { return type == 2; };
+        // Of another kind the second brace starts as the first one.
+        const auto sizes = toolboxSizes(j.braceKind);
+        if (std::find(sizes.begin(), sizes.end(), j.brace2) == sizes.end()) j.brace2 = j.brace1;
         return Form()
             .group(FIELD("Joint"))
             .choice("type", FIELD("Kind"), type, {{"y", FIELD("T, Y: one brace")}, {"x", FIELD("X: a brace on each side")}, {"k", FIELD("K, N: two braces on one side")}})

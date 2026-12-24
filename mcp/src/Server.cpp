@@ -4314,7 +4314,9 @@ struct Server::Impl {
                 for (const core::SteelField& f : study->fields()) known.insert(f.id);
                 for (const auto& [name, value] : args.items())
                     if (!known.contains(name)) throw ParamError("'" + name + "' is no field of this tool");
-                for (const core::SteelField& f : study->fields()) {
+                // One after another: a kind that is chosen changes what the fields after it may hold.
+                for (std::size_t i = 0; i < study->fields().size(); ++i) {
+                    const core::SteelField f = study->fields()[i];
                     if (!args.contains(f.id)) continue;
                     const json& given = args[f.id];
                     if (!core::setField(f, given.is_string() ? given.get<std::string>() : given.dump())) throw ParamError("'" + f.id + "': not one of its values, or out of its range");

@@ -6033,6 +6033,11 @@ TEST_CASE("an agent can design a steel hall, its parts and their NC files", "[ha
     // More snow, more use.
     CHECK(call(server, "portal_frame", {{"snow", 2.5}})["worst"].get<double>() > call(server, "portal_frame")["worst"].get<double>());
 
+    // Round braces on a round chord, their sizes as people write them.
+    const json round = call(server, "tube_joint", {{"chord", "CHS 114.3 x 6.3"}, {"brace1", "chs 60.3x4"}, {"brace2", "48.3 x 4"}});
+    CHECK(round["fields"]["brace2"] == "48.3 x 4");
+    CHECK(call(server, "tube_joint", {{"chord", "CHS 114.3 x 6.3"}, {"brace1", "CHS 60.3 x 4"}})["fields"]["brace2"] == "60.3 x 4");
+
     // The panel's diagonal stiffeners take part of its shear, thin ones none.
     json corner = {{"size", "330"}, {"column", true}, {"column_size", "240"}, {"inner_rows", 2}, {"haunch_depth", 300}, {"haunch_length", 800}, {"slope", 5}, {"moment", 100}, {"stiffeners", true}, {"ts", 10}, {"as", 5}};
     const json plain = call(server, "end_plate_check", corner);
