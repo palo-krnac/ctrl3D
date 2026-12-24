@@ -96,10 +96,10 @@ std::optional<JointModel> tubeJointModel(const TubeJoint& j, std::string* error)
     const auto point = [&](double x, const Vec& d, double r) { return Vec{x + d[0] * r, face + d[1] * r, 0}; };
     front.axes.push_back({Vec{-half, 0, 0}, Vec{half, 0, 0}});
     front.axes.push_back({point(x1, d1, -face / std::sin(a1)), point(x1, d1, stub)});
-    front.angles.push_back({{point(x1, d1, 0), point(x1, d1, stub)}, {Vec{x1, face, 0}, Vec{-half, face, 0}}, plus({x1, face, 0}, unit(plus(d1, {-1, 0, 0})), 0.55 * stub)});
+    front.angles.push_back({{point(x1, d1, 0), point(x1, d1, stub)}, {Vec{x1, face, 0}, Vec{-half, face, 0}}, plus({x1, face, 0}, unit(plus(d1, {-1, 0, 0})), 0.85 * stub)});
     if (pair) {
         front.axes.push_back({point(x2, d2, -face / std::sin(a2)), point(x2, d2, stub)});
-        front.angles.push_back({{point(x2, d2, 0), point(x2, d2, stub)}, {Vec{x2, face, 0}, Vec{half, face, 0}}, plus({x2, face, 0}, unit(plus(d2, {1, 0, 0})), 0.55 * stub)});
+        front.angles.push_back({{point(x2, d2, 0), point(x2, d2, stub)}, {Vec{x2, face, 0}, Vec{half, face, 0}}, plus({x2, face, 0}, unit(plus(d2, {1, 0, 0})), 0.85 * stub)});
         front.dimensions.push_back({false, {{x1 - foot1 / 2.0, face, 0}, {x1 + foot1 / 2.0, face, 0}, {x2 - foot2 / 2.0, face, 0}, {x2 + foot2 / 2.0, face, 0}}, 0, true});
         front.welds.push_back({{x2 + foot2 / 2.0, face, 0}, fillet(j.weld), {}, true, {18.0, 14.0}});
     }

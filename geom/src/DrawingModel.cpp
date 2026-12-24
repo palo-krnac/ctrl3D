@@ -318,7 +318,7 @@ bool take(const std::string& in, std::size_t& at, T& value) {
     return true;
 }
 constexpr std::uint32_t kProjectionMagic = 0x50443343;  // "C3DP"
-constexpr std::uint32_t kProjectionVersion = 2;
+constexpr std::uint32_t kProjectionVersion = 3;
 
 std::string projectionBytes(const ProjectedView& view) {
     std::string out;
