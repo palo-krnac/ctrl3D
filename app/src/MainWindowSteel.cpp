@@ -275,7 +275,7 @@ void MainWindow::showSteelStructures() {
         split->addWidget(page.out);
         split->setStretchFactor(0, 0);
         split->setStretchFactor(1, 1);
-        scroll->setMinimumWidth(std::min(body->sizeHint().width() + scroll->verticalScrollBar()->sizeHint().width() + 8, 620));
+        scroll->setMinimumWidth(std::min(body->sizeHint().width() + scroll->verticalScrollBar()->sizeHint().width() + 8, 700));
         page.out->setMinimumWidth(480);
         tabs->addTab(split, words(page.study->title()));
     }
