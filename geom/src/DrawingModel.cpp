@@ -1826,7 +1826,8 @@ private:
 
 }  // namespace
 
-std::vector<core::Annotation> DrawingBuilder::autoBalloons(const core::Drawing& drawing, core::ViewId viewId) {
+std::vector<core::Annotation> DrawingBuilder::autoBalloons(const core::Drawing& drawing, core::ViewId viewId,
+                                                           const std::function<bool(const PartsRow&)>& wanted) {
     std::vector<core::Annotation> made;
     const core::DrawingView* view = drawing.findView(viewId);
     const auto sheetIndex = drawing.sheetOf(viewId);
@@ -1866,7 +1867,7 @@ std::vector<core::Annotation> DrawingBuilder::autoBalloons(const core::Drawing& 
                    (a.text == item || std::find(a.stack.begin(), a.stack.end(), item) != a.stack.end());
         });
         const auto shape = found.rowShapes.find(row.file);
-        if (has || shape == found.rowShapes.end() || shape->second.isNull()) {
+        if ((wanted && !wanted(row)) || has || shape == found.rowShapes.end() || shape->second.isNull()) {
             continue;
         }
         char way[160];
@@ -1923,6 +1924,23 @@ std::vector<core::Annotation> DrawingBuilder::autoBalloons(const core::Drawing& 
         const double dx = (pending[i].tip[0] - cx) / std::max(1e-9, x1 - cx), dy = (pending[i].tip[1] - cy) / std::max(1e-9, y1 - cy);
         const int side = std::abs(dx) >= std::abs(dy) ? (dx < 0.0 ? 0 : 1) : (dy < 0.0 ? 2 : 3);
         sides[side].push_back(i);
+    }
+    // More than a side has room for: those nearest its ends go round the corner.
+    for (int round = 0; round < 3; ++round) {
+        for (int side = 0; side < 4; ++side) {
+            auto& list = sides[side];
+            const bool upright = side < 2;
+            const std::size_t room = static_cast<std::size_t>(std::max(1.0, std::floor((upright ? y1 - y0 : x1 - x0) / spacing)));
+            const auto along = [&](std::size_t i) { return upright ? pending[i].tip[1] : pending[i].tip[0]; };
+            std::sort(list.begin(), list.end(), [&](std::size_t a, std::size_t b) { return along(a) < along(b); });
+            while (list.size() > room) {
+                const int low = upright ? 2 : 0, high = upright ? 3 : 1;   // the sides at this one's ends
+                const bool toLow = sides[low].size() < sides[high].size();
+                if (std::min(sides[low].size(), sides[high].size()) + 1 >= list.size()) break;
+                sides[toLow ? low : high].push_back(toLow ? list.front() : list.back());
+                list.erase(toLow ? list.begin() : std::prev(list.end()));
+            }
+        }
     }
     std::vector<std::array<double, 2>> places(pending.size());
     for (int side = 0; side < 4; ++side) {
@@ -3901,6 +3919,13 @@ std::vector<LostAnnotation> DrawingBuilder::lostAnnotations(const core::Drawing&
     }
     const core::Sheet& sheet = drawing.sheets[sheetIndex];
     std::map<core::ViewId, std::shared_ptr<const SeenGeometry>> views;
+    // Where a centre line drawn by hand ends: axes meet there with no edge by, and are measured to.
+    const auto atAxisEnd = [&](core::ViewId view, const core::Point2& p, double tol) {
+        return std::any_of(sheet.annotations.begin(), sheet.annotations.end(), [&](const core::Annotation& each) {
+            return each.kind == core::AnnotationKind::CentreLine && each.view == view &&
+                   std::any_of(each.points.begin(), each.points.end(), [&](const core::Point2& q) { return std::hypot(q.x - p.x, q.y - p.y) < tol; });
+        });
+    };
     for (const core::Annotation& a : sheet.annotations) {
         const bool round = checkedCircle(a);
         if (!checkedPoints(a) && !round) {
@@ -3960,7 +3985,7 @@ std::vector<LostAnnotation> DrawingBuilder::lostAnnotations(const core::Drawing&
             const bool ok = was == 1   ? seen->atVertex(p)
                             : was == 3 ? seen->atCentre(p)
                             : was == 2 ? seen->grid->onEdge(p, seen->tol)
-                                       : seen->anchorOf(p) != 0;
+                                       : a.kind == core::AnnotationKind::CentreLine || seen->anchorOf(p) != 0 || atAxisEnd(a.view, p, seen->tol);
             if (!ok) {
                 lost.points.push_back(static_cast<int>(i));
             }

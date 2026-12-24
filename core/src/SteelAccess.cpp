@@ -276,11 +276,13 @@ std::optional<SteelStairs> designStairs(const SteelStairs& given) {
     SteelStairs s = given;
     for (const std::string& size : byMass(s.kind)) {
         const auto d = rolledDimensions(s.kind, size);
-        // The treads' ends need a stringer as deep as a step square to the slope.
         if (d && d->h < 120.0) continue;
         s.size = size;
         const auto c = checkStairs(s);
         if (!c) return std::nullopt;
+        // The treads' ends need a stringer as deep as a step square to the slope.
+        const double slope = c->angle * kPi / 180.0;
+        if (d && d->h < (c->going + 20.0) * std::sin(slope) + s.barHeight * std::cos(slope)) continue;
         if (std::max({c->stringer.useBendingY, c->stringer.useShear, c->useSag}) <= 1.0) break;
     }
     for (const double high : {25.0, 30.0, 35.0, 40.0, 50.0}) {

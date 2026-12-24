@@ -17,6 +17,7 @@ add_library(ctrl3d_core STATIC
   src/SteelJoint.cpp
   src/SteelJointModel.cpp
   src/JointReport.cpp
+  src/NcFile.cpp
   src/PlaneFrame.cpp
   src/SteelFrame.cpp
   src/SteelPurlin.cpp

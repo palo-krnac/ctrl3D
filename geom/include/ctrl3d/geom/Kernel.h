@@ -357,6 +357,10 @@ public:
         return std::nullopt;
     }
 
+    // The faces a plane makes through a body, in the coordinates of 'frame': lines and arcs as
+    // they are, other curves by short lines. Empty when the plane misses the body.
+    virtual std::vector<core::Profile> crossSection(const Shape& /*shape*/, const core::SketchFrame& /*frame*/) { return {}; }
+
     // A broken-out section: what lies inside 'outline' (a closed polygon in the view's plane,
     // x along 'right', y along eye × right) from the shape's front down to 'depth' behind it is
     // taken away; the faces cut at that depth (per solid) and the rest.

@@ -251,7 +251,8 @@ public:
     // Balloons for every part of an assembly's view that has none there yet: each leader on an
     // edge of its part that the view shows, the balloons in rows and columns round the view in
     // the order of their leaders so that these do not cross. Empty for a part's view.
-    std::vector<core::Annotation> autoBalloons(const core::Drawing& drawing, core::ViewId view);
+    std::vector<core::Annotation> autoBalloons(const core::Drawing& drawing, core::ViewId view,
+                                               const std::function<bool(const PartsRow&)>& wanted = {});
     // The dimensions a part was modelled with, for a view of it: the driving dimensions of each
     // sketch seen square on (lengths, distances, diameters, radii, angles, where they were put
     // in the sketch) and the depths of extrusions and cuts seen from the side. Those the view

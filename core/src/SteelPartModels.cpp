@@ -55,14 +55,6 @@ void trimBy(Document& part, const TubeSize& tube, const Vec& from, const Vec& di
     else rectangle(shape, -tube.h / 2.0, -tube.b / 2.0, tube.h / 2.0, tube.b / 2.0);
     feature(part, FeatureType::Cut, std::move(shape), length, name);
 }
-// The same part put into coordinates of its own; it then stands at 'place'.
-JointPart ownFrame(JointPart from, const Transform& place) {
-    JointPart out = piece(from.name);
-    graft(out.part, from.part, place.inverse(), {});
-    out.bar = from.bar;
-    out.places = {place};
-    return out;
-}
 Vec minus(const Vec& a) { return {-a[0], -a[1], -a[2]}; }
 
 }  // namespace
@@ -84,10 +76,9 @@ std::optional<JointModel> tubeJointModel(const TubeJoint& j, std::string* error)
     JointPart main = piece(chordName + " chord");
     if (!barOn(main.part, j.chordKind, j.chordSize, {-half, 0, 0}, {1, 0, 0}, {0, 1, 0}, 2.0 * half, "Chord")) return refuse<JointModel>(error, "the profile is unknown");
     main.places = {Transform{}};
-    main.bar = true;
     model.parts.push_back(std::move(main));
     const Vec d1 = {-std::cos(a1), std::sin(a1), 0}, d2 = {std::cos(a2), std::sin(a2), 0};
-    const auto brace = [&](int number, const std::string& size, const TubeSize& t, const Vec& dir, double x, double angle, bool below) {
+    const auto brace = [&](int number, const std::string& size, const Vec& dir, double x, double angle) {
         const Vec from = {x - dir[0] / std::sin(angle) * chord->h / 2.0, 0, 0};
         const Vec up = {-dir[1], dir[0], 0};
         JointPart out = piece(beamName(j.braceKind, size) + " brace " + std::to_string(number));
@@ -95,14 +86,11 @@ std::optional<JointModel> tubeJointModel(const TubeJoint& j, std::string* error)
         trimBy(out.part, *chord, {-half, 0, 0}, {1, 0, 0}, {0, 1, 0}, 2.0 * half, "Trimmed to the chord");
         if (number == 2 && pair && j.gap < 0.0) trimBy(out.part, *one, {x1 - d1[0] / std::sin(a1) * chord->h / 2.0, 0, 0}, d1, {-d1[1], d1[0], 0}, 2.0 * stub, "Trimmed to the other brace");
         out.places = {Transform{}};
-        out.bar = true;
-        (void)below;
-        (void)t;
         model.parts.push_back(std::move(out));
     };
-    brace(1, j.brace1, *one, d1, x1, a1, false);
-    if (pair) brace(2, j.brace2, *two, d2, x2, a2, false);
-    if (crossed) brace(2, j.brace1, *one, minus(d1), 0.0, a1, true);
+    brace(1, j.brace1, d1, x1, a1);
+    if (pair) brace(2, j.brace2, d2, x2, a2);
+    if (crossed) brace(2, j.brace1, minus(d1), 0.0, a1);
     JointView front = seen("front");
     const double face = chord->h / 2.0;
     const auto point = [&](double x, const Vec& d, double r) { return Vec{x + d[0] * r, face + d[1] * r, 0}; };
@@ -116,9 +104,11 @@ std::optional<JointModel> tubeJointModel(const TubeJoint& j, std::string* error)
         front.welds.push_back({{x2 + foot2 / 2.0, face, 0}, fillet(j.weld), {}, true, {18.0, 14.0}});
     }
     front.welds.push_back({{x1 - foot1 / 2.0, face, 0}, fillet(j.weld), {}, true, {-18.0, 14.0}});
+    front.axes.push_back({Vec3d{x1, face, 0}, Vec3d{-half, face, 0}});
+    if (pair) front.axes.push_back({Vec3d{x2, face, 0}, Vec3d{half, face, 0}});
     front.dimensions.push_back({true, {{half, -face, 0}, {half, face, 0}}, 0, false});
     JointView side = seen("right");
-    side.dimensions.push_back({false, {{half, -face, -chord->b / 2.0}, {half, -face, chord->b / 2.0}}, 0, true});
+    side.dimensions.push_back({false, {{half, 0, -chord->b / 2.0}, {half, 0, chord->b / 2.0}}, 0, true});
     model.views = {front, side, seen("isometric")};
     model.notes = {"the welds round the braces are on the drawing, not modelled: a" + text(j.weld)};
     return model;
@@ -154,11 +144,11 @@ std::optional<JointModel> trussModel(const TubeTruss& g, std::string* error) {
     endPlate(start, cross(over, minus(along1)), over);
     if (level1) endPlate({g.span + out, topAt(0.0), 0}, {0, 0, -1}, {0, 1, 0});
     upper.places = level1 ? std::vector<Transform>{Transform{}} : std::vector<Transform>{Transform{}, round};
-    upper.bar = true;
+    forWorkshop(upper, "front", g.grade);
     const double pitch = g.span / g.panels, reach = 0.35 * pitch;
     barOn(lower.part, g.bottomKind, g.bottom, {pitch / 2.0 - reach, 0, 0}, {1, 0, 0}, {0, 1, 0}, g.span - pitch + 2.0 * reach, "Chord");
     lower.places = {Transform{}};
-    lower.bar = true;
+    forWorkshop(lower, "front", g.grade);
     model.parts = {upper, lower};
     // --- What is between them: each from its place on the bottom chord's face to that on the top one's ----------
     std::map<std::string, std::size_t> known;
@@ -185,8 +175,6 @@ std::optional<JointModel> trussModel(const TubeTruss& g, std::string* error) {
         };
         const bool endNode = high.x < 1e-6 || high.x > g.span - 1e-6;
         const double s0 = offset(*bottom, {1, 0, 0}, false) * way, s1 = offset(*top, topWay, endNode) * -way;
-        const double tiltAt = post && !level1 ? 0.0 : 1.0;
-        (void)tiltAt;
         const Vec foot0 = {low.x + s0, bottom->h / 2.0, 0};
         const Vec under = {-topWay[1], topWay[0], 0};
         Vec foot1 = plus(plus({high.x, high.y, 0}, topWay, s1), under, -top->h / 2.0);
@@ -198,7 +186,7 @@ std::optional<JointModel> trussModel(const TubeTruss& g, std::string* error) {
         char key[96];
         std::snprintf(key, sizeof key, "%.1f %.4f %.4f", clear, dir[1], std::fabs(dot(dir, topWay)) * (post ? 0.0 : 1.0));
         const Vec from = plus(foot0, dir, -more0);
-        const Transform place = placedBy(up, cross(dir, up), dir, from);
+        const Transform place = placedBy(cross(up, dir), up, dir, from);
         if (const auto found = known.find(key); found != known.end()) {
             bars[found->second].places.push_back(place);
             continue;
@@ -213,9 +201,9 @@ std::optional<JointModel> trussModel(const TubeTruss& g, std::string* error) {
         } else {
             trimBy(made.part, *top, plus({high.x, high.y, 0}, topWay, -600.0), topWay, under, 1200.0, "Trimmed to the chord");
         }
-        made.bar = true;
+        forWorkshop(made, "right", g.grade);
         known[key] = bars.size();
-        bars.push_back(ownFrame(std::move(made), place));
+        bars.push_back(ownFrame(made, place));
     }
     model.parts.insert(model.parts.end(), bars.begin(), bars.end());
     JointView front = seen("front");
@@ -223,8 +211,12 @@ std::optional<JointModel> trussModel(const TubeTruss& g, std::string* error) {
     for (int i = 0; i <= g.panels; ++i) nodes.push_back({pitch * i, topAt(pitch * i), 0});
     front.dimensions.push_back({false, nodes, 0, false});
     front.dimensions.push_back({false, {{0, topAt(0), 0}, {g.span, topAt(0), 0}}, 1, false});
-    front.dimensions.push_back({true, {{0, 0, 0}, {0, g.height, 0}}, 0, true});
-    if (!level1) front.dimensions.push_back({true, {{0, 0, 0}, {mid, topAt(mid), 0}}, 1, true});
+    front.dimensions.push_back({true, {{pitch / 2.0, 0, 0}, {0, g.height, 0}}, 0, true});
+    if (!level1) front.dimensions.push_back({true, {{pitch / 2.0, 0, 0}, {mid, topAt(mid), 0}}, 1, true});
+    for (const TrussBar& bar : c->bars) {
+        const FrameNode &a = c->nodes[static_cast<std::size_t>(bar.a)], &b = c->nodes[static_cast<std::size_t>(bar.b)];
+        front.axes.push_back({Vec3d{a.x, a.y, 0}, Vec3d{b.x, b.y, 0}});
+    }
     JointView detail = seen("front");
     detail.about = {pitch / 2.0, 0, 0};
     detail.radius = std::max(2.2 * std::max(bottom->h, web->h), 180.0);
@@ -298,13 +290,14 @@ std::optional<JointModel> runwayModel(const CraneRunway& r, std::string* error) 
             }
     }
     girder.places = {Transform{}};
-    girder.bar = true;
+    forWorkshop(girder, "right", r.grade);
+    forWorkshop(column, "front", r.grade);
     JointPart rail = piece("Crane rail " + text(r.railWidth) + " x " + text(r.railHeight));
     Sketch block = at({r.off, g->h, gap}, {1, 0, 0}, {0, 1, 0});
     rectangle(block, -r.railWidth / 2.0, 0, r.railWidth / 2.0, r.railHeight);
     extrude(rail.part, std::move(block), L, "Rail");
     rail.places = {Transform{}};
-    rail.bar = true;
+    forWorkshop(rail, "right", r.grade);
     model.parts = {column, girder, rail};
     BoltSet bolts(bolt, "8.8");
     for (const double z : {over, r.span - over})
@@ -414,6 +407,7 @@ struct Railing {
     ToolboxKind postKind = ToolboxKind::RoundTube;
     std::string post = "42.4 x 3.2", rail = "42.4 x 3.2";
     double before = 0.0, after = 0.0;         // of the handrail past the line's ends
+    std::string grade = "S235";
     double kneeShort = 0.0;                   // the knee rail shorter than that at both ends
     std::optional<Vec> mitreStart, mitreEnd;  // outward normals of the handrail's cuts there
 };
@@ -463,6 +457,7 @@ void placeRailing(JointModel& model, Document& beam, const Transform& into, cons
         for (const double y : {-0.5, 0.5}) tongue.circles.push_back({{0.0, r.axis / cos + y * apart}, m12->d0 / 2.0});
         extrude(made.part, std::move(tongue), kTongue, "Post plate");
         made.places = {place};
+        forWorkshop(made, "front", r.grade);
         put(model, {made}, {Transform{}});
         for (const double y : {-0.5, 0.5}) bolts.add(plus(plus(axis, up, y * apart), r.out, r.face + kPostPlate + kTongue), r.out, kPostPlate + kTongue);
     }
@@ -477,9 +472,9 @@ void placeRailing(JointModel& model, Document& beam, const Transform& into, cons
         made.name = beamName(ToolboxKind::RoundTube, size) + what + text(std::round(L - (r.mitreStart ? 100.0 : 0.0) - (r.mitreEnd ? 100.0 : 0.0)));
         // A round bar is the same on both sides: put in coordinates of its own, along Z.
         const Transform place = placedBy(n, cross(r.dir, n), r.dir, at0);
-        JointPart own = ownFrame(std::move(made), place);
+        JointPart own = ownFrame(made, place);
         own.part.setName(own.name);
-        own.bar = true;
+        forWorkshop(own, "right", r.grade);
         put(model, {own}, {Transform{}});
     };
     bar(r.rail, railFrom, " handrail ", 0.0);
@@ -613,7 +608,7 @@ std::optional<JointModel> stairsModel(const SteelStairs& s, std::string* error) 
         Railing rail;
         rail.from = plus(knee, dir, -c->flight), rail.dir = dir, rail.out = {side, 0, 0};
         rail.length = c->flight, rail.face = half + b, rail.axis = offAxis, rail.depth = h, rail.posts = flightPosts, rail.height = s.railing;
-        rail.postKind = s.postKind, rail.post = s.postSize, rail.rail = s.railSize;
+        rail.grade = s.grade, rail.postKind = s.postKind, rail.post = s.postSize, rail.rail = s.railSize;
         if (landing) rail.mitreEnd = mitre;
         else rail.after = 60.0;
         placeRailing(model, one.part, Transform{}, rail, which);
@@ -626,13 +621,13 @@ std::optional<JointModel> stairsModel(const SteelStairs& s, std::string* error) 
             rectangle(board, 0, 0, 6.0, 100.0 - top);
             extrude(toe.part, std::move(board), s.landing - 40.0, "Toe board");
             toe.places = {Transform::translation(side > 0.0 ? half : -half - 6.0, s.rise + top, run + 40.0)};
-            toe.bar = true;
+            forWorkshop(toe, "right", s.grade);
             put(model, {toe}, {Transform{}});
         }
         for (JointPart* each : {&one, &two}) {
             if (each == &two && !landing) continue;
             each->places = {Transform{}};
-            each->bar = true;
+            forWorkshop(*each, "right", s.grade);
             stringers.push_back(std::move(*each));
         }
     }
@@ -649,6 +644,7 @@ std::optional<JointModel> stairsModel(const SteelStairs& s, std::string* error) 
         tread.places.push_back(Transform::translation(-half, i * r, (i - 1) * g));
         if (boltedTreads) fix(i * r, (i - 1) * g, treadHoles);
     }
+    forWorkshop(tread, "top", s.grade);
     put(model, {tread}, {Transform{}});
     if (landing) {
         JointPart floor = gratingPart("Landing grating " + text(std::round(s.width)) + " x " + text(std::round(panel - 2.0)), s.width, panel - 2.0, s.barHeight, s.barThick, s.barPitch, 5.0, plateHigh, landingHoles, 230.0);
@@ -656,16 +652,21 @@ std::optional<JointModel> stairsModel(const SteelStairs& s, std::string* error) 
             floor.places.push_back(Transform::translation(-half, s.rise, run + i * panel));
             if (boltedTreads) fix(s.rise, run + i * panel, landingHoles);
         }
+        forWorkshop(floor, "top", s.grade);
         put(model, {floor}, {Transform{}});
     }
     if (boltedTreads) bolted(model, std::move(bolts));
     JointView side = seen("right"), front = seen("back");
     const double out1 = half + b + kPostPlate + kTongue;
-    side.dimensions.push_back({false, {{out1, 0, 0}, {out1, 0, run}, {out1, 0, end}}, 0, true});
-    side.dimensions.push_back({true, {{out1, 0, 0}, {out1, s.rise, run}}, 0, false});
-    side.dimensions.push_back({true, {{out1, s.rise, end}, {out1, s.rise + s.railing, end}}, 1, false});
-    side.dimensions.push_back({false, {{half, r, 0}, {half, 2.0 * r, g}}, 0, false, true});
-    side.angles.push_back({{Vec{out1, r, 0}, Vec{out1, s.rise, run}}, {Vec{out1, r, 0}, Vec{out1, r, run}}, Vec{out1, r + 0.45 * run * std::sin(a / 2.0), 0.45 * run * std::cos(a / 2.0)}});
+    // The line through the nosings, on the floor's level in front of the first one and over the landing.
+    side.axes.push_back({Vec3d{out1, 0, 0}, Vec3d{out1, r, 0}});
+    side.axes.push_back({Vec3d{out1, r, 0}, Vec3d{out1, s.rise, run}});
+    if (landing) side.axes.push_back({Vec3d{out1, s.rise, run}, Vec3d{out1, s.rise, end}});
+    side.dimensions.push_back({false, landing ? std::vector<Vec3d>{{out1, 0, 0}, {out1, s.rise, run}, {out1, s.rise, end}} : std::vector<Vec3d>{{out1, 0, 0}, {out1, s.rise, run}}, 0, true});
+    side.dimensions.push_back({true, {{out1, 0, 0}, {out1, r, 0}, {out1, s.rise, run}}, 0, true});
+    side.dimensions.push_back({true, {{out1, 0, 0}, {out1, s.rise, run}}, 1, true});
+    side.angles.push_back({{Vec{out1, r, 0}, Vec{out1, s.rise, run}}, {Vec{out1, r, 0}, Vec{out1, r, 0.5 * run}}, Vec{out1, r + 0.35 * run * std::sin(a / 2.0), 0.35 * run * std::cos(a / 2.0)}});
+    side.axes.push_back({Vec3d{out1, r, 0}, Vec3d{out1, r, 0.5 * run}});
     front.dimensions.push_back({false, {{-half, 0, 0}, {half, 0, 0}}, 0, true});
     model.views = {side, front, seen("isometric")};
     model.notes = {"the stairs' foot and top are fixed by their plates: the anchors and bolts there are to be checked"};
@@ -711,7 +712,8 @@ std::optional<JointModel> platformModel(const SteelPlatform& p, std::string* err
     main.name = beamName(p.mainKind, p.main) + " main beam";
     main.part.setName(main.name);
     main.places.clear();
-    main.bar = true;
+    forWorkshop(main, "right", p.grade);
+    forWorkshop(column, "front", p.grade);
     const Transform other = Transform::translation(0, 0, clear) * Transform::rotation(0, 1, 0, kPi);
     graft(main.part, mainEnd->parts.front().part, other, {"Beam"});
     const double mainAxis = under - m->h / 2.0;
@@ -736,7 +738,7 @@ std::optional<JointModel> platformModel(const SteelPlatform& p, std::string* err
     JointPart joist = piece(beamName(p.joistKind, p.joist) + " joist");
     graft(joist.part, joistEnd->parts.front().part, Transform{}, {});
     graft(joist.part, joistEnd->parts.front().part, far, {"Beam"});
-    joist.bar = true;
+    forWorkshop(joist, "right", p.grade);
     std::vector<JointPart> joistFixings;
     for (std::size_t i = 1; i < joistEnd->parts.size(); ++i)
         if (joistEnd->parts[i].name.find(" girder") == std::string::npos) joistFixings.push_back(joistEnd->parts[i]);
@@ -745,10 +747,9 @@ std::optional<JointModel> platformModel(const SteelPlatform& p, std::string* err
     std::vector<double> xs;
     for (int i = 0; i < p.bays; ++i)
         for (int k = 0; k < c->joists; ++k) xs.push_back(i * bay + std::clamp(k * c->pitch, beside, bay - beside));
-    JointPart closed = joist, open = joist;
+    JointPart closed = joist;
     closed.name = joist.name + " at the end";
     closed.part.setName(closed.name);
-    (void)open;
     const auto joistPlace = [&](double x) { return placedBy(X, Y, Z, {x, joistY, -half + m->tw / 2.0}); };
     for (std::size_t i = 0; i < xs.size(); ++i) {
         const Transform place = joistPlace(xs[i]);
@@ -758,6 +759,7 @@ std::optional<JointModel> platformModel(const SteelPlatform& p, std::string* err
     // --- The railing: both long sides and the end of the first joist -----------------------------------------------------
     const double first = xs.front(), last = xs.back();
     Railing rail;
+    rail.grade = p.grade;
     rail.axis = -grating - m->h / 2.0, rail.depth = m->h, rail.face = m->b / 2.0;
     const double endLine = first - (js->b / 2.0 + kPostPlate + kTongue / 2.0);
     {
@@ -782,6 +784,7 @@ std::optional<JointModel> platformModel(const SteelPlatform& p, std::string* err
     }
     {
         Railing across;
+        across.grade = p.grade;
         across.axis = -grating - js->h / 2.0, across.depth = js->h, across.face = js->b / 2.0;
         const double line = half + railingOff(rail);
         across.from = {first, p.height, -line}, across.dir = Z, across.out = minus(X), across.length = 2.0 * line;
@@ -814,12 +817,17 @@ std::optional<JointModel> platformModel(const SteelPlatform& p, std::string* err
     for (int i = 0; i <= p.bays; ++i) axes.push_back({i * bay, 0, half});
     front.dimensions.push_back({false, axes, 0, true});
     if (p.bays > 1) front.dimensions.push_back({false, {axes.front(), axes.back()}, 1, true});
-    front.dimensions.push_back({true, {{0, 0, half}, {0, p.height, half}, {0, p.height + 1100.0, half}}, 0, true});
+    front.dimensions.push_back({true, {{0, 0, half}, {0, p.height, half}}, 0, true});
+    front.dimensions.push_back({true, {{p.length, p.height, half}, {p.length, p.height + 1100.0, half}}, 0, false});
+    front.axes.push_back({Vec3d{0, p.height, half}, Vec3d{p.length, p.height, half}});
+    front.axes.push_back({Vec3d{p.length, p.height + 1100.0, half}, Vec3d{p.length - 200.0, p.height + 1100.0, half}});
+    for (const Vec3d& each : axes) front.axes.push_back({each, Vec3d{each[0], p.height, half}});
     side.dimensions.push_back({false, {{0, 0, -half}, {0, 0, half}}, 0, true});
     joists.push_back({0, p.height, half});
     for (const double x : xs) joists.push_back({x, p.height, half});
     joists.push_back({p.length, p.height, half});
     plan.dimensions.push_back({false, joists, 0, true});
+    for (const Vec3d& each : joists) plan.axes.push_back({each, Vec3d{each[0], p.height, -half}});
     model.views = {front, side, plan, seen("isometric")};
     model.notes = {"one end is left open for the stairs", "the bracing of the platform's sides is not modelled", "the floor's grating is modelled as its outline"};
     return model;
