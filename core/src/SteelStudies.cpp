@@ -376,9 +376,14 @@ bool setField(const SteelField& f, const std::string& text) {
             }
             return false;
         case SteelField::Kind::Text:
-            if (std::find(f.options.begin(), f.options.end(), text) == f.options.end()) return false;
-            *f.text = text;
-            return true;
+            for (const bool loose : {false, true}) {
+                for (const std::string& option : f.options) {
+                    if (loose ? bare(option) != bare(text) : option != text) continue;
+                    *f.text = option;
+                    return true;
+                }
+            }
+            return false;
         case SteelField::Kind::Profile:
             // As it is written, then as people write it: "shs 100x100x5", "ipe300", without the standard.
             for (const bool loose : {false, true}) {
