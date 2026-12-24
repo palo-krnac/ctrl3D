@@ -383,6 +383,7 @@ const char* const kNames[] = {
     QT_TRANSLATE_NOOP("Joint", "slots %1 mm wide, in the middle %2 mm"),
     QT_TRANSLATE_NOOP("Joint", "slots %1 mm wide"),
     QT_TRANSLATE_NOOP("Joint", "plates"),
+    QT_TRANSLATE_NOOP("Joint", "bars"),
     QT_TRANSLATE_NOOP("Joint", "braces"),
     QT_TRANSLATE_NOOP("Joint", "angles"),
     QT_TRANSLATE_NOOP("Joint", "Nut"),

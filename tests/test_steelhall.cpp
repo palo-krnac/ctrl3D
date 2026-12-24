@@ -471,12 +471,18 @@ void checkHallModel(const JointModel& model, bool drawn = true) {
         CHECK(names.insert(part.name).second);   // each is a file of its own
         CHECK_FALSE(part.places.empty());
         pieces += part.places.size();
+        // Every bar of it is on the workshop's sheet.
+        if (part.bar) CHECK_FALSE(part.plateFrom.empty());
+        const auto is = [&](const char* what) { return part.name.find(what) != std::string::npos; };
+        if (model.name.find("Bracing") == std::string::npos && (is(" column") || is(" rafter") || is(" purlin") || is(" rail") || is(" post") || is(" strut")) && !is("knee")) CHECK(part.bar);
     }
     {
         // Every name can be said in another language.
         JointModel told = model;
         nameJoint(told, marked);
         CHECK(told.name[0] == '#');
+        CHECK(told.bars[0] == '#');
+        CHECK(told.plates[0] == '#');
         for (std::size_t i = 0; i < told.parts.size(); ++i) {
             INFO(model.parts[i].name);
             CHECK(told.parts[i].name.find('#') != std::string::npos);
