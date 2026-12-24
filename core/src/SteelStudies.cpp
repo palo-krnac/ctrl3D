@@ -177,8 +177,8 @@ ReportFigure swayFigure(const PortalFrame& f, const PortalCheck& c, const Writer
 
 std::vector<SteelField> portalFields(PortalFrame& f, bool alone) {
     const auto crane = [&f] { return f.crane.height > 0.0; };
-    return Form()
-        .group(FIELD("Geometry"))
+    Form form;
+    form.group(FIELD("Geometry"))
         .number("span", FIELD("Span between the columns' axes"), f.span, "mm", 3000, 60000, 0)
         .number("eaves", FIELD("Height to where the axes meet at the eaves"), f.eaves, "mm", 1500, 20000, 0)
         .number("slope", FIELD("Roof's slope"), f.slope, "°", 0, 45)
@@ -213,11 +213,13 @@ std::vector<SteelField> portalFields(PortalFrame& f, bool alone) {
         .number("crane_off", FIELD("Runway off the column's axis"), f.crane.off, "mm", 0, 3000, 0).when(crane)
         .number("crane_most", FIELD("Runway's reaction at the crab"), f.crane.most, "kN", 0, 5000).when(crane)
         .number("crane_least", FIELD("Runway's reaction at the far column"), f.crane.least, "kN", 0, 5000).when(crane)
-        .number("crane_across", FIELD("Level force on each column"), f.crane.across, "kN", 0, 1000).when(crane)
-        .group(FIELD("From the hall's bracing"))
-        .number("braced_column", FIELD("In a column of the braced bay, up or down, characteristic"), f.bracedColumn, "kN", 0, 5000).when([alone] { return alone; })
-        .number("braced_rafter", FIELD("In its rafters as chords of the roof's girder, characteristic"), f.bracedRafter, "kN", 0, 5000).when([alone] { return alone; })
-        .group(FIELD("Limits"))
+        .number("crane_across", FIELD("Level force on each column"), f.crane.across, "kN", 0, 1000).when(crane);
+    // In a hall the bracing says it itself.
+    if (alone)
+        form.group(FIELD("From the hall's bracing"))
+            .number("braced_column", FIELD("In a column of the braced bay, up or down, characteristic"), f.bracedColumn, "kN", 0, 5000)
+            .number("braced_rafter", FIELD("In its rafters as chords of the roof's girder, characteristic"), f.bracedRafter, "kN", 0, 5000);
+    return form.group(FIELD("Limits"))
         .number("sway_limit", FIELD("Sway at the eaves: height divided by"), f.swayLimit, "", 50, 1000, 0)
         .number("sag_limit", FIELD("Sag at the ridge: span divided by"), f.sagLimit, "", 50, 1000, 0)
         .take();
