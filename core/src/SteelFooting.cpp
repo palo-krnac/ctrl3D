@@ -78,7 +78,7 @@ std::optional<Footing> designFooting(const Footing& given) {
     for (int i = 0; i <= 50; ++i) {
         f.length = low + 100.0 * i;
         if (f.length * across >= least) break;
-        for (f.width = across; f.width <= f.length + 1.0 && f.length * f.width < least; f.width += 100.0) {
+        for (f.width = std::max(across, std::ceil(f.length / 200.0) * 100.0); f.width <= f.length + 1.0 && f.length * f.width < least; f.width += 100.0) {
             const auto c = checkFooting(f);
             if (c && c->worst <= 1.0) {
                 best = f, least = f.length * f.width;

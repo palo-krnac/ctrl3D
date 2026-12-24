@@ -511,6 +511,7 @@ TEST_CASE("A block under a column by hand", "[hall]") {
     const auto found = designFooting(f);
     REQUIRE(found);
     CHECK(checkFooting(*found)->worst <= 1.0);
+    CHECK(found->length <= 2.0 * found->width);
     CHECK(0.9 * 24.0 * found->length * found->width * found->depth / 1e9 >= 60.0);
     f.width = 200.0;
     CHECK_FALSE(checkFooting(f));
@@ -708,6 +709,7 @@ void checkHallModel(const JointModel& model, bool drawn = true) {
         nameJoint(told, marked);
         CHECK(told.name[0] == '#');
         CHECK(told.bars[0] == '#');
+        if (!told.drawnAs.empty()) CHECK(std::any_of(told.also.begin(), told.also.end(), [&](const JointModel& m) { return m.name == told.drawnAs; }));
         CHECK(told.plates[0] == '#');
         for (std::size_t i = 0; i < told.parts.size(); ++i) {
             INFO(model.parts[i].name);
