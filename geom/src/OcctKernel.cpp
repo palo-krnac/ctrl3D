@@ -2874,13 +2874,13 @@ public:
                 }
             }
             // Many bodies take the exact way far longer than one with as many faces: each hides all others.
-            if (faces > 1200 && faces <= meshAbove) {
+            if (faces > 2000 && faces <= meshAbove) {
                 int bodies = 0;
                 for (TopExp_Explorer at(occ, TopAbs_SOLID); at.More(); at.Next()) {
                     ++bodies;
                 }
                 if (bodies > 25) {
-                    meshAbove = 1200;
+                    meshAbove = 2000;
                 }
             }
             const gp_Ax2 axes(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(eye[0], eye[1], eye[2]), gp_Dir(right[0], right[1], right[2]));
