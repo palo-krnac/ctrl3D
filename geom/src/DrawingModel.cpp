@@ -3988,6 +3988,12 @@ std::vector<LostAnnotation> DrawingBuilder::lostAnnotations(const core::Drawing&
     // On a centre line drawn by hand: axes have no edge by them, and are measured to.
     const auto onAxis = [&](core::ViewId view, const core::Point2& p, double tol) {
         return std::any_of(sheet.annotations.begin(), sheet.annotations.end(), [&](const core::Annotation& each) {
+            // An outline drawn there of what the model leaves out.
+            if (each.kind == core::AnnotationKind::Sketch && each.view == view && each.points.size() > 1) {
+                for (std::size_t i = 0; i + 1 < each.points.size() + (each.closed ? 1 : 0); ++i)
+                    if (awayFromSegment(p, each.points[i], each.points[(i + 1) % each.points.size()]) < tol) return true;
+                return false;
+            }
             return each.kind == core::AnnotationKind::CentreLine && each.view == view &&
                    (each.points.size() == 2 ? awayFromSegment(p, each.points[0], each.points[1]) < tol
                                             : std::any_of(each.points.begin(), each.points.end(), [&](const core::Point2& q) { return std::hypot(q.x - p.x, q.y - p.y) < tol; }));

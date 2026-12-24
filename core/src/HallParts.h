@@ -7,6 +7,7 @@
 
 #include "JointParts.h"
 #include "ctrl3d/core/SteelBracing.h"
+#include "ctrl3d/core/SteelFloor.h"
 
 namespace ctrl3d::core {
 
@@ -19,5 +20,24 @@ struct BracePlane {
     double clear = 0.0;    // from the middle of the web, where the bars may begin (0: 15 off the web)
 };
 bool crossBraces(JointModel& model, const HallBracing& bracing, const BracingBar& bar, bool roof, const BracePlane& plane, const std::vector<double>& nodes, bool fasteners, const std::vector<Transform>& places, std::string* error);
+
+// --- The floor, its bars and the gutters (SteelFloorModel.cpp) ---
+// Where the hall stands on its floor: the slab's edges and what comes up through it.
+struct FloorGround {
+    double span = 0.0, spacing = 0.0;
+    int bays = 0;
+    double x0 = 0.0, x1 = 0.0, z0 = 0.0, z1 = 0.0;      // mm, the slab
+    std::vector<double> posts;                          // across the hall, of a gable; empty: none
+    double postsOff = 0.0;                              // of their middle past the gable's frame
+};
+// The slab with room for the blocks and the grout of the hall's parts.
+JointPart floorSlab(const JointModel& hall, const FloorSlab& floor, const FloorGround& ground);
+// Its plan with the joints and the ties.
+JointModel floorPlan(const std::string& name, const FloorSlab& floor, const FloorCheck& check, const FloorGround& ground, const std::optional<Footing>& column, const std::optional<Footing>& post, const std::optional<FloorTie>& tie, const std::optional<FloorLoop>& loop);
+// One block's bars, by themselves in their outline.
+JointModel blockPlan(const std::string& name, const Footing& footing, const FootingCheck& check, double deep, const JointPart* anchor);
+// Along the eaves of the left half; 'halves' is where that stands. The sheets' lower edge is at
+// (edgeX, edgeY), the wall outside at wallX; the gutter from 'from' on, 'wide' long.
+void placeGutters(JointModel& model, const RoofDrainCheck& drain, const std::vector<double>& frames, double edgeX, double edgeY, double wallX, double from, double wide, const std::vector<Transform>& halves);
 
 }  // namespace ctrl3d::core

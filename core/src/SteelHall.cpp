@@ -119,6 +119,11 @@ FlyBrace flyOf(const SteelHall& h, double height, double pressed) {
     b.purlinSpan = h.frame.spacing;
     return b;
 }
+double highOf(const Purlin& p) {
+    if (const auto d = rolledDimensions(p.kind, p.size)) return d->h;
+    if (const auto t = tubeSize(p.kind, p.size)) return t->h;
+    return 100.0;
+}
 double wideOf(const Purlin& p) {
     if (const auto d = rolledDimensions(p.kind, p.size)) return d->b;
     if (const auto t = tubeSize(p.kind, p.size)) return t->b;
@@ -257,6 +262,13 @@ std::optional<HallCheck> checkHall(const SteelHall& given) {
     decides(out.joints.useBase, "the base");
     decides(out.purlin.worst, "the purlins");
     decides(out.rail.worst, "the rails");
+    if (out.joints.useCorner < 99.0) {
+        // The column's end is level, the roof falls away over it to its outer flange.
+        const double slope = h.frame.slope * 3.14159265358979323846 / 180.0;
+        out.purlinLeast = std::cos(slope) * ((col->h + out.joints.corner.tp) * std::tan(slope) + out.joints.corner.columnTop + out.joints.corner.cap + 3.0);
+        out.purlinHigh = highOf(h.purlin);
+        decides(out.purlinLeast / out.purlinHigh, "the purlins over the columns' ends");
+    }
     decides(out.bracing.worst, "the bracing");
     // --- The gables ---------------------------------------------------------------------------------
     out.posts = postsOf(h, out.gableSpan);
@@ -321,6 +333,30 @@ std::optional<HallCheck> checkHall(const SteelHall& given) {
                 }
         under(out.joints.base, feet, out.columnFooting, out.columnBlock);
         if (!out.posts.empty()) under(out.post.base, {{out.post.V, out.post.N, 0.0}, {out.post.V, 0.0, 0.0}}, out.postFooting, out.postBlock);
+    }
+    // --- The floor with its ties; the rain ------------------------------------------------------------
+    const double hallLong = h.frame.bays * h.frame.spacing;
+    if (h.floor.on) {
+        out.floor = checkFloor(h.floor, h.frame.span, h.frame.spacing, h.frame.bays);
+        if (!out.floor) return std::nullopt;
+        decides(out.floor->worst, "the floor");
+        if (h.tied && out.columnFooting) {
+            out.tie = designTie(out.columnBlock.slide, h.frame.span, out.columnFooting->length / 2.0 - 60.0, out.columnFooting->concrete);
+            decides(out.tie ? out.tie->use : 99.0, "the ties in the floor");
+        }
+        if (h.tied && out.postFooting) {
+            out.loop = designLoop(out.postBlock.slide, h.floor.concrete);
+            decides(out.loop ? out.loop->use : 99.0, "the ties in the floor");
+        }
+    }
+    if (h.gutters) {
+        RoofDrain r;
+        r.width = (h.frame.span / 2.0 + col->h / 2.0 + 400.0) / 1000.0;
+        const double beyond = 0.4;
+        for (int k = 0; k <= h.frame.bays; ++k) r.frames.push_back(k * h.frame.spacing / 1000.0);
+        r.from = -beyond, r.to = hallLong / 1000.0 + beyond, r.rain = h.rain, r.pipes = h.downpipes;
+        out.drain = designRoofDrain(r);
+        decides(out.drain ? out.drain->worst : 99.0, "the gutters");
     }
     const auto mass = [](ToolboxKind kind, const std::string& size) { return toolboxSection(kind, size)->mass; };
     const double length = h.frame.bays * h.frame.spacing / 1000.0;
@@ -447,11 +483,18 @@ std::optional<SteelHall> designHall(const SteelHall& given) {
     std::sort(sizes.begin(), sizes.end());
     auto c = checkHall(h);
     for (const auto& [mass, size] : sizes) {
-        if (!c || c->usePurlinFly <= 1.0) break;
+        if (!c || (c->usePurlinFly <= 1.0 && c->purlinLeast <= highOf(h.purlin))) break;
         if (mass <= toolboxSection(h.purlin.kind, h.purlin.size)->mass) continue;
         h.purlin.size = size;
         c = checkHall(h);
     }
+    while (h.floor.on && h.floor.thickness < 400.0) {
+        const auto f = checkFloor(h.floor, h.frame.span, h.frame.spacing, h.frame.bays);
+        if (!f || f->worst <= 1.0) break;
+        h.floor.thickness += 10.0;
+    }
+    if (h.gutters && c && !c->drain) h.downpipes = 0;
+    c = checkHall(h);
     h.frame.bracedColumn = h.frame.bracedRafter = 0.0;   // each check finds them itself
     // An opening without a place is for the user to change: the sizes stand, the check says which and why.
     return c && (c->worst <= 1.0 || !c->openingRefuses.empty()) ? std::optional<SteelHall>(h) : std::nullopt;

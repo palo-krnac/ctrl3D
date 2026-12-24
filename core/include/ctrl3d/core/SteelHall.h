@@ -9,6 +9,7 @@
 
 #include "ctrl3d/core/SteelBracing.h"
 #include "ctrl3d/core/SteelFrame.h"
+#include "ctrl3d/core/SteelFloor.h"
 #include "ctrl3d/core/SteelFooting.h"
 #include "ctrl3d/core/SteelGable.h"
 #include "ctrl3d/core/SteelJointModel.h"
@@ -29,6 +30,10 @@ struct SteelHall {
     bool foundations = true;     // blocks under the columns and the gables' posts
     double soil = 200.0, footingDepth = 1000.0;   // kN/m², mm
     bool tied = true;            // ties in the floor take the columns' thrust
+    FloorSlab floor;
+    bool gutters = true;         // along both eaves, with their downpipes
+    double rain = 0.03;          // l/(s·m²)
+    int downpipes = 0;           // on each side (0: found)
     bool fasteners = true;       // the purlins' and bracing's bolts in the model too
     bool sheets = false;         // the trapezoidal sheets on roof and walls in the model
 };
@@ -48,12 +53,17 @@ struct HallCheck {
     std::optional<PurlinCheck> gableRail;   // where the posts stand wider apart than the frames
     double gableSpan = 0.0;       // mm, the widest between them
     FlyCheck flyRafter, flyColumn;
+    double purlinHigh = 0.0, purlinLeast = 0.0;     // mm, their height for the sheets to pass over the columns' ends
     double usePurlinFly = 0.0;    // the purlin with what the braces add
     std::vector<HallOpening> openings;      // as they lie between the rails
     std::vector<OpeningCheck> openingChecks;
     std::string openingRefuses;   // why one has no place
     std::optional<Footing> columnFooting, postFooting;
     FootingCheck columnBlock, postBlock;
+    std::optional<RoofDrainCheck> drain;
+    std::optional<FloorCheck> floor;
+    std::optional<FloorTie> tie;            // from column to column in every frame
+    std::optional<FloorLoop> loop;          // round the foot of a gable's post
     SteelHall together;           // the hall as it was checked: what its parts give one another
     int rounds = 0;               // until frames and bracing agreed
     double steel = 0.0;           // kg, of the bars
