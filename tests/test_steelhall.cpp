@@ -1390,3 +1390,66 @@ TEST_CASE("Cold-formed purlins", "[hall]") {
     CHECK(a->steel < 0.85 * b->steel);
     CHECK(hallModel(*thin));
 }
+
+TEST_CASE("Frames of two aisles and of one slope", "[hall]") {
+    // Two pinned aisles under an even load: what goes up comes down, the middle column has the most of it.
+    PortalFrame f;
+    f.aisles = 2;
+    f.wind = 0.0;
+    const auto c = checkPortal(f);
+    REQUIRE(c);
+    REQUIRE(c->members.size() == 7);
+    CHECK(c->members.back().kind == FrameMember::Kind::Inner);
+    for (const FrameCombination& each : c->combinations) {
+        if (!each.service || each.name != "G + Gs + S1") continue;
+        REQUIRE(each.baseInner.size() == 1);
+        const double sum = each.baseLeft[1] + each.baseRight[1] + each.baseInner[0][1];
+        const double snow = 0.8 * 6.0 * 36.0, services = 0.10 * 6.0 * 36.0 / std::cos(6.0 * 3.14159265 / 180.0);
+        CHECK(sum == Approx(c->ownWeight + (0.35 + 0.0) * 6.0 * 36.0 / std::cos(6.0 * 3.14159265 / 180.0) + 2.0 * 6.0 * 0.25 * 6.0 + services + snow).epsilon(0.002));
+        CHECK(each.baseInner[0][1] > 1.6 * each.baseLeft[1]);
+        CHECK(std::fabs(each.baseInner[0][0]) < 0.5);              // balanced: no thrust
+        CHECK(each.baseLeft[0] == Approx(each.baseRight[0]).epsilon(0.01));
+    }
+    // Snow in the valley: 0.8 (1 + 6/30) there.
+    CHECK(valleyShape(6.0) == Approx(0.96));
+    CHECK(valleyShape(45.0) == 1.6);
+    f.wind = 26.0;
+    const auto found = designPortal(f);
+    REQUIRE(found);
+    const auto d = checkPortal(*found);
+    CHECK(d->worst <= 1.0);
+    CHECK(portalJoints(*found, *d).worst() < 2.0);
+    // The columns' kinds stand each for itself.
+    CHECK(d->inner.worst > 0.2);
+
+    // One slope: the wind on its high eaves, Table 7.3a.
+    CHECK(monopitchAcross(5.0).back[0] == Approx(-2.3));
+    CHECK(monopitchAcross(10.0).low[1] == Approx(-1.0));
+    CHECK(monopitchAlong(15.0)[2] == Approx(-1.9));
+    PortalFrame m;
+    m.mono = true, m.span = 12000.0, m.eaves = 5000.0, m.slope = 6.0;
+    m.haunchLength = 1200.0;
+    CHECK(m.rightEaves() == Approx(5000.0 + 12000.0 * std::tan(6.0 * 3.14159265358979 / 180.0)));
+    CHECK(m.axisAt(6000.0) == Approx((5000.0 + m.rightEaves()) / 2.0));
+    const auto one = designPortal(m);
+    REQUIRE(one);
+    const auto k = checkPortal(*one);
+    CHECK(k->members.size() == 3);
+    CHECK(k->worst <= 1.0);
+    CHECK(k->lopsided);
+    for (const FrameCombination& each : k->combinations) {
+        if (!each.service || each.name != "G + Gs + S1") continue;
+        CHECK(each.baseLeft[0] == Approx(each.baseRight[0]).epsilon(0.02));    // no wind: the thrusts hold each other
+        CHECK(each.baseLeft[1] == Approx(each.baseRight[1]).epsilon(0.15));
+    }
+
+    // Bays that are not alike: a frame carries half of each beside it.
+    PortalFrame b;
+    b.lengths = {5000.0, 7000.0, 6000.0};
+    const PortalFrame s = b.settled();
+    CHECK(s.bays == 3);
+    CHECK(s.spacing == Approx(6500.0));
+    CHECK(s.hallLength() == Approx(18000.0));
+    CHECK(s.frameAt(1) == Approx(6000.0));      // from the back
+    CHECK(s.longestBay() == Approx(7000.0));
+}
