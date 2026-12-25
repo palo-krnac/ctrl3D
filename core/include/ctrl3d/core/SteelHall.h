@@ -9,6 +9,7 @@
 
 #include "ctrl3d/core/SteelBracing.h"
 #include "ctrl3d/core/SteelFrame.h"
+#include "ctrl3d/core/SteelFire.h"
 #include "ctrl3d/core/SteelFloor.h"
 #include "ctrl3d/core/SteelFooting.h"
 #include "ctrl3d/core/SteelGable.h"
@@ -35,6 +36,8 @@ struct SteelHall {
     bool gutters = true;         // along both eaves, with their downpipes
     double rain = 0.03;          // l/(s·m²)
     int downpipes = 0;           // on each side (0: found)
+    FireDesign fire;             // how long it stands in a fire, by what protection
+    bool fireAll = true;         // the purlins and rails too: they hold the frames sideways
     bool fasteners = true;       // the purlins' and bracing's bolts in the model too
     bool sheets = false;         // the trapezoidal sheets on roof and walls in the model
 };
@@ -67,6 +70,9 @@ struct HallCheck {
     std::optional<FloorLoop> loop;          // round the foot of a gable's post
     std::optional<FloorHold> hold;          // the braced columns' feet along the hall
     std::optional<EdgeCheck> edge;
+    std::vector<FireCheck> fire;            // of each kind of bar
+    double fireLoads = 0.0;                 // ηfi, as given or as found
+    double fireArea = 0.0;                  // m² to protect
     SteelHall together;           // the hall as it was checked: what its parts give one another
     int rounds = 0;               // until frames and bracing agreed
     double steel = 0.0;           // kg, of the bars

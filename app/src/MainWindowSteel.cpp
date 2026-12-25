@@ -155,7 +155,8 @@ void MainWindow::showSteelStructures() {
     wait.setInterval(250);
     auto* withNc = new QCheckBox(tr("With NC files (DSTV)"), &dialog);
     withNc->setToolTip(tr("Beside the model a *.nc1 file of every bar and plate for the saw, the drill line and the plate cutter"));
-    QPushButton design(tr("Find the Sizes")), model(tr("Create 3D Model and Drawing...")), save(tr("Calculation (PDF)..."));
+    QPushButton design(tr("Find the Sizes")), model(tr("Create 3D Model and Drawing...")), save(tr("Calculation (PDF)...")), bill(tr("Bill and Price..."));
+    bill.setToolTip(tr("Steel, bolts, cladding, concrete and work with your own prices, the bars' cutting plan; saved as an Excel workbook"));
     bool filling = false;
     const auto changed = [&] {
         if (!filling) wait.start();
@@ -293,6 +294,8 @@ void MainWindow::showSteelStructures() {
         model.setVisible(page.study->hasModel());
         withNc->setVisible(page.study->hasModel());
         model.setEnabled(page.report.has_value());
+        bill.setVisible(page.study->hasModel());
+        bill.setEnabled(page.report.has_value());
         save.setEnabled(page.report.has_value());
     };
     const auto put = [&] {
@@ -306,7 +309,7 @@ void MainWindow::showSteelStructures() {
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    for (QPushButton* each : {&design, &model, &save}) {
+    for (QPushButton* each : {&design, &model, &save, &bill}) {
         buttons->addButton(each, QDialogButtonBox::ActionRole);
         each->setAutoDefault(false);  // Enter in a field must not start them
     }
@@ -371,6 +374,10 @@ void MainWindow::showSteelStructures() {
         if (!ok) return failed(tr("Calculation"), error);
         QDesktopServices::openUrl(QUrl::fromLocalFile(file));
     });
+    connect(&bill, &QPushButton::clicked, &dialog, [&] {
+        refresh();
+        if (current().report) showSteelBill(*current().study, &dialog);
+    });
     QString made, madeDrawing;
     QStringList madeNotes;
     connect(&model, &QPushButton::clicked, &dialog, [&] {
@@ -419,7 +426,7 @@ void MainWindow::showSteelStructures() {
     settings.setValue(QStringLiteral("steel/page"), tabs->currentIndex());
     settings.setValue(QStringLiteral("steel/nc"), withNc->isChecked());
     // The buttons live here, not in the dialog.
-    for (QPushButton* each : {&design, &model, &save}) each->setParent(nullptr);
+    for (QPushButton* each : {&design, &model, &save, &bill}) each->setParent(nullptr);
     if (made.isEmpty()) return;
     if (isAssembly()) {
         insertComponentFiles({made});

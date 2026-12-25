@@ -387,11 +387,66 @@ std::optional<HallCheck> checkHall(const SteelHall& given) {
     const HallBracing& b = h.bracing;
     out.steel += b.braced * (2.0 * b.panels * out.bracing.bars[0].length / 1000.0 * mass(b.roofKind, b.roofSize) + 4.0 * b.tiers * out.bracing.bars[2].length / 1000.0 * mass(b.wallKind, b.wallSize) +
                              (b.panels + 1) * b.spacing / 1000.0 * mass(b.postKind, b.postSize));
+    // --- A fire ------------------------------------------------------------------------------------------
+    if (h.fire.minutes > 0 && out.frame.refuses.empty()) {
+        const FireMaterial* material = fireMaterial(h.fire.protection);
+        FireDesign fire = h.fire;
+        if (fire.reduction <= 0.0) {
+            // (2.5): what the roof weighs with ψ1 0.2 of the snow (0 of people on it) against both cold.
+            // The wind's share is smaller still; a crane keeps most of its load.
+            const PortalFrame& f = h.frame;
+            const double dead = f.roof + f.services + out.frame.ownWeight / (f.span * f.spacing / 1e6), snow = out.frame.snowOnRoof, more = std::max(snow, f.imposed);
+            fire.reduction = (dead + (snow >= f.imposed ? 0.2 * snow : 0.0)) / (f.gammaG * dead + f.gammaQ * more);
+            if (f.crane.height > 0.0) fire.reduction = std::max(fire.reduction, 0.65);
+        }
+        out.fireLoads = fire.reduction;
+        const auto stands = [&](const char* name, ToolboxKind kind, const std::string& size, const std::string& grade, double use, double axial, std::vector<FireMember::Way> ways, double alphaCr, double joint, double metres) {
+            const auto one = checkFire(fire, {name, kind, size, grade, use, axial, std::move(ways), alphaCr, joint});
+            if (!one) return;
+            out.fire.push_back(*one);
+            if (one->painted || one->thickness > 0.0) out.fireArea += (material != nullptr && material->box ? one->shape.box : one->shape.factor) * toolboxSection(kind, size)->area * 1e-6 * metres;
+            decides(one->use, "a fire");
+        };
+        const auto waysOf = [](const MemberCheck& m) {
+            std::vector<FireMember::Way> ways;
+            if (m.McrLT > 0.0) ways.push_back({m.lambdaLT, m.chiLT});
+            if (m.chiY < 1.0) ways.push_back({m.lambdaY, m.chiY});
+            if (m.chiZ < 1.0) ways.push_back({m.lambdaZ, m.chiZ});
+            return ways;
+        };
+        const PortalFrame& f = h.frame;
+        const double frames = 2.0 * (f.bays + 1), hall = length;
+        for (const FrameMemberCheck* m : {&out.frame.column, &out.frame.rafter}) {
+            const bool column = m == &out.frame.column;
+            stands(column ? "Columns" : "Rafters", column ? f.columnKind : f.rafterKind, column ? f.columnSize : f.rafterSize, f.grade, m->worst, m->N, {{m->lambdaLT, m->chiLT}, {m->lambdaZ, m->chiZ}}, out.frame.alphaCr, 0.0,
+                   frames * (column ? f.eaves : f.span / 2.0 / std::cos(f.slope * kPi / 180.0)) / 1000.0);
+        }
+        if (h.fireAll) {
+            const auto bent = [&](const char* name, const Purlin& p, const PurlinCheck& c, double more, double metres) {
+                const auto most = std::max_element(c.cases.begin(), c.cases.end(), [](const PurlinCase& a, const PurlinCase& b) { return a.use < b.use; });
+                if (most != c.cases.end()) stands(name, p.kind, p.size, p.grade, std::max(most->use, more), 0.0, waysOf(most->member), 0.0, c.useBolts, metres);
+            };
+            bent("Purlins", h.purlin, out.purlin, out.usePurlinFly, 2.0 * static_cast<double>(out.frame.purlinsAt.size()) * hall);
+            const bool wide = out.gableRail && out.gableRail->worst > out.rail.worst;
+            bent("Wall rails", h.rail, wide ? *out.gableRail : out.rail, 0.0, 2.0 * static_cast<double>(out.railsAt.size()) * (hall + (out.posts.empty() ? 0.0 : f.span / 1000.0)));
+        }
+        if (!out.posts.empty()) {
+            const MemberCheck& m = out.post.in.worst > out.post.out.worst ? out.post.in : out.post.out;
+            stands("Gable posts", h.post.kind, h.post.size, h.post.grade, m.worst, out.post.N, waysOf(m), 0.0, out.post.useBolts, 4.0 * postMetres);
+        }
+        const auto pulled = [&](const char* name, ToolboxKind kind, const std::string& size, const BracingBar& bar, double metres) { stands(name, kind, size, b.grade, bar.use, 0.0, {}, 0.0, bar.useJoint, metres); };
+        pulled("Roof diagonals", b.roofKind, b.roofSize, out.bracing.bars[0], b.braced * 2.0 * b.panels * out.bracing.bars[0].length / 1000.0);
+        pulled("Wall diagonals", b.wallKind, b.wallSize, out.bracing.bars[2], b.braced * 4.0 * b.tiers * out.bracing.bars[2].length / 1000.0);
+        const BracingBar& strut = out.bracing.bars[1].use > out.bracing.bars[3].use ? out.bracing.bars[1] : out.bracing.bars[3];
+        if (const auto m = checkMember(b.postKind, b.postSize, b.grade, {.N = std::max(-strut.force, 0.001), .LcrY = b.spacing, .LcrZ = b.spacing}))
+            stands("Posts and eaves struts", b.postKind, b.postSize, b.grade, strut.use, -strut.force, waysOf(*m), 0.0, 0.0, b.braced * (b.panels + 1) * b.spacing / 1000.0);
+    }
     return out;
 }
 
 std::optional<SteelHall> designHall(const SteelHall& given) {
     SteelHall h = given;
+    h.fire.minutes = 0;   // the sizes come from the cold loads, the protection from the sizes
     h.frame.bracedColumn = h.frame.bracedRafter = h.frame.bracedFoot = 0.0;
     if (h.gablePosts > 0) {
         h.gablePosts = postsFor(h.frame);
@@ -519,7 +574,9 @@ std::optional<SteelHall> designHall(const SteelHall& given) {
     while (c && c->edge && c->edge->use > 1.0 && h.edge.width < 600.0) h.edge.width += 50.0, c = checkHall(h);
     while (c && c->hold && c->hold->use > 1.0 && h.floor.thickness < 600.0) h.floor.thickness += 20.0, c = checkHall(h);
     if (h.gutters && c && !c->drain) h.downpipes = 0;
+    h.fire.minutes = given.fire.minutes;
     c = checkHall(h);
+    if (c && h.fire.protection == FireProtection::None && std::any_of(c->fire.begin(), c->fire.end(), [](const FireCheck& each) { return each.use > 1.0; })) h.fire.protection = FireProtection::Paint, c = checkHall(h);
     h.frame.bracedColumn = h.frame.bracedRafter = h.frame.bracedFoot = 0.0;   // each check finds them itself
     // An opening without a place is for the user to change: the sizes stand, the check says which and why.
     return c && (c->worst <= 1.0 || !c->openingRefuses.empty()) ? std::optional<SteelHall>(h) : std::nullopt;

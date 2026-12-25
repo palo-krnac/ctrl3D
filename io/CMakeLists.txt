@@ -8,6 +8,7 @@ add_library(ctrl3d_io STATIC
   src/RobotFiles.cpp
   src/SignalFiles.cpp
   src/Zip.cpp
+  src/BillSheets.cpp
   src/Xlsx.cpp
 )
 add_library(ctrl3d::io ALIAS ctrl3d_io)
