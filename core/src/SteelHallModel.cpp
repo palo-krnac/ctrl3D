@@ -31,7 +31,9 @@ const char* const kNames[] = {
     FIELD("Portal frame %1"), FIELD("Hall %1"), FIELD("Bracing of a hall %1"), FIELD("Purlin %1"), FIELD("Wall rail %1"), FIELD("%1 rafter"), FIELD("%1 purlin"), FIELD("%1 rail"), FIELD("%1 diagonal"),
     FIELD("%1 post"), FIELD("%1 strut"), FIELD("Purlin cleat"), FIELD("Rail cleat"), FIELD("Flange notch"), FIELD("Post holes"), FIELD("Diagonal"), FIELD("Post"), FIELD("Purlin"), FIELD("Rail"), FIELD("Cleat %1"),
     FIELD("%1 rafter %2"), FIELD("%1 column %2"), FIELD("%1 purlin %2"), FIELD("%1 rail %2"), FIELD("%1 fly brace"), FIELD("%1 fly brace %2"),
-    FIELD("Fly brace plate"), FIELD("Fly brace"), FIELD("Corner bracket"), FIELD("Head fin"), FIELD("Gable post"), FIELD("Rafter stiffener"), FIELD("Trapezoidal sheet"),
+    FIELD("Fly brace plate"), FIELD("Fly brace"), FIELD("Corner bracket"), FIELD("Head fin"), FIELD("Gable post"), FIELD("Rafter stiffener"), FIELD("Trapezoidal sheet"), FIELD("Sandwich panel"), FIELD("Roof light"), FIELD("Kerb"),
+    FIELD("Roof sheet with an opening %1"), FIELD("Roof panel with an opening %1"), FIELD("Wall panel with an opening %1"), FIELD("Gable panel with an opening %1"),
+    FIELD("Roof panel %1"), FIELD("Wall panel %1"), FIELD("Gable panel %1"), FIELD("Roof light %1"), FIELD("Roof window %1"),
     FIELD("Grout under the gable posts"), FIELD("Ridge cap %1"), FIELD("Roof sheet %1"), FIELD("Wall sheet %1"), FIELD("Gable sheet %1"), FIELD("Corner's end plate"), FIELD("Ridge's end plate"), FIELD("Column's base plate"), FIELD("Gable post's base plate"),
     FIELD("%1 jamb"), FIELD("%1 jamb %2"), FIELD("%1 beam at an opening"), FIELD("%1 beam at an opening %2"), FIELD("Jamb"), FIELD("Jamb's plate"), FIELD("Jamb's cleat"), FIELD("Jamb's angle %1"), FIELD("Jamb's angle"), FIELD("Jamb's foot plate"), FIELD("Opening's beam"),
     FIELD("Foundation under the columns"), FIELD("Foundation under the gable posts"), FIELD("Foundations %1"), FIELD("Cladding %1"), FIELD("Steel structure %1"), FIELD("Slanted end"),
@@ -1320,10 +1322,29 @@ JointModel claddingPlan(const JointModel& hall, std::size_t from, std::size_t to
 }
 
 // Out of a sheet as sheetPart makes it: x0, z0, x1, z1.
-void sheetHole(Document& part, const std::array<double, 4>& hole) {
-    Sketch box = at({0, 60, 0}, {0, 0, 1}, {1, 0, 0});
+void sheetHole(Document& part, const std::array<double, 4>& hole, double deep = 45.0) {
+    Sketch box = at({0, deep + 15.0, 0}, {0, 0, 1}, {1, 0, 0});
     rectangle(box, hole[1], hole[0], hole[3], hole[2]);
-    feature(part, FeatureType::Cut, std::move(box), 80.0, "Opening");
+    feature(part, FeatureType::Cut, std::move(box), deep + 35.0, "Opening");
+}
+
+// A sandwich panel, its ribs outside when it lies on the roof: along X its width, along Z its length, on y = 0.
+JointPart panelPart(const std::string& name, double width, double length, double thick, bool ribs, const char* made) {
+    JointPart out = piece(name);
+    std::vector<Point2> around = {{0.0, 0.0}, {width, 0.0}, {width, thick}};
+    if (ribs) {
+        const int waves = std::max(1, static_cast<int>(std::lround(width / 333.0)));
+        const double pitch = width / waves;
+        for (int i = waves; i-- > 0;) {
+            const double x = (i + 0.5) * pitch;
+            around.insert(around.end(), {{x + 35.0, thick}, {x + 18.0, thick + 35.0}, {x - 18.0, thick + 35.0}, {x - 35.0, thick}});
+        }
+    }
+    around.push_back({0.0, thick});
+    Sketch s = at({0, 0, 0}, {1, 0, 0}, {0, 1, 0});
+    outline(s, around);
+    extrude(out.part, std::move(s), length, made);
+    return out;
 }
 
 // A trapezoidal sheet, 45 deep and 0.75 thick: its width along X, its length along Z, standing on y = 0.
@@ -1693,7 +1714,8 @@ std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) 
     for (int k = 0; k <= f.bays; ++k) frameAt.push_back(k * f.spacing);
     // --- The sheets ------------------------------------------------------------------------------------------------------
     if (h.sheets) {
-        const double side = col->h / 2.0 + railHigh, deep = 45.0, wide = length + 2.0 * verge + (gables ? 2.0 * deep : 0.0), from = -(wide - length) / 2.0;
+        const HallCladding& clad = h.cladding;
+        const double side = col->h / 2.0 + railHigh, deep = clad.deep(false), roofDeep = clad.deep(true), wide = length + 2.0 * verge + (gables ? 2.0 * deep : 0.0), from = -(wide - length) / 2.0;
         const int sheets = std::max(1, static_cast<int>(std::ceil(wide / 1000.0 - 1e-6)));
         const double cover = wide / sheets;
         const auto material = [](JointPart& p, std::uint32_t colour) {
@@ -1703,10 +1725,40 @@ std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) 
         };
         const double lift = raf->h / 2.0 + purlinHigh, eave = (side + deep + 60.0) / cos;
         const double slopeLong = f.span / 2.0 / cos + eave - 15.0;
-        JointPart roof = sheetPart("Roof sheet 45-0.75 x " + text(std::round(slopeLong)), cover, slopeLong);
+        const auto skin = [&](const char* where, double width, double long1) {
+            const bool onRoof = std::string(where) == "Roof";
+            const std::string size = text(std::round(long1));
+            return clad.kind == 0 ? sheetPart(std::string(where) + " sheet 45-0.75 x " + size, width, long1)
+                                  : panelPart(std::string(where) + " panel " + clad.core() + " " + text(onRoof ? clad.roof : clad.wall) + " x " + size, width, long1, onRoof ? clad.roof : clad.wall, onRoof, "Sandwich panel");
+        };
+        JointPart roof = skin("Roof", cover, slopeLong);
         material(roof, 0xFF8C9AA6);
+        // The daylight: which sheets have a clear piece, or which windows stand between the purlins.
+        const RoofLights& lights = c->lights;
+        std::vector<int> clear;
+        std::vector<std::array<double, 4>> windows;      // along the hall and up from the sheets' foot
+        const double lightFrom = std::round((slopeLong - eave) * 0.55 + eave - lights.length / 2.0);
+        if (clad.lights == 1)
+            for (int k = 0; k < lights.each; ++k) clear.push_back(static_cast<int>((k + 0.5) * sheets / lights.each));
+        if (clad.lights == 2)
+            for (int k = 0; k < lights.each; ++k) {
+                const int row = k / f.bays, inRow = std::min(lights.each - row * f.bays, f.bays), n = k % f.bays, bay = static_cast<int>((n + 0.5) * f.bays / inRow);
+                const std::size_t line = roofAt.size() > static_cast<std::size_t>(3 + 2 * row) ? roofAt.size() - static_cast<std::size_t>(3 + 2 * row) : 1;
+                const double middle = (bay + 0.5) * f.spacing, low = roofAt[line] + 10.0 + eave;
+                windows.push_back({middle - lights.width / 2.0, low, middle + lights.width / 2.0, low + (roofAt[line + 1] - roofAt[line]) - 20.0});
+            }
+        JointPart lowRoof = skin("Roof", cover, std::max(lightFrom, 100.0)), highRoof = skin("Roof", cover, std::max(slopeLong - lightFrom - lights.length, 100.0));
+        material(lowRoof, 0xFF8C9AA6), material(highRoof, 0xFF8C9AA6);
+        const std::string lightName = "Roof light " + text(std::round(cover)) + " x " + text(lights.length);
+        JointPart light = clad.kind == 0 ? sheetPart(lightName, cover, std::max(lights.length, 100.0)) : panelPart(lightName, cover, std::max(lights.length, 100.0), clad.roof, true, "Roof light");
+        {
+            Appearance look;
+            look.color = 0xFFDDEBF2, look.opacity = 45;
+            light.part.setAppearance(look);
+        }
+        std::map<std::vector<std::array<double, 4>>, JointPart> cutRoofs;
         const auto topAt = [&](double x) { return f.eaves + x * std::tan(s->slope) + lift / cos - 12.0; };
-        JointPart wall = sheetPart("Wall sheet 45-0.75 x " + text(std::round(topAt(-side - deep) - 60.0)), cover, topAt(-side - deep) - 60.0);
+        JointPart wall = skin("Wall", cover, topAt(-side - deep) - 60.0);
         material(wall, 0xFFD9DEE2);
         std::map<std::vector<std::array<double, 4>>, JointPart> cutWalls;
         for (int i = 0; i < sheets; ++i) {
@@ -1715,7 +1767,29 @@ std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) 
                 const Vec e = {cos, sin, 0};
                 // Along the slope from the eaves; its width along the hall the way that keeps it right-handed.
                 const Vec foot = plus(plus(plus({0, f.eaves, 0}, up, lift + 0.1), e, -eave), kHall, z);
-                roof.places.push_back(half * placedBy(kHall, up, cross(kHall, up), dot(cross(kHall, up), e) > 0.0 ? foot : plus(foot, e, slopeLong)));
+                const bool rises = dot(cross(kHall, up), e) > 0.0;
+                const auto lay = [&](double from1, double long1) { return half * placedBy(kHall, up, cross(kHall, up), plus(foot, e, rises ? from1 : from1 + long1)); };
+                std::vector<std::array<double, 4>> taken;
+                for (const auto& w : windows) {
+                    const double a = turned(half, kHall)[2] < 0.0 ? length - w[2] : w[0], a1 = a + w[2] - w[0];
+                    if (a1 - z > 0.5 && a - z < cover - 0.5) taken.push_back({std::max(a - z - 5.0, -5.0), (rises ? w[1] : slopeLong - w[3]) - 5.0, std::min(a1 - z + 5.0, cover + 5.0), (rises ? w[3] : slopeLong - w[1]) + 5.0});
+                }
+                if (std::find(clear.begin(), clear.end(), i) != clear.end()) {
+                    lowRoof.places.push_back(lay(0.0, lightFrom));
+                    light.places.push_back(lay(lightFrom, lights.length));
+                    highRoof.places.push_back(lay(lightFrom + lights.length, slopeLong - lightFrom - lights.length));
+                } else if (!taken.empty()) {
+                    JointPart& mine = cutRoofs[taken];
+                    if (mine.places.empty()) {
+                        mine = skin("Roof", cover, slopeLong);
+                        mine.name = std::string(clad.kind == 0 ? "Roof sheet" : "Roof panel") + " with an opening " + std::to_string(cutRoofs.size()), mine.part.setName(mine.name);
+                        for (const auto& each : taken) sheetHole(mine.part, each, roofDeep);
+                        material(mine, 0xFF8C9AA6);
+                    }
+                    mine.places.push_back(lay(0.0, slopeLong));
+                } else {
+                    roof.places.push_back(lay(0.0, slopeLong));
+                }
                 const Vec out = {-1, 0, 0}, high = cross(kHall, out);
                 const Transform stood = placedBy(kHall, out, high, {-side - 0.1, high[1] > 0.0 ? 60.0 : topAt(-side - deep), z});
                 // What the openings of this wall take out of it.
@@ -1734,8 +1808,9 @@ std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) 
                 } else {
                     JointPart& mine = cutWalls[holes];
                     if (mine.places.empty()) {
-                        mine = sheetPart("Wall sheet with an opening " + std::to_string(cutWalls.size()), cover, topAt(-side - deep) - 60.0);
-                        for (const auto& each : holes) sheetHole(mine.part, each);
+                        mine = skin("Wall", cover, topAt(-side - deep) - 60.0);
+                        mine.name = std::string(clad.kind == 0 ? "Wall sheet" : "Wall panel") + " with an opening " + std::to_string(cutWalls.size()), mine.part.setName(mine.name);
+                        for (const auto& each : holes) sheetHole(mine.part, each, deep);
                         material(mine, 0xFFD9DEE2);
                     }
                     mine.places.push_back(half * stood);
@@ -1744,6 +1819,29 @@ std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) 
         }
         put(model, {roof, wall}, {Transform{}});
         for (auto& [holes, part] : cutWalls) model.parts.push_back(part);
+        for (auto& [holes, part] : cutRoofs) model.parts.push_back(part);
+        if (!clear.empty()) put(model, {lowRoof, light, highRoof}, {Transform{}});
+        if (!windows.empty()) {
+            // A kerb on the two purlins with its lid.
+            const double w = lights.width, l = windows.front()[3] - windows.front()[1], high = roofDeep + 200.0;
+            JointPart window = piece("Roof window " + text(w) + " x " + text(std::round(l)));
+            Sketch frame = at({0, 0, 0}, {0, 0, 1}, {1, 0, 0}), inside = at({0, high - 30.0, 0}, {0, 0, 1}, {1, 0, 0}), lid = at({0, high + 0.0, 0}, {0, 0, 1}, {1, 0, 0});
+            rectangle(frame, 0.0, 0.0, l, w), rectangle(inside, 50.0, 50.0, l - 50.0, w - 50.0), rectangle(lid, -20.0, -20.0, l + 20.0, w + 20.0);
+            extrude(window.part, std::move(frame), high, "Kerb");
+            feature(window.part, FeatureType::Cut, std::move(inside), high, "Opening");
+            extrude(window.part, std::move(lid), 30.0, "Glazing");
+            Appearance look;
+            look.color = 0xFFB9D6E4;
+            window.part.setAppearance(look);
+            for (const Transform& half : {Transform{}, Transform::translation(0, 0, length) * round})
+                for (const auto& each : windows) {
+                    const double a = turned(half, kHall)[2] < 0.0 ? length - each[2] : each[0];
+                    const Vec e = {cos, sin, 0}, foot = plus(plus(plus({0, f.eaves, 0}, up, lift + 0.2), e, each[1] - eave), kHall, a);
+                    const bool rises = dot(cross(kHall, up), e) > 0.0;
+                    window.places.push_back(half * placedBy(kHall, up, cross(kHall, up), rises ? foot : plus(foot, e, l)));
+                }
+            model.parts.push_back(std::move(window));
+        }
         {
             // Over the gap at the ridge, on the ribs' tops.
             const int caps = std::max(1, static_cast<int>(std::ceil(wide / 3000.0 - 1e-6)));
@@ -1753,7 +1851,7 @@ std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) 
             outline(bent, {{-w, -fall}, {0, 0}, {w, -fall}, {w, -fall + thick}, {0, thick}, {-w, -fall + thick}});
             extrude(cap.part, std::move(bent), wide / caps, "Trapezoidal sheet");
             material(cap, 0xFF8C9AA6);
-            const double top = f.eaves + f.span / 2.0 * std::tan(s->slope) + (lift + deep + 4.0) / cos;
+            const double top = f.eaves + f.span / 2.0 * std::tan(s->slope) + (lift + roofDeep + 4.0) / cos;
             for (int i = 0; i < caps; ++i) cap.places.push_back(Transform::translation(f.span / 2.0, top, from + i * wide / caps));
             put(model, {cap}, {Transform{}});
         }
@@ -1767,7 +1865,8 @@ std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) 
                 const double x0 = -side + i * w, x1 = x0 + w;
                 const auto top = [&](double x) { return topAt(std::min(x, f.span - x)); };
                 const double most = std::max({top(x0), top(x1), top((x0 + x1) / 2.0)}) - 60.0;
-                JointPart sheet = sheetPart("Gable sheet " + std::to_string(i + 1), w, most);
+                JointPart sheet = skin("Gable", w, most);
+                sheet.name = std::string(clad.kind == 0 ? "Gable sheet " : "Gable panel ") + std::to_string(i + 1), sheet.part.setName(sheet.name);
                 material(sheet, 0xFFD9DEE2);
                 // Own X runs against the hall's X on the front, so that out × ... stays right-handed.
                 const Transform stands = placedBy({-1, 0, 0}, {0, 0, -1}, cross({-1, 0, 0}, {0, 0, -1}), {x1, cross({-1, 0, 0}, {0, 0, -1})[1] > 0.0 ? 60.0 : 60.0 + most, -plane});
@@ -1789,8 +1888,8 @@ std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) 
                         sheet.places.push_back(back ? turn * stands : stands);
                     } else {
                         JointPart cut = sheet;
-                        cut.name = "Gable sheet with an opening " + std::to_string(++cutGables), cut.part.setName(cut.name);
-                        for (const auto& each : holes) sheetHole(cut.part, each);
+                        cut.name = std::string(clad.kind == 0 ? "Gable sheet" : "Gable panel") + " with an opening " + std::to_string(++cutGables), cut.part.setName(cut.name);
+                        for (const auto& each : holes) sheetHole(cut.part, each, deep);
                         cut.places = {back ? turn * stands : stands};
                         model.parts.push_back(std::move(cut));
                     }
@@ -1822,12 +1921,12 @@ std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) 
             for (const bool right : {false, true})
                 for (const bool back : {false, true}) {
                     const double sx = right ? 1.0 : -1.0, sz = back ? 1.0 : -1.0;
-                    strip("Corner flashing", 150.0, {(right ? f.span : 0.0) + sx * (outX + 0.75), 60.0, (back ? length : 0.0) + sz * (outZ + 0.75)}, {-sx, 0, 0}, {0, 0, -sz}, {0, 1, 0}, tall, Transform{});
+                    strip("Corner flashing", std::max(150.0, deep + 60.0), {(right ? f.span : 0.0) + sx * (outX + 0.75), 60.0, (back ? length : 0.0) + sz * (outZ + 0.75)}, {-sx, 0, 0}, {0, 0, -sz}, {0, 1, 0}, tall, Transform{});
                     // Over the roof's edge, down on the gable's sheets.
                     const Vec e = {-sx * cos, sin, 0}, n = {sx * sin, cos, 0};
                     const Vec foot = {(right ? f.span : 0.0), f.eaves, (back ? length : 0.0) + sz * (outZ + 1.6)};
-                    const Vec corner = plus(plus(foot, n, lift + deep + 2.0), e, -eave);
-                    strip("Verge flashing", 150.0, corner, {-n[0], -n[1], 0}, {0, 0, -sz}, e, slopeLong - 30.0, Transform{});
+                    const Vec corner = plus(plus(foot, n, lift + roofDeep + 2.0), e, -eave);
+                    strip("Verge flashing", std::max(150.0, roofDeep + 60.0), corner, {-n[0], -n[1], 0}, {0, 0, -sz}, e, slopeLong - 30.0, Transform{});
                 }
         }
         for (const OpeningPlace& o : placed) {

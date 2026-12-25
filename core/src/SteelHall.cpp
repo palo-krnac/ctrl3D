@@ -338,6 +338,23 @@ std::optional<HallCheck> checkHall(const SteelHall& given) {
         decides(c->worst, "an opening's frame");
     }
     if (!out.openingRefuses.empty()) decides(99.0, out.openingRefuses);
+    // --- The panels and the daylight ----------------------------------------------------------------
+    if (h.cladding.kind > 0) {
+        const auto of = [&](bool onRoof, const Purlin& p, const PurlinCheck& c) {
+            double q = 0.0;
+            for (const PurlinCase& each : c.cases) q = std::max(q, std::fabs(each.qz));
+            return checkPanel(h.cladding, onRoof, p.pitch, q / (p.pitch / 1000.0));
+        };
+        out.roofPanel = of(true, h.purlin, out.purlin), out.wallPanel = of(false, h.rail, out.rail);
+        decides(out.roofPanel->worst, "the roof's panels");
+        decides(out.wallPanel->worst, "the walls' panels");
+        const auto over = [](double weight, double given1) { return given1 > 0.0 ? weight / given1 : 99.0; };
+        // The frame's roof has the purlins in it too.
+        const double purlins = toolboxSection(h.purlin.kind, h.purlin.size)->mass * 9.81 / h.purlin.pitch, rails = toolboxSection(h.rail.kind, h.rail.size)->mass * 9.81 / h.railPitch;
+        out.usePanelWeight = std::max({over(out.roofPanel->weight, h.purlin.cladding), over(out.wallPanel->weight, h.rail.cladding), over(out.roofPanel->weight + purlins, h.frame.roof), over(out.wallPanel->weight + rails, h.frame.wall)});
+        decides(out.usePanelWeight, "the panels are heavier than the cladding as given");
+    }
+    out.lights = roofLights(h.cladding, h.frame.span, h.frame.bays * h.frame.spacing, h.frame.span / 2.0 / std::cos(h.frame.slope * kPi / 180.0), 1000.0, h.purlin.pitch, h.frame.bays);
     // --- Foundations --------------------------------------------------------------------------------
     if (h.foundations && out.frame.refuses.empty() && out.joints.useBase < 99.0) {
         const auto under = [&](const ColumnBase& base, std::vector<std::array<double, 4>> loads, double beside, std::optional<Footing>& block, FootingCheck& check) {
@@ -472,6 +489,13 @@ std::optional<HallCheck> checkHall(const SteelHall& given) {
 std::optional<SteelHall> designHall(const SteelHall& given) {
     SteelHall h = given;
     h.fire.minutes = 0;   // the sizes come from the cold loads, the protection from the sizes
+    if (h.cladding.kind > 0) {
+        // The loads no less than the panels weigh, with the bars they lie on.
+        const auto up = [](double v) { return std::ceil(v * 50.0 - 1e-9) / 50.0; };
+        const double roof = panelWeight(h.cladding, true), wall = panelWeight(h.cladding, false);
+        h.purlin.cladding = std::max(h.purlin.cladding, up(roof)), h.rail.cladding = std::max(h.rail.cladding, up(wall));
+        h.frame.roof = std::max(h.frame.roof, up(roof + 0.14)), h.frame.wall = std::max(h.frame.wall, up(wall + 0.16));
+    }
     h.frame.bracedColumn = h.frame.bracedRafter = h.frame.bracedFoot = h.frame.quakeColumn = h.frame.quakeRafter = 0.0;
     if (h.gablePosts > 0) {
         h.gablePosts = postsFor(h.frame);
