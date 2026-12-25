@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "ctrl3d/core/SteelCold.h"
 #include "ctrl3d/core/SteelFrame.h"
 
 namespace ctrl3d::core {
@@ -47,11 +48,13 @@ struct PurlinCase {
     double field = 0.0, support = 0.0;   // kN·m about the strong axis
     double across = 0.0;             // kN·m about the weak one
     double shear = 0.0, reaction = 0.0, reactionAcross = 0.0;  // kN on one frame
-    MemberCheck member;
+    MemberCheck member;              // of a cold-formed one only what it takes in bending
+    ColdUse cold;
     double use = 0.0;
 };
 struct PurlinCheck {
     WindPressure pressure;
+    std::optional<ColdSection> cold;     // a cold-formed one's effective section
     double cpDown = 0.0, cpUp = 0.0; // cpe less cpi, the most each way
     double snowOnRoof = 0.0, own = 0.0;  // kN/m², kN/m
     std::vector<PurlinCase> cases;

@@ -77,9 +77,9 @@ core::TakeOff takeOff(Kernel& kernel, const core::JointModel& model, const std::
     for (const core::NcPiece& p : job.pieces) {
         const double each = core::ncWeight(p), all = each * p.quantity;
         const std::string name = p.profile + " " + p.grade;
-        const bool plate = p.code == "B", hollow = p.code == "M" || p.code == "RO";
+        const bool plate = p.code == "B", cold = p.code == "C" || p.code == "SO", hollow = p.code == "M" || p.code == "RO";
         out.steel += all;
-        out.pieces.push_back({p.name + " - " + name + (plate ? "" : " x " + std::to_string(std::lround(p.length))), plate ? "plates" : hollow ? "hollow" : "profiles", p.quantity, each});
+        out.pieces.push_back({p.name + " - " + name + (plate ? "" : " x " + std::to_string(std::lround(p.length))), plate ? "plates" : cold ? "cold" : hollow ? "hollow" : "profiles", p.quantity, each});
         if (plate) {
             const double bought = soldPlate(p.web);
             char size[32];
@@ -89,9 +89,10 @@ core::TakeOff takeOff(Kernel& kernel, const core::JointModel& model, const std::
             continue;
         }
         core::TakeOff::Profile& of = profiles[name];
-        of.name = name, of.mass = p.mass, of.hollow = hollow, of.net += all;
+        of.name = name, of.mass = p.mass, of.hollow = hollow, of.cold = cold, of.net += all;
         of.needs.push_back({p.name, p.length, p.quantity});
-        out.surface += p.surface * p.length / 1000.0 * p.quantity;
+        if (cold) out.cold += all;
+        else out.surface += p.surface * p.length / 1000.0 * p.quantity;
     }
     for (const TubeTemplate& t : job.tubes) {
         const std::string name = t.profile + " " + t.grade;

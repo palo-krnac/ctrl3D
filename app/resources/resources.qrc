@@ -191,6 +191,8 @@
     <file alias="button_head_screw.png">toolbox/button_head_screw.png</file>
     <file alias="channel.png">toolbox/channel.png</file>
     <file alias="channel_n.png">toolbox/channel_n.png</file>
+    <file alias="z_purlin.png">toolbox/z_purlin.png</file>
+    <file alias="c_purlin.png">toolbox/c_purlin.png</file>
     <file alias="countersunk_screw.png">toolbox/countersunk_screw.png</file>
     <file alias="equal_angle.png">toolbox/equal_angle.png</file>
     <file alias="external_circlip.png">toolbox/external_circlip.png</file>

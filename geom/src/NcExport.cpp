@@ -260,6 +260,13 @@ bool profilePiece(NcPiece& piece, Kernel& kernel, const Shape& shape, const Sket
     if (!d) return why = "its section is unknown", false;
     piece.height = d->h, piece.width = d->b, piece.flange = d->tf, piece.web = d->tw, piece.radius = d->r;
     const Vec &X = f.x, &Y = f.y;
+    if (kind == K::ZPurlin || kind == K::CPurlin) {
+        // Rolled out of a coil and punched through its web alone.
+        piece.code = kind == K::CPurlin ? "C" : "SO";
+        if (!faceOf(piece, kernel, shape, slice(plus(plus(f.origin, Y, -d->h / 2.0), X, kind == K::CPurlin ? 0.5 * d->tw : 0.2 * d->tw), Y), 'v', d->h, 3.0 + d->r, why)) return false;
+        square(piece);
+        return true;
+    }
     const bool angle = kind == K::EqualAngle || kind == K::UnequalAngle, channel = kind == K::Channel || kind == K::ChannelN;
     piece.code = angle ? "L" : channel ? "U" : "I";
     if (angle) {

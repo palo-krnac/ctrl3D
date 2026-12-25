@@ -13,6 +13,7 @@ const std::vector<BillKind>& billKinds() {
     static const std::vector<BillKind> kinds = {
         {"profiles", FIELD("Rolled profiles"), "kg", FIELD("Steel")},
         {"hollow", FIELD("Hollow sections"), "kg", FIELD("Steel")},
+        {"cold", FIELD("Cold-formed purlins and rails, galvanized"), "kg", FIELD("Steel")},
         {"plates", FIELD("Plates"), "kg", FIELD("Steel")},
         {"gratings", FIELD("Gratings"), "m²", FIELD("Steel")},
         {"fasteners", FIELD("Bolts, nuts, washers"), "kg", FIELD("Steel")},
@@ -124,18 +125,21 @@ Bill billOf(const TakeOff& t, const std::vector<BillLine>& more, const BillSetti
     std::vector<BillLine> all;
     const auto add = [&](const std::string& kind, const std::string& name, double quantity, double net) { all.push_back({kind, name, std::round(quantity * 1000.0) / 1000.0, std::round(net * 1000.0) / 1000.0}); };
     for (const TakeOff::Profile& p : t.profiles) {
-        Bill::Cutting best{p.name, p.mass, cutBars(p.needs, s.stock)};
+        Bill::Cutting best{p.name, p.mass, p.cold ? std::vector<BarStock>{} : cutBars(p.needs, s.stock)};
+        if (p.cold)   // each as long as it is
+            for (const BarNeed& need : p.needs)
+                for (int i = 0; i < need.quantity; ++i) best.bars.push_back({need.length, {{need.name, need.length}}, 0.0});
         double least = 0.0;
         for (const BarStock& bar : best.bars) least += bar.length;
-        add(p.hollow ? "hollow" : "profiles", p.name, least / 1000.0 * p.mass, p.net);
+        add(p.cold ? "cold" : p.hollow ? "hollow" : "profiles", p.name, least / 1000.0 * p.mass, p.net);
         bill.cutting.push_back(std::move(best));
     }
     for (const BillLine& each : t.plates) add("plates", each.name, each.quantity * (1.0 + s.plates / 100.0), each.net > 0.0 ? each.net : each.quantity);
     for (const BillLine& each : t.others) add(each.kind, each.name, each.quantity, each.quantity);
     if (t.steel > 0.0) {
-        add("workshop", "", t.steel, t.steel), add("assembly", "", t.steel, t.steel);
+        add("workshop", "", t.steel - t.cold, t.steel - t.cold), add("assembly", "", t.steel, t.steel);
         if (s.coating == 1) add("paint", "", t.surface, t.surface);
-        if (s.coating == 2) add("galvanizing", "", t.steel, t.steel);
+        if (s.coating == 2) add("galvanizing", "", t.steel - t.cold, t.steel - t.cold);
     }
     for (const BillLine& each : more) add(each.kind, each.name, each.quantity, each.net > 0.0 ? each.net : each.quantity);
     for (const BillKind& kind : billKinds())

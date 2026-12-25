@@ -23,7 +23,10 @@ double roofSuctionSmall(double slope, PurlinZone zone) {
 
 }  // namespace
 
-std::optional<PurlinCheck> checkPurlin(const Purlin& p) {
+std::optional<PurlinCheck> checkPurlin(const Purlin& given) {
+    Purlin p = given;
+    const auto cold = coldSection(p.kind, p.size);
+    if (cold) p.spans = 1;   // from frame to frame: running on asks for the maker's own sleeves
     const auto v = toolboxSection(p.kind, p.size);
     const SteelGrade* grade = findSteelGrade(p.grade);
     const auto bolt = std::find_if(boltSizes().begin(), boltSizes().end(), [&](const BoltSize& b) { return b.name == p.bolt; });
@@ -32,6 +35,8 @@ std::optional<PurlinCheck> checkPurlin(const Purlin& p) {
         p.spans < 1 || p.spans > 3 || p.sagRods < 0 || p.sagRods > 3 || p.limit <= 0.0 || p.cleat < 3.0 || p.cleatWidth < 40.0) return std::nullopt;
     const auto d = rolledDimensions(p.kind, p.size);
     PurlinCheck c;
+    c.cold = cold;
+    const double stiff = cold ? cold->Ieff : v->Iy;
     const double slope = p.slope * kPi / 180.0, L = p.span / 1000.0, B = p.pitch / 1000.0;
     c.pressure = windPressure(p.wind, p.terrain, p.height);
     c.own = v->mass * 9.81 / 1000.0;
@@ -106,7 +111,7 @@ std::optional<PurlinCheck> checkPurlin(const Purlin& p) {
         one.qz = p.rail ? mix.wind : mix.upright * std::cos(slope) + mix.wind;
         one.qy = p.rail ? mix.upright : mix.upright * std::sin(slope);
         if (mix.service) {
-            const double sagZ = k.sag * std::fabs(one.qz) * std::pow(p.span, 4.0) / (E * v->Iy);
+            const double sagZ = k.sag * std::fabs(one.qz) * std::pow(p.span, 4.0) / (E * stiff);
             if (sagZ > c.deflection) c.deflection = sagZ, c.deflectionCase = one.name;
             continue;
         }
@@ -119,6 +124,20 @@ std::optional<PurlinCheck> checkPurlin(const Purlin& p) {
         // The flange on the cladding is pressed in the field when the load presses, over the
         // support when it pulls; the other one is held by the sag rods and the cleats alone.
         const double free = weak * 1000.0;
+        if (cold) {
+            const auto u = coldUse(p.kind, p.size, p.span, free, one.qz, p.held);
+            if (!u) return std::nullopt;
+            one.cold = *u, one.use = u->worst;
+            one.member.fy = kColdYield, one.member.sectionClass = 4;
+            one.member.McRdY = cold->Weff * kColdYield / 1e6;
+            one.member.MbRd = u->worst > 0.0 ? std::min(one.member.McRdY, std::fabs(one.field) / u->worst) : one.member.McRdY;
+            one.member.VplRd = cold->Vb;
+            one.member.worst = u->worst;
+            if (c.cases.empty() || one.use > c.cases[static_cast<std::size_t>(c.worstCase)].use) c.worstCase = static_cast<int>(c.cases.size());
+            decides(one.use, "the section and its buckling");
+            c.cases.push_back(std::move(one));
+            continue;
+        }
         MemberLoads loads;
         loads.N = p.axial;
         loads.Mz = one.across;
@@ -157,12 +176,17 @@ std::optional<PurlinCheck> checkPurlin(const Purlin& p) {
     double mostAcross = 0.0;
     for (const PurlinCase& each : c.cases) mostAcross = std::max(mostAcross, each.reactionAcross);
     // R lies along the web: the bolts in shear; T across it: the cleat bends, a bolt pulls.
-    const double fu = grade->fu, d0 = bolt->d0, plateT = std::min(tw, p.cleat);
+    const double fu = cold ? std::min(grade->fu, kColdUltimate) : grade->fu, d0 = bolt->d0, plateT = std::min(tw, p.cleat);
     const double alphaV = p.boltClass == "10.9" || p.boltClass == "4.8" || p.boltClass == "5.8" || p.boltClass == "6.8" ? 0.5 : 0.6;
     c.boltForce = R / 2.0;
     c.bolts = alphaV * strength->fub * bolt->As / 1.25 / 1000.0;
     const double e1 = 1.5 * d0, ab = std::min({e1 / (3.0 * d0), strength->fub / fu, 1.0}), k1 = std::min(2.8 * 1.5 - 1.7, 2.5);
     c.bearing = k1 * ab * fu * bolt->d * plateT / 1.25 / 1000.0;
+    if (cold) {
+        // EN 1993-1-3 Table 8.4 in its thin web, EN 1993-1-8 in the cleat.
+        const double kt = cold->t <= 1.25 ? (0.8 * cold->t + 1.5) / 2.5 : 1.0, web = 2.5 * std::min(1.0, e1 / (3.0 * bolt->d)) * kt * kColdUltimate * bolt->d * cold->t / 1.25 / 1000.0;
+        c.bearing = std::min(web, k1 * std::min({e1 / (3.0 * d0), strength->fub / grade->fu, 1.0}) * grade->fu * bolt->d * p.cleat / 1.25 / 1000.0);
+    }
     c.useBolts = c.boltForce / c.bolts;
     c.useBearing = c.boltForce / c.bearing;
     c.cleatMoment = mostAcross * h / 2.0 / 1000.0;
@@ -178,8 +202,13 @@ std::optional<PurlinCheck> checkPurlin(const Purlin& p) {
     decides(c.useCleat, "the cleat bent across");
     decides(c.useWelds, "the cleat's welds");
 
+    if (cold) {
+        c.notes.push_back("a cold-formed purlin of the general run in S350GD+Z, 275 g/m² of zinc; a maker's own section goes by the maker's tables");
+        c.notes.push_back("what goes down the slope is taken by the sheets into the ridge, the cleats or the sag rods");
+        if (given.spans > 1) c.notes.push_back("a cold-formed purlin is taken from frame to frame: one that runs on needs the maker's sleeves or laps");
+    }
     if (p.held) c.notes.push_back("the cladding has to be of a kind that holds: a trapezoidal sheet screwed in every trough; standing seams and glass do not");
-    if (p.held && !p.rail) c.notes.push_back("under suction the free flange is held by the sag rods and the cleats alone; the cladding's help against twisting is not counted");
+    if (p.held && !p.rail && !cold) c.notes.push_back("under suction the free flange is held by the sag rods and the cleats alone; the cladding's help against twisting is not counted");
     if (p.sagRods > 0 && !p.rail) c.notes.push_back("the sag rods have to end in the ridge or a strut there: their pull goes over it to the other side");
     if (p.spans == 3) c.notes.push_back("running on over three spans or more, all loaded; the splices off the supports take the moment there");
     if (p.axial > 0.0) c.notes.push_back("as a post of the bracing it is taken pinned at the frames, buckling between them and between the sag rods");

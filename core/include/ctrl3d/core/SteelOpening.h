@@ -26,6 +26,7 @@ struct HallOpenings {
     double windowWidth = 0.0, windowHeight = 1200.0, windowSill = 1500.0;
     int windowWhere = 2;           // 0 left wall, 1 right, 2 both: in every bay of them that is not braced and has nothing else
     std::string jamb = "200", grade = "S235";   // UPE
+    std::string rail;              // a thin rail's size where jambs end on it: as high as the others, of thicker sheet (empty: the same)
     double leaf = 0.30;            // kN/m², a gate, door or window with its frame
 };
 // One of them in the middle of its cell: between two posts of a gable or two frames of a wall.
