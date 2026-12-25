@@ -335,6 +335,10 @@ double findFin(FinPlateJoint& j, double depth) {
 
 }  // namespace
 
+double platformBeside(const SteelPlatform& p, const PlatformCheck& c) {
+    return rolledDimensions(p.columnKind, p.column)->h / 2.0 + c.mainFin.z + c.mainFin.e2 + rolledDimensions(p.joistKind, p.joist)->b / 2.0 + 25.0;
+}
+
 std::optional<PlatformCheck> checkPlatform(const SteelPlatform& p) {
     const auto joist = toolboxSection(p.joistKind, p.joist), main = toolboxSection(p.mainKind, p.main), column = toolboxSection(p.columnKind, p.column);
     const auto jd = rolledDimensions(p.joistKind, p.joist), md = rolledDimensions(p.mainKind, p.main);

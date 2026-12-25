@@ -15,6 +15,7 @@
 #include "ReportWriter.h"
 #include "StudyParts.h"
 #include "ctrl3d/core/SteelHall.h"
+#include "StudyParts.h"
 
 namespace ctrl3d::core {
 
@@ -806,6 +807,7 @@ struct Braced {
     RolledDimensions col{}, raf{};
     double cornerPlate = 0.0, ridgePlate = 0.0, haunch = 0.0;   // mm
     bool webPlate = false;
+    double strut = 0.0;            // mm over the base: another strut there, where a lean-to's crosses end (0: none)
     std::vector<double> held;      // mm over the base: fly braces at the column's inside flange, for the gussets to keep clear of
 };
 // How far apart the braced bays' frames stand, each distance once, and the bays that are so.
@@ -845,6 +847,24 @@ std::vector<double> wallNodes(const HallBracing& b, const Braced& f) {
         tiers.push_back(y);
     }
     return tiers;
+}
+// The crosses of a wall one over the other; a lean-to's strut goes across between two of them.
+std::vector<std::vector<double>> wallCrosses(const HallBracing& b, const Braced& f) {
+    const std::vector<double> tiers = wallNodes(b, f);
+    if (f.strut <= 0.0) return {tiers};
+    double low = f.strut - 330.0, high = f.strut + 330.0;
+    for (const double at : f.held) {
+        if (std::fabs(low - at) < 390.0) low = at - 390.0;
+        if (std::fabs(high - at) < 390.0) high = at + 390.0;
+    }
+    std::vector<double> under, over;
+    for (const double y : tiers) (y < f.strut ? under : over).push_back(y);
+    while (under.size() > 1 && under.back() > low - 900.0) under.pop_back();
+    while (over.size() > 1 && over.front() < high + 900.0) over.erase(over.begin());
+    under.push_back(low);
+    if (over.empty() || high > over.front() - 200.0) return {under};
+    over.insert(over.begin(), high);
+    return {under, over};
 }
 // One bolt through a frame's web, or through the plates on both of its sides where two braced bays meet.
 void throughWeb(BoltSet& ends, const HallBracing& b, const Braced& f, const Vec& head, const Vec& way, double grip, double both) {
@@ -914,36 +934,43 @@ bool braceRoof(JointModel& model, const HallBracing& b, const BracingCheck& c, c
 // A row of columns: its crosses and the strut at the eaves with its holes in the columns' webs.
 bool braceWall(JointModel& model, const HallBracing& b, const BracingCheck& c, const Braced& f, Document& column, const Transform& columnAt, const std::vector<Transform>& halves, bool fasteners, std::string* error) {
     const RolledDimensions& col = f.col;
-    const double stiff = f.eaves + col.h / 4.0 * std::tan(f.slope);        // between the corner's stiffeners
+    std::vector<double> struts = {f.eaves + col.h / 4.0 * std::tan(f.slope)};        // between the corner's stiffeners
+    if (f.strut > 0.0) struts.push_back(f.strut);
     const double webHalf = col.tw / 2.0 + (f.webPlate ? col.tw : 0.0);
     const std::string tube = beamName(b.postKind, b.postSize);
     double apart = 0.0;
     postPart(b, 1000.0, tube, apart);
     // Between a small column's flanges its bolts stand over each other.
     const bool upright = apart / 2.0 + 1.6 * boltOf("M16")->d0 > col.h / 2.0 - col.tf - col.r - 2.0;
-    const auto holeAt = [&](double side) { return upright ? Point2{0.0, stiff + side * apart} : Point2{side * apart, stiff}; };
+    const auto holeAt = [&](double stiff, double side) { return upright ? Point2{0.0, stiff + side * apart} : Point2{side * apart, stiff}; };
     Document other(DocumentType::Part, "holes");
     Sketch pair = at({0, 0, 3.0 * col.tw}, {1, 0, 0}, {0, 1, 0});
-    for (const double side : {-0.5, 0.5}) pair.circles.push_back({holeAt(side), boltOf("M16")->d0 / 2.0});
+    for (const double stiff : struts)
+        for (const double side : {-0.5, 0.5}) pair.circles.push_back({holeAt(stiff, side), boltOf("M16")->d0 / 2.0});
     feature(other, FeatureType::Cut, std::move(pair), 6.0 * col.tw, "Post holes");
     graft(column, other, columnAt.inverse(), {});
     BoltSet ends("M16", "8.8");
-    const std::vector<double> tiers = wallNodes(b, f);
+    const std::vector<std::vector<double>> crosses = wallCrosses(b, f);
+    // Where the flanges leave no room for the diagonals' legs those begin outside of them.
+    const auto leg = rolledDimensions(b.wallKind, b.wallSize);
+    const double clear0 = leg && col.h / 2.0 - col.tf < std::max(leg->h, leg->b) + 12.0 ? col.b / 2.0 + 12.0 : 0.0;
     for (const auto& [spacing, bays] : braceBays(b, f)) {
         const double clear = spacing - 2.0 * webHalf;
         JointPart eaves = postPart(b, clear, tube + " strut " + text(std::round(clear * 10.0) / 10.0) + (upright ? " - 2" : ""), apart, upright);
         const std::vector<Transform> places = placesOf(bays, f, halves);
-        for (const Transform& bay : places) {
+        for (const Transform& bay : places)
+            for (const double stiff : struts) {
             eaves.places.push_back(bay * placedBy({1, 0, 0}, {0, 1, 0}, kHall, {0, stiff, webHalf}));
             for (const double side : {-0.5, 0.5})
                 for (const double z : {0.0, 1.0}) {
                     const Vec way = {0, 0, z > 0.0 ? -1.0 : 1.0};
-                    const Vec head = plus({holeAt(side).x, holeAt(side).y, z * spacing}, way, webHalf + 10.0);
+                    const Vec head = plus({holeAt(stiff, side).x, holeAt(stiff, side).y, z * spacing}, way, webHalf + 10.0);
                     if (fasteners) throughWeb(ends, b, f, bay.apply(head), turned(bay, way), webHalf + 10.0 + col.tw / 2.0, 2.0 * webHalf + 20.0);
                 }
         }
         put(model, {eaves}, {Transform{}});
-        if (!crossBraces(model, b, c.bars[2], false, {{0, 0, 0}, {0, 1, 0}, {-1, 0, 0}, col.tw, spacing, 0.0}, tiers, fasteners, places, error)) return false;
+        for (const std::vector<double>& tiers : crosses)
+            if (!crossBraces(model, b, c.bars[2], false, {{0, 0, 0}, {0, 1, 0}, {-1, 0, 0}, col.tw, spacing, clear0}, tiers, fasteners, places, error)) return false;
     }
     if (fasteners) bolted(model, std::move(ends));
     return true;
@@ -1266,7 +1293,8 @@ JointModel foundationPlan(const JointModel& hall, const FloorGround& g, const st
     out.name = "Foundations " + hall.name.substr(5);
     out.large = true;
     for (const JointPart& each : hall.parts) {
-        const bool anchor = each.name.rfind("Anchor ", 0) == 0, block = each.name.rfind("Foundation ", 0) == 0 || each.name.rfind("Frost strip ", 0) == 0;
+        const std::string name = bareName(each.name);
+        const bool anchor = name.rfind("Anchor ", 0) == 0, block = name.rfind("Foundation ", 0) == 0 || name.rfind("Frost strip ", 0) == 0;
         if (!anchor && !block) continue;
         JointPart copy = each;
         copy.plateFrom.clear();
@@ -1278,7 +1306,7 @@ JointModel foundationPlan(const JointModel& hall, const FloorGround& g, const st
         std::vector<Vec3d> found;
         for (const JointPart& each : out.parts) {
             const bool block = each.name == name;
-            if (!block && each.name.rfind("Anchor ", 0) != 0) continue;
+            if (!block && bareName(each.name).rfind("Anchor ", 0) != 0) continue;
             for (const Transform& place : each.places) {
                 if (!block) {
                     const Vec3d at1 = place.apply({0, 0, 0});
@@ -1298,19 +1326,21 @@ JointModel foundationPlan(const JointModel& hall, const FloorGround& g, const st
     };
     JointView plan = seen("top");
     std::vector<Vec3d> along1, across1;
-    for (const double z : g.frames) along1.push_back({0, 0, z});
+    for (const double z : g.frames) along1.push_back({std::min(0.0, g.annex), 0, z});
     across1.push_back({0, 0, length});
     for (const double x : g.posts) across1.push_back({x, 0, length + postsOff});
     for (const double x : g.inner) across1.push_back({x, 0, length});
+    if (g.annex != 0.0) across1.push_back({g.annex, 0, length});
     across1.push_back({span, 0, length});
     std::sort(across1.begin(), across1.end(), [](const Vec3d& a, const Vec3d& b) { return a[0] < b[0]; });
     plan.dimensions.push_back({true, along1, 0, true});
     plan.dimensions.push_back({true, {along1.front(), along1.back()}, 1, true});
     plan.dimensions.push_back({false, across1, 0, true});
     plan.dimensions.push_back({false, {across1.front(), across1.back()}, 1, true});
-    for (const Vec3d& at1 : along1) plan.axes.push_back({Vec3d{-900, 0, at1[2]}, Vec3d{span + 900.0, 0, at1[2]}});
+    for (const Vec3d& at1 : along1) plan.axes.push_back({Vec3d{std::min(0.0, g.annex) - 900.0, 0, at1[2]}, Vec3d{std::max(span, g.annex) + 900.0, 0, at1[2]}});
     std::vector<double> columns = g.inner;
     columns.push_back(0.0), columns.push_back(span);
+    if (g.annex != 0.0) columns.push_back(g.annex);
     for (const double x : columns) plan.axes.push_back({Vec3d{x, 0, -900}, Vec3d{x, 0, length + 900.0}});
     for (const Vec3d& at1 : across1)
         if (std::find(g.posts.begin(), g.posts.end(), at1[0]) != g.posts.end())
@@ -1344,6 +1374,18 @@ JointModel foundationPlan(const JointModel& hall, const FloorGround& g, const st
     };
     detail("Foundation under the columns", {0, 0, g.frames[1]});
     if (!g.inner.empty()) detail("Foundation between two aisles", {g.inner.front(), 0, g.frames[1]});
+    if (!g.mezzanineAlong.empty()) {
+        // Its own axes, measured from the hall's by the back gable.
+        std::vector<Vec3d> x = {{g.mezzanineAcross[0] < span / 2.0 ? 0.0 : span, 0, 0}}, z = {{span, 0, 0}};
+        for (const double each : g.mezzanineAcross) x.push_back({each, 0, 0}), plan.axes.push_back({Vec3d{each, 0, g.mezzanineAlong.front() - 900.0}, Vec3d{each, 0, g.mezzanineAlong.back() + 900.0}});
+        for (const double each : g.mezzanineAlong) z.push_back({span, 0, each}), plan.axes.push_back({Vec3d{g.mezzanineAcross[0] - 900.0, 0, each}, Vec3d{g.mezzanineAcross[1] + 900.0, 0, each}});
+        std::sort(x.begin(), x.end(), [](const Vec3d& a, const Vec3d& b) { return a[0] < b[0]; });
+        plan.dimensions.push_back({false, x, 0, false});
+        plan.dimensions.push_back({true, z, 0, false});
+        out.views = {plan};
+        detail("Mezzanine - Foundation", {g.mezzanineAcross[0], 0, g.mezzanineAlong[0]});
+    }
+    if (g.annex != 0.0) detail("Lean-to - Foundation under the columns", {g.annex, 0, g.frames[1]});
     if (!g.posts.empty()) detail("Foundation under the gable posts", {g.posts.front(), 0, length + postsOff});
     JointView side = seen("front");
     out.views.push_back(side);
@@ -1508,6 +1550,471 @@ JointPart sheetPart(const std::string& name, double width, double length) {
     return out;
 }
 
+// How far the hall's wall reaches out from its columns.
+double siteBeyond(const SteelHall& h) {
+    const auto d = rolledDimensions(h.rail.kind, h.rail.size);
+    const auto t = tubeSize(h.rail.kind, h.rail.size);
+    return (d ? d->h : t ? t->h : 100.0) + h.cladding.deep(false);
+}
+void paintSteel(JointPart& p, std::uint32_t colour) {
+    Appearance look;
+    look.material = "steel", look.color = colour;
+    p.part.setAppearance(look);
+}
+JointPart skinPart(const HallCladding& clad, const char* where, double wideOne, double long1) {
+    const bool onRoof = std::string(where) == "Roof";
+    const std::string size = text(std::round(long1));
+    return clad.kind == 0 ? sheetPart(std::string(where) + " sheet 45-0.75 x " + size, wideOne, long1)
+                          : panelPart(std::string(where) + " panel " + clad.core() + " " + text(onRoof ? clad.roof : clad.wall) + " x " + size, wideOne, long1, onRoof ? clad.roof : clad.wall, onRoof, "Sandwich panel");
+}
+// An angle of thin sheet from its corner along a and b.
+void addStrip(std::vector<JointPart>& strips, const std::string& what, double leg, const Vec& corner, Vec a, Vec b1, const Vec& along2, double long1, const Transform& put1 = {}) {
+    if (dot(cross(a, b1), along2) < 0.0) std::swap(a, b1);
+    const std::string name = what + " " + text(std::round(long1));
+    auto known = std::find_if(strips.begin(), strips.end(), [&](const JointPart& p) { return p.name == name; });
+    if (known == strips.end()) {
+        JointPart made = piece(name);
+        Sketch bent = at({0, 0, 0}, {1, 0, 0}, {0, 1, 0});
+        outline(bent, {{0, 0}, {leg, 0}, {leg, 0.75}, {0.75, 0.75}, {0.75, leg}, {0, leg}});
+        extrude(made.part, std::move(bent), long1, "Trapezoidal sheet");
+        paintSteel(made, 0xFF5F6B76);
+        strips.push_back(std::move(made));
+        known = std::prev(strips.end());
+    }
+    known->places.push_back(put1 * placedBy(a, b1, along2, corner));
+}
+// Round an opening.
+void trimsOf(std::vector<JointPart>& strips, const OpeningPlace& o, double railHigh, double deep) {
+    const double z0 = (o.opening.span - o.opening.width) / 2.0, z1 = z0 + o.opening.width, x = -(o.plane + railHigh + deep + 1.2), low = std::max(o.opening.low, 60.0);
+    const Vec in = {1, 0, 0};
+    addStrip(strips, "Trim of an opening", 60.0, {x - 0.75, low, z0 + 0.8}, in, {0, 0, -1}, {0, 1, 0}, o.opening.high - low, o.at);
+    addStrip(strips, "Trim of an opening", 60.0, {x - 0.75, low, z1 - 0.8}, in, {0, 0, 1}, {0, 1, 0}, o.opening.high - low, o.at);
+    addStrip(strips, "Trim of an opening", 60.0, {x - 0.75, o.opening.high - 0.8, z0 + 1.0}, in, {0, 1, 0}, kHall, o.opening.width - 2.0, o.at);
+    if (o.opening.low > 0.0) addStrip(strips, "Trim of an opening", 60.0, {x - 0.75, o.opening.low + 0.8, z0 + 1.0}, in, {0, -1, 0}, kHall, o.opening.width - 2.0, o.at);
+}
+// The bar of a rail's row in a cell with an opening: whole, or its two pieces beside it.
+std::vector<PurlinEnds> railPieces(const HallOpening& o, int row, PurlinEnds e) {
+    if (std::find(o.cut.begin(), o.cut.end(), row) != o.cut.end()) {
+        e.open = o.width;
+        PurlinEnds other = e;
+        e.part = 1, e.over[1] = 0.0, e.fly[1] = false;
+        other.part = 2, other.over[0] = 0.0, other.fly[0] = false;
+        return {e, other};
+    }
+    e.down = row == o.over, e.up = row == o.under;
+    if (e.down || e.up) e.open = o.width;
+    return {e};
+}
+// At a gable a plate over the column's two flange tips behind each rail, its cleat on it.
+void gableBrackets(Document& column, const Transform& into, double g, const RolledDimensions& own1, const std::vector<double>& rows, const GableEnd& end, const Purlin& rail) {
+    const auto d = rolledDimensions(rail.kind, rail.size);
+    const auto t = tubeSize(rail.kind, rail.size);
+    const double half = std::max((d ? d->b : t ? t->b : 60.0) / 2.0 + 25.0, 60.0), thick = end.plane - own1.b / 2.0;
+    Document own(DocumentType::Part, "corner");
+    for (const double y : rows) {
+        Sketch plate = at({0, 0, g > 0.0 ? own1.b / 2.0 : -end.plane}, {1, 0, 0}, {0, 1, 0});
+        rectangle(plate, -own1.h / 2.0, y - half, own1.h / 2.0, y + half);
+        extrude(own, std::move(plate), thick, "Corner bracket");
+        addCleat(own, gableTurn(g), rail, {-end.plane, y, 0}, {-1, 0, 0}, cleatWay(rail, {0, -1, 0}), "Rail cleat");
+    }
+    graft(column, own, into, {});
+}
+
+// --- A lean-to or a canopy along a side wall --------------------------------------------------------------------
+
+// What of it is the hall's: the holes in the columns of that side, the strut between them, the holes its
+// rafters need in the wall.
+struct AnnexSolids {
+    JointPart rafter, column;                    // in their own coordinates
+    Transform rafterAt, columnAt;
+    std::vector<JointPart> bolts, base;          // of one frame, in the lean-to's coordinates
+    std::vector<std::array<Vec, 3>> purlins, rails;
+    Document holes{DocumentType::Part, "holes"}; // of the hall's column, in the hall's wall's coordinates
+    double strut = 0.0;                          // mm over the base, between the hall's braced columns
+    double low = 0.0, high = 0.0, wide = 0.0;    // of a rafter where it comes through the wall
+    double head = 0.0;                           // mm, how far the columns' caps reach out from their axis
+    double top = 0.0;                            // of its columns
+    PortalFrame as;                              // as a frame of one slope, for what is hung on it
+};
+
+// Its coordinates: X from the axis of its own columns up to the hall's at 'width', Y up, Z along the hall.
+std::optional<AnnexSolids> annexSolids(const SteelHall& h, const HallCheck& c, std::string* error) {
+    const SteelAnnex& a = c.annexAs;
+    const AnnexCheck& k = *c.annex;
+    const auto raf = rolledDimensions(a.rafterKind, a.rafterSize), col = rolledDimensions(a.columnKind, a.columnSize), hall = rolledDimensions(h.frame.columnKind, h.frame.columnSize);
+    AnnexSolids out;
+    out.as = h.frame, out.as.side = {}, out.as.mono = true, out.as.aisles = 1;
+    out.as.span = a.width, out.as.eaves = a.own(), out.as.slope = a.slope, out.as.haunchDepth = out.as.ridgeDepth = 0.0;
+    out.as.columnKind = a.columnKind, out.as.columnSize = a.columnSize, out.as.rafterKind = a.rafterKind, out.as.rafterSize = a.rafterSize;
+    const double slope = a.slope * kPi / 180.0, cos = std::cos(slope), sin = std::sin(slope), tan = std::tan(slope);
+    const Vec e = {cos, sin, 0}, up = {-sin, cos, 0};
+    const BoltSize* head = boltOf(k.headBolt);
+    const double cap = 15.0, outBy = col->h / 2.0 / cos + (head->d0 < 16.0 ? 32.0 : 38.0), half = outBy + 1.6 * head->d0;
+    out.head = half * cos + cap * sin;
+    // --- The rafter: its plate on the hall's column, its other end past the cap's ---
+    const double xp = a.width - hall->h / 2.0 - k.joint.tp, yp = a.own() + xp * tan;
+    const auto joint = endPlateModel(k.joint, (xp + half) / cos, error);
+    if (!joint) return std::nullopt;
+    const Transform stands = placedBy(kHall, {0, 1, 0}, {-1, 0, 0}, {xp, yp, 0});
+    for (const JointPart& each : joint->parts) {
+        if (each.name.find(" with end plate") != std::string::npos) out.rafter = each;
+        else if (each.name.find(" column") != std::string::npos) {
+            std::vector<std::string> but;
+            for (const Feature& f : each.part.features())
+                if (f.name != "Bolt holes") but.push_back(f.name);
+            graft(out.holes, each.part, Transform::translation(-a.width, 0, 0) * stands, but);
+        } else {
+            JointPart copy = each;
+            for (Transform& p : copy.places) p = stands * p;
+            out.bolts.push_back(std::move(copy));
+        }
+    }
+    out.rafterAt = placedBy({0, 0, -1}, up, e, {0, a.own(), 0});
+    const std::string rafterName = beamName(a.rafterKind, a.rafterSize) + " rafter", columnName = beamName(a.columnKind, a.columnSize) + " column";
+    {
+        JointPart moved = piece(rafterName);
+        graft(moved.part, out.rafter.part, out.rafterAt.inverse() * stands, {});
+        out.rafter = std::move(moved);
+    }
+    // --- The purlins' cleats and the bolts on the column's head ---
+    const Vec down = cleatWay(h.purlin, {-cos, -sin, 0});
+    for (int i = 0; i < k.purlins; ++i) {
+        const Vec on = plus(plus({0, a.own(), 0}, e, i * k.pitch), up, raf->h / 2.0);
+        out.purlins.push_back({on, up, down});
+        addCleat(out.rafter.part, out.rafterAt.inverse(), h.purlin, on, up, down, "Purlin cleat");
+    }
+    const double gauge = std::max(std::ceil((raf->tw + 2.0 * raf->r + fastenerOf(k.headBolt)->washerOuter + 4.0) / 5.0) * 5.0, 2.4 * head->d0);
+    const Vec under = {0, a.own() - raf->h / 2.0 / cos, 0};       // on the rafter's underside over the column's axis
+    BoltSet bolts(k.headBolt, "8.8");
+    Document own(DocumentType::Part, "holes");
+    Sketch through = at(plus(under, up, raf->tf + 2.0), kHall, e);
+    Sketch plate = at(plus(under, up, -cap), kHall, e);
+    const double capWide = std::max({col->b, gauge + 3.0 * head->d0, raf->b});
+    rectangle(plate, -capWide / 2.0, -half, capWide / 2.0, half);
+    for (const double x : {-gauge / 2.0, gauge / 2.0})
+        for (const double y : {-outBy, outBy}) {
+            through.circles.push_back({{x, y}, head->d0 / 2.0}), plate.circles.push_back({{x, y}, head->d0 / 2.0});
+            bolts.add(plus(plus(plus(under, up, -cap), kHall, x), e, y), {-up[0], -up[1], -up[2]}, cap + raf->tf);
+        }
+    feature(own, FeatureType::Cut, std::move(through), raf->tf + 4.0, "Bolt holes");
+    graft(out.rafter.part, own, out.rafterAt.inverse(), {});
+    if (h.fasteners) {
+        JointModel held;
+        bolts.moveTo(held);
+        for (JointPart& each : held.parts) out.bolts.push_back(std::move(each));
+    }
+    // --- Its column under the cap, on its base ---
+    ColumnBase base = k.base;
+    if (k.footing) base.cx = k.block.base.cx, base.cy = k.block.base.cy, base.foundation = k.block.base.foundation;
+    const auto foot = columnBaseModel(base, 0.0, error);
+    if (!foot) return std::nullopt;
+    out.columnAt = placedBy({0, 0, -1}, {-1, 0, 0}, {0, 1, 0}, {0, 0, 0});
+    const Transform into = out.columnAt.inverse();
+    out.column = piece(columnName);
+    graft(out.column.part, foot->parts.front().part, into * placedBy({0, 0, 1}, {1, 0, 0}, {0, 1, 0}, {0, base.tp, 0}), {"Column"});
+    {
+        Document bar(DocumentType::Part, "column");
+        const double tall = under[1] + col->h / 2.0 * tan + 5.0;
+        barOn(bar, a.columnKind, a.columnSize, {0, base.tp, 0}, {0, 1, 0}, {1, 0, 0}, tall - base.tp, "Column");
+        trim(bar, plus(under, up, -cap), up, 2.0 * col->h + 200.0, "Slanted end");
+        extrude(bar, std::move(plate), cap, "Cap plate");
+        graft(out.column.part, bar, into, {});
+    }
+    out.top = under[1] - cap / cos - col->h / 2.0 * tan;
+    const Transform stood = placedBy({0, 0, 1}, {0, 1, 0}, {-1, 0, 0}, {0, base.tp, 0});
+    for (std::size_t i = 1; i < foot->parts.size(); ++i) {
+        JointPart each = foot->parts[i];
+        if (each.name == "Foundation") each.name = "Foundation under the columns", each.part.setName(each.name);
+        for (Transform& p : each.places) p = stood * p;
+        out.base.push_back(std::move(each));
+    }
+    // --- The rails of its wall ---
+    for (const double y : c.annexRails) {
+        out.rails.push_back({Vec{-col->h / 2.0, y, 0}, Vec{-1, 0, 0}, cleatWay(h.rail, {0, -1, 0})});
+        addCleat(out.column.part, into, h.rail, out.rails.back()[0], out.rails.back()[1], out.rails.back()[2], "Rail cleat");
+    }
+    for (JointPart* each : {&out.rafter, &out.column}) forWorkshop(*each, "right", a.grade), each->corners = true, each->plateAlso = "bottom";
+    // --- What the hall has of it ---
+    out.strut = a.height - hall->h / 2.0 * tan;
+    const double past = hall->h / 2.0 + siteBeyond(h);
+    out.low = a.height - past * tan - raf->h / 2.0 / cos - 12.0, out.high = a.height - hall->h / 2.0 * tan + raf->h / 2.0 / cos + 12.0, out.wide = raf->b + 20.0;
+    return out;
+}
+
+const char* const kAnnexOf = "Lean-to - ";
+
+// All of it in its own coordinates: the steel, the sheets, the floor with its strip.
+struct AnnexParts {
+    JointModel steel, clad, floor;
+    std::vector<StripPiece> strips;
+    std::vector<OpeningPlace> placed;
+};
+std::optional<AnnexParts> annexParts(const SteelHall& h, const HallCheck& c, AnnexSolids& s, const std::vector<double>& frameAt, const JointModel& hall, const Transform& toHall, std::string* error) {
+    const SteelAnnex& a = c.annexAs;
+    const AnnexCheck& k = *c.annex;
+    const auto raf = rolledDimensions(a.rafterKind, a.rafterSize), col = rolledDimensions(a.columnKind, a.columnSize), main = rolledDimensions(h.frame.columnKind, h.frame.columnSize);
+    const auto highOf = [](const Purlin& p) {
+        const auto d = rolledDimensions(p.kind, p.size);
+        const auto t = tubeSize(p.kind, p.size);
+        return d ? d->h : t ? t->h : 100.0;
+    };
+    const double slope = a.slope * kPi / 180.0, cos = std::cos(slope), sin = std::sin(slope), tan = std::tan(slope), length = frameAt.back();
+    const double purlinHigh = highOf(h.purlin), railHigh = highOf(h.rail), beyond = siteBeyond(h);
+    const Vec e = {cos, sin, 0}, up = {-sin, cos, 0};
+    const GableEnd end = a.closed ? gableEnd(k.stud, *col, *raf) : GableEnd{};
+    if (a.closed && !end.fits) return refuse<AnnexParts>(error, "the gable's post does not fit under the rafter there: a deeper one");
+    const double verge = a.closed ? end.plane + railHigh : 150.0;
+    AnnexParts out;
+    // --- The crosses with their struts, their holes in the members beside them ---
+    HallBracing b = h.bracing;
+    b.mono = true, b.panels = k.panels, b.tiers = 1, b.span = a.width, b.turned = a.where == 2;
+    const std::vector<int> bays = bracedBays(b);
+    BracingCheck bars;
+    bars.bars = {k.roofBar, k.roofBar, k.wallBar};
+    JointPart rafterBraced = s.rafter, columnBraced = s.column;
+    Braced roof{a.own(), slope, a.width, frameAt, *col, *raf, 0.0, k.joint.tp + (main->h - col->h) / 2.0 / cos, 0.0, false, 0.0, {}};
+    if (!braceRoof(out.steel, b, bars, roof, rafterBraced.part, s.rafterAt, {Transform{}}, h.fasteners, error)) return std::nullopt;
+    Braced wall = roof;
+    wall.eaves = s.top - 130.0, wall.slope = 0.0, wall.raf.h = 0.0, wall.haunch = 80.0;
+    if (!braceWall(out.steel, b, bars, wall, columnBraced.part, s.columnAt, {Transform{}}, h.fasteners, error)) return std::nullopt;
+    // --- Its frames ---
+    std::vector<double> rows = c.annexRails;       // of the end walls: as many as fit under the rafter's lower end
+    const auto isBraced = [&](int bay) { return std::find(bays.begin(), bays.end(), bay) != bays.end(); };
+    std::map<std::string, JointPart> rafters, columns;
+    for (int i = 0; i < static_cast<int>(frameAt.size()); ++i) {
+        const bool with = isBraced(i - 1) || isBraced(i);
+        const double g = !a.closed ? 0.0 : i == 0 ? -1.0 : i + 1 == static_cast<int>(frameAt.size()) ? 1.0 : 0.0;
+        const std::string key = std::string(with ? "b" : "a") + std::to_string(static_cast<int>(g));
+        const Transform z = Transform::translation(0, 0, frameAt[static_cast<std::size_t>(i)]);
+        auto [rafter, fresh] = rafters.try_emplace(key, with ? rafterBraced : s.rafter);
+        auto [column, fresh1] = columns.try_emplace(key, with ? columnBraced : s.column);
+        if (fresh && g != 0.0) {
+            for (const double x : k.studsAt) {
+                GablePost p = k.stud;
+                p.from = x, p.length = rafterUnderside(s.as, x);
+                gableHead(rafter->second.part, s.rafterAt.inverse(), s.as, *raf, p, end, g);
+            }
+            gableBrackets(column->second.part, s.columnAt.inverse(), g, *col, rows, end, h.rail);
+        }
+        rafter->second.places.push_back(z * s.rafterAt), column->second.places.push_back(z * s.columnAt);
+    }
+    for (auto* kinds : {&columns, &rafters}) {
+        int number = 0;
+        for (auto& [key, part] : *kinds) {
+            if (kinds->size() > 1) part.name += " " + std::to_string(++number);
+            part.part.setName(part.name);
+            out.steel.parts.push_back(part);
+        }
+    }
+    std::vector<Transform> frames;
+    for (const double z : frameAt) frames.push_back(Transform::translation(0, 0, z));
+    put(out.steel, s.bolts, frames), put(out.steel, s.base, frames);
+    if (const auto plate = plateOf(s.rafter.part, "End plate", 0, "Rafter's end plate", a.grade, "welded on the rafter")) out.steel.parts.push_back(*plate);
+    if (const auto plate = plateOf(s.column.part, "Cap plate", 0, "Column's cap plate", a.grade, "welded on the column")) out.steel.parts.push_back(*plate);
+    if (const auto plate = plateOf(s.column.part, "Base plate", 0, "Column's base plate", a.grade, "welded on the column")) out.steel.parts.push_back(*plate);
+    // --- Purlins, rails, the studs of the end walls ---
+    const auto over = [&](int bay) {
+        PurlinEnds one;
+        if (bay == 0) one.over[0] = verge;
+        if (bay + 2 == static_cast<int>(frameAt.size())) one.over[1] = verge;
+        return one;
+    };
+    PurlinKinds roofBars, wallBars;
+    placePurlins(out.steel, roofBars, h.purlin, s.purlins, frameAt, h.fasteners, {Transform{}}, [&](std::size_t, int bay, bool) { return std::vector<PurlinEnds>{over(bay)}; });
+    roofBars.finish(out.steel, h.purlin, beamName(h.purlin.kind, h.purlin.size) + " purlin", "Purlin", {}, {}, h.fasteners);
+    const JambShape jamb = jambShape(h.openings, h.rail);
+    if (c.annexGate) {
+        OpeningPlace one;
+        one.opening = *c.annexGate;
+        if (a.where == 2) one.opening.cell = static_cast<int>(frameAt.size()) - 2 - one.opening.cell;
+        one.at = Transform::translation(0, 0, frameAt[static_cast<std::size_t>(one.opening.cell)]);
+        one.plane = col->h / 2.0;
+        for (const int row : one.opening.cut) one.rows.push_back(c.annexRails[static_cast<std::size_t>(row)]);
+        out.placed.push_back(std::move(one));
+        if (!jamb.on) return refuse<AnnexParts>(error, "the channels round the openings do not fit the rails: one of about their height");
+    }
+    if (a.closed) {
+        placePurlins(out.steel, wallBars, h.rail, s.rails, frameAt, h.fasteners, {Transform{}}, [&](std::size_t line, int bay, bool) {
+            const PurlinEnds whole = over(bay);
+            return out.placed.empty() || out.placed.front().opening.cell != bay ? std::vector<PurlinEnds>{whole} : railPieces(out.placed.front().opening, static_cast<int>(line), whole);
+        }, jamb);
+        wallBars.finish(out.steel, h.rail, beamName(h.rail.kind, h.rail.size) + " rail", "Rail", {}, jamb, h.fasteners);
+        // On the floor with a plate and two anchors, as the jambs; their heads on the rafter's fins.
+        const auto d = rolledDimensions(k.stud.kind, k.stud.size);
+        const BoltSize* bolt = boltOf(k.stud.bolt);
+        BoltSet heads(k.stud.bolt, k.stud.boltClass);
+        std::vector<double> at1 = {0.0};
+        for (std::size_t i = 0; i < k.studsAt.size(); ++i) {
+            GablePost p = k.stud;
+            p.from = k.studsAt[i], p.length = rafterUnderside(s.as, p.from);
+            at1.push_back(p.from);
+            Document foot(DocumentType::Part, "foot");
+            Sketch plate = at({0, 0, -10}, {1, 0, 0}, {0, 1, 0});
+            const double wide = d->b / 2.0 + 45.0;
+            rectangle(plate, -wide, -d->h / 2.0, wide, d->h / 2.0);
+            for (const double way : {-1.0, 1.0}) plate.circles.push_back({{way * (wide - 22.0), 0.0}, 7.0});
+            extrude(foot, std::move(plate), 10.0, "Base plate");
+            JointPart stud = gablePostPart(p, end, foot, h.rail, rows, beamName(p.kind, p.size) + " stud" + (k.studsAt.size() > 1 ? " " + std::to_string(i + 1) : ""));
+            for (const double g : {-1.0, 1.0}) {
+                const Transform z = Transform::translation(0, 0, g < 0.0 ? 0.0 : length);
+                const Vec outside = {0, 0, g}, side = {-g, 0, 0};
+                stud.places.push_back(z * placedBy(side, outside, {0, 1, 0}, {p.from, 0, g * end.middle}));
+                if (!h.fasteners) continue;
+                for (const double way : {-0.5, 0.5}) {
+                    const Vec head = {p.from + side[0] * (d->tw / 2.0 + p.fin), p.length - p.lever, g * (end.middle + end.head) + way * (p.finWidth - 3.0 * bolt->d0)};
+                    heads.add(z.apply(head), side, p.fin + d->tw);
+                }
+            }
+            put(out.steel, {stud}, {Transform{}});
+        }
+        if (h.fasteners) bolted(out.steel, std::move(heads));
+        PurlinKinds ends;
+        const Transform front1 = Transform::translation(a.width, 0, 0) * gableTurn(-1.0), rear1 = Transform::translation(a.width, 0, length) * Transform::rotation(0, 1, 0, kPi) * front1;
+        for (std::size_t cell = 0; cell + 1 < at1.size(); ++cell) {
+            Purlin rail = h.rail;
+            rail.span = at1[cell + 1] - at1[cell];
+            std::vector<std::array<Vec, 3>> on;
+            for (const double y : rows) on.push_back({Vec{-end.plane, y, 0}, Vec{-1, 0, 0}, cleatWay(h.rail, {0, -1, 0})});
+            for (const bool back : {false, true})
+                placePurlins(out.steel, ends, rail, on, {0.0, rail.span}, h.fasteners, {back ? rear1 * Transform::translation(0, 0, at1[cell]) : front1 * Transform::translation(0, 0, a.width - at1[cell + 1])});
+        }
+        ends.finish(out.steel, h.rail, beamName(h.rail.kind, h.rail.size) + " end rail", "Rail", {}, {}, h.fasteners);
+        frameOpenings(out.steel, h.openings, h.rail, jamb, out.placed, h.fasteners);
+    }
+    // --- The sheets ---
+    if (h.sheets) {
+        const HallCladding& clad = h.cladding;
+        const double deep = a.closed ? clad.deep(false) : 0.0, roofDeep = clad.deep(true), side = col->h / 2.0 + (a.closed ? railHigh : 100.0);
+        const double wide = length + 2.0 * verge + 2.0 * deep, from = -verge - deep, lift = raf->h / 2.0 + purlinHigh;
+        const int sheets = std::max(1, static_cast<int>(std::ceil(wide / 1000.0 - 1e-6)));
+        const double cover = wide / sheets, eave = (side + deep + 60.0) / cos;
+        const double wallX = a.width - main->h / 2.0 - beyond;                     // the hall's wall outside
+        // Its upper end stays off the wall.
+        const double slopeLong = (wallX - 8.0 + sin * lift) / cos + eave;
+        JointPart roofSheet = skinPart(clad, "Roof", cover, slopeLong);
+        paintSteel(roofSheet, 0xFF8C9AA6);
+        const bool rises = dot(cross(kHall, up), e) > 0.0;
+        for (int i = 0; i < sheets; ++i) {
+            const Vec foot = plus(plus(plus({0, a.own(), 0}, up, lift + 0.1), e, -eave), kHall, from + i * cover);
+            roofSheet.places.push_back(placedBy(kHall, up, cross(kHall, up), rises ? foot : plus(foot, e, slopeLong)));
+        }
+        put(out.clad, {roofSheet}, {Transform{}});
+        std::vector<JointPart> strips;
+        const double outX = side + deep + 1.0, outZ = verge + deep + 1.0;
+        const auto topAt = [&](double x) { return a.own() + x * tan + lift / cos - 12.0; };
+        // Up the hall's wall and out over the roof's ribs.
+        {
+            const double leg = 150.0, x = wallX - 2.6;
+            addStrip(strips, "Wall flashing", leg, {x, topAt(x) + 12.0 + (roofDeep + 3.0) / cos, from + 2.0}, {0, 1, 0}, {-1, 0, 0}, kHall, wide - 4.0);
+        }
+        for (const bool back : {false, true}) {
+            // Over the roof's edge at its ends.
+            const double sz = back ? 1.0 : -1.0;
+            const Vec foot = {0, a.own(), (back ? length : 0.0) + sz * (outZ + 1.6)};
+            addStrip(strips, "Verge flashing", std::max(150.0, roofDeep + 60.0), plus(plus(foot, up, lift + roofDeep + 2.0), e, -eave), {-up[0], -up[1], 0}, {0, 0, -sz}, e, slopeLong - 160.0 / cos - 10.0);
+            if (a.closed) addStrip(strips, "Corner flashing", std::max(150.0, deep + 60.0), {-(outX + 0.75), 60.0, (back ? length : 0.0) + sz * (outZ + 0.75)}, {1, 0, 0}, {0, 0, -sz}, {0, 1, 0}, topAt(-side - deep) - 60.0);
+        }
+        if (a.closed) {
+            // The long wall, its gate cut out of it.
+            const double tall = topAt(-side - deep) - 60.0;
+            JointPart whole = skinPart(clad, "Wall", cover, tall);
+            paintSteel(whole, 0xFFD9DEE2);
+            std::map<std::string, JointPart> cut;
+            const Vec outside = {-1, 0, 0}, high = cross(kHall, outside);
+            for (int i = 0; i < sheets; ++i) {
+                const double z = from + i * cover;
+                const Transform stood = placedBy(kHall, outside, high, {-side - 0.1, high[1] > 0.0 ? 60.0 : 60.0 + tall, z});
+                std::vector<std::array<double, 4>> holes;
+                std::string key;
+                for (const OpeningPlace& o : out.placed) {
+                    const double middle = o.at.apply({0, 0, o.opening.span / 2.0})[2], a0 = middle - o.opening.width / 2.0 - z, a1 = middle + o.opening.width / 2.0 - z;
+                    if (a1 <= 0.5 || a0 >= cover - 0.5) continue;
+                    const double b0 = high[1] > 0.0 ? -65.0 : tall - (o.opening.high - 60.0), b1 = high[1] > 0.0 ? o.opening.high - 60.0 : tall + 5.0;
+                    holes.push_back({std::max(a0, -5.0), std::max(b0, -5.0), std::min(a1, cover + 5.0), std::min(b1, tall + 5.0)});
+                    for (const double v : holes.back()) key += "|" + text(v);
+                }
+                if (holes.empty()) {
+                    whole.places.push_back(stood);
+                    continue;
+                }
+                JointPart& mine = cut[key];
+                if (mine.places.empty()) {
+                    mine = skinPart(clad, "Wall", cover, tall);
+                    mine.name = std::string(clad.kind == 0 ? "Wall sheet" : "Wall panel") + " with an opening " + std::to_string(cut.size()), mine.part.setName(mine.name);
+                    for (const auto& hole : holes) sheetHole(mine.part, hole, deep);
+                    paintSteel(mine, 0xFFD9DEE2);
+                }
+                mine.places.push_back(stood);
+            }
+            put(out.clad, {whole}, {Transform{}});
+            for (auto& [key, part] : cut) out.clad.parts.push_back(part);
+            // Its end walls, up to the hall's.
+            const double last = wallX - 4.0;
+            const int many = std::max(1, static_cast<int>(std::ceil((last + side) / 1000.0 - 1e-6)));
+            const double one = (last + side) / many, plane = verge + 0.1;
+            for (int i = 0; i < many; ++i) {
+                const double x0 = -side + i * one, x1 = x0 + one, y0 = topAt(x0), y1 = topAt(x1), most = y1 - 60.0;
+                for (const bool back : {false, true}) {
+                    const double zAt = back ? length + plane : -plane, way = back ? 1.0 : -1.0;
+                    const Vec long1 = cross({way, 0, 0}, {0, 0, way});
+                    const Transform stood = placedBy({way, 0, 0}, {0, 0, way}, long1, {back ? x0 : x1, long1[1] > 0.0 ? 60.0 : 60.0 + most, zAt});
+                    JointPart sheet = skinPart(clad, "Gable", one, most);
+                    sheet.name = std::string(clad.kind == 0 ? "Gable sheet " : "Gable panel ") + std::to_string(i + 1) + (back ? "b" : ""), sheet.part.setName(sheet.name);
+                    paintSteel(sheet, 0xFFD9DEE2);
+                    trim(sheet.part, stood.inverse().apply({x0, y0, zAt}), turned(stood.inverse(), unit({-(y1 - y0), one, 0})), 3.0 * one + 500.0, "Slanted end");
+                    sheet.places = {stood};
+                    out.clad.parts.push_back(std::move(sheet));
+                }
+            }
+            for (const OpeningPlace& o : out.placed) trimsOf(strips, o, railHigh, deep);
+        }
+        for (JointPart& each : strips) out.clad.parts.push_back(std::move(each));
+        openingLeaves(out.clad, out.placed, railHigh);
+        if (c.annexDrain) {
+            const double edgeX = -sin * (lift + 0.1) - cos * eave, edgeY = a.own() + cos * (lift + 0.1) - sin * eave;
+            // A canopy's pipes go down along its columns, clear of their heads.
+            GutterRoom room;
+            if (!a.closed) room.reach = s.head + 6.0 - col->h / 2.0, room.below = s.top - 60.0;
+            placeGutters(out.clad, *c.annexDrain, frameAt, edgeX, edgeY, a.closed ? -(side + deep + 2.5) : -(s.head + 6.0), from + 1.0, wide - 2.0, {Transform{}}, {}, room);
+        }
+    }
+    // --- Its floor, up to the hall's -----------------------------------------------------------------------
+    if (a.closed && c.floor) {
+        FloorGround ground;
+        ground.span = a.width, ground.frames = frameAt;
+        ground.x0 = -(col->h / 2.0 + railHigh), ground.x1 = a.width - main->h / 2.0 - railHigh;
+        ground.z0 = -verge, ground.z1 = length + verge;
+        // The hall's blocks reach under it as well.
+        JointModel all;
+        const Transform back = toHall.inverse();
+        for (const JointPart& each : hall.parts) {
+            if (each.name.rfind("Foundation", 0) != 0) continue;
+            JointPart copy = each;
+            std::erase_if(copy.places, [&](Transform& p) {
+                p = back * p;
+                return p.apply({0, 0, 0})[0] < 0.0 || p.apply({0, 0, 0})[0] > a.width + main->h;
+            });
+            if (!copy.places.empty()) all.parts.push_back(std::move(copy));
+        }
+        all.parts.insert(all.parts.end(), out.steel.parts.begin(), out.steel.parts.end());
+        out.floor.parts.push_back(floorSlab(all, h.floor, ground));
+        if (c.edge && k.footing) {
+            const Footing& own = *k.footing;
+            out.strips = edgeStrips(h.edge, *c.edge, h.floor, ground, own, std::nullopt, &*c.columnFooting);
+            for (const StripPiece& each : out.strips) out.floor.parts.push_back(each.part);
+        }
+    }
+    // Everything by its own name in the hall's; bolts are bolts.
+    for (JointModel* each : {&out.steel, &out.clad, &out.floor})
+        for (JointPart& part : each->parts) {
+            for (Transform& p : part.places) p = toHall * p;
+            if (part.name.rfind("Hex ", 0) == 0 || part.name.rfind("Washer ", 0) == 0) continue;
+            part.name = kAnnexOf + part.name, part.part.setName(part.name);
+        }
+    for (OpeningPlace& each : out.placed) each.at = toHall * each.at;
+    return out;
+}
+
 }  // namespace
 
 std::optional<JointModel> portalModel(const PortalFrame& given, std::string* error) {
@@ -1581,6 +2088,7 @@ struct WallSide {
     const std::vector<int>* holds = nullptr;
     std::vector<std::array<Vec, 3>> on;
     double eaves = 0.0, slope = 0.0;            // its own
+    std::size_t kind = 0;                       // of its columns: 0 the left ones, 1 the high ones, 3 those with a lean-to
 };
 
 std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) {
@@ -1641,6 +2149,16 @@ std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) 
     std::vector<WallSide> walls(2);
     walls[0] = {Transform{}, false, &w->outer, &c->railsAt, &c->railHolds, {}, f.eaves, slope};
     walls[1] = {w->other, true, &w->rightWall(), &c->railsRight, &c->holdsRight, {}, f.rightEaves(), f.mono ? -slope : slope};
+    if (w->high) walls[1].kind = 1;
+    // The columns a lean-to hangs on have its holes; on a roof of two slopes they are then not as the others.
+    std::optional<AnnexSolids> lean;
+    FrameSolids leant;
+    if (c->annex) {
+        if (!c->annex->refuses.empty()) return refuse<JointModel>(error, c->annex->refuses);
+        if (h.foundations && !c->annex->footing) return refuse<JointModel>(error, "no block of a sensible size carries a foundation: a deeper one, ties in the floor or better ground");
+        lean = annexSolids(h, *c, error);
+        if (!lean) return std::nullopt;
+    }
     for (WallSide& wall : walls) {
         for (const double y : *wall.rails) wall.on.push_back({Vec{-col->h / 2.0, y, 0}, Vec{-1, 0, 0}, cleatWay(h.rail, {0, -1, 0})});
         if (wall.right && !w->high) continue;       // the same columns
@@ -1648,20 +2166,27 @@ std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) 
         for (const auto& [on, out, under] : wall.on) addCleat(s.column.part, s.columnAt.inverse(), h.rail, on, out, under, "Rail cleat");
     }
     platesOfFrame(model, f, *w);
+    if (lean) {
+        WallSide& wall = walls[static_cast<std::size_t>(h.annex.where - 1)];
+        FrameSolids* own = wall.kind == 1 ? &*w->high : &w->outer;
+        if (!w->high) leant = w->outer, leant.column.name = "Lean-to's " + leant.column.name, own = &leant, wall.kind = 3, wall.frame = &leant;
+        graft(own->column.part, lean->holes, own->columnAt.inverse(), {});
+    }
     // --- The bracing, with its holes in the members of the frames beside it ------------------------------------
     const HallBracing& b = h.bracing;
     const std::vector<int> bays = bracedBays(b);
     const auto isBraced = [&](int bay) { return std::find(bays.begin(), bays.end(), bay) != bays.end(); };
     const auto bracedOf = [&](const WallSide* wall, bool inner) {
         const EndPlateJoint& corner = inner ? *joints.inner : wall != nullptr && wall->right && w->high ? *joints.high : joints.corner;
-        Braced out{wall != nullptr ? wall->eaves : f.eaves, wall != nullptr ? wall->slope : slope, f.span, frameAt, inner ? *mid : *col, *raf, corner.tp, w->high ? joints.high->tp : joints.ridge.tp, f.haunchDepth, corner.webPlate, {}};
+        Braced out{wall != nullptr ? wall->eaves : f.eaves, wall != nullptr ? wall->slope : slope, f.span, frameAt, inner ? *mid : *col, *raf, corner.tp, w->high ? joints.high->tp : joints.ridge.tp, f.haunchDepth, corner.webPlate, 0.0, {}};
         if (wall != nullptr)
             for (const int i : *wall->holds) out.held.push_back((*wall->rails)[static_cast<std::size_t>(i)]);
+        if (wall != nullptr && lean && wall == &walls[static_cast<std::size_t>(h.annex.where - 1)]) out.strut = lean->strut;
         return out;
     };
     // Each kind of rafter and of column, without the bracing's holes and with them.
     std::map<bool, JointPart> rafterPlain, rafterBraced;
-    std::array<JointPart, 3> columnPlain, columnBraced;         // left, right on a roof of one slope, between two aisles
+    std::array<JointPart, 4> columnPlain, columnBraced;         // left, right on a roof of one slope, between two aisles, with a lean-to
     for (const bool inner : {false, true}) {
         if (inner && !w->inner) continue;
         const FrameSolids& s = inner ? *w->inner : w->outer;
@@ -1671,18 +2196,19 @@ std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) 
             if (half.inner == inner) halves.push_back(half.at);
         if (!braceRoof(model, b, c->bracing, bracedOf(nullptr, inner), rafterBraced[inner].part, s.rafterAt, halves, h.fasteners, error)) return std::nullopt;
     }
-    for (const int kind : {0, 1, 2}) {
+    for (const int kind : {0, 1, 2, 3}) {
         const auto k = static_cast<std::size_t>(kind);
-        if ((kind == 1 && !w->high) || (kind == 2 && !w->inner)) continue;
-        const FrameSolids& s = kind == 0 ? w->outer : kind == 1 ? *w->high : *w->inner;
-        columnPlain[k] = columnBraced[k] = s.column;
         std::vector<Transform> halves;
-        if (kind == 0) halves.push_back(Transform{});
-        if (kind == 1 || (kind == 0 && !w->high)) halves.push_back(w->other);
+        const WallSide* of = nullptr;
+        for (const WallSide& wall : walls)
+            if (wall.kind == k && kind != 2) halves.push_back(wall.half), of = of == nullptr ? &wall : of;
         if (kind == 2)
             for (const FrameHalf& half : w->halves)
                 if (half.inner && !half.right) halves.push_back(half.at);
-        if (!braceWall(model, b, c->bracing, bracedOf(kind == 2 ? nullptr : &walls[k], kind == 2), columnBraced[k].part, s.columnAt, halves, h.fasteners, error)) return std::nullopt;
+        if (halves.empty()) continue;
+        const FrameSolids& s = kind == 2 ? *w->inner : *of->frame;
+        columnPlain[k] = columnBraced[k] = s.column;
+        if (!braceWall(model, b, c->bracing, bracedOf(of, kind == 2), columnBraced[k].part, s.columnAt, halves, h.fasteners, error)) return std::nullopt;
     }
     // --- The fly braces: which stand where ------------------------------------------------------------------------
     const FlyShape flyRoof = flyShape(h.fly, *raf, h.purlin), flyWall = flyShape(h.fly, *col, h.rail);
@@ -1727,18 +2253,7 @@ std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) 
     const auto gableRafter = [&](Document& rafter, const Transform& into, double g) {
         for (const GablePost& p : c->posts) gableHead(rafter, into, f, *raf, p, end, g);
     };
-    // A plate over the column's two flange tips behind each rail, its cleat on it.
-    const auto gableColumn = [&](Document& column, const Transform& into, double g, const RolledDimensions& own1, const std::vector<double>& rows) {
-        const double half = std::max(railWide / 2.0 + 25.0, 60.0), thick = end.plane - own1.b / 2.0;
-        Document own(DocumentType::Part, "corner");
-        for (const double y : rows) {
-            Sketch plate = at({0, 0, g > 0.0 ? own1.b / 2.0 : -end.plane}, {1, 0, 0}, {0, 1, 0});
-            rectangle(plate, -own1.h / 2.0, y - half, own1.h / 2.0, y + half);
-            extrude(own, std::move(plate), thick, "Corner bracket");
-            addCleat(own, gableTurn(g), h.rail, {-end.plane, y, 0}, {-1, 0, 0}, cleatWay(h.rail, {0, -1, 0}), "Rail cleat");
-        }
-        graft(column, own, into, {});
-    };
+    const auto gableColumn = [&](Document& column, const Transform& into, double g, const RolledDimensions& own1, const std::vector<double>& rows) { gableBrackets(column, into, g, own1, rows, end, h.rail); };
     static_cast<void>(endMid);
     if (gables && w->inner && end.plane - mid->b / 2.0 < 6.0) return refuse<JointModel>(error, "the columns between two aisles are wider than the outer ones: the gables' rails do not pass them");
     // --- The frames along the hall: a member is of one kind with all that have the same on it ---------------------------
@@ -1783,8 +2298,8 @@ std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) 
         for (const WallSide& wall : walls) {
             const FrameSolids& s = *wall.frame;
             const double g = gableOf(wall.right);
-            const std::size_t kind = wall.right && w->high ? 1 : 0;
-            std::string key = std::string(kind == 1 ? "h" : "a") + (with ? "b" : "a") + std::to_string(static_cast<int>(g));
+            const std::size_t kind = wall.kind;
+            std::string key = std::string(kind == 1 ? "h" : kind == 3 ? "l" : "a") + (with ? "b" : "a") + std::to_string(static_cast<int>(g));
             for (const double way : {-1.0, 1.0}) key += flyColumn(bayOn(way, wall.right)) && !wall.holds->empty() ? "1" : "0";
             auto [column, fresh] = columns.try_emplace(key, with ? columnBraced[kind] : columnPlain[kind]);
             for (const int i : *wall.holds) {
@@ -1844,18 +2359,7 @@ std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) 
     // The bar of a rail's row in a cell, or its two pieces beside an opening.
     const auto pieces = [&](HallSide side, int cell, int row, const PurlinEnds& whole) {
         const auto o = std::find_if(c->openings.begin(), c->openings.end(), [&](const HallOpening& each) { return each.side == side && each.cell == cell; });
-        PurlinEnds e = whole;
-        if (o == c->openings.end()) return std::vector<PurlinEnds>{e};
-        if (std::find(o->cut.begin(), o->cut.end(), row) != o->cut.end()) {
-            e.open = o->width;
-            PurlinEnds other = e;
-            e.part = 1, e.over[1] = 0.0, e.fly[1] = false;
-            other.part = 2, other.over[0] = 0.0, other.fly[0] = false;
-            return std::vector<PurlinEnds>{e, other};
-        }
-        e.down = row == o->over, e.up = row == o->under;
-        if (e.down || e.up) e.open = o->width;
-        return std::vector<PurlinEnds>{e};
+        return o == c->openings.end() ? std::vector<PurlinEnds>{whole} : railPieces(*o, row, whole);
     };
     for (const WallSide& wall : walls)
         placePurlins(model, wallBars, h.rail, wall.on, frameAt, h.fasteners, {wall.half}, [&](std::size_t line, int bay, bool) {
@@ -1936,6 +2440,44 @@ std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) 
         placed.push_back(std::move(one));
     }
     frameOpenings(model, h.openings, h.rail, jamb, placed, h.fasteners);
+    std::optional<AnnexParts> beside;
+    Transform toHall;
+    if (lean) {
+        // Seen from its own side: along the right wall it is turned round.
+        const bool right = h.annex.where == 2;
+        toHall = (right ? Transform::translation(0, 0, length) * w->other : Transform{}) * Transform::translation(-h.annex.width, 0, 0);
+        std::vector<double> own = frameAt;
+        if (right) {
+            for (double& z : own) z = length - z;
+            std::reverse(own.begin(), own.end());
+        }
+        beside = annexParts(h, *c, *lean, own, model, toHall, error);
+        if (!beside) return std::nullopt;
+        put(model, std::move(beside->steel.parts), {Transform{}});
+    }
+    std::vector<double> mezzanineAcross, mezzanineAlong;
+    if (c->mezzanine) {
+        const MezzanineCheck& k = *c->mezzanine;
+        if (!k.refuses.empty()) return refuse<JointModel>(error, k.refuses);
+        if (h.foundations && !k.footing) return refuse<JointModel>(error, "no block of a sensible size carries a foundation: a deeper one, ties in the floor or better ground");
+        const auto prefixed = [](std::vector<JointPart> parts, const char* of) {
+            for (JointPart& each : parts)
+                if (each.name.rfind("Hex ", 0) != 0 && each.name.rfind("Washer ", 0) != 0) each.name = of + each.name, each.part.setName(each.name);
+            return parts;
+        };
+        const SteelPlatform& p = k.as;
+        const auto floor1 = platformModel(p, error);
+        if (!floor1) return std::nullopt;
+        const double middle = k.across + p.width / 2.0, x = h.mezzanine.where == 1 ? middle : width - middle;
+        put(model, prefixed(floor1->parts, "Mezzanine - "), {placedBy(kHall, {0, 1, 0}, {-1, 0, 0}, {x, -k.base.grout, k.along})});
+        if (k.stairs) {
+            const auto stairs = stairsModel(k.steps, error);
+            if (!stairs) return std::nullopt;
+            put(model, prefixed(stairs->parts, "Stairs - "), {placedBy({-1, 0, 0}, {0, 1, 0}, {0, 0, -1}, {x, 0, k.along + p.length - k.end + 0.5 + k.stairs->run})});
+        }
+        mezzanineAcross = {x - p.width / 2.0, x + p.width / 2.0};
+        for (int i = 0; i <= p.bays; ++i) mezzanineAlong.push_back(k.along + i * p.length / p.bays);
+    }
     const std::size_t steelParts = model.parts.size();
     // --- The sheets ------------------------------------------------------------------------------------------------------
     if (h.sheets) {
@@ -1943,17 +2485,10 @@ std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) 
         const double side = col->h / 2.0 + railHigh, deep = clad.deep(false), roofDeep = clad.deep(true), wide = length + 2.0 * verge + (gables ? 2.0 * deep : 0.0), from = -(wide - length) / 2.0;
         const int sheets = std::max(1, static_cast<int>(std::ceil(wide / 1000.0 - 1e-6)));
         const double cover = wide / sheets;
-        const auto material = [](JointPart& p, std::uint32_t colour) {
-            Appearance look;
-            look.material = "steel", look.color = colour;
-            p.part.setAppearance(look);
-        };
+        const auto material = [](JointPart& p, std::uint32_t colour) { paintSteel(p, colour); };
         const double lift = raf->h / 2.0 + purlinHigh, eaveOut = (side + deep + 60.0) / cos, eaveIn = -(kValley / 2.0 - 45.0) / cos;
         const auto skin = [&](const char* where, double wideOne, double long1) {
-            const bool onRoof = std::string(where) == "Roof";
-            const std::string size = text(std::round(long1));
-            return clad.kind == 0 ? sheetPart(std::string(where) + " sheet 45-0.75 x " + size, wideOne, long1)
-                                  : panelPart(std::string(where) + " panel " + clad.core() + " " + text(onRoof ? clad.roof : clad.wall) + " x " + size, wideOne, long1, onRoof ? clad.roof : clad.wall, onRoof, "Sandwich panel");
+            return skinPart(clad, where, wideOne, long1);
         };
         // The sheets' underside over the base, 12 lower for the walls to end under it.
         const auto topAt = [&](double x) {
@@ -2081,6 +2616,14 @@ std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) 
                     holes.push_back({std::max(a0, -5.0), std::max(b0, -5.0), std::min(a1, cover + 5.0), std::min(b1, tall + 5.0)});
                     for (const double v : holes.back()) key += "|" + text(v);
                 }
+                if (lean && h.annex.where == (each.right ? 2 : 1))
+                    for (const double at1 : frameAt) {
+                        const double own = each.right ? length - at1 : at1, a0 = own - lean->wide / 2.0 - z, a1 = own + lean->wide / 2.0 - z;
+                        if (a1 <= 0.5 || a0 >= cover - 0.5) continue;
+                        holes.push_back({std::max(a0, -5.0), high[1] > 0.0 ? lean->low - 60.0 : tall - (lean->high - 60.0), std::min(a1, cover + 5.0), high[1] > 0.0 ? lean->high - 60.0 : tall - (lean->low - 60.0)});
+                        key += "r";
+                        for (const double v : holes.back()) key += "|" + text(v);
+                    }
                 if (holes.empty()) {
                     wall.places.push_back(stand * stood);
                 } else {
@@ -2158,21 +2701,8 @@ std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) 
         }
         // --- The flashings: at the corners, along the verges, round the openings ----------------------------
         std::vector<JointPart> strips;
-        const auto strip = [&](const std::string& what, double leg, const Vec& corner, Vec a, Vec b1, const Vec& along2, double long1, const Transform& put1) {
-            // An angle of thin sheet from its corner along a and b.
-            if (dot(cross(a, b1), along2) < 0.0) std::swap(a, b1);
-            const std::string name = what + " " + text(std::round(long1));
-            auto known = std::find_if(strips.begin(), strips.end(), [&](const JointPart& p) { return p.name == name; });
-            if (known == strips.end()) {
-                JointPart made = piece(name);
-                Sketch bent = at({0, 0, 0}, {1, 0, 0}, {0, 1, 0});
-                outline(bent, {{0, 0}, {leg, 0}, {leg, 0.75}, {0.75, 0.75}, {0.75, leg}, {0, leg}});
-                extrude(made.part, std::move(bent), long1, "Trapezoidal sheet");
-                material(made, 0xFF5F6B76);
-                strips.push_back(std::move(made));
-                known = std::prev(strips.end());
-            }
-            known->places.push_back(put1 * placedBy(a, b1, along2, corner));
+        const auto strip = [&](const std::string& what, double leg, const Vec& corner, const Vec& a, const Vec& b1, const Vec& along2, double long1, const Transform& put1) {
+            addStrip(strips, what, leg, corner, a, b1, along2, long1, put1);
         };
         const double outX = side + deep + 1.0, outZ = verge + deep + 1.0;
         if (gables) {
@@ -2195,30 +2725,27 @@ std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) 
         if (f.mono) {
             // Along the high eaves, over the roof's edge and down on the wall.
             const double edge = f.span / cos + eaveOut;
-            const Vec corner = plus(plus({0, f.eaves, from + 2.0}, up, lift + roofDeep + 2.0), {cos, sin, 0}, edge + 2.0);
+            const Vec corner = plus(plus({0, f.eaves, from + 2.0}, up, lift + roofDeep + 4.0), {cos, sin, 0}, edge + 2.0);
             strip("Flashing of the high eaves", std::max(150.0, roofDeep + 60.0), corner, {-cos, -sin, 0}, {sin, -cos, 0}, kHall, wide - 4.0, Transform{});
         }
-        for (const OpeningPlace& o : placed) {
-            const double z0 = (o.opening.span - o.opening.width) / 2.0, z1 = z0 + o.opening.width, x = -(o.plane + railHigh + deep + 1.2), low = std::max(o.opening.low, 60.0);
-            const Vec in = {1, 0, 0};
-            strip("Trim of an opening", 60.0, {x - 0.75, low, z0 + 0.8}, in, {0, 0, -1}, {0, 1, 0}, o.opening.high - low, o.at);
-            strip("Trim of an opening", 60.0, {x - 0.75, low, z1 - 0.8}, in, {0, 0, 1}, {0, 1, 0}, o.opening.high - low, o.at);
-            strip("Trim of an opening", 60.0, {x - 0.75, o.opening.high - 0.8, z0 + 1.0}, in, {0, 1, 0}, kHall, o.opening.width - 2.0, o.at);
-            if (o.opening.low > 0.0) strip("Trim of an opening", 60.0, {x - 0.75, o.opening.low + 0.8, z0 + 1.0}, in, {0, -1, 0}, kHall, o.opening.width - 2.0, o.at);
-        }
+        for (const OpeningPlace& o : placed) trimsOf(strips, o, railHigh, deep);
         for (JointPart& each : strips) model.parts.push_back(std::move(each));
         openingLeaves(model, placed, railHigh);
         if (c->drain) {
             // The roof sheets' lower edge at their underside.
             const double edgeX = -sin * (lift + 0.1) - cos * eaveOut, edgeY = f.eaves + cos * (lift + 0.1) - sin * eaveOut;
             const bool alike = f.lengths.empty();
-            std::vector<Transform> halves = {Transform{}};
-            if (!f.mono && alike) halves.push_back(turnedOver * w->other);
-            placeGutters(model, *c->drain, frameAt, edgeX, edgeY, -(side + deep + 2.5), from + 1.0, wide - 2.0, halves, alike ? "" : " a");
-            if (!f.mono && !alike) {
-                std::vector<double> other;
-                for (const double z : frameAt) other.push_back(length - z);
-                placeGutters(model, *c->drain, other, edgeX, edgeY, -(side + deep + 2.5), from + 1.0, wide - 2.0, {turnedOver * w->other}, " b");
+            const double wallX = -(side + deep + 2.5);
+            GutterRoom over;       // the pipes over a lean-to end on its roof
+            if (lean) over.ground = c->annexAs.height - (side + deep) * std::tan(c->annexAs.slope * kPi / 180.0) + (rolledDimensions(h.annex.rafterKind, h.annex.rafterSize)->h / 2.0 + purlinHigh + roofDeep) / std::cos(c->annexAs.slope * kPi / 180.0) + 30.0;
+            std::vector<double> other;
+            for (const double z : frameAt) other.push_back(length - z);
+            const bool leftLean = lean && h.annex.where == 1, rightLean = lean && h.annex.where == 2 && !f.mono;
+            if (f.mono || !alike || leftLean || rightLean) {
+                placeGutters(model, *c->drain, frameAt, edgeX, edgeY, wallX, from + 1.0, wide - 2.0, {Transform{}}, alike ? "" : " a", leftLean ? over : GutterRoom{});
+                if (!f.mono) placeGutters(model, *c->drain, other, edgeX, edgeY, wallX, from + 1.0, wide - 2.0, {turnedOver * w->other}, alike ? "" : " b", rightLean ? over : GutterRoom{});
+            } else {
+                placeGutters(model, *c->drain, frameAt, edgeX, edgeY, wallX, from + 1.0, wide - 2.0, {Transform{}, turnedOver * w->other}, "");
             }
         }
         if (c->valley) {
@@ -2231,6 +2758,7 @@ std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) 
             placeValley(model, *c->valley, frameAt, kValley, room, bottom, kValley / 2.0 - c->valley->pipe / 2.0 - 12.0, std::max(mid->b, raf->b) / 2.0 + c->valley->pipe / 2.0 + 60.0, 1.0 - verge, length + 2.0 * verge - 2.0, rows);
         }
     }
+    if (beside) put(model, std::move(beside->clad.parts), {Transform{}});
     const std::size_t cladParts = model.parts.size();
     // --- The floor -------------------------------------------------------------------------------------------------------
     FloorGround ground;
@@ -2241,10 +2769,21 @@ std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) 
         if (line.post >= 0) ground.posts.push_back(line.x);
     for (int a = 1; a < f.aisles; ++a) ground.inner.push_back(a * f.span);
     ground.between = c->innerFooting;
+    ground.mezzanineAcross = mezzanineAcross, ground.mezzanineAlong = mezzanineAlong;
     if (c->floor) model.parts.push_back(floorSlab(model, h.floor, ground));
     std::vector<StripPiece> strips;
     if (c->edge) strips = edgeStrips(h.edge, *c->edge, h.floor, ground, *c->columnFooting, c->postFooting);
     for (const StripPiece& each : strips) model.parts.push_back(each.part);
+    if (beside) {
+        for (JointPart& each : beside->floor.parts) model.parts.push_back(std::move(each));
+        ground.annex = h.annex.where == 1 ? -h.annex.width : width + h.annex.width;
+        // Their bars are drawn with the hall's own strips'.
+        for (const StripPiece& each : beside->strips) {
+            const auto known = std::find_if(strips.begin(), strips.end(), [&](const StripPiece& p) { return std::fabs(p.length - each.length) < 0.6; });
+            if (known == strips.end()) strips.push_back(each);
+            else known->part.places.insert(known->part.places.end(), each.part.places.begin(), each.part.places.end());
+        }
+    }
     JointView front = seen("front"), side = seen("right");
     frameDimensions(front, f, *w, length);
     side.dimensions.push_back({false, {{width, 0, 0}, {width, 0, length}}, 1, true});
@@ -2256,6 +2795,7 @@ std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) 
     model.notes = {"the gussets of the bracing are parts of their own: they are welded to the frames' webs", "the bracing meets the frames near its nodes, not in them: clear of the haunch, the ridge and the base"};
     if (skipped) model.notes.push_back("where the bracing's gussets hold the rafter no fly brace stands beside them");
     if (gables) model.notes.push_back("the gables' rails come up to the last height that fits between two posts; over it the sheets hang on the rafter's edge strip");
+    if (beside && h.annex.closed) model.notes.push_back("the studs of the lean-to's end walls stand on the floor with two anchors M12 each");
     model.notes.push_back(h.sheets ? "the sheets are drawn as they cover, butted: their laps and the drip at the foot are left out" : "the cladding is not modelled: 'sheets' puts it in");
     if (!placed.empty()) model.notes.push_back("the jambs of gates and doors stand on the floor with two anchors M12 each; the gate, door and windows themselves are bought");
     if (f.mono && f.span / cos > 12000.0) model.notes.push_back("a bar longer than twelve metres: ordered to length, or spliced where little moment is");
@@ -2264,12 +2804,14 @@ std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) 
         model.also.push_back(foundationPlan(model, ground, c->edge ? std::array<double, 3>{h.edge.width, c->edge->height, ground.x0} : std::array<double, 3>{}));
         const auto anchorOf = [&](const Footing& block) -> const JointPart* {
             for (const JointPart& each : model.parts)
-                if (each.name.rfind("Anchor " + block.base.anchor + " x ", 0) == 0) return &each;
+                if (bareName(each.name).rfind("Anchor " + block.base.anchor + " x ", 0) == 0) return &each;
             return nullptr;
         };
         const auto deep = [&](const Footing& block) { return h.floor.on && h.tied ? h.floor.thickness / 2.0 - block.base.grout : 0.0; };
         model.also.push_back(blockPlan("Reinforcement under the columns - " + std::to_string(2 * (f.bays + 1)) + " blocks", *c->columnFooting, c->columnBlock, deep(*c->columnFooting), anchorOf(*c->columnFooting)));
         if (c->innerFooting) model.also.push_back(blockPlan("Reinforcement between two aisles - " + std::to_string((f.aisles - 1) * (f.bays + 1)) + " blocks", *c->innerFooting, c->innerBlock, deep(*c->innerFooting), anchorOf(*c->innerFooting)));
+        if (c->annex && c->annex->footing) model.also.push_back(blockPlan("Reinforcement under the lean-to's columns - " + std::to_string(f.bays + 1) + " blocks", *c->annex->footing, c->annex->block, h.annex.closed ? deep(*c->annex->footing) : 0.0, anchorOf(*c->annex->footing)));
+        if (c->mezzanine && c->mezzanine->footing) model.also.push_back(blockPlan("Reinforcement under the mezzanine's columns - " + std::to_string(2 * mezzanineAlong.size()) + " blocks", *c->mezzanine->footing, c->mezzanine->block, deep(*c->mezzanine->footing), anchorOf(*c->mezzanine->footing)));
         if (c->postFooting) model.also.push_back(blockPlan("Reinforcement under the gable posts - " + std::to_string(2 * ground.posts.size()) + " blocks", *c->postFooting, c->postBlock, deep(*c->postFooting), anchorOf(*c->postFooting)));
     }
     if (c->edge && c->postFooting && c->edge->anchorage > c->postFooting->width) model.notes.push_back("where a block is narrower than the frost strip's bars reach they run through it and lap with the next strip's");
@@ -2322,7 +2864,7 @@ std::optional<JointModel> bracingModel(const HallBracing& b, std::string* error)
     const double from = col->h / 2.0 / cos + raf->h / 2.0 * std::tan(slope) + 5.0, to = b.span / 2.0 / cos - raf->h / 2.0 * std::tan(slope) - 2.0;
     barOn(rafter.part, ToolboxKind::IBeam, rafterSize, {from * cos, b.eaves + from * sin, 0}, {cos, sin, 0}, {-sin, cos, 0}, to - from, "Beam");
     barOn(column.part, ToolboxKind::WideBeamA, columnSize, {0, 0, 0}, {0, 1, 0}, {1, 0, 0}, b.eaves + raf->h / 2.0 / cos, "Column");
-    const Braced frames{b.eaves, slope, b.span, {0.0, b.spacing}, *col, *raf, 0.0, 0.0, 0.0, false, {}};
+    const Braced frames{b.eaves, slope, b.span, {0.0, b.spacing}, *col, *raf, 0.0, 0.0, 0.0, false, 0.0, {}};
     const Transform round = turnedRound(b.span);
     if (!braceRoof(model, one, *c, frames, rafter.part, Transform{}, {Transform{}, round}, true, error) || !braceWall(model, one, *c, frames, column.part, Transform{}, {Transform{}, round}, true, error)) return std::nullopt;
     const Transform next = Transform::translation(0, 0, b.spacing);

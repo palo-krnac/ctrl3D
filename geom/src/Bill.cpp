@@ -46,19 +46,20 @@ double soldPlate(double thickness) {
 
 // What a bought thing is priced as; empty: a bar or a plate of steel.
 std::string boughtAs(const core::JointPart& part) {
-    if (part.part.appearance().material == "concrete") return begins(part.name, "Grout") ? "grout" : "concrete";
+    const std::string name = core::bareName(part.name);
+    if (part.part.appearance().material == "concrete") return begins(name, "Grout") ? "grout" : "concrete";
     for (const core::Feature& each : part.part.features()) {
         const std::string& n = each.name;
         if (n == "Anchor rod") return "anchors";
         if (n == "Head" || n == "Nut" || n == "Washer") return "fasteners";
         if (n == "Grating" || n == "Bearing bars") return "gratings";
         if (n == "Kerb") return "roof_windows";
-        if (begins(part.name, "Roof light")) return "roof_lights";
+        if (begins(name, "Roof light")) return "roof_lights";
         if (n == "Sandwich panel") return "panels";
-        if (n == "Trapezoidal sheet") return part.name.find("sheet") != std::string::npos ? "sheets" : "flashings";
-        if (n == "Gutter") return begins(part.name, "Gutter with") || (part.name.size() > 7 && part.name[7] >= '0' && part.name[7] <= '9') ? "gutters" : "gutter_parts";
-        if (n == "Downpipe") return begins(part.name, "Downpipe") ? "downpipes" : "gutter_parts";
-        if (n == "Gate leaf" || n == "Glazing") return begins(part.name, "Gate") ? "gates" : begins(part.name, "Door") ? "doors" : "windows";
+        if (n == "Trapezoidal sheet") return name.find("sheet") != std::string::npos ? "sheets" : "flashings";
+        if (n == "Gutter") return begins(name, "Gutter with") || (name.size() > 7 && name[7] >= '0' && name[7] <= '9') ? "gutters" : "gutter_parts";
+        if (n == "Downpipe") return begins(name, "Downpipe") ? "downpipes" : "gutter_parts";
+        if (n == "Gate leaf" || n == "Glazing") return begins(name, "Gate") ? "gates" : begins(name, "Door") ? "doors" : "windows";
     }
     return {};
 }

@@ -54,6 +54,16 @@ struct CraneOnFrame {
     double height2 = 0.0;        // mm, where it acts (0: at the bracket)
 };
 
+// A lower roof beside the hall that hangs on its columns: kN on one of them, characteristic.
+struct SideRoof {
+    int where = 0;               // 0 none, 1 on the left columns, 2 on the right ones
+    double height = 0.0;         // mm over the base
+    double dead = 0.0, snow = 0.0, down = 0.0, up = 0.0;     // on their outer flange
+    double push = 0.0, pull = 0.0;   // level, onto the hall and off it
+    double along = 0.0;          // along the hall, on the whole wall
+    double weight = 0.0;         // of all of it at one frame: what an earthquake shakes
+};
+
 struct PortalFrame {
     double span = 18000.0, eaves = 6000.0, slope = 6.0;  // mm between the columns' axes, to where the axes meet; degrees
     double spacing = 6000.0;     // mm between the frames
@@ -108,6 +118,7 @@ struct PortalFrame {
     int terrain = 2;             // 0 to 4
     double insidePressure = 0.2, insideSuction = -0.3;   // cpi
     CraneOnFrame crane;
+    SideRoof side;
     bool high = false;           // over 1000 m above the sea: the snow lies longer (ψ0 0.7, ψ1 0.5, ψ2 0.2)
     HigherBuilding building;     // against the hall
     Earthquake quake;
@@ -249,6 +260,9 @@ struct PortalJoints {
     double useInner = 0.0, useInnerBase = 0.0, useHigh = 0.0;
     double worst() const { return std::max({useCorner, useRidge, useBase, useInner, useInnerBase, useHigh}); }
 };
+// The lightest anchors and plate under a column of this kind for all of these: level kN, down kN, kN·m, level across it kN;
+// its use, over 1 when none does.
+double designBase(ColumnBase& base, ToolboxKind kind, const std::string& size, const std::string& grade, bool fixed, const std::vector<std::array<double, 4>>& feet);
 PortalJoints portalJoints(const PortalFrame& frame, const PortalCheck& check);
 
 }  // namespace ctrl3d::core

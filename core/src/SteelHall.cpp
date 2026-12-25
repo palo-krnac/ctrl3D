@@ -180,6 +180,28 @@ double wideOf(const Purlin& p) {
 }
 
 // The gates, doors and windows asked for, each with the rails it stops and those its jambs end at.
+// The rails it stops and those its jambs end at; false with the reason when it has no place.
+bool fitOpening(HallOpening& each, const std::vector<double>& rows, double jambWide, double railWide, std::string& refuses) {
+    const auto no = [&](const char* why) {
+        if (refuses.empty()) refuses = why;
+        return false;
+    };
+    const double clear = jambWide + railWide / 2.0 + 15.0;
+    if (each.width > each.span - 2.0 * (jambWide + 350.0)) return no("an opening is too wide for its place");
+    for (int i = 0; i < static_cast<int>(rows.size()); ++i) {
+        const double y = rows[static_cast<std::size_t>(i)];
+        if (y >= each.high + clear) {
+            each.over = i, each.to = y;
+            break;
+        }
+        if (each.low <= 0.0 || y > each.low - clear) each.cut.push_back(i);
+        else each.under = i, each.from = y;
+    }
+    if (each.over < 0) return no("no rail runs over an opening: it is too high");
+    if (each.low > 0.0 && each.under < 0) return no("no rail runs under a window: it is too low");
+    return true;
+}
+
 std::vector<HallOpening> openingsOf(const SteelHall& h, const HallCheck& c, std::string& refuses) {
     std::vector<HallOpening> out;
     const HallOpenings& o = h.openings;
@@ -207,19 +229,9 @@ std::vector<HallOpening> openingsOf(const SteelHall& h, const HallCheck& c, std:
         } else {
             each.span = h.frame.bayAt(cell);
         }
-        const double clear = jamb->b + wideOf(h.rail) / 2.0 + 15.0;
-        if (width > each.span - 2.0 * (jamb->b + 350.0)) return refuses.empty() ? void(refuses = "an opening is too wide for its place") : void();
-        for (int i = 0; i < static_cast<int>(rows.size()); ++i) {
-            const double y = rows[static_cast<std::size_t>(i)];
-            if (y >= high + clear) {
-                each.over = i, each.to = y;
-                break;
-            }
-            if (low <= 0.0 || y > low - clear) each.cut.push_back(i);
-            else each.under = i, each.from = y;
-        }
-        if (each.over < 0) return refuses.empty() ? void(refuses = "no rail runs over an opening: it is too high") : void();
-        if (low > 0.0 && each.under < 0) return refuses.empty() ? void(refuses = "no rail runs under a window: it is too low") : void();
+        // Under the roof of a lean-to it ends.
+        if (h.annex.where == (side == HallSide::Left ? 1 : side == HallSide::Right ? 2 : 9) && high + 150.0 > c.annexAs.height) return refuses.empty() ? void(refuses = "an opening reaches into the lean-to's roof") : void();
+        if (!fitOpening(each, rows, jamb->b, wideOf(h.rail), refuses)) return;
         out.push_back(std::move(each));
     };
     // 0 front gable, 1 back, 2 both, 3 left wall, 4 right, 5 both.
@@ -256,10 +268,92 @@ std::vector<HallOpening> openingsOf(const SteelHall& h, const HallCheck& c, std:
     place(OpeningKind::Door, o.doorWhere, o.doorBay, o.doorWidth, o.doorHeight);
     if (o.windowWidth > 0.0)
         for (const auto& [side, code] : std::vector<std::pair<HallSide, int>>{{HallSide::Left, 0}, {HallSide::Right, 1}})
-            if (o.windowWhere == code || o.windowWhere == 2)
+            if ((o.windowWhere == code || o.windowWhere == 2) && h.annex.where != code + 1)       // none behind a lean-to
                 for (int bay = 0; bay < bays; ++bay)
                     if (!braced(bay) && !taken(side, bay)) add(OpeningKind::Window, side, bay, o.windowWidth, o.windowSill, o.windowSill + o.windowHeight);
     return out;
+}
+
+// The heights of the walls' rails, by where the frame wants its columns held.
+void railsOf(const SteelHall& h, HallCheck& out) {
+    out.railsAt.clear(), out.railHolds.clear();
+    // From 300 over the base to under the eaves, and one wherever the column's inside flange is held.
+    const double top = h.frame.eaves - 250.0;
+    std::vector<double> fixed = {300.0};
+    if (!out.frame.holdsColumn.empty())
+        for (std::size_t i = 1; i < out.frame.holdsColumn.size(); ++i) {
+            // The last one under the corner's end plate.
+            const double y = out.frame.holdsColumn[i] - (i + 1 == out.frame.holdsColumn.size() ? 130.0 : 0.0);
+            if (y > fixed.back() + 250.0 && y < top - 150.0) out.railHolds.push_back(0), fixed.push_back(y);
+        }
+    fixed.push_back(top);
+    for (std::size_t i = 0; i + 1 < fixed.size(); ++i) {
+        const int spaces = std::max(1, static_cast<int>(std::ceil((fixed[i + 1] - fixed[i]) / h.railPitch - 1e-6)));
+        if (i > 0) out.railHolds[i - 1] = static_cast<int>(out.railsAt.size());
+        for (int k = 0; k < spaces; ++k) out.railsAt.push_back(fixed[i] + (fixed[i + 1] - fixed[i]) * k / spaces);
+    }
+    out.railsAt.push_back(top);
+    out.railsRight = out.railsAt, out.holdsRight = out.railHolds;
+    if (h.frame.mono && h.frame.rightEaves() > h.frame.eaves + 400.0) {
+        // On from the left wall's last one, held again under the high corner.
+        const double under = out.frame.holdsRight.empty() ? 0.0 : out.frame.holdsRight.back() - 130.0, highest = h.frame.rightEaves() - 250.0;
+        std::vector<double> stops = {top};
+        if (under > top + 250.0 && under < highest - 150.0) stops.push_back(under);
+        stops.push_back(highest);
+        for (std::size_t i = 0; i + 1 < stops.size(); ++i) {
+            const int spaces = std::max(1, static_cast<int>(std::ceil((stops[i + 1] - stops[i]) / h.railPitch - 1e-6)));
+            for (int k = 1; k <= spaces; ++k) out.railsRight.push_back(stops[i] + (stops[i + 1] - stops[i]) * k / spaces);
+            if (i + 2 < stops.size()) out.holdsRight.push_back(static_cast<int>(out.railsRight.size()) - 1);
+        }
+    }
+}
+
+double thickOf(const Purlin& p) { return highOf(p); }
+AnnexSite siteOf(const SteelHall& h) {
+    AnnexSite s;
+    s.frame = h.frame, s.purlin = h.purlin, s.bracing = h.bracing;
+    s.wall = h.frame.wall, s.beyond = thickOf(h.rail) + h.cladding.deep(false);
+    s.soil = h.soil, s.depth = h.footingDepth, s.railPitch = h.railPitch, s.tied = h.annex.closed && h.floor.on && h.tied;
+    return s;
+}
+// Where its rafters go through the wall: the middle of the nearest gap between two rails that is high enough.
+double annexHeight(const SteelHall& h, const HallCheck& c) {
+    const auto raf = rolledDimensions(h.annex.rafterKind, h.annex.rafterSize), col = rolledDimensions(h.frame.columnKind, h.frame.columnSize);
+    const std::vector<double>& rails = h.annex.where == 1 ? c.railsAt : c.railsRight;
+    const double tan = h.annex.tanOf(), off = (col->h / 2.0 + highOf(h.rail) / 2.0) * tan, room = raf->h * std::sqrt(1.0 + tan * tan) + highOf(h.rail) * tan + wideOf(h.rail) + 60.0;
+    double best = 0.0;
+    for (std::size_t i = 0; i + 1 < rails.size(); ++i) {
+        if (rails[i + 1] - rails[i] < room) continue;
+        const double at = (rails[i] + rails[i + 1]) / 2.0 + off;
+        if (best == 0.0 || std::fabs(at - h.annex.height) < std::fabs(best - h.annex.height)) best = at;
+    }
+    return best;
+}
+// The frames with what hangs on them, until the lean-to lies between the rails.
+bool agreeWith(const SteelHall& given, HallCheck& out) {
+    SteelHall h = given;
+    h.frame = given.frame.settled(), h.frame.side = {}, h.bracing.crane = 0.0;
+    if (h.annex.where == 0) {
+        if (!agree(h, out)) return false;
+        railsOf(out.together, out);
+        return true;
+    }
+    for (int round = 0; round < 4; ++round) {
+        const SteelHall whole = hallTogether(h);
+        out.annex = checkAnnex(h.annex, siteOf(whole));
+        if (!out.annex) return false;
+        out.annexAs = h.annex;
+        h.frame.side = out.annex->refuses.empty() ? out.annex->onHall : SideRoof{};
+        h.bracing.crane = h.frame.side.along;
+        if (!agree(h, out)) return false;
+        railsOf(out.together, out);
+        if (!out.annex->refuses.empty()) return true;
+        const double at = annexHeight(h, out);
+        if (at <= 0.0) return out.annex->refuses = "the lean-to's rafters do not fit between two of the wall's rails: rails further apart", out.annex->worst = 99.0, true;
+        if (std::fabs(at - h.annex.height) < 2.0) return true;
+        h.annex.height = at;
+    }
+    return true;
 }
 
 constexpr double kValleyWide = 500.0;    // mm, the box gutter between two roofs
@@ -294,41 +388,12 @@ std::optional<HallCheck> checkHall(const SteelHall& given) {
     HallCheck out;
     const auto col = rolledDimensions(given.frame.columnKind, given.frame.columnSize), raf = rolledDimensions(given.frame.rafterKind, given.frame.rafterSize);
     if (!col || !raf || given.gablePosts < 0 || given.gablePosts > 20 || given.gablePosts % 2 != 0 || given.railPitch < 300.0) return std::nullopt;
-    if (!agree(given, out)) return std::nullopt;
+    if (!agreeWith(given, out)) return std::nullopt;
     const SteelHall& h = out.together;
     const auto purlin = checkPurlin(h.purlin), rail = checkPurlin(h.rail);
     if (!purlin || !rail) return std::nullopt;
     out.purlin = *purlin, out.rail = *rail;
     out.joints = portalJoints(h.frame, out.frame);
-    // From 300 over the base to under the eaves, and one wherever the column's inside flange is held.
-    const double top = h.frame.eaves - 250.0;
-    std::vector<double> fixed = {300.0};
-    if (!out.frame.holdsColumn.empty())
-        for (std::size_t i = 1; i < out.frame.holdsColumn.size(); ++i) {
-            // The last one under the corner's end plate.
-            const double y = out.frame.holdsColumn[i] - (i + 1 == out.frame.holdsColumn.size() ? 130.0 : 0.0);
-            if (y > fixed.back() + 250.0 && y < top - 150.0) out.railHolds.push_back(0), fixed.push_back(y);
-        }
-    fixed.push_back(top);
-    for (std::size_t i = 0; i + 1 < fixed.size(); ++i) {
-        const int spaces = std::max(1, static_cast<int>(std::ceil((fixed[i + 1] - fixed[i]) / h.railPitch - 1e-6)));
-        if (i > 0) out.railHolds[i - 1] = static_cast<int>(out.railsAt.size());
-        for (int k = 0; k < spaces; ++k) out.railsAt.push_back(fixed[i] + (fixed[i + 1] - fixed[i]) * k / spaces);
-    }
-    out.railsAt.push_back(top);
-    out.railsRight = out.railsAt, out.holdsRight = out.railHolds;
-    if (h.frame.mono && h.frame.rightEaves() > h.frame.eaves + 400.0) {
-        // On from the left wall's last one, held again under the high corner.
-        const double under = out.frame.holdsRight.empty() ? 0.0 : out.frame.holdsRight.back() - 130.0, highest = h.frame.rightEaves() - 250.0;
-        std::vector<double> stops = {top};
-        if (under > top + 250.0 && under < highest - 150.0) stops.push_back(under);
-        stops.push_back(highest);
-        for (std::size_t i = 0; i + 1 < stops.size(); ++i) {
-            const int spaces = std::max(1, static_cast<int>(std::ceil((stops[i + 1] - stops[i]) / h.railPitch - 1e-6)));
-            for (int k = 1; k <= spaces; ++k) out.railsRight.push_back(stops[i] + (stops[i + 1] - stops[i]) * k / spaces);
-            if (i + 2 < stops.size()) out.holdsRight.push_back(static_cast<int>(out.railsRight.size()) - 1);
-        }
-    }
     const auto decides = [&](double use, const std::string& what) { if (use > out.worst) out.worst = use, out.decides = what; };
     decides(out.frame.worst, "the frame");
     decides(out.joints.useCorner, "the corner");
@@ -347,6 +412,14 @@ std::optional<HallCheck> checkHall(const SteelHall& given) {
         decides(out.purlinLeast / out.purlinHigh, "the purlins over the columns' ends");
     }
     decides(out.bracing.worst, "the bracing");
+    if (out.annex && out.annex->refuses.empty()) {
+        // Where the lean-to's strut goes across, the wall's crosses leave a gap of at most 1.2 m: the braced bay's two columns carry the force over it.
+        const auto column = toolboxSection(h.frame.columnKind, h.frame.columnSize);
+        const double M = out.bracing.wallForce / 2.0 * 0.6;       // kN·m, bent both ways
+        out.useGap = M * 1e6 / (column->Iz / (rolledDimensions(h.frame.columnKind, h.frame.columnSize)->b / 2.0) * findSteelGrade(h.frame.grade)->fy40);
+        decides(out.useGap, "the hall's columns by the lean-to's strut");
+    }
+    if (out.annex) decides(out.annex->worst, out.annex->refuses.empty() ? out.annex->decides : out.annex->refuses);
     // --- The gables ---------------------------------------------------------------------------------
     out.posts = postsOf(h, out.gableSpan);
     double postMetres = 0.0;
@@ -391,6 +464,31 @@ std::optional<HallCheck> checkHall(const SteelHall& given) {
         if (!c) return std::nullopt;
         out.openingChecks.push_back(*c);
         decides(c->worst, "an opening's frame");
+    }
+    if (out.annex && out.annex->refuses.empty() && h.annex.closed) {
+        const auto raf1 = rolledDimensions(h.annex.rafterKind, h.annex.rafterSize), jamb = rolledDimensions(ToolboxKind::Channel, h.openings.jamb);
+        const double highest = out.annexAs.own() - raf1->h - 120.0;
+        const int spaces = std::max(1, static_cast<int>(std::ceil((highest - 300.0) / h.railPitch - 1e-6)));
+        for (int k = 0; k <= spaces; ++k) out.annexRails.push_back(300.0 + (highest - 300.0) * k / spaces);
+        if (h.annex.gateWidth > 0.0 && jamb) {
+            HallOpening gate;
+            const std::vector<int> braced = bracedBays(h.bracing);
+            int cell = h.frame.bays - std::clamp(h.annex.gateBay, 1, h.frame.bays);
+            for (int off = 0; off < h.frame.bays; ++off) {
+                bool found = false;
+                for (const int each : {cell + off, cell - off})
+                    if (!found && each >= 0 && each < h.frame.bays && std::find(braced.begin(), braced.end(), each) == braced.end()) cell = each, found = true;
+                if (found) break;
+            }
+            gate.kind = OpeningKind::Gate, gate.side = h.annex.where == 1 ? HallSide::Left : HallSide::Right, gate.cell = cell, gate.span = h.frame.bayAt(cell), gate.width = h.annex.gateWidth, gate.high = h.annex.gateHeight;
+            if (std::find(braced.begin(), braced.end(), cell) != braced.end()) out.openingRefuses = "every bay of the wall is braced or taken: no place for an opening";
+            else if (fitOpening(gate, out.annexRails, jamb->b, wideOf(h.rail), out.openingRefuses)) {
+                out.annexGateCheck = checkOpening(gate, h.openings, framing, *framed);
+                if (!out.annexGateCheck) return std::nullopt;
+                out.annexGate = gate;
+                decides(out.annexGateCheck->worst, "an opening's frame");
+            }
+        }
     }
     if (!out.openingRefuses.empty()) decides(99.0, out.openingRefuses);
     // --- The panels and the daylight ----------------------------------------------------------------
@@ -482,6 +580,13 @@ std::optional<HallCheck> checkHall(const SteelHall& given) {
         r.from = -beyond, r.to = hallLong / 1000.0 + beyond, r.rain = h.rain, r.pipes = h.downpipes;
         out.drain = designRoofDrain(r);
         decides(out.drain ? out.drain->worst : 99.0, "the gutters");
+        if (out.annex && out.annex->refuses.empty()) {
+            // The hall's pipes on that side run out on its roof.
+            RoofDrain a = r;
+            a.width = h.annex.width / 1000.0 + (h.frame.mono && h.annex.where == 2 ? 0.4 : r.width), a.pipes = 0;
+            out.annexDrain = designRoofDrain(a);
+            decides(out.annexDrain ? out.annexDrain->worst : 99.0, "the lean-to's gutter");
+        }
         if (h.frame.aisles > 1) {
             // Over the columns' heads, under the sheets' ends.
             out.valley = designValleyDrain({h.frame.span / 1000.0, r.frames, h.rain, kValleyWide, valleyRoom(h, out)});
@@ -496,6 +601,14 @@ std::optional<HallCheck> checkHall(const SteelHall& given) {
     const HallBracing& b = h.bracing;
     out.steel += b.braced * (2.0 * b.aisles * b.panels * out.bracing.bars[0].length / 1000.0 * mass(b.roofKind, b.roofSize) + 2.0 * (b.aisles + 1) * b.tiers * out.bracing.bars[2].length / 1000.0 * mass(b.wallKind, b.wallSize) +
                              b.aisles * (b.panels + 1) * b.spacing / 1000.0 * mass(b.postKind, b.postSize));
+    if (out.annex) out.steel += out.annex->steel;
+    if (out.annex && out.annex->footing && out.columnFooting && (out.annex->footing->length + out.columnFooting->length) / 2.0 > h.annex.width - 50.0) decides(99.0, "the lean-to's blocks run into the hall's: a wider one");
+    if (h.mezzanine.where > 0) {
+        out.mezzanine = checkMezzanine(h, out);
+        if (!out.mezzanine) return std::nullopt;
+        out.steel += out.mezzanine->steel;
+        decides(out.mezzanine->worst, out.mezzanine->refuses.empty() ? out.mezzanine->decides : out.mezzanine->refuses);
+    }
     // --- A fire ------------------------------------------------------------------------------------------
     if (h.fire.minutes > 0 && out.frame.refuses.empty()) {
         const FireMaterial* material = fireMaterial(h.fire.protection);
@@ -544,6 +657,19 @@ std::optional<HallCheck> checkHall(const SteelHall& given) {
             const MemberCheck& m = out.post.in.worst > out.post.out.worst ? out.post.in : out.post.out;
             stands("Gable posts", h.post.kind, h.post.size, h.post.grade, m.worst, out.post.N, waysOf(m), 0.0, out.post.useBolts, postsAll / static_cast<double>(out.posts.size()) * postMetres);
         }
+        if (out.annex && out.annex->refuses.empty()) {
+            const AnnexCheck& k = *out.annex;
+            const bool lifted = k.lifted.worst > k.pressed.worst;
+            stands("Lean-to's rafters", h.annex.rafterKind, h.annex.rafterSize, h.annex.grade, std::max(k.pressed.worst, k.lifted.worst), 0.0, waysOf(lifted ? k.lifted : k.pressed), 0.0, k.useJoint, frames * h.annex.width / 1000.0);
+            stands("Lean-to's columns", h.annex.columnKind, h.annex.columnSize, h.annex.grade, k.column.worst, k.N, waysOf(k.column), 0.0, k.useHead, frames * h.annex.own() / 1000.0);
+        }
+        if (out.mezzanine && out.mezzanine->refuses.empty()) {
+            const PlatformCheck& k = out.mezzanine->platform;
+            const SteelPlatform& p = h.mezzanine.platform;
+            stands("Mezzanine's joists", p.joistKind, p.joist, p.grade, std::max(k.joist.worst, out.mezzanine->useEnd), 0.0, waysOf(k.joist), 0.0, k.useJoistFin, p.bays * k.joists * p.width / 1000.0);
+            stands("Mezzanine's main beams", p.mainKind, p.main, p.grade, k.main.worst, 0.0, waysOf(k.main), 0.0, k.useMainFin, 2.0 * p.length / 1000.0);
+            stands("Mezzanine's columns", p.columnKind, p.column, p.grade, k.column.worst, k.columnForce, waysOf(k.column), 0.0, out.mezzanine->useBase, 2.0 * (p.bays + 1) * p.height / 1000.0);
+        }
         const auto pulled = [&](const char* name, ToolboxKind kind, const std::string& size, const BracingBar& bar, double metres) { stands(name, kind, size, b.grade, bar.use, 0.0, {}, 0.0, bar.useJoint, metres); };
         pulled("Roof diagonals", b.roofKind, b.roofSize, out.bracing.bars[0], b.braced * 2.0 * b.aisles * b.panels * out.bracing.bars[0].length / 1000.0);
         pulled("Wall diagonals", b.wallKind, b.wallSize, out.bracing.bars[2], b.braced * 2.0 * (b.aisles + 1) * b.tiers * out.bracing.bars[2].length / 1000.0);
@@ -553,6 +679,15 @@ std::optional<HallCheck> checkHall(const SteelHall& given) {
     }
     return out;
 }
+
+namespace {
+// The frames of all openings, a lean-to's gate with them.
+std::vector<OpeningCheck> openingsIn(const HallCheck& c) {
+    std::vector<OpeningCheck> all = c.openingChecks;
+    if (c.annexGateCheck) all.push_back(*c.annexGateCheck);
+    return all;
+}
+}  // namespace
 
 std::optional<SteelHall> designHall(const SteelHall& given) {
     SteelHall h = given;
@@ -577,6 +712,26 @@ std::optional<SteelHall> designHall(const SteelHall& given) {
         const int step = h.gablePosts + 1;
         while (h.bracing.panels % (2 * step) != 0) ++h.bracing.panels;
     }
+    if (h.mezzanine.where > 0) {
+        const auto found = designMezzanine(h.mezzanine);
+        if (!found) return std::nullopt;
+        h.mezzanine = *found;
+    }
+    const auto annexed = [&](double height) {
+        // The lean-to by the hall as it is now, and what of it the frames carry.
+        h.frame.side = {}, h.bracing.crane = 0.0;
+        if (h.annex.where == 0) return true;
+        SteelAnnex wanted = h.annex;
+        wanted.height = height;
+        const AnnexSite site = siteOf(hallTogether(h));
+        const auto found = designAnnex(wanted, site);
+        if (!found) return false;
+        h.annex = *found, h.annex.height = given.annex.height;
+        const auto c = checkAnnex(*found, site);
+        h.frame.side = c->onHall, h.bracing.crane = c->onHall.along;
+        return true;
+    };
+    if (!annexed(h.annex.height)) return std::nullopt;
     for (int round = 0; round < 6; ++round) {
         const auto frame = designPortal(h.frame);
         if (!frame) return std::nullopt;
@@ -646,7 +801,7 @@ std::optional<SteelHall> designHall(const SteelHall& given) {
             const auto c = checkHall(h);
             double worst = 0.0;
             if (c)
-                for (const OpeningCheck& each : c->openingChecks) worst = std::max({worst, each.jamb.worst, each.useSag, each.header.worst, each.useBolt});
+                for (const OpeningCheck& each : openingsIn(*c)) worst = std::max({worst, each.jamb.worst, each.useSag, each.header.worst, each.useBolt});
             if (c && worst <= 1.0) break;
         }
         // A rail that takes the jambs too, on the walls and in the gables.
@@ -661,7 +816,7 @@ std::optional<SteelHall> designHall(const SteelHall& given) {
             double worst = 0.0;
             if (c) {
                 worst = std::max(c->rail.worst, c->gableRail ? c->gableRail->worst : 0.0);
-                for (const OpeningCheck& each : c->openingChecks) worst = std::max(worst, each.useRail);
+                for (const OpeningCheck& each : openingsIn(*c)) worst = std::max(worst, each.useRail);
             }
             if (!c || worst <= 1.0) break;
             // A thin rail is of thicker sheet where the jambs end on it, before all of them are.
@@ -709,12 +864,37 @@ std::optional<SteelHall> designHall(const SteelHall& given) {
     while (c && c->edge && c->edge->use > 1.0 && h.edge.width < 600.0) h.edge.width += 50.0, c = checkHall(h);
     while (c && c->hold && c->hold->use > 1.0 && h.floor.thickness < 600.0) h.floor.thickness += 20.0, c = checkHall(h);
     if (h.gutters && c && !c->drain) h.downpipes = 0;
+    // The lean-to once more where it really lies, by the sections found.
+    for (int i = 0; c && c->annex && c->annex->worst > 1.0 && c->annex->refuses.empty() && i < 3; ++i) {
+        const SideRoof was = h.frame.side;
+        if (!annexed(c->annexAs.height)) return std::nullopt;
+        h.frame.side = was;
+        c = checkHall(h);
+    }
+    // The bracing and the fly braces by what the finished frames ask of them.
+    for (int i = 0; c && i < 4 && std::max({c->bracing.worst, c->flyRafter.worst, c->flyColumn.worst}) > 1.0; ++i) {
+        if (c->bracing.worst > 1.0) {
+            HallBracing asked = c->together.bracing;
+            asked.columnAxial *= 1.05, asked.rafterMoment *= 1.05;
+            const auto stronger = designBracing(asked);
+            if (!stronger) break;
+            h.bracing.roofSize = stronger->roofSize, h.bracing.wallSize = stronger->wallSize, h.bracing.postSize = stronger->postSize, h.bracing.bolt = stronger->bolt;
+        }
+        if (std::max(c->flyRafter.worst, c->flyColumn.worst) > 1.0) {
+            const auto raf1 = rolledDimensions(h.frame.rafterKind, h.frame.rafterSize), col1 = rolledDimensions(h.frame.columnKind, h.frame.columnSize);
+            const auto stronger = designFlyBrace(flyOf(c->together, std::max(raf1->h, col1->h), 1.03 * std::max(most(c->frame.flyForce), most(c->frame.holdForce))));
+            if (!stronger) break;
+            h.fly.kind = stronger->kind, h.fly.size = stronger->size, h.fly.bolt = stronger->bolt;
+        }
+        c = checkHall(h);
+    }
     h.fire.minutes = given.fire.minutes;
     c = checkHall(h);
     if (c && h.fire.protection == FireProtection::None && std::any_of(c->fire.begin(), c->fire.end(), [](const FireCheck& each) { return each.use > 1.0; })) h.fire.protection = FireProtection::Paint, c = checkHall(h);
     h.frame.bracedColumn = h.frame.bracedRafter = h.frame.bracedFoot = h.frame.quakeColumn = h.frame.quakeRafter = h.frame.bracedInner = h.frame.innerFoot = h.frame.quakeInner = 0.0;   // each check finds them itself
+    h.frame.side = {}, h.bracing.crane = 0.0;
     // An opening without a place is for the user to change: the sizes stand, the check says which and why.
-    return c && (c->worst <= 1.0 || !c->openingRefuses.empty()) ? std::optional<SteelHall>(h) : std::nullopt;
+    return c && (c->worst <= 1.0 || !c->openingRefuses.empty() || (c->annex && !c->annex->refuses.empty()) || (c->mezzanine && !c->mezzanine->refuses.empty())) ? std::optional<SteelHall>(h) : std::nullopt;
 }
 
 }  // namespace ctrl3d::core
