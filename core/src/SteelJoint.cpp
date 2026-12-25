@@ -2369,7 +2369,8 @@ std::optional<ColumnBaseCheck> checkColumnBase(const ColumnBase& j) {
     const double abc = 0.44 - 0.0003 * cls->fyb;
     c.anchorsShear = 4.0 * abc * cls->fub * size->As / kGammaM2 / 1000.0;
     c.VRd = c.friction + c.anchorsShear;
-    c.useShear = c.VRd > 0.0 ? std::fabs(j.shear) / c.VRd : 0.0;
+    const double level = std::hypot(j.shear, j.shearZ);
+    c.useShear = c.VRd > 0.0 ? level / c.VRd : 0.0;
     // The tension flange's welds to the plate, across (4.5.3.2).
     const bool plateWeaker = plateSteel->fu <= colSteel->fu;
     const double fuw = (plateWeaker ? plateSteel->fu : colSteel->fu) / (betaW(plateWeaker ? j.plateGrade : j.columnGrade) * kGammaM2);
@@ -2530,27 +2531,31 @@ std::optional<ColumnBaseCheck> checkColumnBase(const ColumnBase& j) {
         const double sx = 2.0 * c.zT;  // the two rows apart along the web
         const double AcN4 = (std::min(cxx, ccr) + std::min(sx, scr) + std::min(cxx, ccr)) * (std::min(cyy, ccr) + sy + std::min(cyy, ccr));
         a.VRdcp = 2.0 * N0 * AcN4 / a.A0cN * a.psiS * a.psiRe / gMc;
-        a.VEdg = std::max(std::fabs(j.shear) - c.friction, 0.0);
+        a.VEdg = std::max(level - c.friction, 0.0);
         a.VEd1 = a.VEdg / 4.0;
-        if (j.cx > 0.0) {
-            const double c1 = j.cx, hf = j.foundation > 0.0 ? j.foundation : far;
+        // The front pair's concrete edge: c1 to it, c2 beside it, the pair 'apart'.
+        const auto edgeTakes = [&](double c1, double c2, double apart) {
+            const double hf = j.foundation > 0.0 ? j.foundation : far;
             const double lf = std::min(hef, 12.0 * d);
             const double alphaV = 0.1 * std::sqrt(lf / c1), betaV = 0.1 * std::pow(d / c1, 0.2);
             const double V0 = (j.cracked ? 1.7 : 2.4) * std::pow(d, alphaV) * std::pow(lf, betaV) * std::sqrt(fck) * std::pow(c1, 1.5) / 1000.0;
             const double A0cV = 4.5 * c1 * c1;
-            const double c2 = cyy;
-            const double AcV = (std::min(c2, 1.5 * c1) + std::min(j.wa, 3.0 * c1) + std::min(c2, 1.5 * c1)) * std::min(1.5 * c1, hf);
+            const double AcV = (std::min(c2, 1.5 * c1) + std::min(apart, 3.0 * c1) + std::min(c2, 1.5 * c1)) * std::min(1.5 * c1, hf);
             const double psiSV = std::min(0.7 + 0.3 * c2 / (1.5 * c1), 1.0);
             const double psiHV = std::max(std::sqrt(1.5 * c1 / hf), 1.0);
-            a.VRdc = V0 * AcV / A0cV * psiSV * psiHV / gMc;
-        }
+            return V0 * AcV / A0cV * psiSV * psiHV / gMc;
+        };
+        if (j.cx > 0.0) a.VRdc = edgeTakes(j.cx, cyy, j.wa);
+        const double acrossRd = j.cy > 0.0 && j.shearZ != 0.0 ? edgeTakes(j.cy, cxx, sx) : 0.0;
         // The uses and the interactions (7.2.3): steel squared, concrete to the power 1.5.
         a.betaNs = a.NEd1 / a.NRds;
         a.betaNp = a.NEd1 / a.NRdp;
         a.betaNc = a.NEdg / a.NRdc;
         a.betaVs = a.VEd1 / a.VRds;
         a.betaVcp = a.VEdg / a.VRdcp;
-        a.betaVc = a.VRdc > 0.0 ? a.VEdg / a.VRdc : 0.0;  // the front pair takes it all
+        // The front pair takes it all; a force aslant goes to both edges, the two uses added.
+        const double left = level > 0.0 ? a.VEdg / level : 0.0;
+        a.betaVc = (a.VRdc > 0.0 ? left * std::fabs(j.shear) / a.VRdc : 0.0) + (acrossRd > 0.0 ? left * std::fabs(j.shearZ) / acrossRd : 0.0);
         const double bN = std::max(a.betaNp, a.betaNc), bV = std::max(a.betaVcp, a.betaVc);
         if (a.NEdg > 0.0 && a.VEdg > 0.0) {  // one alone is judged by its own checks
             a.steel = a.betaNs * a.betaNs + a.betaVs * a.betaVs;

@@ -238,6 +238,73 @@ JointModel floorPlan(const std::string& name, const FloorSlab& floor, const Floo
     return out;
 }
 
+std::vector<StripPiece> edgeStrips(const EdgeStrip& strip, const EdgeCheck& check, const FloorSlab& floor, const FloorGround& g, const Footing& column, const std::optional<Footing>& post) {
+    const double w = strip.width, hall = g.bays * g.spacing;
+    std::vector<std::array<double, 4>> blocks;      // x0, z0, x1, z1
+    for (const double x : {0.0, g.span})
+        for (int k = 0; k <= g.bays; ++k) blocks.push_back({x - column.length / 2.0, k * g.spacing - column.width / 2.0, x + column.length / 2.0, k * g.spacing + column.width / 2.0});
+    if (post)
+        for (const double x : g.posts)
+            for (const double z : {-g.postsOff, hall + g.postsOff}) blocks.push_back({x - post->width / 2.0, z - post->length / 2.0, x + post->width / 2.0, z + post->length / 2.0});
+    std::vector<StripPiece> out;
+    // What is left of a band between the blocks standing in it.
+    const auto run = [&](bool wall, const std::array<double, 4>& band) {
+        const std::size_t a = wall ? 1 : 0, b = 1 - a;
+        std::vector<std::array<double, 2>> taken;
+        for (const auto& each : blocks)
+            if (each[b] < band[b + 2] - 1.0 && each[b + 2] > band[b] + 1.0) taken.push_back({each[a], each[a + 2]});
+        std::sort(taken.begin(), taken.end());
+        taken.push_back({band[a + 2], band[a + 2]});
+        double from = band[a];
+        for (const auto& [low, high] : taken) {
+            const double to = std::min(low, band[a + 2]), length = std::round((to - from) * 10.0) / 10.0;
+            if (length > 50.0) {
+                auto known = std::find_if(out.begin(), out.end(), [&](const StripPiece& p) { return std::fabs(p.length - length) < 0.6; });
+                if (known == out.end()) {
+                    StripPiece made{length, piece("Frost strip " + text(w) + " x " + text(check.height) + " x " + text(std::round(length)))};
+                    paint(made.part, "concrete", 0xFFA8A8A2);
+                    Sketch body = level(-check.height);
+                    rectangle(body, -w / 2.0, -length / 2.0, w / 2.0, length / 2.0);
+                    extrude(made.part.part, std::move(body), check.height, "Concrete");
+                    out.push_back(std::move(made));
+                    known = std::prev(out.end());
+                }
+                const double middle = (from + to) / 2.0, beside = (band[b] + band[b + 2]) / 2.0;
+                Transform stands = Transform::translation(middle, -floor.thickness, beside);
+                if (wall) stands.m = {0, 0, 1, beside, 0, 1, 0, -floor.thickness, -1, 0, 0, middle};
+                known->part.places.push_back(stands);
+            }
+            from = std::max(from, high);
+        }
+    };
+    run(true, {g.x0, g.z0, g.x0 + w, g.z1}), run(true, {g.x1 - w, g.z0, g.x1, g.z1});
+    run(false, {g.x0 + w, g.z0, g.x1 - w, g.z0 + w}), run(false, {g.x0 + w, g.z1 - w, g.x1 - w, g.z1});
+    std::sort(out.begin(), out.end(), [](const StripPiece& a, const StripPiece& b) { return a.length > b.length; });
+    return out;
+}
+
+JointModel stripPlan(const std::string& name, const EdgeStrip& strip, const EdgeCheck& c, double length) {
+    JointModel out;
+    out.name = name;
+    out.large = out.apart = true;
+    for (const Rebar& each : stripBars(strip, c, length)) out.parts.push_back(barPart(each));
+    const double L = length / 2.0, W = strip.width / 2.0, H = c.height, far = L + c.anchorage;
+    JointView front = seen("front"), side = seen("right"), top = seen("top");
+    front.outlines.push_back({{{-L, -H, W}, {L, -H, W}, {L, 0, W}, {-L, 0, W}}});
+    side.outlines.push_back({{{far, -H, -W}, {far, -H, W}, {far, 0, W}, {far, 0, -W}}});
+    top.outlines.push_back({{{-L, 0, -W}, {L, 0, -W}, {L, 0, W}, {-L, 0, W}}});
+    front.dimensions.push_back({false, {{-far, -H + 50.0 + c.link, W}, {-L, -H, W}, {L, -H, W}, {far, -H + 50.0 + c.link, W}}, 0, true});
+    front.dimensions.push_back({true, {{-L, -H, W}, {-L, 0, W}}, 0, true});
+    side.dimensions.push_back({false, {{far, -H, -W}, {far, -H, W}}, 0, true});
+    const std::string main = std::to_string(c.bars) + "\xC3\x97 \xC3\x98" + std::to_string(c.d);
+    side.callouts.push_back({{far, -50.0 - c.link - c.d / 2.0, 0.0}, main, {14.0, 10.0}});
+    side.callouts.push_back({{far, -H + 50.0 + c.link + c.d / 2.0, 0.0}, main, {14.0, -10.0}});
+    front.callouts.push_back({{L - 50.0, -H * 0.4, W}, "\xC3\x98" + std::to_string(c.link) + " / " + std::to_string(c.pitch), {14.0, 12.0}});
+    if (c.sides > 0) front.callouts.push_back({{-L * 0.3, -H / 2.0, W}, std::to_string(2 * c.sides) + "\xC3\x97 \xC3\x98" "10", {-12.0, 14.0}});
+    out.views = {front, side, top, seen("isometric")};
+    return out;
+}
+
 JointModel blockPlan(const std::string& name, const Footing& f, const FootingCheck& c, double deep, const JointPart* anchor) {
     JointModel out;
     out.name = name;

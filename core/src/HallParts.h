@@ -34,6 +34,14 @@ struct FloorGround {
 JointPart floorSlab(const JointModel& hall, const FloorSlab& floor, const FloorGround& ground);
 // Its plan with the joints and the ties.
 JointModel floorPlan(const std::string& name, const FloorSlab& floor, const FloorCheck& check, const FloorGround& ground, const std::optional<Footing>& column, const std::optional<Footing>& post, const std::optional<FloorTie>& tie, const std::optional<FloorLoop>& loop);
+// The frost strip under the slab's edges, in pieces from block to block; as long as each is.
+struct StripPiece {
+    double length = 0.0;
+    JointPart part;
+};
+std::vector<StripPiece> edgeStrips(const EdgeStrip& strip, const EdgeCheck& check, const FloorSlab& floor, const FloorGround& ground, const Footing& column, const std::optional<Footing>& post);
+// The bars of one of them, between the faces of its blocks.
+JointModel stripPlan(const std::string& name, const EdgeStrip& strip, const EdgeCheck& check, double length);
 // One block's bars, by themselves in their outline.
 JointModel blockPlan(const std::string& name, const Footing& footing, const FootingCheck& check, double deep, const JointPart* anchor);
 // Along the eaves of the left half; 'halves' is where that stands. The sheets' lower edge is at

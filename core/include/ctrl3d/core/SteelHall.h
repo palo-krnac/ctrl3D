@@ -31,6 +31,7 @@ struct SteelHall {
     double soil = 200.0, footingDepth = 1000.0;   // kN/m², mm
     bool tied = true;            // ties in the floor take the columns' thrust
     FloorSlab floor;
+    EdgeStrip edge;              // frost-free under the slab's edges, from block to block
     bool gutters = true;         // along both eaves, with their downpipes
     double rain = 0.03;          // l/(s·m²)
     int downpipes = 0;           // on each side (0: found)
@@ -64,6 +65,8 @@ struct HallCheck {
     std::optional<FloorCheck> floor;
     std::optional<FloorTie> tie;            // from column to column in every frame
     std::optional<FloorLoop> loop;          // round the foot of a gable's post
+    std::optional<FloorHold> hold;          // the braced columns' feet along the hall
+    std::optional<EdgeCheck> edge;
     SteelHall together;           // the hall as it was checked: what its parts give one another
     int rounds = 0;               // until frames and bracing agreed
     double steel = 0.0;           // kg, of the bars

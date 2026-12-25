@@ -541,6 +541,81 @@ TEST_CASE("Sheets over the ends of a steep hall's columns", "[hall]") {
     CHECK(refused->worst > 1.0);
 }
 
+TEST_CASE("The bracing's force along the hall down to the ground", "[hall]") {
+    SteelHall h;
+    const auto c = checkHall(h);
+    REQUIRE(c);
+    // By the diagonal: what it lifts and what it pulls along are as the wall's height to its bay.
+    CHECK(c->together.frame.bracedFoot == Approx(c->bracing.wallForce / 1.5).epsilon(0.01));
+    CHECK(c->columnBlock.along == Approx(1.5 * c->together.frame.bracedFoot).epsilon(0.01));
+    for (const FrameCombination& each : c->frame.combinations)
+        if (each.name.find('W') == std::string::npos) CHECK(each.foot == 0.0);
+    REQUIRE(c->hold);
+    CHECK(c->hold->force == Approx(c->columnBlock.along));
+    CHECK(c->hold->all > 4.0 * c->hold->force - 0.1);
+    // 0.9 · 0.3 of 24 kN/m³ over the whole plan.
+    CHECK(c->hold->rubs == Approx(0.27 * 24.0 * h.floor.thickness / 1000.0 * h.frame.span * h.frame.bays * h.frame.spacing / 1e6));
+    // Without the floor the block itself has to stand it.
+    REQUIRE(c->columnFooting);
+    Footing alone = *c->columnFooting;
+    alone.held = false;
+    const auto held = checkFooting(*c->columnFooting), free = checkFooting(alone);
+    REQUIRE(held);
+    REQUIRE(free);
+    CHECK(free->offAcross > held->offAcross);
+    CHECK(free->useOff > held->useOff);
+    CHECK(free->useSlide > 0.0);
+}
+
+TEST_CASE("A base pushed both ways", "[hall]") {
+    ColumnBase b;
+    b.axial = 20.0, b.shear = 30.0, b.cx = 300.0, b.cy = 300.0, b.foundation = 800.0;
+    const auto one = checkColumnBase(b);
+    REQUIRE(one);
+    b.shearZ = 40.0;
+    const auto both = checkColumnBase(b);
+    REQUIRE(both);
+    CHECK(both->useShear == Approx(one->useShear * 50.0 / 30.0));
+    CHECK(both->anchorage.VEdg == Approx(50.0 - both->friction));
+    CHECK(both->anchorage.betaVc > one->anchorage.betaVc);
+    // Across alone, as much on its own edge as the other way round on that one.
+    b.shear = 0.0;
+    const auto across = checkColumnBase(b);
+    REQUIRE(across);
+    CHECK(across->anchorage.betaVc > 0.0);
+}
+
+TEST_CASE("The frost strip between the blocks", "[hall]") {
+    const FloorSlab floor;
+    const EdgeStrip strip;
+    const auto plain = checkEdge(strip, floor, 830.0, 5000.0, 0.0, 200.0), gate = checkEdge(strip, floor, 830.0, 5000.0, 4000.0, 200.0);
+    REQUIRE(plain);
+    REQUIRE(gate);
+    CHECK(plain->wheel == 0.0);
+    CHECK(plain->shear == 0.0);
+    CHECK(gate->wheel == Approx(1.5 * 1.4 * 13.0));
+    CHECK(gate->moment <= gate->wheel * 5.0 / 4.0 + 1e-9);
+    CHECK(gate->use <= 1.0);
+    CHECK(gate->given >= gate->steel);
+    CHECK(gate->momentRd >= gate->moment);
+    // The bars into both blocks, the hoops between their faces with 50 of cover.
+    const auto bars = stripBars(strip, *gate, 4500.0);
+    REQUIRE(bars.size() == 3);
+    CHECK(bars[0].a == Approx(4500.0 + 2.0 * gate->anchorage));
+    CHECK(bars[0].places.size() == static_cast<std::size_t>(2 * gate->bars));
+    CHECK(bars[2].a == Approx(730.0));
+    CHECK(bars[2].b == Approx(200.0));
+    CHECK(bars[2].places.size() == 16);
+    // The heaviest truck over a low strip: closer and thicker hoops.
+    FloorSlab heavy;
+    heavy.truck = 6, heavy.thickness = 560.0;
+    const auto low = checkEdge(strip, heavy, 470.0, 5400.0, 4000.0, 200.0);
+    REQUIRE(low);
+    CHECK(low->use <= 1.0);
+    CHECK(low->link == 10);
+    CHECK_FALSE(checkEdge({true, 100.0}, floor, 830.0, 5000.0, 0.0, 200.0));
+}
+
 TEST_CASE("The rain off the hall's roof", "[hall]") {
     RoofDrain r;
     r.width = 9.0, r.to = 36.0;
@@ -827,8 +902,8 @@ void checkHallModel(const JointModel& model, bool drawn = true) {
         CHECK(names.insert(part.name).second);   // each is a file of its own
         if (part.places.empty()) CHECK_FALSE((part.plateFrom.empty() || part.remark.empty()));   // a plate of another part, drawn alone
         pieces += part.places.size();
-        // Every bar of it is on the workshop's sheet.
-        if (part.bar) CHECK_FALSE(part.plateFrom.empty());
+        // Every bar of it is on the workshop's sheet; the frost strip's are drawn once, with its longest piece.
+        if (part.bar && model.name.find("Reinforcement of the frost strip") != 0) CHECK_FALSE(part.plateFrom.empty());
         const auto is = [&](const char* what) { return part.name.find(what) != std::string::npos; };
         if (model.name.find("Bracing") == std::string::npos && (is(" column") || is(" rafter") || is(" purlin") || is(" rail") || is(" post") || is(" strut")) && !is("Foundation") && !is("knee") && !is("plate") && !is("Grout")) CHECK(part.bar);
     }
@@ -923,13 +998,17 @@ TEST_CASE("The hall and its parts as solids", "[hall][models]") {
         if (id == "steel_hall") {
             // Its foundations have an assembly and a sheet of their own.
             // So have the bars in the blocks, the floor with its ties, and the steel without them.
-            REQUIRE(model->also.size() == 5);
+            REQUIRE(model->also.size() == 8);
             CHECK(model->also[0].name.find("Foundations") == 0);
             CHECK(model->also[1].name.find("Reinforcement under the columns") == 0);
             CHECK(model->also[2].name.find("Reinforcement under the gable posts") == 0);
-            CHECK(model->also[3].name.find("Floor") == 0);
-            for (std::size_t i = 0; i < 4; ++i) CHECK_FALSE(model->also[i].views.empty());
-            for (std::size_t i = 1; i < 4; ++i) checkHallModel(model->also[i]);
+            // The frost strip's pieces are of three lengths: along the walls, by a corner, between two posts.
+            for (std::size_t i = 3; i < 6; ++i) CHECK(model->also[i].name.find("Reinforcement of the frost strip") == 0);
+            CHECK(model->also[6].name.find("Floor") == 0);
+            for (std::size_t i = 3; i < 6; ++i)
+                for (const JointPart& bar : model->also[i].parts) CHECK(bar.plateFrom.empty() == (i > 3));
+            for (std::size_t i = 0; i < 7; ++i) CHECK_FALSE(model->also[i].views.empty());
+            for (std::size_t i = 1; i < 7; ++i) checkHallModel(model->also[i]);
             checkHallModel(*model);
         }
         const auto other = [&](const std::vector<std::pair<std::string, std::string>>& values) {
@@ -945,7 +1024,7 @@ TEST_CASE("The hall and its parts as solids", "[hall][models]") {
             const auto clad = study->model(&error);
             INFO(error);
             REQUIRE(clad);
-            CHECK(clad->also.size() == 6);
+            CHECK(clad->also.size() == 9);
             CHECK(clad->drawnAs.find("Steel structure") == 0);
             for (const JointModel& each : clad->also) CHECK(each.apart == (each.name.find("Cladding") == 0 || each.name.find("Floor") == 0 || each.name.find("Reinforcement") == 0));
             checkHallModel(*clad);

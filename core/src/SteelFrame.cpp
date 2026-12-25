@@ -247,6 +247,7 @@ struct Action {
     std::string symbol, text;
     FrameLoad load;
     double chord = 0.0;          // kN pressing the rafters by the ridge, as chords of the roof's girder
+    double foot = 0.0;           // kN along the hall at the columns' feet
 };
 
 }  // namespace
@@ -438,13 +439,13 @@ std::optional<PortalCheck> checkPortal(const PortalFrame& f) {
             });
             const std::string words = std::string("wind along the ridge, ") + (blown ? "pressure" : "suction") + " inside";
             wind.push_back({"W" + std::to_string(wind.size() + 1), words, load});
-            if (f.bracedColumn <= 0.0 && f.bracedRafter <= 0.0) continue;
+            if (f.bracedColumn <= 0.0 && f.bracedRafter <= 0.0 && f.bracedFoot <= 0.0) continue;
             // In a braced bay: the frame the wind comes to is pulled up at its columns while its
             // rafters are pressed, the next one the other way round.
             for (const double way : {1.0, -1.0}) {
                 FrameLoad more = load;
                 for (const int node : {plain.leftEaves, plain.rightEaves}) more.nodes[static_cast<std::size_t>(node)][1] += way * f.bracedColumn * 1000.0;
-                wind.push_back({"W" + std::to_string(wind.size() + 1), words + (way > 0.0 ? ", the bracing lifting the columns" : ", the bracing pressing the columns"), std::move(more), way * f.bracedRafter});
+                wind.push_back({"W" + std::to_string(wind.size() + 1), words + (way > 0.0 ? ", the bracing lifting the columns" : ", the bracing pressing the columns"), std::move(more), way * f.bracedRafter, way > 0.0 ? f.bracedFoot : 0.0});
             }
         }
     }
@@ -544,7 +545,7 @@ std::optional<PortalCheck> checkPortal(const PortalFrame& f) {
         }
         const std::string name = out.name;
         double chord = 0.0;
-        for (const auto& [factor, action] : mix.parts) chord += factor * action->chord;
+        for (const auto& [factor, action] : mix.parts) chord += factor * action->chord, out.foot += factor * action->foot;
         for (int side = 0; side < (mix.service ? 1 : 2); ++side) {
             const PlaneFrame& frame = mix.service ? plain.frame : imperfect[static_cast<std::size_t>(side + (mix.light ? 2 : 0))];
             const auto result = frame.solve(load, true);
@@ -776,6 +777,7 @@ namespace {
 
 struct Forces {
     double M = 0.0, V = 0.0, N = 0.0;
+    double along = 0.0;          // level too, out of the frame's plane
 };
 double tens(double value) { return std::ceil(value / 10.0 - 1e-9) * 10.0; }
 
@@ -875,8 +877,8 @@ PortalJoints portalJoints(const PortalFrame& f, const PortalCheck& c) {
         if (each.service) continue;
         for (std::size_t i = 0; i < 2; ++i) corner.push_back({each.joints[i][0], each.joints[i][1], each.joints[i][2]});
         ridge.push_back({each.joints[2][0], each.joints[2][1], each.joints[2][2]});
-        feet.push_back({std::fabs(each.baseLeft[2]), std::fabs(each.baseLeft[0]), each.baseLeft[1]});
-        feet.push_back({std::fabs(each.baseRight[2]), std::fabs(each.baseRight[0]), each.baseRight[1]});
+        feet.push_back({std::fabs(each.baseLeft[2]), std::fabs(each.baseLeft[0]), each.baseLeft[1], each.foot});
+        feet.push_back({std::fabs(each.baseRight[2]), std::fabs(each.baseRight[0]), each.baseRight[1], each.foot});
     }
     // A combination that asks no more of a joint than another in any way is left out.
     const auto thin = [](std::vector<Forces>& all) {
@@ -929,16 +931,16 @@ PortalJoints portalJoints(const PortalFrame& f, const PortalCheck& c) {
         double worst = -1.0;
         Forces at;
         for (const Forces& each : feet) {
-            base.moment = each.M, base.shear = each.V, base.axial = each.N;
+            base.moment = each.M, base.shear = each.V, base.axial = each.N, base.shearZ = each.along;
             const auto check = checkColumnBase(base);
             const double use = check ? check->worst : 99.0;
             if (use > worst) worst = use, at = each;
             if (worst > 1.0 && !whole) break;
         }
-        base.moment = at.M, base.shear = at.V, base.axial = at.N;
+        base.moment = at.M, base.shear = at.V, base.axial = at.N, base.shearZ = at.along;
         return worst;
     };
-    std::sort(feet.begin(), feet.end(), [](const Forces& x, const Forces& y) { return x.V - x.N * 0.3 + x.M > y.V - y.N * 0.3 + y.M; });
+    std::sort(feet.begin(), feet.end(), [](const Forces& x, const Forces& y) { return x.V + x.along - x.N * 0.3 + x.M > y.V + y.along - y.N * 0.3 + y.M; });
     for (const auto& [d, hef] : std::vector<std::pair<int, double>>{{20, 300.0}, {24, 400.0}, {30, 500.0}, {36, 600.0}, {36, 800.0}}) {
         for (const double tp : {20.0, 25.0, 30.0, 40.0, 50.0}) {
             ColumnBase t = b;

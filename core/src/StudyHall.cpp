@@ -89,6 +89,8 @@ public:
             .number("floor_thickness", FIELD("Floor's thickness"), h.floor.thickness, "mm", 100, 600, 0).when([this] { return h.floor.on; })
             .choice("truck", FIELD("Forklift that drives on it"), h.floor.truck, {{"0", FIELD("none")}, {"1", "FL1 (10 kN)"}, {"2", "FL2 (15 kN)"}, {"3", "FL3 (25 kN)"}, {"4", "FL4 (40 kN)"}, {"5", "FL5 (60 kN)"}, {"6", "FL6 (80 kN)"}}).when([this] { return h.floor.on; })
             .number("bedding", FIELD("Bedding under the floor, modulus of reaction"), h.floor.ground, "MN/m³", 5, 500, 0).when([this] { return h.floor.on; })
+            .flag("strip", FIELD("Frost strip under its edges, from block to block"), h.edge.on).when([this] { return h.floor.on && h.foundations; })
+            .number("strip_width", FIELD("Frost strip's width"), h.edge.width, "mm", 200, 1000, 0).when([this] { return h.floor.on && h.foundations && h.edge.on; })
             .group(FIELD("Rain"))
             .flag("gutters", FIELD("Gutters along both eaves with downpipes"), h.gutters)
             .number("rain", FIELD("Rain the gutters take"), h.rain, "l/(s·m²)", 0.005, 0.2, 3).when([this] { return h.gutters; })
@@ -237,12 +239,14 @@ public:
             s.lines.push_back({tr("Block: along the frame / across it / deep"), "", num(f1->length, 0) + " x " + num(f1->width, 0) + " x " + num(f1->depth, 0), "mm", f1->concrete});
             s.lines.push_back({tr("Its weight"), "G", num(k.weight), "kN", ""});
             s.lines.push_back({tr(f1->tied ? "Pull in a tie of the floor, design" : "Level force, design"), "H", num(k.slide), "kN", ""});
+            if (k.along > 0.0) s.lines.push_back({tr("Along the hall at a braced column's foot, design"), "H", num(k.along), "kN", "EN 1993-1-1 5.3.2"});
+            if (f1->beside > 0.0) s.lines.push_back({tr("From a truck on the frost strip beside it, design"), "Q", num(f1->beside), "kN", ""});
             s.lines.push_back({tr("Mesh at the bottom, both ways, B500B"), "", "Ø" + std::to_string(k.bar) + " / " + std::to_string(k.pitch) + " mm", "", "EN 1992-1-1 9.8"});
             out.sections.push_back(std::move(s));
             out.checks.push_back({name + ": " + tr("the ground's pressure"), num(k.pressure, 0), num(f1->soil, 0), "kN/m²", k.usePressure, "EN 1997-1 D"});
-            out.checks.push_back({name + ": " + tr("overturning, the force's eccentricity"), num(k.off, 0), num(f1->length / 3.0, 0), "mm", k.useOff, "EN 1997-1 6.5.4"});
+            out.checks.push_back({name + ": " + tr("overturning, the force's eccentricity"), k.offAcross < 0.5 ? num(k.off, 0) : num(k.off, 0) + " / " + num(k.offAcross, 0), k.offAcross < 0.5 ? num(f1->length / 3.0, 0) : num(f1->length / 3.0, 0) + " / " + num(f1->width / 3.0, 0), "mm", k.useOff, "EN 1997-1 6.5.4"});
             if (k.lift > 0.0) out.checks.push_back({name + ": " + tr("lifting against 0.9 of its weight"), num(k.lift), num(0.9 * k.weight), "kN", k.useLift, "EN 1997-1 2.4.7.4"});
-            if (!f1->tied) out.checks.push_back({name + ": " + tr("sliding"), "", "", "", k.useSlide, "EN 1997-1 6.5.3"});
+            if (!f1->tied || (!f1->held && k.along > 0.0)) out.checks.push_back({name + ": " + tr("sliding"), "", "", "", k.useSlide, "EN 1997-1 6.5.3"});
             out.checks.push_back({name + ": " + tr("the mesh"), num(k.steel, 0), num(k.given, 0), "mm²/m", k.useSteel, "EN 1992-1-1 6.1, 9.2"});
             out.checks.push_back({name + ": " + tr("the anchors by its edges"), "", "", "", k.useAnchors, "EN 1992-4 7.2"});
         };
@@ -285,6 +289,27 @@ public:
                     out.checks.push_back({own + tr("at a gable's post, stress"), num(l.stress, 0), num(500.0 / 1.15, 0), "N/mm²", l.use, "EN 1992-1-1 6.1"});
                 }
                 out.sections.push_back(std::move(ties));
+            }
+            if (c->hold && c->hold->force > 0.0) {
+                const FloorHold& l = *c->hold;
+                const std::string own = tr("Floor holding the braced columns' feet") + std::string(": ");
+                out.sections.push_back({tr("Floor holding the braced columns' feet"), {{tr("Along the hall at a braced column's foot, design"), "H", num(l.force), "kN", ""}}});
+                out.checks.push_back({own + tr("the block's side on the slab"), num(l.bearing, 2), num(l.bearingRd, 2), "N/mm²", l.bearing / l.bearingRd, "EN 1992-1-1 6.7"});
+                out.checks.push_back({own + tr("the mesh through a sawn joint"), num(l.mesh), num(l.meshRd), "kN/m", l.mesh / l.meshRd, "EN 1992-1-1 6.1"});
+                out.checks.push_back({own + tr("all the wind on the gables against the slab's friction"), num(l.all), num(l.rubs), "kN", l.all / l.rubs, "EN 1997-1 6.5.3"});
+            }
+            if (c->edge) {
+                const EdgeCheck& e = *c->edge;
+                const std::string own = tr("Frost strip") + std::string(": ");
+                ReportSection strip{tr("Frost strip"), {}};
+                strip.lines.push_back({tr("Wide / high / the longest between two blocks"), "", num(whole.edge.width, 0) + " / " + num(e.height, 0) + " / " + num(e.longest, 0), "mm", whole.floor.concrete});
+                strip.lines.push_back({tr("Bars at its top and at its bottom / into the blocks"), "", std::to_string(e.bars) + "\xC3\x97 Ø" + std::to_string(e.d) + " / " + num(e.anchorage, 0) + " mm", "", "EN 1992-1-1 8.4"});
+                strip.lines.push_back({tr("Hoops / bars on each side between"), "", "Ø" + std::to_string(e.link) + " / " + std::to_string(e.pitch) + " mm / " + std::to_string(e.sides) + "\xC3\x97 Ø10", "", "EN 1992-1-1 9.2.2"});
+                if (e.wheel > 0.0) strip.lines.push_back({tr("A truck's wheel in the gate, design"), "Q", num(e.wheel), "kN", "EN 1991-1-1 6.3.2.3"});
+                out.sections.push_back(std::move(strip));
+                out.checks.push_back({own + tr("its bars"), num(e.steel, 0), num(e.given, 0), "mm²", e.steel / e.given, "EN 1992-1-1 6.1, 9.2"});
+                if (e.shear > 0.0) out.checks.push_back({own + tr("shear"), num(e.shear), num(e.shearRd), "kN", e.shear / e.shearRd, "EN 1992-1-1 6.2"});
+                out.checks.push_back({own + tr("the ground's pressure"), num(e.pressure, 0), num(whole.soil, 0), "kN/m²", e.pressure / whole.soil, "EN 1997-1 D"});
             }
         }
         const auto bars = [&](const char* what, const std::optional<Footing>& f1, const FootingCheck& k, int blocks) {
