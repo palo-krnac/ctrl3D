@@ -7,12 +7,14 @@
 #include <set>
 #include <sstream>
 
+#include "ctrl3d/core/Bill.h"
 #include "ctrl3d/core/JointReport.h"
 #include "ctrl3d/core/NcFile.h"
 #include "ctrl3d/core/PlaneFrame.h"
 #include "ctrl3d/core/SteelAccess.h"
 #include "ctrl3d/core/SteelBracing.h"
 #include "ctrl3d/core/SteelCrane.h"
+#include "ctrl3d/core/SteelFire.h"
 #include "ctrl3d/core/SteelFloor.h"
 #include "ctrl3d/core/SteelFrame.h"
 #include "ctrl3d/core/SteelHall.h"
@@ -20,12 +22,14 @@
 #include "ctrl3d/core/SteelStudy.h"
 #include "ctrl3d/core/TubeJoint.h"
 #include "ctrl3d/geom/AssemblyModel.h"
+#include "ctrl3d/geom/Bill.h"
 #include "ctrl3d/geom/Collision.h"
 #include "ctrl3d/geom/JointDrawing.h"
 #include "ctrl3d/geom/Model.h"
 #include "ctrl3d/geom/NcExport.h"
 #include "ctrl3d/io/DocumentFile.h"
 #include "ctrl3d/io/JointFiles.h"
+#include "ctrl3d/io/Xlsx.h"
 
 using namespace ctrl3d::core;
 using Catch::Approx;
@@ -1035,4 +1039,168 @@ TEST_CASE("The hall and its parts as solids", "[hall][models]") {
         if (id == "steel_stairs") other({{"stringer", "IPE 200"}, {"landing", "0"}});
         if (id == "steel_platform") other({{"bays", "2"}, {"length", "9000"}});
     }
+}
+
+TEST_CASE("Steel in a fire", "[hall]") {
+    // ISO 834.
+    CHECK(fireGas(0.0) == Approx(20.0));
+    CHECK(fireGas(30.0) == Approx(841.8).margin(0.5));
+    CHECK(fireGas(60.0) == Approx(945.3).margin(0.5));
+    // Table 3.1, Table D.1.
+    CHECK(fireReduction(550.0).ky == Approx(0.625));
+    CHECK(fireReduction(550.0).kE == Approx(0.455));
+    CHECK(fireReduction(500.0).kb == Approx(0.55));
+    CHECK(fireReduction(1300.0).ky == 0.0);
+    // The critical temperatures of Table 4.1 (bars that do not buckle): 0.22 711, 0.50 585, 0.65 540, 0.80 496.
+    FireMember bar{"Columns", ToolboxKind::IBeam, "300"};
+    bar.use = 1.0;
+    for (const auto& [load, table] : std::vector<std::pair<double, double>>{{0.22, 711.0}, {0.50, 585.0}, {0.65, 540.0}, {0.80, 496.0}}) CHECK(criticalSteel(bar, load) == Approx(table).margin(12.0));
+    // One that buckles gets less hot, one whose web buckles no more than 350 °C.
+    FireMember slender = bar;
+    slender.ways = {{1.2, 0.53}};
+    CHECK(criticalSteel(slender, 0.65) < criticalSteel(bar, 0.65));
+    FireMember thin = bar;
+    thin.size = "600", thin.axial = 5000.0;
+    int cls = 0;
+    CHECK(criticalSteel(thin, 0.65, &cls) <= 350.0);
+    CHECK(cls == 4);
+    // The section factors of the tables: IPE 300 all round 216, in a box 167.
+    const auto shape = fireShape(ToolboxKind::IBeam, "300");
+    REQUIRE(shape);
+    CHECK(shape->factor == Approx(216.0).margin(2.0));
+    CHECK(shape->box == Approx(167.0).margin(2.0));
+    CHECK(shape->shadow == Approx(0.9 * 167.0 / 216.0).epsilon(0.01));
+    CHECK(bareSteel(*shape, 30.0) > bareSteel(*shape, 15.0));
+    CHECK(bareSteel(*shape, 30.0) < fireGas(30.0));
+    // Thicker is cooler, and a check takes the first that is cool enough.
+    const FireMaterial& gypsum = *fireMaterial(FireProtection::Gypsum);
+    CHECK(protectedSteel(*shape, gypsum, 25.0, 60.0) < protectedSteel(*shape, gypsum, 15.0, 60.0));
+    const auto bare = checkFire({30, 0.65, FireProtection::None}, bar), boxed = checkFire({60, 0.65, FireProtection::Gypsum}, bar), painted = checkFire({30, 0.65, FireProtection::Paint}, bar);
+    REQUIRE(bare);
+    REQUIRE(boxed);
+    REQUIRE(painted);
+    CHECK(bare->use > 1.0);
+    CHECK(bare->lasts < 30.0);
+    CHECK(bareSteel(*shape, bare->lasts) == Approx(bare->critical).margin(5.0));
+    CHECK(boxed->use <= 1.0);
+    CHECK(boxed->thickness >= 12.5);
+    CHECK(painted->painted);
+    CHECK(painted->use == Approx(350.0 / painted->critical));
+    CHECK_FALSE(checkFire({0, 0.65, FireProtection::None}, bar));
+}
+
+TEST_CASE("A hall in a fire", "[hall]") {
+    SteelHall h;
+    const auto cold = checkHall(h);
+    REQUIRE(cold);
+    CHECK(cold->fire.empty());
+    h.fire.minutes = 30;
+    const auto bare = checkHall(h);
+    REQUIRE(bare);
+    // Columns, rafters, purlins, rails, posts of the gables, two diagonals, struts.
+    CHECK(bare->fire.size() == 8);
+    CHECK(bare->worst > 1.0);
+    CHECK(bare->fireArea == 0.0);
+    // Less than the 0.65 of 2.4.2(3): snow makes most of the load.
+    CHECK(bare->fireLoads > 0.2);
+    CHECK(bare->fireLoads < 0.65);
+    h.fire.protection = FireProtection::Silicate;
+    const auto boxed = checkHall(h);
+    REQUIRE(boxed);
+    for (const FireCheck& each : boxed->fire) CHECK(each.use <= 1.0);
+    CHECK(boxed->fireArea > 300.0);
+    h.fireAll = false;
+    const auto frames = checkHall(h);
+    REQUIRE(frames);
+    CHECK(frames->fire.size() == 6);
+    CHECK(frames->fireArea < boxed->fireArea);
+}
+
+TEST_CASE("Bars cut out of the lengths they are sold in") {
+    const auto bars = cutBars({{"A", 5000.0, 3}, {"B", 2000.0, 2}, {"C", 13000.0, 1}}, 12000.0, 5.0);
+    // One longer than the stock is ordered at its own length; two of 5 m and a 2 m do not fit with the saw's cuts.
+    REQUIRE(bars.size() == 3);
+    CHECK(bars[0].length == 13000.0);
+    int pieces = 0;
+    for (const BarStock& bar : bars) {
+        double used = 0.0;
+        for (const auto& [name, length] : bar.cuts) used += length, ++pieces;
+        CHECK(used <= bar.length);
+        CHECK(bar.rest <= bar.length - used + 1e-9);
+    }
+    CHECK(pieces == 6);
+    // Out of several: 2 x 6.3 m in 15 m, and mixed when one length alone wastes more.
+    const std::vector<double> sold{6000.0, 12000.0, 15000.0, 18000.0};
+    const auto mixed = cutBars({{"A", 14900.0, 1}, {"B", 5900.0, 3}}, sold);
+    double bought = 0.0;
+    for (const BarStock& bar : mixed) bought += bar.length;
+    CHECK(bought == 33000.0);
+    CHECK(cutBars({{"A", 19950.0, 1}}, sold).front().length == 20000.0);
+    CHECK(cutBars({}, sold).empty());
+    // Each profile in the length that wastes least.
+    TakeOff counted;
+    counted.profiles.push_back({"HEA320 S235", 100.0, false, {{"B1", 6300.0, 4}}, 2520.0});
+    counted.steel = 2520.0, counted.surface = 40.0;
+    BillSettings settings;
+    settings.prices = {{"profiles", 2.0}, {"paint", 10.0}};
+    settings.vat = 20.0;
+    const Bill bill = billOf(counted, {{"mesh", "", 100.0}}, settings);
+    REQUIRE(bill.cutting.size() == 1);
+    CHECK(bill.cutting[0].bars.size() == 2);
+    CHECK(bill.cutting[0].bars[0].length == 15000.0);
+    REQUIRE(!bill.lines.empty());
+    CHECK(bill.lines[0].quantity == Approx(3000.0));
+    CHECK(bill.lines[0].net == Approx(2520.0));
+    const BillSum sum = billSum(bill, settings);
+    CHECK(sum.net == Approx(6400.0));
+    CHECK(sum.gross == Approx(7680.0));
+    CHECK(sum.unpriced == 3);   // the workshop, the site, the mesh
+    // As a workbook: the prices stand on a sheet of their own and the bill refers to them.
+    const auto sheets = ctrl3d::io::billSheets(bill, settings);
+    REQUIRE(sheets.size() == 4);
+    const std::string bytes = ctrl3d::io::xlsxBytes(sheets);
+    CHECK(bytes.find("<f>'Unit prices'!$C$2</f>") != std::string::npos);
+    CHECK(bytes.find("<f>ROUND(F2*G2,2)</f><v>6000</v>") != std::string::npos);
+    CHECK(bytes.find("s=\"10\"") != std::string::npos);   // headings over their numbers
+    CHECK(bytes.find("<v>7680</v>") != std::string::npos);
+}
+
+TEST_CASE("The bill of a hall counted out of its model", "[hall]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    std::unique_ptr<SteelStudy> study;
+    for (auto& each : steelStudies())
+        if (std::string(each->id()) == "steel_hall") study = std::move(each);
+    REQUIRE(study);
+    for (const SteelField& f : study->fields())
+        if (f.id == "sheets") REQUIRE(setField(f, "true"));
+    const auto model = study->model();
+    REQUIRE(model);
+    const TakeOff counted = ctrl3d::geom::takeOff(*kernel, *model);
+    if (counted.steel <= 0.0) return;   // no kernel of solids in this build
+    const Bill bill = billOf(counted, study->bill(), {});
+    const auto of = [&](const char* kind) {
+        double all = 0.0;
+        for (const BillLine& each : bill.lines)
+            if (each.kind == kind) all += each.net;
+        return all;
+    };
+    CHECK(counted.left.empty());
+    // The steel is what the check adds up, and its plates.
+    const auto c = checkHall(SteelHall{});
+    REQUIRE(c);
+    CHECK(of("profiles") + of("hollow") + of("plates") == Approx(counted.steel).epsilon(0.001));
+    CHECK(of("workshop") == Approx(counted.steel).epsilon(0.001));
+    CHECK(of("profiles") > 25000.0);
+    // A haunch as thick as the rafter's web comes out of a plate that is sold.
+    for (const BillLine& each : bill.lines)
+        if (each.kind == "plates") CHECK(each.name.find('.') == std::string::npos);
+    // Both slopes with their eaves, the walls and the gables less nothing: sheets are bought whole.
+    CHECK(of("sheets") > 2.0 * 9.0 * 36.0 + 2.0 * 6.0 * 36.0 + 2.0 * 18.0 * 6.0);
+    CHECK(of("gates") == Approx(16.0));
+    CHECK(of("doors") == Approx(2.1));
+    CHECK(of("concrete") > 0.2 * 18.0 * 36.0);
+    CHECK(of("rebar") > 1000.0);
+    CHECK(of("mesh") > 1000.0);
+    CHECK(of("gutters") > 72.0);
+    for (const BillLine& each : bill.lines) CHECK(each.quantity >= each.net - 0.01);
 }

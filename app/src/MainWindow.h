@@ -14,6 +14,7 @@
 #include "ctrl3d/core/Document.h"
 #include "ctrl3d/core/MotionStudy.h"
 #include "ctrl3d/core/History.h"
+#include "ctrl3d/core/SteelStudy.h"
 #include "ctrl3d/geom/AssemblyModel.h"
 #include "ctrl3d/geom/Kernel.h"
 #include "ctrl3d/geom/Collision.h"
@@ -277,6 +278,8 @@ private:
     void showCutList();
     void showJointCheck();  // bolts and fillet welds by EN 1993-1-8
     void showSteelStructures();  // frames, purlins, bracing, trusses... with their models
+    // What the study's structure takes and costs, with the user's own prices; saved as a workbook.
+    void showSteelBill(ctrl3d::core::SteelStudy& study, QWidget* over);
     bool askMember(std::map<std::string, double>& params);
     // Asks for the sizes of a sheet; 'bent' also for its bends and depth.
     bool askFlange(std::map<std::string, double>& params, bool bent);
