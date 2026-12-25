@@ -15,10 +15,15 @@ namespace {
 #define FIELD(text) QT_TRANSLATE_NOOP("Joint", text)
 
 const std::vector<ToolboxKind>& purlinKinds() {
-    static const std::vector<ToolboxKind> all = {ToolboxKind::IBeam, ToolboxKind::WideBeamA, ToolboxKind::Channel, ToolboxKind::ChannelN, ToolboxKind::SquareTube, ToolboxKind::RectTube, ToolboxKind::HotSquareTube, ToolboxKind::HotRectTube};
+    static const std::vector<ToolboxKind> all = {ToolboxKind::IBeam, ToolboxKind::ZPurlin, ToolboxKind::CPurlin, ToolboxKind::WideBeamA, ToolboxKind::Channel, ToolboxKind::ChannelN, ToolboxKind::SquareTube, ToolboxKind::RectTube, ToolboxKind::HotSquareTube, ToolboxKind::HotRectTube};
     return all;
 }
 
+std::vector<std::string> railSizes() {
+    std::vector<std::string> all = toolboxSizes(ToolboxKind::CPurlin);
+    all.insert(all.begin(), "");
+    return all;
+}
 std::vector<std::pair<std::string, const char*>> places() {
     return {{"0", FIELD("the front gable")}, {"1", FIELD("the back gable")}, {"2", FIELD("both gables")}, {"3", FIELD("the left wall")}, {"4", FIELD("the right wall")}, {"5", FIELD("both walls")}};
 }
@@ -86,6 +91,7 @@ public:
             .number("window_sill", FIELD("Windows' sill over the floor"), h.openings.windowSill, "mm", 300, 12000, 0).when([this] { return h.openings.windowWidth > 0.0; })
             .choice("window_where", FIELD("Windows in every free bay of"), h.openings.windowWhere, {{"0", FIELD("the left wall")}, {"1", FIELD("the right wall")}, {"2", FIELD("both walls")}}).when([this] { return h.openings.windowWidth > 0.0; })
             .text("jamb", FIELD("Channels round the openings, UPE"), h.openings.jamb, toolboxSizes(ToolboxKind::Channel))
+            .text("opening_rail", FIELD("Rails where jambs end, of thicker sheet"), h.openings.rail, railSizes()).when([this] { return isColdFormed(h.rail.kind); })
             .number("leaf", FIELD("A gate, door or window with its frame"), h.openings.leaf, "kN/m²", 0, 3, 2)
             .group(FIELD("Foundations"))
             .flag("foundations", FIELD("Concrete blocks under the columns and posts"), h.foundations)

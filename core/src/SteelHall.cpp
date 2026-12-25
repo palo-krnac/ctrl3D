@@ -134,17 +134,17 @@ int postsFor(const PortalFrame& f) {   // so that the gable's rails span no more
     return n;
 }
 
-FlyBrace flyOf(const SteelHall& h, double height, double pressed) {
-    FlyBrace b = h.fly;
-    b.rise = std::max(height - 60.0, 60.0);
-    b.pressed = pressed;
-    b.purlinSpan = h.frame.spacing;
-    return b;
-}
 double highOf(const Purlin& p) {
     if (const auto d = rolledDimensions(p.kind, p.size)) return d->h;
     if (const auto t = tubeSize(p.kind, p.size)) return t->h;
     return 100.0;
+}
+FlyBrace flyOf(const SteelHall& h, double height, double pressed) {
+    FlyBrace b = h.fly;
+    b.rise = std::max(height - 60.0, 60.0) + (isColdFormed(h.purlin.kind) ? highOf(h.purlin) / 2.0 : 0.0);   // to the web of a thin purlin
+    b.pressed = pressed;
+    b.purlinSpan = h.frame.spacing;
+    return b;
 }
 double wideOf(const Purlin& p) {
     if (const auto d = rolledDimensions(p.kind, p.size)) return d->b;
@@ -327,8 +327,12 @@ std::optional<HallCheck> checkHall(const SteelHall& given) {
     }
     // --- Gates, doors, windows ----------------------------------------------------------------------
     out.openings = openingsOf(h, out, out.openingRefuses);
+    Purlin framing = h.rail;
+    if (const auto one = coldDimensions(h.rail.kind, h.rail.size), other = coldDimensions(h.rail.kind, h.openings.rail); one && other && one->h == other->h) framing.size = h.openings.rail;
+    const auto framed = framing.size == h.rail.size ? std::optional<PurlinCheck>(out.rail) : checkPurlin(framing);
+    if (!framed) return std::nullopt;
     for (const HallOpening& each : out.openings) {
-        const auto c = checkOpening(each, h.openings, h.rail, out.rail);
+        const auto c = checkOpening(each, h.openings, framing, *framed);
         if (!c) return std::nullopt;
         out.openingChecks.push_back(*c);
         decides(c->worst, "an opening's frame");
@@ -556,6 +560,7 @@ std::optional<SteelHall> designHall(const SteelHall& given) {
             if (const auto v = toolboxSection(h.rail.kind, size)) rails.push_back({v->mass, size});
         std::sort(rails.begin(), rails.end());
         auto next = rails.begin();
+        h.openings.rail.clear();
         while (next != rails.end()) {
             const auto c = checkHall(h);
             double worst = 0.0;
@@ -564,6 +569,19 @@ std::optional<SteelHall> designHall(const SteelHall& given) {
                 for (const OpeningCheck& each : c->openingChecks) worst = std::max(worst, each.useRail);
             }
             if (!c || worst <= 1.0) break;
+            // A thin rail is of thicker sheet where the jambs end on it, before all of them are.
+            if (std::max(c->rail.worst, c->gableRail ? c->gableRail->worst : 0.0) <= 1.0) {
+                const auto of = coldDimensions(h.rail.kind, h.rail.size), now1 = coldDimensions(h.rail.kind, h.openings.rail.empty() ? h.rail.size : h.openings.rail);
+                std::string thicker;
+                if (of && now1)
+                    for (const std::string& size : toolboxSizes(h.rail.kind))
+                        if (const auto d = coldDimensions(h.rail.kind, size); d && d->h == of->h && d->t > now1->t && thicker.empty()) thicker = size;
+                if (!thicker.empty()) {
+                    h.openings.rail = thicker;
+                    continue;
+                }
+            }
+            h.openings.rail.clear();
             // A heavier one only hangs heavier on its cleat: that asks for sag rods.
             if (h.rail.sagRods < 3 && std::max(c->rail.useCleat, c->gableRail ? c->gableRail->useCleat : 0.0) > 1.0) {
                 ++h.rail.sagRods;

@@ -14,6 +14,7 @@
 #include "ctrl3d/core/SteelAccess.h"
 #include "ctrl3d/core/SteelBracing.h"
 #include "ctrl3d/core/SteelCrane.h"
+#include "ctrl3d/core/SteelCold.h"
 #include "ctrl3d/core/SteelFire.h"
 #include "ctrl3d/core/SteelFloor.h"
 #include "ctrl3d/core/SteelFrame.h"
@@ -1139,7 +1140,7 @@ TEST_CASE("Bars cut out of the lengths they are sold in") {
     CHECK(cutBars({}, sold).empty());
     // Each profile in the length that wastes least.
     TakeOff counted;
-    counted.profiles.push_back({"HEA320 S235", 100.0, false, {{"B1", 6300.0, 4}}, 2520.0});
+    counted.profiles.push_back({"HEA320 S235", 100.0, false, false, {{"B1", 6300.0, 4}}, 2520.0});
     counted.steel = 2520.0, counted.surface = 40.0;
     BillSettings settings;
     settings.prices = {{"profiles", 2.0}, {"paint", 10.0}};
@@ -1342,4 +1343,50 @@ TEST_CASE("A hall designed for all of the rarer actions", "[hall]") {
     REQUIRE(c);
     CHECK(c->worst <= 1.0);
     CHECK(c->purlin.snowOnRoof > 1.5 * c->frame.snowOnRoof);
+}
+
+TEST_CASE("Cold-formed purlins", "[hall]") {
+    // SX022: a C 200 x 65 x 25 x 2 in S350, 40.5 cm³ effective.
+    const ColdSection c = coldSection(ColdDimensions{200.0, 65.0, 25.0, 2.0, 3.0});
+    CHECK(c.t == Approx(1.96));
+    CHECK(c.Weff == Approx(40460.0).epsilon(0.04));
+    CHECK(c.flange > 0.95);
+    CHECK(c.lip == 1.0);
+    // Thicker sheet, more of it works.
+    double before = 0.0;
+    for (const char* size : {"200 x 1.5", "200 x 2", "200 x 2.5", "200 x 3"}) {
+        const auto z = coldSection(ToolboxKind::ZPurlin, size);
+        REQUIRE(z);
+        CHECK(z->Weff / z->Wgross > before);
+        CHECK(z->Weff <= z->Wgross);
+        before = z->Weff / z->Wgross;
+    }
+    // A Z has a product of area, a C has none.
+    CHECK(std::fabs(toolboxSection(ToolboxKind::ZPurlin, "200 x 2")->Iyz) > 1e6);
+    CHECK(std::fabs(toolboxSection(ToolboxKind::CPurlin, "200 x 2")->Iyz) < 1.0);
+    CHECK(toolboxSection(ToolboxKind::ZPurlin, "200 x 2")->mass == Approx(toolboxSection(ToolboxKind::CPurlin, "200 x 2")->mass));
+    // Pressed on the sheets only its bending counts; pulled off the free flange buckles, less with sag rods.
+    const auto down = coldUse(ToolboxKind::ZPurlin, "200 x 2.5", 6000.0, 6000.0, 3.0, true), up = coldUse(ToolboxKind::ZPurlin, "200 x 2.5", 6000.0, 6000.0, -3.0, true),
+               held = coldUse(ToolboxKind::ZPurlin, "200 x 2.5", 6000.0, 3000.0, -3.0, true), loose = coldUse(ToolboxKind::ZPurlin, "200 x 2.5", 6000.0, 6000.0, -3.0, false);
+    REQUIRE((down && up && held && loose));
+    CHECK(down->worst == Approx(3.0 * 36.0 / 8.0 * 1e6 / coldSection(ToolboxKind::ZPurlin, "200 x 2.5")->Weff / 350.0));
+    CHECK(up->worst > down->worst);
+    CHECK(held->worst < up->worst);
+    CHECK(loose->worst > 1.5 * up->worst);
+    CHECK_FALSE(checkMember(ToolboxKind::ZPurlin, "200 x 2", "S235", {.N = 1.0}));
+    Purlin p;
+    p.kind = ToolboxKind::ZPurlin, p.size = "200 x 2";
+    const auto found = designPurlin(p);
+    REQUIRE(found);
+    CHECK(checkPurlin(*found)->worst <= 1.0);
+    // The whole hall of them: lighter by a good fifth, everything fits.
+    SteelHall h;
+    h.purlin.kind = ToolboxKind::ZPurlin, h.purlin.size = "200 x 2.5";
+    h.rail.kind = ToolboxKind::CPurlin, h.rail.size = "200 x 2.5", h.rail.sagRods = 1;
+    const auto thin = designHall(h), thick = designHall(SteelHall{});
+    REQUIRE((thin && thick));
+    const auto a = checkHall(*thin), b = checkHall(*thick);
+    CHECK(a->worst <= 1.0);
+    CHECK(a->steel < 0.85 * b->steel);
+    CHECK(hallModel(*thin));
 }

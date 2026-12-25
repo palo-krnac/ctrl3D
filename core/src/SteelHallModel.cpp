@@ -33,7 +33,7 @@ const char* const kNames[] = {
     FIELD("%1 rafter %2"), FIELD("%1 column %2"), FIELD("%1 purlin %2"), FIELD("%1 rail %2"), FIELD("%1 fly brace"), FIELD("%1 fly brace %2"),
     FIELD("Fly brace plate"), FIELD("Fly brace"), FIELD("Corner bracket"), FIELD("Head fin"), FIELD("Gable post"), FIELD("Rafter stiffener"), FIELD("Trapezoidal sheet"),
     FIELD("Grout under the gable posts"), FIELD("Ridge cap %1"), FIELD("Roof sheet %1"), FIELD("Wall sheet %1"), FIELD("Gable sheet %1"), FIELD("Corner's end plate"), FIELD("Ridge's end plate"), FIELD("Column's base plate"), FIELD("Gable post's base plate"),
-    FIELD("%1 jamb"), FIELD("%1 jamb %2"), FIELD("%1 beam at an opening"), FIELD("%1 beam at an opening %2"), FIELD("Jamb"), FIELD("Jamb's plate"), FIELD("Jamb's cleat"), FIELD("Jamb's foot plate"), FIELD("Opening's beam"),
+    FIELD("%1 jamb"), FIELD("%1 jamb %2"), FIELD("%1 beam at an opening"), FIELD("%1 beam at an opening %2"), FIELD("Jamb"), FIELD("Jamb's plate"), FIELD("Jamb's cleat"), FIELD("Jamb's angle %1"), FIELD("Jamb's angle"), FIELD("Jamb's foot plate"), FIELD("Opening's beam"),
     FIELD("Foundation under the columns"), FIELD("Foundation under the gable posts"), FIELD("Foundations %1"), FIELD("Cladding %1"), FIELD("Steel structure %1"), FIELD("Slanted end"),
     FIELD("Gutter with an outlet %1"), FIELD("Gutter end %1"), FIELD("Gutter bracket %1"), FIELD("Gutter funnel %1"), FIELD("Gutter %1"), FIELD("Downpipe %1"), FIELD("Pipe clip %1"), FIELD("Gutter"), FIELD("Downpipe"), FIELD("Outlet"),
     FIELD("Frost strip %1"), FIELD("Reinforcement of the frost strip %1 - %2 pieces"), FIELD("Floor slab %1"), FIELD("Floor %1"), FIELD("Room of the blocks"), FIELD("Room of the grout"), FIELD("Reinforcing bar"),
@@ -217,6 +217,12 @@ std::optional<FrameSolids> frameSolids(const PortalFrame& f, const PortalJoints&
 
 // --- Purlins and rails on their cleats ---------------------------------------------------------------
 
+// Its web's back on the line, its flanges to one side.
+bool isBacked(ToolboxKind kind) { return kind == ToolboxKind::Channel || kind == ToolboxKind::ChannelN || kind == ToolboxKind::CPurlin; }
+// Which way of its web the cleat stands: under the way it would slide, but a Z is turned round, its upper
+// flange up the slope over the cleat.
+Vec cleatWay(const Purlin& p, const Vec& d) { return p.kind == ToolboxKind::ZPurlin ? Vec{-d[0], -d[1], -d[2]} : d; }
+
 struct CleatBolts {
     double z = 0.0, apart = 0.0;   // from the frame's plane; one over the other
     double plate = 0.0, high = 0.0;  // the cleat's half width along the hall, its height
@@ -233,7 +239,9 @@ CleatBolts cleatBolts(const Purlin& p) {
     out.z = 5.0 + edge;
     out.apart = std::max(std::ceil(2.4 * b->d0 / 5.0) * 5.0, std::min(h - 2.0 * (d ? d->tf + d->r : 10.0) - 2.4 * b->d0, 3.0 * b->d0 + 20.0));
     out.plate = std::max(p.cleatWidth / 2.0, out.z + edge);
+    if (isColdFormed(p.kind)) out.apart = std::min(h - 2.0 * (d->tf + d->r + 5.0) - 3.0 * b->d0, 3.0 * b->d0 + 20.0);
     out.high = h / 2.0 + out.apart / 2.0 + 1.5 * b->d0;
+    if (p.kind == ToolboxKind::ZPurlin) out.high = std::min(out.high, h - d->tf - d->r - 3.0);
     return out;
 }
 
@@ -243,7 +251,7 @@ void addCleat(Document& part, const Transform& into, const Purlin& p, const Vec&
     const CleatBolts c = cleatBolts(p);
     const auto s = rolledDimensions(p.kind, p.size);
     const auto t = tubeSize(p.kind, p.size);
-    const bool channel = p.kind == ToolboxKind::Channel || p.kind == ToolboxKind::ChannelN;
+    const bool channel = isBacked(p.kind);
     const double web = channel ? 0.0 : s ? s->tw / 2.0 : t ? t->b / 2.0 : 0.0;    // the web's face from the line
     const BoltSize* b = boltOf(p.bolt);
     const double h = s ? s->h : t ? t->h : 100.0;
@@ -292,6 +300,9 @@ struct JambShape {
     double middle = 0.0;                       // the channel's middle, out from the rails' plane
     double wide = 100.0, gauge = 60.0;         // mm: of the plates between the flanges, of their two bolts
     double t = 8.0, edge = 28.0, d0 = 14.0;
+    std::string rail1;                         // the size of a thin rail the jambs end on, when it is another
+    double more = 0.0;                         // mm, how much thicker its sheet is
+    bool angles = false;                       // bolted on a rail too thin to weld on
 };
 JambShape jambShape(const HallOpenings& o, const Purlin& rail) {
     JambShape out;
@@ -300,7 +311,7 @@ JambShape jambShape(const HallOpenings& o, const Purlin& rail) {
     const auto t = tubeSize(rail.kind, rail.size);
     const BoltSize* bolt = boltOf("M12");
     if (!d || (!s && !t)) return out;
-    const bool channel = rail.kind == ToolboxKind::Channel || rail.kind == ToolboxKind::ChannelN;
+    const bool channel = isBacked(rail.kind);
     out.d = *d;
     out.rail = s ? s->h : t->h, out.railWide = s ? s->b : t->b;
     out.lower = channel ? 0.0 : s ? s->tw / 2.0 : t->b / 2.0;
@@ -308,7 +319,9 @@ JambShape jambShape(const HallOpenings& o, const Purlin& rail) {
     out.tipLow = channel ? 0.0 : out.railWide / 2.0, out.tipHigh = channel ? out.railWide : out.railWide / 2.0;
     out.middle = out.rail - d->h / 2.0;       // flush with the rails outside, where the sheets are
     out.d0 = bolt->d0, out.edge = std::ceil(2.0 * bolt->d0);
-    const double inRail = s ? s->tf + s->r + 3.0 : 0.0, inJamb = d->tf + d->r + 3.0;
+    out.angles = isColdFormed(rail.kind);
+    if (const auto one = coldDimensions(rail.kind, rail.size), other = coldDimensions(rail.kind, o.rail); one && other && one->h == other->h && o.rail != rail.size) out.rail1 = o.rail, out.more = other->t - one->t;
+    const double inRail = out.angles ? coldDimensions(rail.kind, rail.size)->c + 4.0 : s ? s->tf + s->r + 3.0 : 0.0, inJamb = d->tf + d->r + 3.0;
     const double low = std::max(inRail, out.rail - d->h + inJamb), high = out.rail - std::max(inRail, inJamb);
     out.wide = 2.0 * std::min(out.middle - low, high - out.middle);
     out.gauge = std::min(80.0, out.wide - 3.0 * bolt->d0);
@@ -323,6 +336,7 @@ struct FlyShape {
     double t = 8.0, g = 0.0, e1 = 0.0, length = 0.0, d0 = 0.0, off = 0.0;   // 'off': the plane from the purlin's line
     Point2 low, high, along;              // (z, n)
     std::vector<Point2> onMember, onPurlin;
+    double web = 0.0;                     // mm: bolted on the purlin's own web, this thick, both on its cleat's side (0: on a plate under it)
     RolledDimensions angle{};
 };
 FlyShape flyShape(const FlyBrace& b, const RolledDimensions& m, const Purlin& p) {
@@ -334,11 +348,13 @@ FlyShape flyShape(const FlyBrace& b, const RolledDimensions& m, const Purlin& p)
     const double leg = std::max(s->h, s->b), edge = std::ceil(1.7 * bolt->d0), r = std::sqrt(0.5);
     out.t = b.plate, out.g = flyGauge(b), out.d0 = bolt->d0;
     out.e1 = std::ceil(2.0 * bolt->d0 / 5.0) * 5.0;
-    if (p.kind == ToolboxKind::Channel || p.kind == ToolboxKind::ChannelN) out.off = -0.3 * rolledDimensions(p.kind, p.size)->b;
+    if (isBacked(p.kind)) out.off = -0.3 * rolledDimensions(p.kind, p.size)->b;
+    const auto cold = coldDimensions(p.kind, p.size);
+    if (cold) out.web = cold->t, out.off = (p.kind == ToolboxKind::ZPurlin ? cold->t / 2.0 : 0.0) - b.plate / 2.0;
     const double reach = (out.e1 + std::max(out.g, leg - out.g)) * r;
     out.along = {r, r};
     out.low = {std::max(0.35 * m.b, m.tw / 2.0 + reach + 12.0), -m.h + m.tf + reach + 6.0};
-    const double top = -(reach + 6.0);
+    const double top = cold ? cold->h / 2.0 : -(reach + 6.0);
     out.high = {out.low.x + top - out.low.y, top};
     out.length = (out.high.x - out.low.x) / r + 2.0 * out.e1;
     const double foot = -m.h + m.tf, far = out.low.x + edge, up = out.low.y + edge, snip = m.r + 2.0;
@@ -346,7 +362,7 @@ FlyShape flyShape(const FlyBrace& b, const RolledDimensions& m, const Purlin& p)
     if (far > m.b / 2.0 + 1.0) out.onMember.push_back({far, std::max(foot, out.low.y - edge)});
     out.onMember.insert(out.onMember.end(), {{far, up}, {m.tw / 2.0, up}, {m.tw / 2.0, foot + snip}});
     const double wide = std::max(40.0, 1.4 * edge);
-    out.onPurlin = {{out.high.x - wide, 0.0}, {out.high.x - edge, top - edge}, {out.high.x + edge, top - edge}, {out.high.x + wide, 0.0}};
+    if (!cold) out.onPurlin = {{out.high.x - wide, 0.0}, {out.high.x - edge, top - edge}, {out.high.x + edge, top - edge}, {out.high.x + wide, 0.0}};
     out.on = true;
     return out;
 }
@@ -366,6 +382,15 @@ void flyPlate(Document& part, const Transform& into, const FlyShape& f, const Ve
     graft(part, own, into, {});
 }
 
+constexpr double kAngleFoot = 60.0;   // mm of a jamb's angle along the rail
+// Of its feet on the rail: (Y, Z).
+std::vector<Point2> jambAngleHoles(const Purlin& p, const PurlinEnds& ends, const JambShape& jamb) {
+    std::vector<Point2> out;
+    for (const double way : {-1.0, 1.0})
+        for (const double side : {-0.5, 0.5}) out.push_back({jamb.middle + side * jamb.gauge, p.span / 2.0 + way * (ends.open / 2.0 + jamb.d.tw + kAngleFoot - 22.0)});
+    return out;
+}
+
 JointPart purlinPart(const Purlin& p, const std::string& name, const std::string& what, const PurlinEnds& ends = {}, const FlyShape& fly = {}, const JambShape& jamb = {}) {
     const auto s = rolledDimensions(p.kind, p.size);
     const auto t = tubeSize(p.kind, p.size);
@@ -376,7 +401,9 @@ JointPart purlinPart(const Purlin& p, const std::string& name, const std::string
     const double gap = 5.0, near = (p.span - ends.open) / 2.0 - jamb.d.b - 10.0, far = p.span - near;     // its ends beside an opening
     const std::array<bool, 2> has = {ends.part != 2, ends.part != 1};                                       // that end, on its cleat
     const double start = !has[0] ? far : ends.over[0] > 0.0 ? -ends.over[0] : gap, stop = !has[1] ? near : p.span + (ends.over[1] > 0.0 ? ends.over[1] : -gap);
-    barOn(out.part, p.kind, p.size, {0, h / 2.0, start}, {0, 0, 1}, {0, 1, 0}, stop - start, what);
+    // Of thicker sheet than the others it keeps its face on the cleat.
+    const double aside = p.kind == ToolboxKind::ZPurlin && !jamb.rail1.empty() && p.size == jamb.rail1 ? jamb.more / 2.0 : 0.0;
+    barOn(out.part, p.kind, p.size, {aside, h / 2.0, start}, {0, 0, 1}, {0, 1, 0}, stop - start, what);
     Sketch holes = at({w + 200.0, 0, 0}, {0, 1, 0}, {0, 0, 1});
     std::vector<double> across = {has[0] ? c.z : far + jamb.edge, has[1] ? p.span - c.z : near - jamb.edge};
     if (has[0] && ends.over[0] > 0.0) across.push_back(-c.z);     // it runs through over the cleat
@@ -384,7 +411,7 @@ JointPart purlinPart(const Purlin& p, const std::string& name, const std::string
     for (const double z : across)
         for (const double up : {-0.5, 0.5}) holes.circles.push_back({{h / 2.0 + up * c.apart, z}, b->d0 / 2.0});
     feature(out.part, FeatureType::Cut, std::move(holes), 2.0 * (w + 200.0), "Bolt holes");
-    const bool channel = p.kind == ToolboxKind::Channel || p.kind == ToolboxKind::ChannelN;
+    const bool channel = isBacked(p.kind);
     if (s && !channel) {
         // The cleat stands by the web: its flange goes there, and the root radius.
         for (const std::size_t end : {std::size_t{0}, std::size_t{1}}) {
@@ -398,9 +425,19 @@ JointPart purlinPart(const Purlin& p, const std::string& name, const std::string
     }
     if (fly.on)
         for (const std::size_t end : {std::size_t{0}, std::size_t{1}})
-            if (ends.fly[end] && has[end]) flyPlate(out.part, Transform{}, fly, {0, 0, 0}, {0, 1, 0}, {-1, 0, 0}, fly.onPurlin, fly.high, end == 0 ? 0.0 : p.span, end == 0 ? 1.0 : -1.0);
+            if (ends.fly[end] && has[end] && fly.web > 0.0) {
+                Sketch hole = at({w + 200.0, 0, 0}, {0, 1, 0}, {0, 0, 1});
+                hole.circles.push_back({{fly.high.y, end == 0 ? fly.high.x : p.span - fly.high.x}, fly.d0 / 2.0});
+                feature(out.part, FeatureType::Cut, std::move(hole), 2.0 * (w + 200.0), "Bolt holes");
+            } else if (ends.fly[end] && has[end]) flyPlate(out.part, Transform{}, fly, {0, 0, 0}, {0, 1, 0}, {-1, 0, 0}, fly.onPurlin, fly.high, end == 0 ? 0.0 : p.span, end == 0 ? 1.0 : -1.0);
+    if (jamb.angles && (ends.up || ends.down)) {
+        Sketch round = at({w + 200.0, 0, 0}, {0, 1, 0}, {0, 0, 1});
+        for (const Point2& each : jambAngleHoles(p, ends, jamb)) round.circles.push_back({each, jamb.d0 / 2.0});
+        feature(out.part, FeatureType::Cut, std::move(round), 2.0 * (w + 200.0), "Bolt holes");
+    }
     // What an opening's jambs are bolted to: between its flanges on the web, past their tips.
     for (const bool up : {false, true}) {
+        if (jamb.angles) break;
         if (!jamb.on || !(up ? ends.up : ends.down)) continue;
         const double web = up ? jamb.upper : -jamb.lower, tip = (up ? jamb.tipHigh : -jamb.tipLow) + (up ? 1.0 : -1.0) * (10.0 + 2.0 * (jamb.edge - 4.0)), hole = tip - (up ? 1.0 : -1.0) * (jamb.edge - 4.0);
         for (const double z : {(p.span - ends.open) / 2.0 - jamb.d.tw - jamb.t, (p.span + ends.open) / 2.0 + jamb.d.tw}) {
@@ -410,23 +447,70 @@ JointPart purlinPart(const Purlin& p, const std::string& name, const std::string
             extrude(out.part, std::move(plate), jamb.t, "Jamb's plate");
         }
     }
-    forWorkshop(out, "right", p.grade);
+    forWorkshop(out, "right", isColdFormed(p.kind) ? kColdGrade : p.grade);
     if (ends.up || ends.down) out.corners = true;
+    return out;
+}
+// The angle a jamb's end is bolted to on a thin rail: one leg on its web, the other past its flanges'
+// tips. Along X of the rail from its web, Y its height, Z along it; 'first' the one by the bay's start.
+JointPart jambAngle(const JambShape& jamb, bool up, double way, Transform& stands, const Purlin& p, const PurlinEnds& ends, bool first) {
+    const double turn = (p.kind == ToolboxKind::ZPurlin ? -1.0 : 1.0) * (up ? 1.0 : -1.0);     // up on the wall in the rail's own X
+    const bool far = !jamb.rail1.empty() && p.size == jamb.rail1 && (p.kind == ToolboxKind::ZPurlin ? !up : up);   // the web's face away from its cleat
+    const double web = (up ? jamb.upper : jamb.lower) + (far ? jamb.more : 0.0), tip = (up ? jamb.tipHigh : jamb.tipLow) + 10.0 + 2.0 * (jamb.edge - 4.0), long1 = tip - web;
+    const double z = first ? (p.span - ends.open) / 2.0 - jamb.d.tw : (p.span + ends.open) / 2.0 + jamb.d.tw;                 // the face the jamb's web lies on
+    JointPart out = piece("Jamb's angle " + text(jamb.t) + " x " + text(std::round(long1)) + " x " + text(std::round(jamb.wide)));
+    static_cast<void>(way);
+    // Two plates welded: X away from the web, Y along the rail away from the jamb, Z the rail's height.
+    Sketch leg = at({0, jamb.t, 0}, {1, 0, 0}, {0, 0, 1}), foot = at({0, 0, 0}, {0, 1, 0}, {0, 0, 1});
+    rectangle(leg, 0.0, 0.0, long1, jamb.wide);
+    rectangle(foot, jamb.t, 0.0, kAngleFoot, jamb.wide);
+    for (const double side : {-0.5, 0.5}) {
+        leg.circles.push_back({{long1 - (jamb.edge - 4.0), jamb.wide / 2.0 + side * jamb.gauge}, jamb.d0 / 2.0});
+        foot.circles.push_back({{kAngleFoot - 22.0, jamb.wide / 2.0 + side * jamb.gauge}, jamb.d0 / 2.0});
+    }
+    extrude(out.part, std::move(leg), jamb.t, "Jamb's angle");
+    extrude(out.part, std::move(foot), jamb.t, "Jamb's angle");
+    forWorkshop(out, "front", p.grade);
+    const Vec x = {turn, 0, 0}, y = {0, 0, first ? -1.0 : 1.0}, high = cross(x, y);
+    stands = placedBy(x, y, high, {turn * web, jamb.middle - high[1] * jamb.wide / 2.0, z});
     return out;
 }
 
 // The bars of one profile, those that are alike together; named and numbered when all are there.
 struct PurlinKinds {
     std::map<std::pair<long, PurlinEnds>, std::vector<Transform>> all;
-    void finish(JointModel& model, const Purlin& p, const std::string& name, const std::string& what, const FlyShape& fly, const JambShape& jamb) {
+    void finish(JointModel& model, const Purlin& p, const std::string& name, const std::string& what, const FlyShape& fly, const JambShape& jamb, bool fasteners) {
         int number = 0;
+        std::vector<JointPart> angles;
+        BoltSet feet("M12", "8.8");
         for (auto& [key, places] : all) {
             Purlin one = p;
             one.span = static_cast<double>(key.first) / 10.0;
-            JointPart bar = purlinPart(one, all.size() > 1 ? name + " " + std::to_string(++number) : name, what, key.second, fly, jamb);
+            const bool framing = !jamb.rail1.empty() && (key.second.up || key.second.down);
+            if (framing) one.size = jamb.rail1;
+            JointPart bar = purlinPart(one, all.size() > 1 ? (framing ? beamName(one.kind, one.size) + name.substr(beamName(p.kind, p.size).size()) : name) + " " + std::to_string(++number) : name, what, key.second, fly, jamb);
+            if (jamb.angles && (key.second.up || key.second.down)) {
+                for (const bool up : {false, true}) {
+                    if (!(up ? key.second.up : key.second.down)) continue;
+                    for (const bool first : {true, false}) {
+                        Transform stands;
+                        JointPart made = jambAngle(jamb, up, 1.0, stands, one, key.second, first);
+                        auto known = std::find_if(angles.begin(), angles.end(), [&](const JointPart& each) { return each.name == made.name; });
+                        if (known == angles.end()) angles.push_back(std::move(made)), known = std::prev(angles.end());
+                        for (const Transform& place : places) {
+                            const Transform whole = place * stands;
+                            known->places.push_back(whole);
+                            if (!fasteners) continue;
+                            for (const double side : {-0.5, 0.5}) feet.add(whole.apply({jamb.t, kAngleFoot - 22.0, jamb.wide / 2.0 + side * jamb.gauge}), turned(whole, {1, 0, 0}), jamb.t + rolledDimensions(one.kind, one.size)->tw);
+                        }
+                    }
+                }
+            }
             bar.places = std::move(places);
             put(model, {bar}, {Transform{}});
         }
+        if (!angles.empty()) put(model, std::move(angles), {Transform{}});
+        if (fasteners && jamb.angles) bolted(model, std::move(feet));
         all.clear();
     }
 };
@@ -439,7 +523,7 @@ void placePurlins(JointModel& model, PurlinKinds& kinds, const Purlin& p, const 
     const CleatBolts c = cleatBolts(p);
     const auto s = rolledDimensions(p.kind, p.size);
     const auto t = tubeSize(p.kind, p.size);
-    const bool channel = p.kind == ToolboxKind::Channel || p.kind == ToolboxKind::ChannelN;
+    const bool channel = isBacked(p.kind);
     const double h = s ? s->h : t ? t->h : 100.0;
     const double web = channel ? 0.0 : s ? s->tw / 2.0 : t ? t->b / 2.0 : 0.0, thick = channel ? s->tw : 2.0 * web;
     BoltSet bolts(p.bolt, p.boltClass);
@@ -457,6 +541,7 @@ void placePurlins(JointModel& model, PurlinKinds& kinds, const Purlin& p, const 
                 const Vec along1 = right ? kHall : Vec{0, 0, -1};
                 for (const PurlinEnds& world : endsOf ? endsOf(line, bay, back) : std::vector<PurlinEnds>{{}}) {
                 PurlinEnds own = world;
+                const double sheet = !jamb.rail1.empty() && (world.up || world.down) ? rolledDimensions(p.kind, jamb.rail1)->tw : thick;
                 if (right == back) {
                     std::swap(own.over[0], own.over[1]), std::swap(own.fly[0], own.fly[1]);
                     if (own.part != 0) own.part = 3 - own.part;
@@ -476,7 +561,7 @@ void placePurlins(JointModel& model, PurlinKinds& kinds, const Purlin& p, const 
                 for (const double z : across) {
                     for (const double up : {-0.5, 0.5}) {
                         const Vec head = plus(plus(plus(on, n, h / 2.0 + up * c.apart), kHall, z0 + z), d, web + p.cleat);
-                        bolts.add(half.apply(head), turned(half, d), p.cleat + thick);
+                        bolts.add(half.apply(head), turned(half, d), p.cleat + sheet);
                     }
                 }
                 }
@@ -800,11 +885,12 @@ JointPart flyPart(const FlyBrace& b, const FlyShape& f, const std::string& name)
 }
 // Where it stands on the side 'way' (+1 or -1 along the hall) of the member at 'on'; its bolts.
 Transform flyPlace(const FlyShape& f, const Vec& on, const Vec& n, const Vec& d, double way, BoltSet* bolts, const Transform& half) {
-    const Vec mid = plus(on, d, f.off), off = {d[0] * way, d[1] * way, d[2] * way};
+    const double side = f.web > 0.0 ? 1.0 : way;
+    const Vec mid = plus(on, d, f.off), off = {d[0] * side, d[1] * side, d[2] * side};
     const auto world = [&](const Point2& p) { return plus(plus(plus(mid, kHall, way * p.x), n, p.y), off, f.t / 2.0); };
     const Vec dir = plus({n[0] * f.along.y, n[1] * f.along.y, n[2] * f.along.y}, kHall, way * f.along.x);
     if (bolts != nullptr)
-        for (const Point2& each : {f.low, f.high}) bolts->add(half.apply(plus(world(each), off, f.angle.tw)), turned(half, off), f.angle.tw + f.t);
+        for (const Point2& each : {f.low, f.high}) bolts->add(half.apply(plus(world(each), off, f.angle.tw)), turned(half, off), f.angle.tw + (f.web > 0.0 && &each != &f.low && each.y > 0.0 ? f.web : f.t));
     return half * placedBy(off, cross(dir, off), dir, plus(world(f.low), dir, -f.e1));
 }
 
@@ -849,7 +935,7 @@ JointPart gablePostPart(const GablePost& p, const GableEnd& e, const Document& f
     for (const double side : {-0.5, 0.5}) holes.circles.push_back({{e.head + side * (p.finWidth - 3.0 * bolt->d0), p.length - p.lever}, bolt->d0 / 2.0});
     feature(out.part, FeatureType::Cut, std::move(holes), 2.0 * d->tw + 40.0, "Bolt holes");
     const Transform into = placedBy({0, -1, 0}, {0, 0, 1}, {-1, 0, 0}, {0, 0, 0});
-    for (const double y : rows) addCleat(out.part, into, rail, {-d->h / 2.0, y, 0}, {-1, 0, 0}, {0, -1, 0}, "Rail cleat");
+    for (const double y : rows) addCleat(out.part, into, rail, {-d->h / 2.0, y, 0}, {-1, 0, 0}, cleatWay(rail, {0, -1, 0}), "Rail cleat");
     static_cast<void>(tp);
     forWorkshop(out, "right", p.grade);
     out.corners = true;
@@ -921,9 +1007,10 @@ void frameOpenings(JointModel& model, const HallOpenings& o, const Purlin& rail,
         const bool ground = q.under < 0;
         const double foot = 10.0, y0 = ground ? foot : q.from + j.tipHigh + 10.0, y1 = q.to - j.tipLow - 10.0;
         // The beams' bolts, off the cleats of the rails that stop here.
+        const auto cleatAt = [&](double row) { return rail.kind == ToolboxKind::ZPurlin ? row + j.upper : row - j.lower - rail.cleat; };   // its underside
         const auto clearOf = [&](double y, double way) {
             for (const double row : p.rows)
-                if (y > row - j.lower - rail.cleat - 15.0 && y < row - j.lower + 15.0) y = way > 0.0 ? row - j.lower + 16.0 : row - j.lower - rail.cleat - 16.0;
+                if (y > cleatAt(row) - 15.0 && y < cleatAt(row) + rail.cleat + 15.0) y = way > 0.0 ? cleatAt(row) + rail.cleat + 16.0 : cleatAt(row) - 16.0;
             return y;
         };
         const double overAt = clearOf(q.high + tw + std::min(30.0, b / 2.0), 1.0), underAt = clearOf(q.low - tw - std::min(30.0, b / 2.0), -1.0);
@@ -944,8 +1031,8 @@ void frameOpenings(JointModel& model, const HallOpenings& o, const Purlin& rail,
                     for (const double side : {-0.5, 0.5}) holes.circles.push_back({{x + side * j.gauge, y}, j.d0 / 2.0});
                 feature(own, FeatureType::Cut, std::move(holes), tw + 10.0, "Bolt holes");
                 for (const double row : p.rows) {
-                    // Under the rail's web, from the channel's web past its flanges.
-                    Sketch out = at({0, row - j.lower - rail.cleat, 0}, {0, 0, 1}, {1, 0, 0});
+                    // Under the rail's web (a Z's over it), from the channel's web past its flanges.
+                    Sketch out = at({0, cleatAt(row), 0}, {0, 0, 1}, {1, 0, 0});
                     const double from = face + a * tw, to = face + a * (b + 10.0 + 2.0 * j.edge);
                     rectangle(out, std::min(from, to), x - j.wide / 2.0, std::max(from, to), x + j.wide / 2.0);
                     for (const double side : {-0.5, 0.5}) out.circles.push_back({{face + a * (b + 10.0 + j.edge), -(p.plane + j.rail / 2.0 + side * cleat.apart)}, railBolt->d0 / 2.0});
@@ -1291,14 +1378,14 @@ std::optional<JointModel> purlinModel(const Purlin& p, std::string* error) {
     const std::string profile = beamName(p.kind, p.size);
     model.name = (p.rail ? "Wall rail " : "Purlin ") + profile;
     // On two cleats, each on a plate of its own that stands for the frame's flange.
-    const Vec on = {0, 0, 0}, n = {0, 1, 0}, d = {1, 0, 0};
+    const Vec on = {0, 0, 0}, n = {0, 1, 0}, d = cleatWay(p, {1, 0, 0});
     JointPart cleat = piece("Cleat " + p.bolt);
     addCleat(cleat.part, Transform{}, p, on, n, d, p.rail ? "Rail cleat" : "Purlin cleat");
     cleat.places = {Transform{}, Transform::translation(0, 0, p.span)};
     model.parts = {cleat};
     PurlinKinds kinds;
     placePurlins(model, kinds, p, {{on, n, d}}, 1, p.span, true, {Transform{}});
-    kinds.finish(model, p, profile + (p.rail ? " rail" : " purlin"), p.rail ? "Rail" : "Purlin", {}, {});
+    kinds.finish(model, p, profile + (p.rail ? " rail" : " purlin"), p.rail ? "Rail" : "Purlin", {}, {}, true);
     model.large = p.span > 2500.0;
     const CleatBolts b = cleatBolts(p);
     JointView side = seen("right");
@@ -1306,7 +1393,7 @@ std::optional<JointModel> purlinModel(const Purlin& p, std::string* error) {
     side.dimensions.push_back({false, {{0, 0, 0}, {0, 0, b.z}, {0, 0, p.span - b.z}, {0, 0, p.span}}, 0, true});
     side.callouts.push_back({{p.cleat, b.high / 2.0, b.z}, boltsText(model), {20.0, 24.0}});
     model.views = {side, seen("front"), seen("isometric")};
-    if (rolledDimensions(p.kind, p.size) && p.kind != ToolboxKind::Channel && p.kind != ToolboxKind::ChannelN) model.notes.push_back("a purlin of I section has its flange notched beside the cleat");
+    if (rolledDimensions(p.kind, p.size) && !isBacked(p.kind) && !isColdFormed(p.kind)) model.notes.push_back("a purlin of I section has its flange notched beside the cleat");
     return model;
 }
 
@@ -1336,7 +1423,7 @@ std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) 
     const GableEnd end = gables ? gableEnd(h.post, *col, *raf) : GableEnd{};
     if (gables && (!end.fits || c->post.useBase >= 99.0)) return refuse<JointModel>(error, "the gable's post does not fit under the rafter there: a deeper one");
     // --- The cleats: on the rafter's top flange, on the column's outer one ------------------------------
-    const Vec up = {-sin, cos, 0}, down = {-cos, -sin, 0};
+    const Vec up = {-sin, cos, 0}, down = cleatWay(h.purlin, {-cos, -sin, 0});
     std::vector<std::array<Vec, 3>> onRoof, onWall;
     std::vector<double> roofAt;
     const Transform intoRafter = s->rafterAt.inverse(), intoColumn = s->columnAt.inverse();
@@ -1355,7 +1442,7 @@ std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) 
         addCleat(s->rafter.part, intoRafter, h.purlin, on, up, down, "Purlin cleat");
     }
     for (const double y : c->railsAt) {
-        const Vec on = {-col->h / 2.0, y, 0}, out = {-1, 0, 0}, under = {0, -1, 0};
+        const Vec on = {-col->h / 2.0, y, 0}, out = {-1, 0, 0}, under = cleatWay(h.rail, {0, -1, 0});
         onWall.push_back({on, out, under});
         addCleat(s->column.part, intoColumn, h.rail, on, out, under, "Rail cleat");
     }
@@ -1408,7 +1495,7 @@ std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) 
             Sketch plate = at({0, 0, g > 0.0 ? col->b / 2.0 : -end.plane}, {1, 0, 0}, {0, 1, 0});
             rectangle(plate, -col->h / 2.0, y - half, col->h / 2.0, y + half);
             extrude(own, std::move(plate), end.bracket, "Corner bracket");
-            addCleat(own, gableTurn(g), h.rail, {-end.plane, y, 0}, {-1, 0, 0}, {0, -1, 0}, "Rail cleat");
+            addCleat(own, gableTurn(g), h.rail, {-end.plane, y, 0}, {-1, 0, 0}, cleatWay(h.rail, {0, -1, 0}), "Rail cleat");
         }
         graft(column, own, intoColumn, {});
     };
@@ -1491,7 +1578,7 @@ std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) 
         if (const int fly = flyOfPurlin(line); fly >= 0) e.fly = {flyRafter(fly, bay), flyRafter(fly, bay)};
         return std::vector<PurlinEnds>{e};
     });
-    roofBars.finish(model, h.purlin, purlinName, "Purlin", flyRoof, {});
+    roofBars.finish(model, h.purlin, purlinName, "Purlin", flyRoof, {}, h.fasteners);
     const JambShape jamb = jambShape(h.openings, h.rail);
     if (!c->openings.empty() && !jamb.on) return refuse<JointModel>(error, "the channels round the openings do not fit the rails: one of about their height");
     // The bar of a rail's row in a cell, or its two pieces beside an opening.
@@ -1515,7 +1602,7 @@ std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) 
         if (holdsAt(line)) e.fly = {flyColumn(bay), flyColumn(bay)};
         return pieces(back ? HallSide::Right : HallSide::Left, bay, static_cast<int>(line), e);
     }, jamb);
-    wallBars.finish(model, h.rail, railName, "Rail", flyWall, jamb);
+    wallBars.finish(model, h.rail, railName, "Rail", flyWall, jamb, h.fasteners);
     // --- The gables --------------------------------------------------------------------------------------------------
     if (gables) {
         ColumnBase postBase = c->post.base;
@@ -1570,13 +1657,13 @@ std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) 
             rail.span = at[i + 1] - at[i];
             const Transform in = Transform::translation(0, 0, f.span - at[i + 1]);
             std::vector<std::array<Vec, 3>> lines;
-            for (const double y : gableRows(h, *c, cell)) lines.push_back({Vec{-end.plane, y, 0}, Vec{-1, 0, 0}, Vec{0, -1, 0}});
+            for (const double y : gableRows(h, *c, cell)) lines.push_back({Vec{-end.plane, y, 0}, Vec{-1, 0, 0}, cleatWay(h.rail, {0, -1, 0})});
             for (const bool back : {false, true})
                 placePurlins(model, bars, rail, lines, 1, rail.span, h.fasteners, {(back ? rear : front) * in}, [&](std::size_t line, int, bool) {
                     return pieces(back ? HallSide::End : HallSide::Start, back ? cells - 1 - cell : cell, static_cast<int>(line), {});
                 }, jamb);
         }
-        bars.finish(model, h.rail, beamName(h.rail.kind, h.rail.size) + " gable rail", "Rail", {}, jamb);
+        bars.finish(model, h.rail, beamName(h.rail.kind, h.rail.size) + " gable rail", "Rail", {}, jamb, h.fasteners);
     }
     // --- The frames of the openings ----------------------------------------------------------------------------------------
     std::vector<OpeningPlace> placed;

@@ -235,6 +235,7 @@ void MainWindow::showSteelStructures() {
                     for (const Tool each : f.kinds) {
                         const QString name = each == Tool::IBeam ? QStringLiteral("IPE") : each == Tool::WideBeamA ? QStringLiteral("HEA") : each == Tool::WideBeamB ? QStringLiteral("HEB")
                                              : each == Tool::WideBeamM ? QStringLiteral("HEM") : each == Tool::Channel ? QStringLiteral("UPE") : each == Tool::ChannelN ? QStringLiteral("UPN")
+                                             : each == Tool::ZPurlin ? tr("Z, cold-formed") : each == Tool::CPurlin ? tr("C, cold-formed")
                                              : each == Tool::EqualAngle ? tr("L equal") : each == Tool::UnequalAngle ? tr("L unequal") : each == Tool::SquareTube ? tr("Square tube")
                                              : each == Tool::RectTube ? tr("Rectangular tube") : each == Tool::HotSquareTube ? tr("Square tube, hot finished")
                                              : each == Tool::HotRectTube ? tr("Rectangular tube, hot finished") : each == Tool::RoundTube ? tr("Round tube") : tr("Flat bar");

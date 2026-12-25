@@ -1141,6 +1141,8 @@ QString toolboxName(ctrl3d::core::ToolboxKind kind) {
         case ToolboxKind::IBeamN:           return MainWindow::tr("I-beam IPN");
         case ToolboxKind::Channel:          return MainWindow::tr("Channel UPE");
         case ToolboxKind::ChannelN:         return MainWindow::tr("Channel UPN");
+        case ToolboxKind::ZPurlin:          return MainWindow::tr("Purlin Z, cold-formed");
+        case ToolboxKind::CPurlin:          return MainWindow::tr("Purlin C, cold-formed");
         case ToolboxKind::EqualAngle:       return MainWindow::tr("Equal angle L");
         case ToolboxKind::UnequalAngle:     return MainWindow::tr("Unequal angle L");
         case ToolboxKind::SquareTube:       return MainWindow::tr("Square hollow section");
