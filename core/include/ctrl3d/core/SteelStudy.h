@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "ctrl3d/core/Bill.h"
 #include "ctrl3d/core/JointReport.h"
 #include "ctrl3d/core/SteelJointModel.h"
 
@@ -50,6 +51,8 @@ public:
     virtual std::optional<JointReport> report(const Translate& translate = {}) = 0;
     virtual bool hasModel() const { return false; }
     virtual std::optional<JointModel> model(std::string* error = nullptr);
+    // What the bill of its model needs that the model does not hold (a slab's mesh, a fire's paint).
+    virtual std::vector<BillLine> bill() { return {}; }
     // Finds sizes that carry it; false when none do.
     virtual bool canDesign() const { return false; }
     virtual bool design() { return false; }

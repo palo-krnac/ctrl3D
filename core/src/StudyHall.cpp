@@ -26,6 +26,14 @@ std::vector<std::pair<std::string, const char*>> places() {
 class HallStudy : public SteelStudy {
 public:
     SteelHall h;
+    int fireChoice = 0, fireBy = 0;      // which of the choices
+    SteelHall asked() const {
+        static const int minutes[] = {0, 15, 30, 45, 60, 90, 120};
+        SteelHall out = h;
+        out.fire.minutes = minutes[std::clamp(fireChoice, 0, 6)];
+        out.fire.protection = static_cast<FireProtection>(std::clamp(fireBy, 0, 4));
+        return out;
+    }
     HallStudy() {
         h.purlin.size = "180";
         h.rail.size = "180", h.rail.sagRods = 1;
@@ -95,6 +103,11 @@ public:
             .flag("gutters", FIELD("Gutters along both eaves with downpipes"), h.gutters)
             .number("rain", FIELD("Rain the gutters take"), h.rain, "l/(s·m²)", 0.005, 0.2, 3).when([this] { return h.gutters; })
             .whole("downpipes", FIELD("Downpipes on each side (0: found)"), h.downpipes, 0, 60).when([this] { return h.gutters; })
+            .group(FIELD("Fire"))
+            .choice("fire", FIELD("Stands in a fire for"), fireChoice, {{"0", FIELD("not asked for")}, {"15", "R 15"}, {"30", "R 30"}, {"45", "R 45"}, {"60", "R 60"}, {"90", "R 90"}, {"120", "R 120"}})
+            .choice("fire_protection", FIELD("Protected by"), fireBy, {{"none", FIELD("no protection")}, {"paint", FIELD("a paint that foams up")}, {"gypsum", FIELD("gypsum boards round it")}, {"silicate", FIELD("silicate boards round it")}, {"spray", FIELD("sprayed mineral wool")}}).when([this] { return fireChoice > 0; })
+            .number("fire_loads", FIELD("Loads in the fire, share (0: found)"), h.fire.reduction, "", 0.0, 1.0, 2).when([this] { return fireChoice > 0; })
+            .flag("fire_all", FIELD("The purlins and rails too"), h.fireAll).when([this] { return fireChoice > 0; })
             .group(FIELD("Model"))
             .flag("fasteners", FIELD("With the bolts of purlins, rails and bracing"), h.fasteners)
             .flag("sheets", FIELD("With the trapezoidal sheets of roof and walls"), h.sheets)
@@ -104,14 +117,27 @@ public:
     }
     bool canDesign() const override { return true; }
     bool design() override {
-        const auto found = designHall(h);
-        if (found) h = *found;
+        const auto found = designHall(asked());
+        if (found) h = *found, fireBy = static_cast<int>(found->fire.protection);
         return found.has_value();
     }
     bool hasModel() const override { return true; }
-    std::optional<JointModel> model(std::string* error) override { return hallModel(h, error); }
+    std::optional<JointModel> model(std::string* error) override { return hallModel(asked(), error); }
+    std::vector<BillLine> bill() override {
+        std::vector<BillLine> out;
+        const auto c = checkHall(asked());
+        if (!c) return out;
+        const SteelHall& whole = c->together;
+        // The slab's mesh both ways with a sixth more for its laps.
+        if (c->floor) out.push_back({"mesh", "", c->floor->given * 2.0 * 1e-6 * 7850.0 * 1.15 * whole.frame.span * whole.frame.bays * whole.frame.spacing / 1e6});
+        if (c->fireArea > 0.0) {
+            static const char* const by[] = {"", FIELD("a paint that foams up"), FIELD("gypsum boards round it"), FIELD("silicate boards round it"), FIELD("sprayed mineral wool")};
+            out.push_back({"fire", by[static_cast<int>(whole.fire.protection)], c->fireArea});
+        }
+        return out;
+    }
     std::optional<JointReport> report(const Translate& translate) override {
-        const auto c = checkHall(h);
+        const auto c = checkHall(asked());
         if (!c) return std::nullopt;
         const Writer tr(translate);
         const SteelHall& whole = c->together;
@@ -342,6 +368,28 @@ public:
                 out.checks.push_back({tr("Gutters"), "", "", "", 99.0, "EN 12056-3"});
             }
         }
+        if (!c->fire.empty()) {
+            const std::string name = tr("Fire resistance") + std::string(" R ") + std::to_string(whole.fire.minutes);
+            static const char* const by[] = {FIELD("no protection"), FIELD("a paint that foams up"), FIELD("gypsum boards round it"), FIELD("silicate boards round it"), FIELD("sprayed mineral wool")};
+            ReportSection s{name, {}};
+            s.lines.push_back({tr("Gas after that time, ISO 834"), "θg", num(fireGas(whole.fire.minutes), 0), "°C", "EN 1991-1-2 3.2.1"});
+            s.lines.push_back({tr("Protected by"), "", tr(by[static_cast<int>(whole.fire.protection)]), "", ""});
+            s.lines.push_back({tr("Loads in the fire against the cold design loads"), "ηfi", num(c->fireLoads, 2), "", "2.4.2"});
+            for (const FireCheck& k : c->fire) {
+                const bool box = fireMaterial(whole.fire.protection) != nullptr && fireMaterial(whole.fire.protection)->box;
+                s.lines.push_back({tr(k.name.c_str()) + std::string(": ") + tr("section factor / bare it stands"), "Am/V", num(box && k.thickness > 0.0 ? k.shape.box : k.shape.factor, 0) + " 1/m / " + num(k.lasts, 0) + " min", "", "4.2.5"});
+                if (k.thickness > 0.0) s.lines.push_back({tr(k.name.c_str()) + std::string(": ") + tr("protection thick"), "dp", num(k.thickness, k.thickness == std::floor(k.thickness) ? 0 : 1), "mm", "4.2.5.2"});
+                if (k.painted) s.lines.push_back({tr(k.name.c_str()) + std::string(": ") + tr("the paint's thickness by its maker's table for"), "θa,cr", num(std::floor(k.critical / 10.0) * 10.0, 0), "°C", "EN 13381-8"});
+                out.checks.push_back({name + ": " + tr(k.name.c_str()) + (k.painted ? std::string(", ") + tr("a paint can hold it from 350 °C on") : std::string()), num(k.painted ? 350.0 : k.reached, 0), num(k.critical, 0), "°C", k.use, k.painted ? "EN 13381-8" : "EN 1993-1-2 4.2.4"});
+            }
+            if (c->fireArea > 0.0) s.lines.push_back({tr("Steel to protect"), "", num(c->fireArea, 0), "m²", ""});
+            out.sections.push_back(std::move(s));
+            for (std::string& note : out.notes)   // what the frame alone leaves out
+                if (note == capital(tr("not in it: drifts against a higher building, earthquake, temperature, vehicles running into the columns, fire"))) note = capital(tr("not in it: drifts against a higher building, earthquake, temperature, vehicles running into the columns"));
+            out.notes.push_back(capital(tr("in a fire snow or wind counts with ψ1 0.2 (sites under 1000 m); plates, cleats and fly braces are protected as the bars they belong to")));
+            if (whole.fire.protection == FireProtection::Paint) out.notes.push_back(capital(tr("the paint and its thickness are chosen by its approval for the section factors and critical temperatures above")));
+            if (!whole.fireAll) out.notes.push_back(capital(tr("the purlins and rails are left out of the fire: something else has to hold the frames sideways then")));
+        }
         out.worst = c->worst;
         out.verdict = c->worst <= 1.0 ? tr("It carries it.") : tr("It does not carry it.");
         for (ReportSection& s : out.sections)
@@ -350,7 +398,7 @@ public:
     }
 };
 
-[[maybe_unused]] const char* const kParts[] = {FIELD("Bars of a block under a column: how many, cut length, mass"), FIELD("Bars of a block under a gable's post: how many, cut length, mass"), FIELD("Gate"), FIELD("Door"), FIELD("Windows"), FIELD("Pull in a tie of the floor, design"), FIELD("Level force, design"), FIELD("Frame"), FIELD("Purlins"), FIELD("Wall rails"), FIELD("Bracing"), FIELD("pressed in, bending with the axial force and buckling"), FIELD("pulled out, its inside flange free"), FIELD("deflection"),
+[[maybe_unused]] const char* const kParts[] = {FIELD("Columns"), FIELD("Rafters"), FIELD("Gable posts"), FIELD("Roof diagonals"), FIELD("Wall diagonals"), FIELD("Posts and eaves struts"), FIELD("Bars of a block under a column: how many, cut length, mass"), FIELD("Bars of a block under a gable's post: how many, cut length, mass"), FIELD("Gate"), FIELD("Door"), FIELD("Windows"), FIELD("Pull in a tie of the floor, design"), FIELD("Level force, design"), FIELD("Frame"), FIELD("Purlins"), FIELD("Wall rails"), FIELD("Bracing"), FIELD("pressed in, bending with the axial force and buckling"), FIELD("pulled out, its inside flange free"), FIELD("deflection"),
     FIELD("a bolt of the head, shear"), FIELD("a bolt of the head, bearing in the slot"), FIELD("the fin in bending"), FIELD("the fin's welds"), FIELD("the foot"), FIELD("Fly braces of the rafters"), FIELD("Fly braces of the columns")};
 
 }  // namespace

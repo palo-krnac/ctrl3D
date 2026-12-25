@@ -47,6 +47,7 @@ const char* const kNotes[] = {
     QT_TRANSLATE_NOOP("Joint", "the bases are taken as pinned; what they really hold makes the sway smaller"),
     QT_TRANSLATE_NOOP("Joint", "the bases are taken as fixed: the foundations have to take their moments"),
     QT_TRANSLATE_NOOP("Joint", "not in it: drifts against a higher building, earthquake, temperature, vehicles running into the columns, fire"),
+    QT_TRANSLATE_NOOP("Joint", "not in it: drifts against a higher building, earthquake, temperature, vehicles running into the columns"),
     QT_TRANSLATE_NOOP("Joint", "none of the bolts and plates tried carries the corner: a deeper haunch"),
     QT_TRANSLATE_NOOP("Joint", "none of the bolts and plates tried carries the ridge: a haunch there"),
     QT_TRANSLATE_NOOP("Joint", "none of the anchors and plates tried carries the base"),

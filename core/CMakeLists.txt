@@ -20,6 +20,8 @@ add_library(ctrl3d_core STATIC
   src/NcFile.cpp
   src/PlaneFrame.cpp
   src/SteelFrame.cpp
+  src/Bill.cpp
+  src/SteelFire.cpp
   src/SteelFloor.cpp
   src/SteelFloorModel.cpp
     src/SteelFooting.cpp
