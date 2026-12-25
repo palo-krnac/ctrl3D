@@ -84,6 +84,43 @@ std::optional<RoofDrainCheck> designRoofDrain(const RoofDrain& r) {
     return std::nullopt;
 }
 
+std::optional<ValleyDrainCheck> designValleyDrain(const ValleyDrain& v) {
+    if (v.width <= 0.0 || v.rain <= 0.0 || v.frames.size() < 2 || v.wide < 100.0 || v.deep < 50.0) return std::nullopt;
+    const double freeboard = v.deep < 85.0 ? 25.0 : v.deep <= 250.0 ? 0.3 * v.deep : 75.0, water = v.deep - freeboard;
+    const double rain = 1.5 * v.rain;                    // Table 2: what runs over runs into the hall
+    const double length = v.frames.back() - v.frames.front();
+    const int most = static_cast<int>(v.frames.size());
+    for (int n = 1; n <= most; ++n) {
+        ValleyDrainCheck c;
+        for (int i = 0; i < n; ++i) {
+            const double ideal = v.frames.front() + length * (i + 0.5) / n;
+            int best = -1;
+            for (int k = c.at.empty() ? 0 : c.at.back() + 1; k <= most - (n - i); ++k)
+                if (best < 0 || std::fabs(v.frames[static_cast<std::size_t>(k)] - ideal) < std::fabs(v.frames[static_cast<std::size_t>(best)] - ideal) - 1e-6) best = k;
+            c.at.push_back(best);
+        }
+        double share = 0.0;
+        for (std::size_t i = 0; i < c.at.size(); ++i) {
+            const double x = v.frames[static_cast<std::size_t>(c.at[i])];
+            const double a = i == 0 ? x - v.frames.front() : (x - v.frames[static_cast<std::size_t>(c.at[i - 1])]) / 2.0, b = i + 1 == c.at.size() ? v.frames.back() - x : (v.frames[static_cast<std::size_t>(c.at[i + 1])] - x) / 2.0;
+            c.run = std::max({c.run, a, b}), share = std::max(share, a + b);
+        }
+        c.gutterFlow = rain * v.width * c.run, c.pipeFlow = rain * v.width * share;
+        const double slim = c.run * 1000.0 / water, factor = slim <= 50.0 ? 1.0 : slim <= 200.0 ? 1.0 - 0.2 * (slim - 50.0) / 150.0 : slim <= 500.0 ? 0.8 - 0.2 * (slim - 200.0) / 300.0 : 0.0;
+        c.gutterRd = 0.9 * factor * 3.48e-5 * std::pow(v.wide * water, 1.25);
+        if (c.gutterRd < c.gutterFlow) continue;
+        for (const int pipe : {100, 120, 150}) {
+            c.pipe = pipe;
+            c.pipeRd = 2.5e-4 * std::pow(0.25, -0.167) * std::pow(pipe, 2.667) * std::pow(0.33, 1.667);
+            if (c.pipeRd >= c.pipeFlow) break;
+        }
+        if (c.pipeRd < c.pipeFlow) continue;
+        c.worst = std::max(c.gutterFlow / c.gutterRd, c.pipeFlow / c.pipeRd);
+        return c;
+    }
+    return std::nullopt;
+}
+
 double FloorSlab::wheelLoad() const {
     static const double axles[] = {0.0, 26.0, 40.0, 63.0, 90.0, 140.0, 170.0};
     return 1.5 * 1.4 * axles[std::clamp(truck, 0, 6)] / 2.0;       // pneumatic tyres

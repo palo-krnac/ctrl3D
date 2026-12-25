@@ -143,7 +143,7 @@ JointModel floorPlan(const std::string& name, const FloorSlab& floor, const Floo
     JointModel out;
     out.name = name;
     out.large = out.apart = true;
-    const double length = g.bays * g.spacing, y = -floor.thickness / 2.0;
+    const double length = g.length(), y = -floor.thickness / 2.0;
     std::vector<double> beside;                 // the ties from their frame
     if (tie && column) {
         const double most = column->width / 2.0 - 60.0, first = std::min(column->base.wa / 2.0 + 45.0, most);
@@ -153,10 +153,10 @@ JointModel floorPlan(const std::string& name, const FloorSlab& floor, const Floo
         while ((whole + (n - 1) * tie->lap) / n > 12000.0) ++n;
         const double each = std::ceil((whole + (n - 1) * tie->lap) / n), hook = 13.0 * tie->d + bendRadius(tie->d);
         Rebar end{n == 1 ? BarShape::U : BarShape::Hooked, tie->d, n == 1 ? whole : each, hook, {}}, middle{BarShape::Straight, tie->d, each, 0.0, {}};
-        for (int k = 0; k <= g.bays; ++k)
+        for (const double frame : g.frames)
             for (const double off : beside)
                 for (const double side : {-1.0, 1.0}) {
-                    const double z = k * g.spacing + side * off;
+                    const double z = frame + side * off;
                     if (n == 1) {
                         end.places.push_back({1, 0, 0, g.span / 2.0, 0, -1, 0, y + tie->d / 2.0, 0, 0, -1, z});
                         continue;
@@ -187,8 +187,14 @@ JointModel floorPlan(const std::string& name, const FloorSlab& floor, const Floo
     front.outlines.push_back(upright(g.x0, -floor.thickness, g.x1, 0.0));
     if (column)
         for (const double x : {0.0, g.span}) {
-            for (int k = 0; k <= g.bays; ++k) plan.outlines.push_back(box(x - column->length / 2.0, k * g.spacing - column->width / 2.0, x + column->length / 2.0, k * g.spacing + column->width / 2.0));
+            for (const double k : g.frames) plan.outlines.push_back(box(x - column->length / 2.0, k - column->width / 2.0, x + column->length / 2.0, k + column->width / 2.0));
             front.outlines.push_back(upright(x - column->length / 2.0, -column->base.grout - column->depth, x + column->length / 2.0, -column->base.grout));
+        }
+    if (g.between)
+        for (const double x : g.inner) {
+            const Footing& b = *g.between;
+            for (const double k : g.frames) plan.outlines.push_back(box(x - b.length / 2.0, k - b.width / 2.0, x + b.length / 2.0, k + b.width / 2.0));
+            front.outlines.push_back(upright(x - b.length / 2.0, -b.base.grout - b.depth, x + b.length / 2.0, -b.base.grout));
         }
     if (post)
         for (const double x : g.posts) {
@@ -202,8 +208,10 @@ JointModel floorPlan(const std::string& name, const FloorSlab& floor, const Floo
         plan.outlines.push_back({{{x, 0, g.z0}, {x, 0, g.z1}}, false, true});
         across1.push_back({x, 0, g.z1});
     }
-    for (int i = 0; i <= check.along; ++i) {
-        const double z = length * i / check.along;
+    const int perBay = std::max(1, check.along / std::max(1, static_cast<int>(g.frames.size()) - 1));
+    for (int i = 0; i <= perBay * (static_cast<int>(g.frames.size()) - 1); ++i) {
+        const std::size_t bay = std::min(static_cast<std::size_t>(i / perBay), g.frames.size() - 2);
+        const double z = g.frames[bay] + (g.frames[bay + 1] - g.frames[bay]) * (i - static_cast<int>(bay) * perBay) / perBay;
         if (z < g.z0 + 1000.0 || z > g.z1 - 1000.0) continue;
         plan.outlines.push_back({{{g.x0, 0, z}, {g.x1, 0, z}}, false, true});
         along1.push_back({g.x0, 0, z});
@@ -214,14 +222,14 @@ JointModel floorPlan(const std::string& name, const FloorSlab& floor, const Floo
     plan.dimensions.push_back({true, along1, 0, true});
     plan.dimensions.push_back({true, {along1.front(), along1.back()}, 1, true});
     const std::string times = "\xC3\x97 \xC3\x98";
-    plan.callouts.push_back({{g.span * 0.62, 0, g.spacing * 0.5}, floor.concrete + ", " + text(floor.thickness) + " mm\n\xC3\x98" + std::to_string(check.bar) + " / " + std::to_string(check.pitch) + " B500B", {14.0, 10.0}});
-    if (check.across > 1) plan.callouts.push_back({{g.span / check.across, 0, g.spacing * 0.25}, "3 / " + text(check.jointDepth) + " mm", {12.0, 8.0}});
-    if (!beside.empty()) plan.callouts.push_back({{g.span * 0.4, 0, g.spacing * (g.bays > 1 ? 1.0 : 0.0) + beside.back()}, std::to_string(tie->bars) + times + std::to_string(tie->d) + " B500B", {12.0, -9.0}});
+    plan.callouts.push_back({{g.span * 0.62, 0, g.frames[1] * 0.5}, floor.concrete + ", " + text(floor.thickness) + " mm\n\xC3\x98" + std::to_string(check.bar) + " / " + std::to_string(check.pitch) + " B500B", {14.0, 10.0}});
+    if (check.across > 1) plan.callouts.push_back({{g.span / check.across, 0, g.frames[1] * 0.25}, "3 / " + text(check.jointDepth) + " mm", {12.0, 8.0}});
+    if (!beside.empty()) plan.callouts.push_back({{g.span * 0.4, 0, (g.frames.size() > 2 ? g.frames[1] : 0.0) + beside.back()}, std::to_string(tie->bars) + times + std::to_string(tie->d) + " B500B", {12.0, -9.0}});
     front.dimensions.push_back({true, {{g.x0, 0, g.z1}, {g.x0, -floor.thickness, g.z1}}, 0, true});
     out.views = {plan, front};
     if (!beside.empty()) {
         JointView detail = seen("top");
-        const double L = column->length / 2.0, W = column->width / 2.0, z = g.bays > 1 ? g.spacing : 0.0;
+        const double L = column->length / 2.0, W = column->width / 2.0, z = g.frames.size() > 2 ? g.frames[1] : 0.0;
         detail.about = {0, 0, z}, detail.radius = std::hypot(L, W) + 120.0, detail.denominator = 20.0;
         detail.outlines.push_back(box(-L, z - W, L, z + W));
         std::vector<Vec3d> rows = {{L, 0, z - W}};
@@ -239,10 +247,13 @@ JointModel floorPlan(const std::string& name, const FloorSlab& floor, const Floo
 }
 
 std::vector<StripPiece> edgeStrips(const EdgeStrip& strip, const EdgeCheck& check, const FloorSlab& floor, const FloorGround& g, const Footing& column, const std::optional<Footing>& post) {
-    const double w = strip.width, hall = g.bays * g.spacing;
+    const double w = strip.width, hall = g.length();
     std::vector<std::array<double, 4>> blocks;      // x0, z0, x1, z1
     for (const double x : {0.0, g.span})
-        for (int k = 0; k <= g.bays; ++k) blocks.push_back({x - column.length / 2.0, k * g.spacing - column.width / 2.0, x + column.length / 2.0, k * g.spacing + column.width / 2.0});
+        for (const double k : g.frames) blocks.push_back({x - column.length / 2.0, k - column.width / 2.0, x + column.length / 2.0, k + column.width / 2.0});
+    if (g.between)
+        for (const double x : g.inner)
+            for (const double k : {0.0, hall}) blocks.push_back({x - g.between->length / 2.0, k - g.between->width / 2.0, x + g.between->length / 2.0, k + g.between->width / 2.0});
     if (post)
         for (const double x : g.posts)
             for (const double z : {-g.postsOff, hall + g.postsOff}) blocks.push_back({x - post->width / 2.0, z - post->length / 2.0, x + post->width / 2.0, z + post->length / 2.0});
@@ -332,7 +343,7 @@ JointModel blockPlan(const std::string& name, const Footing& f, const FootingChe
     return out;
 }
 
-void placeGutters(JointModel& model, const RoofDrainCheck& drain, const std::vector<double>& frames, double edgeX, double edgeY, double wallX, double from, double wide, const std::vector<Transform>& halves) {
+void placeGutters(JointModel& model, const RoofDrainCheck& drain, const std::vector<double>& frames, double edgeX, double edgeY, double wallX, double from, double wide, const std::vector<Transform>& halves, const std::string& mark) {
     const std::uint32_t colour = 0xFF5F6B76;
     const double R = drain.across / 2.0, t = 0.8, gap = 4.5;
     // The sheets reach a third over it, as far as the wall lets it.
@@ -358,7 +369,7 @@ void placeGutters(JointModel& model, const RoofDrainCheck& drain, const std::vec
         JointPart& part = kinds[holes];
         if (part.places.empty()) {
             const std::string size = std::to_string(drain.gutter) + " x " + text(std::round(each));
-            part = piece(holes.empty() ? "Gutter " + size : "Gutter with an outlet " + size + (kinds.size() > 2 || (kinds.size() == 2 && !kinds.count({})) ? " - " + std::to_string(kinds.size()) : ""));
+            part = piece(holes.empty() ? "Gutter " + size : "Gutter with an outlet " + size + (!mark.empty() || kinds.size() > 2 || (kinds.size() == 2 && !kinds.count({})) ? " - " + std::to_string(kinds.size()) + mark : ""));
             Sketch round = at({0, 0, 0}, {1, 0, 0}, {0, 1, 0});
             round.arcs.push_back({{0, 0}, {-R, 0}, {R, 0}});
             round.arcs.push_back({{0, 0}, {-R + t, 0}, {R - t, 0}});
@@ -467,6 +478,69 @@ void placeGutters(JointModel& model, const RoofDrainCheck& drain, const std::vec
     }
     made.push_back(std::move(funnel)), made.push_back(std::move(pipe)), made.push_back(std::move(clip));
     put(model, std::move(made), halves);
+}
+
+void placeValley(JointModel& model, const ValleyDrainCheck& drain, const std::vector<double>& frames, double wideBox, double deep, double bottom, double pipeX, double pipeZ, double from, double wide, const std::vector<double>& rows) {
+    const std::uint32_t colour = 0xFF5F6B76;
+    const double t = 1.5, P = drain.pipe / 2.0;
+    std::vector<double> outlets;
+    for (const int k : drain.at) {
+        const double z = frames[static_cast<std::size_t>(k)];
+        outlets.push_back(z + (k + 1 < static_cast<int>(frames.size()) ? pipeZ : -pipeZ));
+    }
+    int n = std::max(1, static_cast<int>(std::ceil(wide / 6000.0 - 1e-6)));
+    for (int more = 0; more < 6; ++more, ++n) {
+        bool clear = true;
+        for (int i = 1; i < n; ++i)
+            for (const double z : outlets) clear = clear && std::fabs(from + wide * i / n - z) > P + 60.0;
+        if (clear) break;
+    }
+    const double each = wide / n;
+    std::map<std::vector<long>, JointPart> kinds;
+    std::vector<JointPart> made;
+    for (int i = 0; i < n; ++i) {
+        const double z0 = from + i * each;
+        std::vector<long> holes;
+        for (const double z : outlets)
+            if (z > z0 && z < z0 + each) holes.push_back(std::lround(z - z0));
+        JointPart& part = kinds[holes];
+        if (part.places.empty()) {
+            const std::string size = text(wideBox) + " x " + text(std::floor(deep)) + " x " + text(std::round(each));
+            part = piece(holes.empty() ? "Gutter " + size : "Gutter with an outlet " + size + " - " + std::to_string(kinds.size()));
+            const double W = wideBox / 2.0, D = deep, lip = 0.0;
+            static_cast<void>(lip);
+            Sketch bent = at({0, 0, 0}, {1, 0, 0}, {0, 1, 0});
+            outline(bent, {{-W, D}, {-W, 0}, {W, 0}, {W, D}, {W - t, D}, {W - t, t}, {-W + t, t}, {-W + t, D}});
+            extrude(part.part, std::move(bent), each, "Gutter");
+            if (!holes.empty()) {
+                Sketch cut = level(t + 5.0);
+                for (const long z : holes) cut.circles.push_back({{static_cast<double>(z), pipeX}, P - 1.0});
+                feature(part.part, FeatureType::Cut, std::move(cut), t + 20.0, "Outlet");
+            }
+            paint(part, "steel", colour);
+        }
+        for (const double x : rows) part.places.push_back(Transform::translation(x, bottom, z0));
+    }
+    for (auto& [key, part] : kinds) made.push_back(part);
+    JointPart end = piece("Gutter end " + text(wideBox) + " x " + text(std::floor(deep)));
+    Sketch plate = at({0, 0, 0}, {1, 0, 0}, {0, 1, 0});
+    rectangle(plate, -wideBox / 2.0 + t + 0.2, t + 0.2, wideBox / 2.0 - t - 0.2, 0.75 * deep);   // it runs over there first, outside
+    extrude(end.part, std::move(plate), t, "Gutter");
+    paint(end, "steel", colour);
+    const double top = bottom - 0.5, foot = 60.0;
+    JointPart pipe = piece("Downpipe " + std::to_string(drain.pipe) + " x " + text(std::round(top - foot)));
+    Sketch ring = at({0, 0, 0}, {1, 0, 0}, {0, 1, 0});
+    ring.circles.push_back({{0, 0}, P});
+    ring.circles.push_back({{0, 0}, P - 1.0});
+    extrude(pipe.part, std::move(ring), top - foot, "Downpipe");
+    paint(pipe, "steel", colour);
+    for (const double x : rows) {
+        end.places.push_back(Transform::translation(x, bottom, from + 0.5)), end.places.push_back(Transform::translation(x, bottom, from + wide - 0.5 - t));
+        // Its own Z upwards.
+        for (const double z : outlets) pipe.places.push_back(placedBy({0, 0, 1}, {1, 0, 0}, {0, 1, 0}, {x + pipeX, foot, z}));
+    }
+    made.push_back(std::move(end)), made.push_back(std::move(pipe));
+    put(model, std::move(made), {Transform{}});
 }
 
 }  // namespace ctrl3d::core

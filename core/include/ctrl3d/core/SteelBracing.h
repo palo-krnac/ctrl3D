@@ -15,6 +15,11 @@ namespace ctrl3d::core {
 struct HallBracing {
     double span = 18000.0, eaves = 6000.0, slope = 6.0, spacing = 6000.0;  // as of the frame
     int bays = 6;
+    double shortest = 0.0;       // mm, the shortest braced bay where they are not alike; 'spacing' is the longest
+    double length = 0.0;         // mm, the hall's (0: bays × spacing)
+    bool mono = false;           // one slope, up to the right wall
+    int aisles = 1;              // each with a girder of its own; crosses in the rows of columns between them too
+    double innerAxial = 0.0;     // kN, design, in a column there
     int braced = 2;              // how many bays are braced
     int panels = 6;              // of the roof's girder over the whole span, even
     int tiers = 1;               // of the wall's crosses one over the other
@@ -57,10 +62,13 @@ struct BracingCheck {
     double bow = 0.0, sag = 0.0; // mm: e0, the girder's own deflection
     double reaction = 0.0;       // kN at each eaves
     double sway = 0.0;           // kN, the columns' leaning adds to one wall
-    double wallForce = 0.0;      // kN, on top of one braced bay of the wall
+    double wallForce = 0.0;      // kN, on top of one braced bay of the wall, or between two aisles
+    double outerForce = 0.0, innerForce = 0.0;   // of the two
+    double innerMore = 0.0;      // kN in the columns between two aisles
+    double chord = 0.0;          // kN, the most in the rafters as the girder's chords
     double columnMore = 0.0;     // kN in the columns of the braced bay
     double drift = 0.0, useDrift = 0.0;  // mm at the eaves (characteristic)
-    double quakeWall = 0.0, quakeColumn = 0.0, quakeChord = 0.0, quakeDrift = 0.0, useQuakeDrift = 0.0;   // of the earthquake
+    double quakeWall = 0.0, quakeColumn = 0.0, quakeChord = 0.0, quakeInner = 0.0, quakeDrift = 0.0, useQuakeDrift = 0.0;   // of the earthquake
     double stretch = 0.0, heatForce = 0.0;   // mm of one bay, kN on a braced bay of the wall (characteristic)
     std::vector<BracingBar> bars;
     // The girder in plan, for a picture: nodes (mm along the roof, across the bay) and bars with forces.
@@ -72,6 +80,8 @@ struct BracingCheck {
     std::string decides;
     std::vector<std::string> notes;
 };
+// Which bays are braced: the first, the last, then on from both ends.
+std::vector<int> bracedBays(const HallBracing& bracing);
 std::optional<BracingCheck> checkBracing(const HallBracing& bracing);
 std::optional<HallBracing> designBracing(const HallBracing& bracing);
 // The joint at the end of a diagonal of it, for the brace's own check.

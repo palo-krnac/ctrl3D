@@ -229,6 +229,7 @@ std::vector<SteelField> portalFields(PortalFrame& f, bool alone) {
         .whole("aisles", FIELD("Aisles beside each other"), f.aisles, 1, 6).when([&f] { return !f.mono; })
         .number("spacing", FIELD("Between the frames"), f.spacing, "mm", 1000, 15000, 0)
         .whole("bays", FIELD("Bays along the hall"), f.bays, 1, 60)
+        .numbers("bay_lengths", FIELD("Bays not alike, from the front: 4500 5x6000"), f.lengths, "mm", 1000, 15000)
         .group(FIELD("Sections"))
         .profile("column", FIELD("Columns"), f.columnKind, f.columnSize, beamKinds())
         .profile("rafter", FIELD("Rafters"), f.rafterKind, f.rafterSize, beamKinds())
@@ -256,7 +257,7 @@ std::vector<SteelField> portalFields(PortalFrame& f, bool alone) {
         .number("inside_pressure", FIELD("Wind's pressure inside, cpi"), f.insidePressure, "", 0, 0.9, 2)
         .number("inside_suction", FIELD("Wind's suction inside, cpi"), f.insideSuction, "", -0.9, 0, 2)
         .group(FIELD("Crane"))
-        .number("crane_height", FIELD("Runway's bracket over the base (0: no crane)"), f.crane.height, "mm", 0, 20000, 0)
+        .number("crane_height", FIELD("Runway's bracket over the base (0: no crane)"), f.crane.height, "mm", 0, 20000, 0).when([&f] { return f.aisles == 1; })
         .number("crane_off", FIELD("Runway off the column's axis"), f.crane.off, "mm", 0, 3000, 0).when(crane)
         .number("crane_most", FIELD("Runway's reaction at the crab"), f.crane.most, "kN", 0, 5000).when(crane)
         .number("crane_least", FIELD("Runway's reaction at the far column"), f.crane.least, "kN", 0, 5000).when(crane)
@@ -429,6 +430,19 @@ std::string fieldText(const SteelField& f) {
         case SteelField::Kind::Choice:  return f.choices[static_cast<std::size_t>(*f.whole)].first;
         case SteelField::Kind::Profile: return nameOf(*f.profile, *f.text);
         case SteelField::Kind::Text:    return *f.text;
+        case SteelField::Kind::Numbers: {
+            // Those alike beside each other once, how many before it.
+            std::string out;
+            for (std::size_t i = 0; i < f.numbers->size();) {
+                std::size_t same = 1;
+                while (i + same < f.numbers->size() && (*f.numbers)[i + same] == (*f.numbers)[i]) ++same;
+                char text[48];
+                std::snprintf(text, sizeof text, "%.6g", (*f.numbers)[i]);
+                out += (out.empty() ? "" : " ") + (same > 1 ? std::to_string(same) + "x" : std::string()) + text;
+                i += same;
+            }
+            return out;
+        }
     }
     return {};
 }
@@ -458,6 +472,32 @@ bool setField(const SteelField& f, const std::string& text) {
                 if (value != std::floor(value)) return false;
                 *f.whole = static_cast<int>(value);
             }
+            return true;
+        }
+        case SteelField::Kind::Numbers: {
+            std::vector<double> found;
+            const char* at = text.c_str();
+            const auto between = [](char c) { return c == ' ' || c == ';' || c == '+' || c == ',' || c == '\t'; };
+            while (true) {
+                while (between(*at)) ++at;
+                if (*at == '\0') break;
+                char* end = nullptr;
+                double value = std::strtod(at, &end);
+                if (end == at) return false;
+                int times = 1;
+                if (*end == 'x' || *end == 'X' || *end == '*') {
+                    if (value < 1.0 || value > 60.0 || value != std::floor(value)) return false;
+                    times = static_cast<int>(value);
+                    at = end + 1;
+                    value = std::strtod(at, &end);
+                    if (end == at) return false;
+                }
+                if (!(value >= f.low && value <= f.high) || (*end != '\0' && !between(*end))) return false;
+                for (int i = 0; i < times; ++i) found.push_back(value);
+                at = end;
+            }
+            if (found.size() > 60) return false;
+            *f.numbers = std::move(found);
             return true;
         }
         case SteelField::Kind::Flag:

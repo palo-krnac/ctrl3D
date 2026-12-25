@@ -35,6 +35,6 @@ struct RoofLights {
     double area = 0.0, share = 0.0;     // m² of all, % of the floor
 };
 // 'slope' mm from the eaves to the ridge, 'cover' mm a sheet's width, 'pitch' mm between the purlins.
-RoofLights roofLights(const HallCladding& cladding, double span, double length, double slope, double cover, double pitch, int bays);
+RoofLights roofLights(const HallCladding& cladding, double span, double length, double slope, double cover, double pitch, int bays, int slopes = 2);
 
 }  // namespace ctrl3d::core

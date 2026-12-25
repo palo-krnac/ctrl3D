@@ -6,6 +6,7 @@
 #include <QApplication>
 #include <QBuffer>
 #include <QCheckBox>
+#include <QLineEdit>
 #include <QComboBox>
 #include <QDate>
 #include <QDesktopServices>
@@ -222,6 +223,20 @@ void MainWindow::showSteelStructures() {
                     page.show.push_back([box, at = f.text] { box->setCurrentText(QString::fromStdString(*at)); });
                     connect(box, &QComboBox::currentTextChanged, &dialog, [&changed, at = f.text](const QString& value) { *at = value.toStdString(), changed(); });
                     row = box;
+                    break;
+                }
+                case Kind::Numbers: {
+                    auto* line = new QLineEdit(body);
+                    page.show.push_back([line, f] { line->setText(QString::fromStdString(core::fieldText(f))); });
+                    // What cannot be read goes back to what it was.
+                    connect(line, &QLineEdit::editingFinished, &dialog, [&changed, line, f] {
+                        const std::string before = core::fieldText(f), now = line->text().toStdString();
+                        if (now == before) return;
+                        core::setField(f, now);
+                        line->setText(QString::fromStdString(core::fieldText(f)));
+                        if (core::fieldText(f) != before) changed();
+                    });
+                    row = line;
                     break;
                 }
                 case Kind::Profile: {

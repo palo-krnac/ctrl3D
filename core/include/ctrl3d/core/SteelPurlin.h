@@ -22,6 +22,7 @@ struct Purlin {
     int spans = 1;                   // 1 simply supported, 2 over two, 3 running on
     double pitch = 2000.0;           // mm, between the purlins
     double slope = 6.0;              // degrees, the roof's
+    bool mono = false;               // of a roof of one slope
     int sagRods = 0;                 // in each span, holding it in the roof's plane
     bool held = true;                // the cladding holds the flange it is fixed to
     double cladding = 0.20;          // kN/m²
