@@ -44,6 +44,7 @@ struct FloorSlab {
     int truck = 1;                      // the class of forklift, FL1 to FL6 (EN 1991-1-1 Tab. 6.5); 0: none
     double ground = 50.0;               // MN/m³, the bedding under it
     std::string concrete = "C25/30";
+    double wheelLoad() const;           // kN, design, with its impact
 };
 struct FloorCheck {
     double wheel = 0.0;                 // kN, design, with its impact
@@ -79,6 +80,41 @@ struct FloorLoop {
 std::optional<FloorLoop> designLoop(double force, const std::string& concrete);
 
 // --- The bars of a block -------------------------------------------------------------------------
+// The braced columns' feet pushed along the hall by the walls' diagonals: the slab takes it from the
+// blocks standing in it, and gives it to the ground by its weight.
+struct FloorHold {
+    double force = 0.0;                 // kN, design, at one foot
+    double bearing = 0.0, bearingRd = 0.0;      // N/mm², of the block's side on the slab
+    double mesh = 0.0, meshRd = 0.0;    // kN/m through a sawn joint
+    double all = 0.0, rubs = 0.0;       // kN: the bracing's and the gable posts' together, the slab's friction
+    double use = 0.0;
+};
+// 'side' and 'high' are the block's in the slab, mm; 'posts' kN of all the gable posts' feet.
+std::optional<FloorHold> checkHold(const FloorSlab& floor, const FloorCheck& check, double force, int feet, double posts, double side, double high, double span, double length);
+
+// The frost strip round the slab from block to block: it keeps the frost out from under the floor and
+// carries a truck in the gate from one block to the other.
+struct EdgeStrip {
+    bool on = true;
+    double width = 300.0;               // mm
+};
+struct EdgeCheck {
+    double height = 830.0;              // mm, from the slab's underside to the blocks'
+    double longest = 0.0;               // mm between two blocks
+    double wheel = 0.0;                 // kN, design, in a gate (0: none)
+    double moment = 0.0, shear = 0.0;   // kN·m, kN
+    int bars = 2, d = 12;               // at the bottom and at the top each
+    double steel = 0.0, given = 0.0;    // mm², at the bottom
+    double momentRd = 0.0;
+    double shearRd = 0.0;               // kN, what decides of concrete alone and its links
+    int link = 8, pitch = 300;          // mm, its hoops
+    int sides = 0;                      // bars 10 on each side between them
+    double pressure = 0.0;              // kN/m², of its own and the slab's edge
+    double anchorage = 0.0;             // mm, the bars into the blocks
+    double use = 0.0;
+};
+std::optional<EdgeCheck> checkEdge(const EdgeStrip& strip, const FloorSlab& floor, double height, double longest, double gate, double soil);
+
 enum class BarShape { Straight, Hooked, U, Hoop };
 struct Rebar {
     BarShape shape = BarShape::Straight;
@@ -93,6 +129,8 @@ struct Rebar {
 double bendRadius(int d);
 // In the block's own coordinates: X along the frame, Y up from its top, Z across.
 // 'deep': how far under its top the ties run (0: none).
+// Of a strip's piece this long between its blocks: x along it from its middle, y up from its top.
+std::vector<Rebar> stripBars(const EdgeStrip& strip, const EdgeCheck& check, double piece);
 std::vector<Rebar> blockBars(const Footing& footing, const FootingCheck& check, double deep);
 
 }  // namespace ctrl3d::core

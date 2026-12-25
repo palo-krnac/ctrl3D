@@ -15,20 +15,25 @@ namespace ctrl3d::core {
 
 struct Footing {
     ColumnBase base;                             // its plate and anchors; along: the base's web
-    std::vector<std::array<double, 3>> loads;    // design: level kN, down kN (+ presses), moment kN·m
+    std::vector<std::array<double, 4>> loads;    // design: level kN, down kN (+ presses), moment kN·m, level across the web kN
     double length = 1000.0, width = 1000.0;      // mm: along the base's web, across it
     double depth = 1000.0;                       // mm, the block's height; its underside is frost-free
     double soil = 200.0;                         // kN/m², what the ground takes (design)
     double friction = 0.45;                      // concrete on the ground, design
     bool tied = true;                            // ties in the floor take the level forces
+    bool held = true;                            // the floor takes those across the web
+    double tieDepth = 0.0;                       // mm under the plate: where the floor takes them
+    double beside = 0.0;                         // kN, what the strips by it may set down on it, design
     std::string concrete = "C25/30";
 };
 struct FootingCheck {
     double weight = 0.0;                         // kN
     double pressure = 0.0, usePressure = 0.0;    // kN/m²
-    double off = 0.0, useOff = 0.0;              // mm, the largest eccentricity; it may reach a third
+    double off = 0.0, offAcross = 0.0;           // mm, the decisive eccentricities; one alone may reach a third
+    double useOff = 0.0;
     double lift = 0.0, useLift = 0.0;            // kN
     double slide = 0.0, useSlide = 0.0;          // kN; tied: the tie's force and no use
+    double along = 0.0;                          // kN, the largest across the web
     double moment = 0.0;                         // kN·m/m at the plate's edge
     double steel = 0.0, given = 0.0, useSteel = 0.0;   // mm²/m: needed, laid
     int bar = 12, pitch = 150;                   // mm, the mesh at the bottom

@@ -84,6 +84,11 @@ std::optional<RoofDrainCheck> designRoofDrain(const RoofDrain& r) {
     return std::nullopt;
 }
 
+double FloorSlab::wheelLoad() const {
+    static const double axles[] = {0.0, 26.0, 40.0, 63.0, 90.0, 140.0, 170.0};
+    return 1.5 * 1.4 * axles[std::clamp(truck, 0, 6)] / 2.0;       // pneumatic tyres
+}
+
 std::optional<FloorCheck> checkFloor(const FloorSlab& f, double span, double spacing, int bays) {
     const double fck = strengthOf(f.concrete), h = f.thickness;
     if (fck <= 0.0 || h < 100.0 || h > 600.0 || f.ground <= 0.0 || f.truck < 0 || f.truck > 6 || span <= 0.0 || spacing <= 0.0 || bays < 1) return std::nullopt;
@@ -92,8 +97,7 @@ std::optional<FloorCheck> checkFloor(const FloorSlab& f, double span, double spa
     // Uncracked in bending, EN 1992-1-1 3.1.6 and 3.1.8.
     c.fctd = std::max(1.6 - h / 1000.0, 1.0) * 0.7 * tensileOf(fck) / 1.5;
     if (f.truck > 0) {
-        static const double axles[] = {26.0, 40.0, 63.0, 90.0, 140.0, 170.0};
-        c.wheel = 1.5 * 1.4 * axles[f.truck - 1] / 2.0;       // pneumatic tyres
+        c.wheel = f.wheelLoad();
         const double E = 22000.0 * std::pow((fck + 8.0) / 10.0, 0.3), k = f.ground / 1000.0;
         c.stiffness = std::pow(E * h * h * h / (12.0 * (1.0 - 0.04) * k), 0.25);
         const double a = std::sqrt(200.0 * 200.0 / kPi);       // a wheel's print
@@ -151,6 +155,57 @@ std::optional<FloorLoop> designLoop(double force, const std::string& concrete) {
     return std::nullopt;
 }
 
+std::optional<FloorHold> checkHold(const FloorSlab& f, const FloorCheck& c, double force, int feet, double posts, double side, double high, double span, double length) {
+    const double fck = strengthOf(f.concrete);
+    if (fck <= 0.0 || side <= 0.0 || high <= 0.0 || span <= 0.0 || length <= 0.0 || feet < 0) return std::nullopt;
+    FloorHold h;
+    h.force = std::fabs(force);
+    h.bearing = h.force * 1000.0 / (side * high), h.bearingRd = 0.85 * fck / 1.5;
+    // Half the hall's width goes along with each wall.
+    h.mesh = h.force / (span / 2000.0), h.meshRd = c.given * kFyd / 1000.0;
+    h.all = h.force * feet + std::fabs(posts);
+    h.rubs = 0.9 * 0.3 * 24.0 * f.thickness / 1000.0 * span * length / 1e6;     // on its foil
+    h.use = std::max({h.bearing / h.bearingRd, h.mesh / h.meshRd, h.all / h.rubs});
+    return h;
+}
+
+std::optional<EdgeCheck> checkEdge(const EdgeStrip& s, const FloorSlab& f, double height, double longest, double gate, double soil) {
+    const double fck = strengthOf(f.concrete);
+    if (fck <= 0.0 || s.width < 200.0 || s.width > 1000.0 || height < 200.0 || longest <= 0.0 || soil <= 0.0 || f.ground <= 0.0) return std::nullopt;
+    EdgeCheck c;
+    c.height = height, c.longest = longest;
+    // Its own weight lies on the ground, with a metre of the slab.
+    c.pressure = 1.35 * 25.0 * (height / 1000.0 + f.thickness / 1000.0 * 1000.0 / s.width);
+    if (gate > 0.0) c.wheel = f.wheelLoad();
+    const double E = 22000.0 * std::pow((fck + 8.0) / 10.0, 0.3), k = f.ground / 1000.0 * s.width, I = s.width * std::pow(height, 3.0) / 12.0;
+    const double lambda = std::pow(k / (4.0 * E * I), 0.25);
+    // A wheel on it: a beam on the ground, but no more than from one block to the other without it.
+    c.moment = std::min(c.wheel / (4.0 * lambda) / 1000.0, c.wheel * longest / 4000.0);
+    c.shear = c.wheel;
+    const double d = height - 50.0 - 8.0 - 10.0, fctm = tensileOf(fck);
+    c.steel = std::max(c.moment * 1e6 / (0.9 * d * kFyd), std::max(0.26 * fctm / 500.0, 0.0013) * s.width * d);
+    bool found = false;
+    for (const auto& [n, bar] : std::vector<std::pair<int, int>>{{2, 12}, {2, 14}, {2, 16}, {3, 16}, {2, 20}, {3, 20}, {3, 25}, {4, 25}}) {
+        if (n * bar + (n - 1) * std::max(bar, 25) > s.width - 2.0 * (50.0 + 10.0)) continue;
+        c.bars = n, c.d = bar, c.given = n * kPi * bar * bar / 4.0;
+        if ((found = c.given >= c.steel)) break;
+    }
+    c.momentRd = c.given * kFyd * 0.9 * d / 1e6;
+    // 6.2.2 without its hoops, 6.2.3 with them at 45°; 9.2.2 for the least of them.
+    const double size = std::min(1.0 + std::sqrt(200.0 / d), 2.0), rho = std::min(c.given / (s.width * d), 0.02);
+    const double plain = std::max(0.12 * size * std::cbrt(100.0 * rho * fck), 0.035 * std::pow(size, 1.5) * std::sqrt(fck)) * s.width * d / 1000.0;
+    for (const auto& [link, pitch] : std::vector<std::pair<int, int>>{{8, 300}, {8, 250}, {8, 200}, {8, 150}, {8, 100}, {10, 100}}) {
+        c.link = link, c.pitch = pitch;
+        const double area = 2.0 * kPi * c.link * c.link / 4.0 / pitch;
+        c.shearRd = plain >= c.shear ? plain : area * 0.9 * d * kFyd / 1000.0;
+        if (area >= 0.08 * std::sqrt(fck) / 500.0 * s.width && pitch <= 0.75 * d && c.shearRd >= c.shear) break;
+    }
+    c.sides = std::max(0, static_cast<int>(std::ceil(height / 350.0)) - 1);
+    c.anchorage = std::ceil(held(c.d, kFyd * std::min(c.steel / c.given, 1.0), fck, 1.0) / 50.0) * 50.0;
+    c.use = std::max({c.steel / c.given, c.shear / c.shearRd, c.pressure / soil, found ? 0.0 : 1.01});
+    return c;
+}
+
 double bendRadius(int d) { return (d <= 16 ? 2.5 : 4.0) * d; }
 
 double Rebar::cut() const {
@@ -174,6 +229,27 @@ std::string Rebar::name() const {
         case BarShape::Hoop: return head + " hoop " + digits(a) + " x " + digits(b);
     }
     return head;
+}
+
+std::vector<Rebar> stripBars(const EdgeStrip& s, const EdgeCheck& c, double piece) {
+    const double cover = 50.0, inside = s.width / 2.0 - cover - c.link;
+    std::vector<Rebar> out;
+    // Into the blocks at both ends.
+    Rebar main{BarShape::Straight, c.d, piece + 2.0 * c.anchorage, 0.0, {}}, side{BarShape::Straight, 10, piece + 2.0 * c.anchorage, 0.0, {}};
+    const double low = -c.height + cover + c.link + c.d / 2.0, high = -cover - c.link - c.d / 2.0, reach = inside - c.d / 2.0;
+    for (const double y : {low, high})
+        for (int i = 0; i < c.bars; ++i) main.places.push_back({1, 0, 0, 0, 0, 1, 0, y, 0, 0, 1, -reach + 2.0 * reach * i / (c.bars - 1)});
+    for (int k = 1; k <= c.sides; ++k)
+        for (const double z : {-1.0, 1.0}) side.places.push_back({1, 0, 0, 0, 0, 1, 0, low + (high - low) * k / (c.sides + 1), 0, 0, 1, z * (inside - 5.0)});
+    out.push_back(main);
+    if (!side.places.empty()) out.push_back(side);
+    // The hoops upright across it, the first and the last 50 off the blocks.
+    Rebar hoop{BarShape::Hoop, c.link, c.height - 2.0 * cover, s.width - 2.0 * cover, {}};
+    const double run = piece - 100.0;
+    const int n = std::max(1, static_cast<int>(std::ceil(run / c.pitch - 1e-6)));
+    for (int i = 0; i <= n; ++i) hoop.places.push_back({0, 0, 1, -run / 2.0 + run * i / n, 1, 0, 0, -c.height / 2.0, 0, 1, 0, 0});
+    out.push_back(hoop);
+    return out;
 }
 
 std::vector<Rebar> blockBars(const Footing& f, const FootingCheck& c, double deep) {
