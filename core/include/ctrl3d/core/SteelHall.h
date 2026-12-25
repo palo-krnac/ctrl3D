@@ -53,8 +53,10 @@ struct HallCheck {
     PurlinCheck purlin, rail;
     BracingCheck bracing;
     std::vector<double> railsAt;  // mm over the base
-    std::vector<int> railHolds;   // those of them with a fly brace to the column's inside flange
-    // The gable's posts of the left half: from the hall's corner, as each is checked.
+    std::vector<double> railsRight;  // of the right wall: more of them on a roof of one slope
+    std::vector<int> railHolds, holdsRight;   // those of them with a fly brace to the column's inside flange
+    // The gable's posts of the left half (of a roof of one slope: all), from the hall's corner, as each is
+    // checked. More aisles have the same each.
     std::vector<GablePost> posts;
     GablePostCheck post;          // the decisive one's, with the base they all get
     std::optional<PurlinCheck> gableRail;   // where the posts stand wider apart than the frames
@@ -65,9 +67,10 @@ struct HallCheck {
     std::vector<HallOpening> openings;      // as they lie between the rails
     std::vector<OpeningCheck> openingChecks;
     std::string openingRefuses;   // why one has no place
-    std::optional<Footing> columnFooting, postFooting;
-    FootingCheck columnBlock, postBlock;
+    std::optional<Footing> columnFooting, postFooting, innerFooting;   // the last one between two aisles
+    FootingCheck columnBlock, postBlock, innerBlock;
     std::optional<RoofDrainCheck> drain;
+    std::optional<ValleyDrainCheck> valley;  // between two aisles
     std::optional<FloorCheck> floor;
     std::optional<FloorTie> tie;            // from column to column in every frame
     std::optional<FloorLoop> loop;          // round the foot of a gable's post
@@ -88,6 +91,12 @@ struct HallCheck {
 // The rafter's underside over the base at x from the left column's axis, mm, its haunch with it, and
 // how far the haunches reach (from the left, and back from the ridge).
 double rafterUnderside(const PortalFrame& frame, double x);
+// What stands in a gable from the left to the right, columns and posts, by its axis across the hall.
+struct GableLine {
+    double x = 0.0;
+    int post = -1;                // of HallCheck::posts; -1: a column
+};
+std::vector<GableLine> gableLines(const SteelHall& hall, const HallCheck& check);
 // The heights of the gable's rails between two of its posts (cell 0 is by the left column): the walls'
 // ones and over them as many as fit under both posts' heads.
 std::vector<double> gableRows(const SteelHall& hall, const HallCheck& check, int cell);

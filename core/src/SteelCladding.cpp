@@ -31,10 +31,10 @@ PanelCheck checkPanel(const HallCladding& c, bool onRoof, double span, double q)
     return p;
 }
 
-RoofLights roofLights(const HallCladding& c, double span, double length, double slope, double cover, double pitch, int bays) {
+RoofLights roofLights(const HallCladding& c, double span, double length, double slope, double cover, double pitch, int bays, int slopes) {
     RoofLights l;
     if (c.lights == 0 || c.share <= 0.0) return l;
-    const double floor = span * length / 1e6, half = c.share / 100.0 * floor / 2.0;
+    const double floor = span * length / 1e6, half = c.share / 100.0 * floor / slopes;   // of one aisle
     if (c.lights == 1) {
         // Strips one sheet wide, no more than one in every third sheet.
         const int most = std::max(1, static_cast<int>(length / cover / 3.0));
@@ -47,7 +47,7 @@ RoofLights roofLights(const HallCladding& c, double span, double length, double 
         l.width = 2000.0;
         l.each = std::clamp(static_cast<int>(std::ceil(half / (l.width * l.length / 1e6) - 1e-9)), 1, 2 * bays);
     }
-    l.area = 2.0 * l.each * l.width * l.length / 1e6;
+    l.area = slopes * l.each * l.width * l.length / 1e6;
     l.share = 100.0 * l.area / floor;
     return l;
 }

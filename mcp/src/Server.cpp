@@ -4307,6 +4307,7 @@ struct Server::Impl {
                         break;
                     }
                     case core::SteelField::Kind::Text: one = {{"type", "string"}, {"enum", f.options}}; break;
+                    case core::SteelField::Kind::Numbers: one = {{"type", "string"}}; words += ", " + f.unit + "; empty: all the same"; break;
                     case core::SteelField::Kind::Profile: one = {{"type", "string"}}; words += ", a profile as toolbox names it"; break;
                 }
                 one["description"] = words + " [" + core::fieldText(f) + "]";

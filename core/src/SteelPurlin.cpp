@@ -49,6 +49,14 @@ std::optional<PurlinCheck> checkPurlin(const Purlin& given) {
         const double hd = p.height / p.hallSpan, ten = 0.7 + 0.1 * std::clamp((hd - 0.25) / 0.75, 0.0, 1.0);
         down = byArea(1.0, ten);
         up = p.zone == PurlinZone::Middle ? byArea(-1.1, -0.8) : byArea(-1.4, -1.2);
+    } else if (p.mono) {
+        // Tables 7.3a, b; F and G of cpe,1: -2.5, -2.0 on the low eaves, -2.5 to -2.8, -2.0 to -2.3 on the high ones.
+        const MonoPressure across = monopitchAcross(p.slope);
+        const auto along = monopitchAlong(p.slope);
+        const std::size_t zone = p.zone == PurlinZone::Corner ? 0 : p.zone == PurlinZone::Edge ? 1 : 2;
+        down = std::max(across.high[zone], 0.0);
+        const double ten = std::min({across.low[zone], across.back[zone], zone == 0 ? std::min(along[0], along[1]) : along[zone + 1]});
+        up = byArea(std::min(zone == 0 ? -2.9 : zone == 1 ? -2.5 : -1.2, ten), ten);
     } else {
         const RoofPressure across = duopitchAcross(p.slope);
         const auto along = duopitchAlong(p.slope);

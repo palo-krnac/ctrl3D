@@ -142,9 +142,9 @@ public:
         if (!c) return out;
         const SteelHall& whole = c->together;
         // The slab's mesh both ways with a sixth more for its laps.
-        if (c->floor) out.push_back({"mesh", "", c->floor->given * 2.0 * 1e-6 * 7850.0 * 1.15 * whole.frame.span * whole.frame.bays * whole.frame.spacing / 1e6});
+        if (c->floor) out.push_back({"mesh", "", c->floor->given * 2.0 * 1e-6 * 7850.0 * 1.15 * whole.frame.width() * whole.frame.hallLength() / 1e6});
         // The earth: upright pits with 300 mm to work in, the ground level with the floor.
-        const double plan = whole.frame.span * whole.frame.bays * whole.frame.spacing / 1e6, bed = c->floor ? (whole.floor.thickness + whole.gravel) / 1000.0 : 0.0;
+        const double plan = whole.frame.width() * whole.frame.hallLength() / 1e6, postsAll = c->posts.empty() ? 0.0 : (whole.frame.mono ? 2.0 : 4.0 * whole.frame.aisles) * static_cast<double>(c->posts.size()), bed = c->floor ? (whole.floor.thickness + whole.gravel) / 1000.0 : 0.0;
         double dug = plan * bed, back = 0.0, form = 0.0;
         const auto pit = [&](const std::optional<Footing>& f, int many) {
             if (!f) return;
@@ -153,10 +153,11 @@ public:
             form += many * 2.0 * (l + w) * f->depth / 1000.0;
         };
         pit(c->columnFooting, 2 * (whole.frame.bays + 1));
-        pit(c->postFooting, 4 * static_cast<int>(c->posts.size()));
+        pit(c->innerFooting, (whole.frame.aisles - 1) * (whole.frame.bays + 1));
+        pit(c->postFooting, static_cast<int>(postsAll));
         if (c->edge && c->columnFooting) {
-            const double blocks = 2.0 * (whole.frame.bays + 1) * c->columnFooting->width + 4.0 * c->columnFooting->length / 2.0 + (c->postFooting ? 4.0 * static_cast<double>(c->posts.size()) * c->postFooting->width : 0.0);
-            const double run = std::max(0.0, (2.0 * (whole.frame.bays * whole.frame.spacing + whole.frame.span) - blocks) / 1000.0), high = c->edge->height / 1000.0, open = std::max(0.0, high - whole.gravel / 1000.0);
+            const double blocks = 2.0 * (whole.frame.bays + 1) * c->columnFooting->width + 4.0 * c->columnFooting->length / 2.0 + (c->postFooting ? postsAll * c->postFooting->width : 0.0) + (c->innerFooting ? 2.0 * (whole.frame.aisles - 1) * c->innerFooting->length : 0.0);
+            const double run = std::max(0.0, (2.0 * (whole.frame.hallLength() + whole.frame.width()) - blocks) / 1000.0), high = c->edge->height / 1000.0, open = std::max(0.0, high - whole.gravel / 1000.0);
             dug += run * (whole.edge.width / 1000.0 + 0.6) * open, back += run * 0.6 * open, form += run * 2.0 * high;
         }
         if (dug > 0.0) out.push_back({"excavation", "", dug});
@@ -176,8 +177,8 @@ public:
         const Writer tr(translate);
         const SteelHall& whole = c->together;
         const PortalFrame& f = whole.frame;
-        const double length = f.bays * f.spacing;
-        JointReport out = start(tr, tr("Hall") + " " + num(f.span / 1000.0, 1) + " x " + num(length / 1000.0, 1) + " m, " + tr("eaves") + " " + num(f.eaves / 1000.0, 1) + " m");
+        const double length = f.hallLength();
+        JointReport out = start(tr, tr("Hall") + " " + num(f.width() / 1000.0, 1) + " x " + num(length / 1000.0, 1) + " m, " + tr("eaves") + " " + num(f.eaves / 1000.0, 1) + " m");
         out.title = tr("Calculation of a structure");
         out.standard = "EN 1993-1-1";
         giveFields(out, tr, fields());
@@ -186,8 +187,14 @@ public:
         found.lines.push_back({tr("Columns / rafters"), "", nameOf(f.columnKind, f.columnSize) + " / " + nameOf(f.rafterKind, f.rafterSize), "", ""});
         found.lines.push_back({tr("Purlins on each slope / between them"), "", std::to_string(c->frame.purlinsAt.size()) + "\xC3\x97 " + nameOf(whole.purlin.kind, whole.purlin.size) + " / " + num(whole.purlin.pitch, 0) + " mm", "", ""});
         found.lines.push_back({tr("Rails on each wall / between them"), "", std::to_string(c->railsAt.size()) + "\xC3\x97 " + nameOf(whole.rail.kind, whole.rail.size) + " / " + num(c->railsAt.size() > 1 ? c->railsAt[1] - c->railsAt[0] : 0.0, 0) + " mm", "", ""});
+        if (f.aisles > 1) found.lines.push_back({tr("Aisles / columns between them"), "", std::to_string(f.aisles) + " / " + nameOf(f.innerKind, f.innerSize), "", ""});
+        if (!f.lengths.empty()) {
+            std::string all;
+            for (const double each : f.lengths) all += (all.empty() ? "" : " + ") + num(each / 1000.0, each == std::floor(each / 100.0) * 100.0 ? 1 : 2);
+            found.lines.push_back({tr("Bays from the front"), "", all, "m", ""});
+        }
         found.lines.push_back({tr("Weight of the bars"), "", num(c->steel / 1000.0, 2), "t", ""});
-        found.lines.push_back({tr("on the ground plan"), "", num(c->steel / (f.span * length / 1e6)), "kg/m²", ""});
+        found.lines.push_back({tr("on the ground plan"), "", num(c->steel / (f.width() * length / 1e6)), "kg/m²", ""});
         found.lines.push_back({tr("What the bracing adds: a column / a rafter, characteristic"), "", num(f.bracedColumn) + " / " + num(f.bracedRafter), "kN", "EN 1993-1-1 5.3.3"});
         out.sections.push_back(std::move(found));
         // Each part's own calculation, without what is given above.
@@ -226,7 +233,7 @@ public:
             const GablePostCheck& g = c->post;
             const GablePost& longest = c->posts.back();
             ReportSection gable{tr("Gable posts"), {}};
-            gable.lines.push_back({tr("Posts in each gable / the widest between them"), "", std::to_string(2 * c->posts.size()) + "\xC3\x97 " + nameOf(whole.post.kind, whole.post.size) + " / " + num(c->gableSpan, 0) + " mm", "", ""});
+            gable.lines.push_back({tr("Posts in each gable / the widest between them"), "", std::to_string((f.mono ? 1 : 2 * f.aisles) * static_cast<int>(c->posts.size())) + "\xC3\x97 " + nameOf(whole.post.kind, whole.post.size) + " / " + num(c->gableSpan, 0) + " mm", "", ""});
             gable.lines.push_back({tr("The longest one, its foot to the rafter"), "L", num(longest.length, 0), "mm", ""});
             gable.lines.push_back({tr("Wind's coefficients pressing in / pulling out, with the inside"), "cp,net", num(g.cpIn, 2) + " / " + num(g.cpOut, 2), "", "EN 1991-1-4 Tab. 7.1"});
             gable.lines.push_back({tr("On the post, design: pressing in / pulling out"), "", num(g.wIn, 2) + " / " + num(g.wOut, 2), "kN/m", ""});
@@ -312,6 +319,7 @@ public:
         };
         if (whole.foundations && c->joints.useBase < 99.0) {
             block("Foundation under the columns", c->columnFooting, c->columnBlock);
+            if (c->innerFooting || f.aisles > 1) block("Foundation between two aisles", c->innerFooting, c->innerBlock);
             if (!c->posts.empty()) block("Foundation under the gable posts", c->postFooting, c->postBlock);
             out.notes.push_back(capital(tr("the ground's resistance is as given: a survey of the site has to confirm it")));
             if (whole.tied && !whole.floor.on) out.notes.push_back(capital(tr("the columns' thrust goes into ties in the floor or into its slab: they are to be drawn with the floor")));

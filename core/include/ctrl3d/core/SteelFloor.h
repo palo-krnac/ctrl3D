@@ -37,6 +37,22 @@ struct RoofDrainCheck {
 const std::vector<std::pair<int, double>>& halfRoundGutters();
 std::optional<RoofDrainCheck> designRoofDrain(const RoofDrain& drain);
 
+// The box gutter in the valley between two roofs, 'wide' at its bottom and 'deep', drained through
+// pipes that go down beside the columns between them (EN 12056-3 5.2, 5.3).
+struct ValleyDrain {
+    double width = 18.0;                // m, of the roofs that run into it, on the plan
+    std::vector<double> frames;         // m along it
+    double rain = 0.03;                 // l/(s·m²)
+    double wide = 400.0, deep = 120.0;  // mm
+};
+struct ValleyDrainCheck {
+    int pipe = 150;                     // mm
+    std::vector<int> at;                // the frames the downpipes stand at
+    double run = 0.0, gutterFlow = 0.0, gutterRd = 0.0, pipeFlow = 0.0, pipeRd = 0.0;   // m, l/s
+    double worst = 0.0;
+};
+std::optional<ValleyDrainCheck> designValleyDrain(const ValleyDrain& drain);
+
 // --- The floor -----------------------------------------------------------------------------------
 struct FloorSlab {
     bool on = true;
