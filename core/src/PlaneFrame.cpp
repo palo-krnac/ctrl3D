@@ -181,6 +181,7 @@ Envelope assemble(const PlaneFrame& f, const System& s, const std::vector<double
         Mat k;
         Six q;
         barMatrix(bar, l.L, P[b], l.c * qx + l.s * qy, -l.s * qx + l.c * qy, k, q);
+        if (load != nullptr && !load->heat.empty()) q[0] -= bar.EA * load->heat[b], q[3] += bar.EA * load->heat[b];
         const Mat g = globalOf(l, k);
         const Six fg = toGlobal(l, q);
         const auto places = placesOf(s, bar);
@@ -201,6 +202,9 @@ void FrameLoad::add(const FrameLoad& other, double factor) {
         for (std::size_t k = 0; k < 2; ++k) bars[i][k] += factor * other.bars[i][k];
     for (std::size_t i = 0; i < nodes.size(); ++i)
         for (std::size_t k = 0; k < 3; ++k) nodes[i][k] += factor * other.nodes[i][k];
+    if (other.heat.empty()) return;
+    heat.resize(bars.size(), 0.0);
+    for (std::size_t i = 0; i < heat.size(); ++i) heat[i] += factor * other.heat[i];
 }
 
 FrameLoad PlaneFrame::noLoad() const {
@@ -234,6 +238,7 @@ std::optional<FrameResult> PlaneFrame::solve(const FrameLoad& load, bool secondO
             Mat k;
             Six q;
             barMatrix(bar, l.L, P[b], l.c * qx + l.s * qy, -l.s * qx + l.c * qy, k, q);
+            if (!load.heat.empty()) q[0] -= bar.EA * load.heat[b], q[3] += bar.EA * load.heat[b];
             const auto& ma = out.moves[static_cast<std::size_t>(bar.a)];
             const auto& mb = out.moves[static_cast<std::size_t>(bar.b)];
             const Six u = toLocal(l, {ma[0], ma[1], ma[2], mb[0], mb[1], mb[2]});

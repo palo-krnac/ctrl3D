@@ -384,9 +384,8 @@ public:
             }
             if (c->fireArea > 0.0) s.lines.push_back({tr("Steel to protect"), "", num(c->fireArea, 0), "m²", ""});
             out.sections.push_back(std::move(s));
-            for (std::string& note : out.notes)   // what the frame alone leaves out
-                if (note == capital(tr("not in it: drifts against a higher building, earthquake, temperature, vehicles running into the columns, fire"))) note = capital(tr("not in it: drifts against a higher building, earthquake, temperature, vehicles running into the columns"));
-            out.notes.push_back(capital(tr("in a fire snow or wind counts with ψ1 0.2 (sites under 1000 m); plates, cleats and fly braces are protected as the bars they belong to")));
+            std::erase(out.notes, capital(tr("not in it: a fire")));
+            out.notes.push_back(capital(tr("in a fire snow counts with its ψ1 (EN 1990 Table A1.1); plates, cleats and fly braces are protected as the bars they belong to")));
             if (whole.fire.protection == FireProtection::Paint) out.notes.push_back(capital(tr("the paint and its thickness are chosen by its approval for the section factors and critical temperatures above")));
             if (!whole.fireAll) out.notes.push_back(capital(tr("the purlins and rails are left out of the fire: something else has to hold the frames sideways then")));
         }

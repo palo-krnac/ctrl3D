@@ -250,6 +250,8 @@ public:
             .number("rafter_height", FIELD("Rafter's height"), b.rafterHeight, "mm", 80, 2000, 0)
             .number("column_axial", FIELD("Column's design axial force"), b.columnAxial, "kN", 0, 20000)
             .number("crane", FIELD("Crane's push along the hall"), b.crane, "kN", 0, 1000)
+            .number("quake", FIELD("An earthquake along the whole hall, design (0: none)"), b.quake, "kN", 0, 50000)
+            .number("heat", FIELD("Warmer and colder than when it was put up (0: not counted)"), b.heat, "K", 0, 80, 0)
             .number("sway_limit", FIELD("Sway of the wall: height divided by"), b.swayLimit, "", 50, 2000, 0)
             .take();
     }
@@ -278,6 +280,9 @@ public:
         work.lines.push_back({tr("From the leaning of the columns"), "φ ΣN", num(c->sway), "kN", "5.3.2"});
         work.lines.push_back({tr("On top of one braced bay of the wall"), "", num(c->wallForce), "kN", ""});
         work.lines.push_back({tr("More in the columns of that bay, up and down"), "", num(c->columnMore), "kN", ""});
+        if (b.quake > 0.0) work.lines.push_back({tr("An earthquake along the whole hall / on one braced bay of the wall, design"), "", num(b.quake) + " / " + num(c->quakeWall), "kN", "EN 1998-1 4.3.3.2"});
+        if (b.heat > 0.0) work.lines.push_back({tr("A bay longer or shorter by its temperature / what the bolts' holes give"), "", num(c->stretch) + " / " + num(b.slack), "mm", "EN 1991-1-5 6.1"});
+        if (c->heatForce > 0.0) work.lines.push_back({tr("What the temperature puts on a braced bay of the wall, characteristic"), "", num(c->heatForce), "kN", ""});
         out.sections.push_back(std::move(work));
         for (const BracingBar& each : c->bars) {
             const std::string name = tr(each.name.c_str()) + " (" + num(each.length / 1000.0, 2) + " m)";
@@ -285,6 +290,7 @@ public:
             if (each.bolts > 0) check(out, name + ": " + std::to_string(each.bolts) + "\xC3\x97 " + b.bolt + ", " + tr("net section and bolts"), std::fabs(each.force), each.jointResistance, "kN", each.useJoint, "EN 1993-1-8 3.4 - 3.10");
         }
         check(out, tr("Sway of the wall"), c->drift, b.eaves / b.swayLimit, "mm", c->useDrift, "EN 1990 A1.4.3");
+        if (b.quake > 0.0) check(out, tr("Sway of the wall in an earthquake"), c->quakeDrift, 0.0075 * b.eaves, "mm", c->useQuakeDrift, "EN 1998-1 4.4.3.2");
         finish(out, tr, translate, c->worst, c->notes, kEurocode3);
         ReportFigure plan;
         plan.caption = tr("The roof's girder seen from above with its forces, kN (+ pulls)");

@@ -32,6 +32,7 @@ add_library(ctrl3d_core STATIC
   src/TubeJoint.cpp
   src/SteelCrane.cpp
   src/SteelAccess.cpp
+  src/SteelActions.cpp
   src/SteelHall.cpp
   src/SteelHallModel.cpp
   src/SteelPartModels.cpp

@@ -6,12 +6,14 @@
 // 5.2, 5.3), its columns and rafters in section and stability (6.2, 6.3), its sway and sag, and
 // what its joints and foundations are to carry.
 
+#include <algorithm>
 #include <array>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "ctrl3d/core/PlaneFrame.h"
+#include "ctrl3d/core/SteelActions.h"
 #include "ctrl3d/core/SteelJoint.h"
 #include "ctrl3d/core/Toolbox.h"
 
@@ -66,13 +68,20 @@ struct PortalFrame {
     int terrain = 2;             // 0 to 4
     double insidePressure = 0.2, insideSuction = -0.3;   // cpi
     CraneOnFrame crane;
+    bool high = false;           // over 1000 m above the sea: the snow lies longer (ψ0 0.7, ψ1 0.5, ψ2 0.2)
+    HigherBuilding building;     // against the hall
+    Earthquake quake;
+    double heat = 0.0;           // K, warmer and colder than when it was put up (0: not asked for)
+    int vehicle = 0;             // what may run into a column (vehicleForce)
     // What the hall's bracing adds in the frames of a braced bay with the wind along the hall, kN,
     // characteristic: in the columns up or down, in the rafters (chords of the roof's girder) by the ridge.
     double bracedColumn = 0.0, bracedRafter = 0.0;
     double bracedFoot = 0.0;     // along the hall at the foot of the column its diagonal lifts
+    double quakeColumn = 0.0, quakeRafter = 0.0;   // the same of an earthquake along the hall, design
     // EN 1990: partial and combination factors.
     double gammaG = 1.35, gammaGinf = 1.0, gammaQ = 1.5, gammaCrane = 1.35;
-    double psiSnow = 0.5, psiWind = 0.6, psiCrane = 1.0;
+    double psiSnow = 0.5, psiWind = 0.6, psiCrane = 1.0, psiHeat = 0.6;
+    double snowFactor(int which) const { return which == 0 ? (high ? std::max(psiSnow, 0.7) : psiSnow) : which == 1 ? (high ? 0.5 : 0.2) : (high ? 0.2 : 0.0); }  // ψ0, ψ1, ψ2
     double swayLimit = 150.0, sagLimit = 200.0;          // H / , L /
 };
 
@@ -89,6 +98,7 @@ struct FrameStation {
 struct FrameCombination {
     std::string name;            // "1.35 G + 1.5 S1 + 0.9 W3"
     bool service = false;
+    bool accident = false;       // a vehicle or an earthquake, EN 1990 (6.11), (6.12)
     double alphaCr = 0.0;        // 0: not worked out (it is not among the most pressed)
     // Along the frame from the left base over the ridge to the right base, two at each step.
     std::vector<FrameStation> stations;
@@ -130,6 +140,14 @@ struct PortalCheck {
     WindPressure pressure;
     double snowOnRoof = 0.0;     // kN/m² on the plan
     double ownWeight = 0.0;      // kN, the frame
+    bool lopsided = false;       // something stands on one side: the other is not its mirror
+    std::optional<SnowDrift> drift;                // of the snow against the higher building
+    // The earthquake: the frame's own period, its spectrum, what it is pushed with; how far the eaves move.
+    double period = 0.0, quakeWeight = 0.0, quakeForce = 0.0, quakeShare = 1.0;   // s, kN, kN, for the hall's twist
+    QuakeSpectrum spectrum;
+    double quakeDrift = 0.0, useQuakeDrift = 0.0;  // mm, with ν
+    // A vehicle into a column along the hall: bending about its weak axis, kN·m, and what its foot takes, kN.
+    double hitMoment = 0.0, hitFoot = 0.0, useHit = 0.0;
     double alphaCr = 0.0;        // the least of all combinations
     int alphaCombination = -1;
     double sway0 = 0.0;          // φ, the initial sway
