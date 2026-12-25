@@ -35,22 +35,26 @@ const char* const kNames[] = {
     FIELD("Grout under the gable posts"), FIELD("Ridge cap %1"), FIELD("Roof sheet %1"), FIELD("Wall sheet %1"), FIELD("Gable sheet %1"), FIELD("Corner's end plate"), FIELD("Ridge's end plate"), FIELD("Column's base plate"), FIELD("Gable post's base plate"),
     FIELD("%1 jamb"), FIELD("%1 jamb %2"), FIELD("%1 beam at an opening"), FIELD("%1 beam at an opening %2"), FIELD("Jamb"), FIELD("Jamb's plate"), FIELD("Jamb's cleat"), FIELD("Jamb's foot plate"), FIELD("Opening's beam"),
     FIELD("Foundation under the columns"), FIELD("Foundation under the gable posts"), FIELD("Foundations %1"), FIELD("Cladding %1"), FIELD("Steel structure %1"), FIELD("Slanted end"),
+    FIELD("Gutter with an outlet %1"), FIELD("Gutter end %1"), FIELD("Gutter bracket %1"), FIELD("Gutter funnel %1"), FIELD("Gutter %1"), FIELD("Downpipe %1"), FIELD("Pipe clip %1"), FIELD("Gutter"), FIELD("Downpipe"), FIELD("Outlet"),
+    FIELD("Frost strip %1"), FIELD("Reinforcement of the frost strip %1 - %2 pieces"), FIELD("Floor slab %1"), FIELD("Floor %1"), FIELD("Room of the blocks"), FIELD("Room of the grout"), FIELD("Reinforcing bar"),
+    FIELD("Reinforcement under the columns - %1 blocks"), FIELD("Reinforcement under the gable posts - %1 blocks"),
+    FIELD("Bar %1 straight %2"), FIELD("Bar %1 hooked %2"), FIELD("Bar %1 U-shaped %2"), FIELD("Bar %1 hoop %2"), FIELD("cut length %1 mm"),
     FIELD("Corner flashing %1"), FIELD("Verge flashing %1"), FIELD("Trim of an opening %1"), 
     FIELD("Gate %1"), FIELD("Door %1"), FIELD("Window %1"), FIELD("Gate leaf"), FIELD("Glazing"), FIELD("Opening"),
     FIELD("welded on the rafter"), FIELD("welded on the column"), FIELD("welded on the gable post"),
 };
 const char* const kNotes[] = {
     FIELD("the frame has no answer: %1"),
+    FIELD("where a block is narrower than the frost strip's bars reach they run through it and lap with the next strip's"),
     FIELD("none of the bolts and plates tried carries one of the frame's joints"),
     FIELD("the gussets of the bracing are parts of their own: they are welded to the frames' webs"),
     FIELD("the cladding is not modelled: 'sheets' puts it in"),
-    FIELD("the sheets are drawn as they cover, butted: their laps, the drip at the foot and the gutters are left out"),
+    FIELD("the sheets are drawn as they cover, butted: their laps and the drip at the foot are left out"),
     FIELD("the jambs of gates and doors stand on the floor with two anchors M12 each; the gate, door and windows themselves are bought"),
     FIELD("no block of a sensible size carries a foundation: a deeper one, ties in the floor or better ground"),
     FIELD("the channels round the openings do not fit the rails: one of about their height"),
     FIELD("a gable without posts has no rails to frame an opening with"), FIELD("an opening is too wide for its place"), FIELD("the channels round the openings are unknown"), FIELD("no rail runs over an opening: it is too high"),
     FIELD("no rail runs under a window: it is too low"), FIELD("every bay of the wall is braced or taken: no place for an opening"),
-    FIELD("the block's reinforcement is in the calculation; it is not modelled"),
     FIELD("the gables' rails come up to the last height that fits between two posts; over it the sheets hang on the rafter's edge strip"),
     FIELD("where the bracing's gussets hold the rafter no fly brace stands beside them"),
     FIELD("the gable's post does not fit under the rafter there: a deeper one"),
@@ -1030,12 +1034,13 @@ void openingLeaves(JointModel& model, const std::vector<OpeningPlace>& all, doub
 }
 
 // The blocks and anchors alone, seen from above with the grid's distances, and one of each kind larger.
-JointModel foundationPlan(const JointModel& hall, const PortalFrame& f, const std::vector<GablePost>& posts, double postsOff) {
+// 'strip': how wide and high the frost strip is and its outer face, across the hall (no width: none).
+JointModel foundationPlan(const JointModel& hall, const PortalFrame& f, const std::vector<GablePost>& posts, double postsOff, const std::array<double, 3>& strip) {
     JointModel out;
     out.name = "Foundations " + hall.name.substr(5);
     out.large = true;
     for (const JointPart& each : hall.parts) {
-        const bool anchor = each.name.rfind("Anchor ", 0) == 0, block = each.name.rfind("Foundation ", 0) == 0;
+        const bool anchor = each.name.rfind("Anchor ", 0) == 0, block = each.name.rfind("Foundation ", 0) == 0 || each.name.rfind("Frost strip ", 0) == 0;
         if (!anchor && !block) continue;
         JointPart copy = each;
         copy.plateFrom.clear();
@@ -1081,6 +1086,7 @@ JointModel foundationPlan(const JointModel& hall, const PortalFrame& f, const st
     for (const Vec3d& at1 : across1)
         if (at1[0] > 0.0 && at1[0] < f.span)
             for (const double z : {-postsOff, length + postsOff}) plan.axes.push_back({Vec3d{at1[0], 0, z - 900.0}, Vec3d{at1[0], 0, z + 900.0}}), plan.axes.push_back({Vec3d{at1[0] - 900.0, 0, z}, Vec3d{at1[0] + 900.0, 0, z}});
+    if (strip[0] > 0.0) plan.callouts.push_back({{f.span - strip[2] - strip[0], 0, f.spacing * 0.5}, text(strip[0]) + " \xC3\x97 " + text(strip[1]), {-14.0, 10.0}});
     out.views = {plan};
     char letter = 'A';
     const auto detail = [&](const std::string& name, const Vec& about) {
@@ -1099,25 +1105,36 @@ JointModel foundationPlan(const JointModel& hall, const PortalFrame& f, const st
         view.dimensions.push_back({false, {x.front(), x.back()}, 1, true});
         view.dimensions.push_back({true, z, 0, false});
         view.dimensions.push_back({true, {z.front(), z.back()}, 1, false});
+        // The strip against the column's axis, over the block.
+        if (strip[0] > 0.0 && name == "Foundation under the columns") {
+            const double at1 = z.front()[2];
+            view.axes.push_back({Vec3d{0, 0, at1 - 80.0}, Vec3d{0, 0, z.back()[2] + 80.0}});
+            view.dimensions.push_back({false, {{strip[2], 0, at1}, {strip[2] + strip[0], 0, at1}, {0, 0, at1}}, 0, false, true});
+        }
         out.views.push_back(std::move(view));
     };
     detail("Foundation under the columns", {0, 0, f.spacing});
     if (!posts.empty()) detail("Foundation under the gable posts", {posts.front().from, 0, length + postsOff});
     JointView side = seen("front");
     out.views.push_back(side);
-    out.notes = {"the block's reinforcement is in the calculation; it is not modelled"};
     return out;
 }
 
 // The cladding alone with its sheets as flat panels: ribs 35 mm apart are black on the paper.
-JointModel claddingPlan(const JointModel& hall, std::size_t from, const PortalFrame& f, const std::vector<OpeningPlace>& openings) {
+JointModel claddingPlan(const JointModel& hall, std::size_t from, std::size_t to, const PortalFrame& f, const std::vector<OpeningPlace>& openings) {
     JointModel out;
     out.name = "Cladding " + hall.name.substr(5);
     out.large = out.apart = true;
     Vec low = {1e9, 1e9, 1e9}, high = {-1e9, -1e9, -1e9};
     std::vector<Vec3d> points, corners;       // of all, of the corners' flashings: from those it is measured
-    for (std::size_t i = from; i < hall.parts.size(); ++i) {
+    for (std::size_t i = from; i < to; ++i) {
         const JointPart& each = hall.parts[i];
+        // Pipes and funnels as they are.
+        if (std::any_of(each.part.features().begin(), each.part.features().end(), [](const Feature& k) { return k.type == FeatureType::Sweep || k.type == FeatureType::Loft; })) {
+            out.parts.push_back(each);
+            out.parts.back().bar = true;
+            continue;
+        }
         JointPart flat = piece(each.name);
         flat.places = each.places, flat.bar = true;
         flat.part.setAppearance(each.part.appearance());
@@ -1328,8 +1345,10 @@ std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) 
     const double firstHalf = purlinSize ? purlinSize->b / 2.0 : purlinTube ? purlinTube->b / 2.0 : 50.0;
     const double purlinHigh = purlinSize ? purlinSize->h : purlinTube ? purlinTube->h : 100.0, railHigh = railSize ? railSize->h : railTube ? railTube->h : 100.0, railWide = railSize ? railSize->b : railTube ? railTube->b : 60.0;
     for (const double at1 : c->frame.purlinsAt) {
-        // The first one past the column's end and the bolts over the rafter there.
-        const double clear = (col->h / 2.0 + c->joints.corner.tp) / cos + 45.0 + firstHalf, at = std::clamp(at1, clear, c->frame.purlinsAt.back());
+        // Past the corner's plate, and past the column's end, which leans in over the rafter's top the more the roof slopes.
+        const EndPlateJoint& cornerAt = c->joints.corner;
+        const double plateAt = (col->h / 2.0 + cornerAt.tp) / cos, leans = raf->h / 2.0 * std::tan(s->slope) + (cornerAt.columnTop + cornerAt.cap) * sin + 15.0;
+        const double clear = plateAt + std::max(45.0, leans) + firstHalf, at = std::clamp(at1, clear, c->frame.purlinsAt.back());
         const Vec on = {at * cos - sin * raf->h / 2.0, f.eaves + at * sin + cos * raf->h / 2.0, 0};
         onRoof.push_back({on, up, down});
         roofAt.push_back(at);
@@ -1583,6 +1602,8 @@ std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) 
         frameOpenings(model, h.openings, h.rail, jamb, placed, h.fasteners);
     }
     const std::size_t steelParts = model.parts.size();
+    std::vector<double> frameAt;
+    for (int k = 0; k <= f.bays; ++k) frameAt.push_back(k * f.spacing);
     // --- The sheets ------------------------------------------------------------------------------------------------------
     if (h.sheets) {
         const double side = col->h / 2.0 + railHigh, deep = 45.0, wide = length + 2.0 * verge + (gables ? 2.0 * deep : 0.0), from = -(wide - length) / 2.0;
@@ -1732,7 +1753,24 @@ std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) 
         }
         for (JointPart& each : strips) model.parts.push_back(std::move(each));
         openingLeaves(model, placed, railHigh);
+        if (c->drain) {
+            // The roof sheets' lower edge at their underside.
+            const double edgeX = -sin * (lift + 0.1) - cos * eave, edgeY = f.eaves + cos * (lift + 0.1) - sin * eave;
+            placeGutters(model, *c->drain, frameAt, edgeX, edgeY, -(side + deep + 2.5), from + 1.0, wide - 2.0, {Transform{}, Transform::translation(0, 0, length) * round});
+        }
     }
+    const std::size_t cladParts = model.parts.size();
+    // --- The floor -------------------------------------------------------------------------------------------------------
+    FloorGround ground;
+    ground.span = f.span, ground.spacing = f.spacing, ground.bays = f.bays, ground.postsOff = gables ? end.middle : 0.0;
+    ground.x0 = -(col->h / 2.0 + railHigh), ground.x1 = f.span - ground.x0;
+    ground.z0 = gables ? -verge : -col->b / 2.0, ground.z1 = length - ground.z0;
+    for (const GablePost& p : c->posts) ground.posts.push_back(p.from);
+    for (std::size_t i = c->posts.size(); i-- > 0;) ground.posts.push_back(f.span - c->posts[i].from);
+    if (c->floor) model.parts.push_back(floorSlab(model, h.floor, ground));
+    std::vector<StripPiece> strips;
+    if (c->edge) strips = edgeStrips(h.edge, *c->edge, h.floor, ground, *c->columnFooting, c->postFooting);
+    for (const StripPiece& each : strips) model.parts.push_back(each.part);
     JointView front = seen("front"), side = seen("right");
     frameDimensions(front, f, *s, length);
     side.dimensions.push_back({false, {{f.span, 0, 0}, {f.span, 0, length}}, 1, true});
@@ -1744,17 +1782,38 @@ std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) 
     model.notes = {"the gussets of the bracing are parts of their own: they are welded to the frames' webs", "the bracing meets the frames near its nodes, not in them: clear of the haunch, the ridge and the base"};
     if (skipped) model.notes.push_back("where the bracing's gussets hold the rafter no fly brace stands beside them");
     if (gables) model.notes.push_back("the gables' rails come up to the last height that fits between two posts; over it the sheets hang on the rafter's edge strip");
-    model.notes.push_back(h.sheets ? "the sheets are drawn as they cover, butted: their laps, the drip at the foot and the gutters are left out" : "the cladding is not modelled: 'sheets' puts it in");
+    model.notes.push_back(h.sheets ? "the sheets are drawn as they cover, butted: their laps and the drip at the foot are left out" : "the cladding is not modelled: 'sheets' puts it in");
     if (!placed.empty()) model.notes.push_back("the jambs of gates and doors stand on the floor with two anchors M12 each; the gate, door and windows themselves are bought");
-    if (h.foundations) model.also.push_back(foundationPlan(model, f, c->posts, end.middle));
-    if (h.sheets) {
+    if (h.foundations) {
+        model.also.push_back(foundationPlan(model, f, c->posts, end.middle, c->edge ? std::array<double, 3>{h.edge.width, c->edge->height, ground.x0} : std::array<double, 3>{}));
+        const auto anchorOf = [&](const Footing& block) -> const JointPart* {
+            for (const JointPart& each : model.parts)
+                if (each.name.rfind("Anchor " + block.base.anchor + " x ", 0) == 0) return &each;
+            return nullptr;
+        };
+        const auto deep = [&](const Footing& block) { return h.floor.on && h.tied ? h.floor.thickness / 2.0 - block.base.grout : 0.0; };
+        model.also.push_back(blockPlan("Reinforcement under the columns - " + std::to_string(2 * (f.bays + 1)) + " blocks", *c->columnFooting, c->columnBlock, deep(*c->columnFooting), anchorOf(*c->columnFooting)));
+        if (c->postFooting) model.also.push_back(blockPlan("Reinforcement under the gable posts - " + std::to_string(4 * c->posts.size()) + " blocks", *c->postFooting, c->postBlock, deep(*c->postFooting), anchorOf(*c->postFooting)));
+    }
+    if (c->edge && c->postFooting && c->edge->anchorage > c->postFooting->width) model.notes.push_back("where a block is narrower than the frost strip's bars reach they run through it and lap with the next strip's");
+    // The strip's bars, by the length of its pieces; stubs at the corners are cast with their neighbours.
+    bool first = true;
+    for (const StripPiece& each : strips) {
+        if (each.length < 600.0) continue;
+        JointModel own = stripPlan("Reinforcement of the frost strip " + text(std::round(each.length)) + " - " + std::to_string(each.part.places.size()) + " pieces", h.edge, *c->edge, each.length);
+        // Its hoops are the same in all of them: bent bars are drawn with the longest.
+        if (!std::exchange(first, false)) for (JointPart& bar : own.parts) bar.plateFrom.clear();
+        model.also.push_back(std::move(own));
+    }
+    if (c->floor && (c->tie || c->loop)) model.also.push_back(floorPlan("Floor " + model.name.substr(5), h.floor, *c->floor, ground, c->columnFooting, c->postFooting, c->tie, c->loop));
+    if (h.sheets || c->floor) {
         // Its drawing shows the steel; the cladding has sheets of its own, its ribs left off.
         JointModel steel;
         steel.name = "Steel structure " + model.name.substr(5);
         steel.parts.assign(model.parts.begin(), model.parts.begin() + static_cast<std::ptrdiff_t>(steelParts));
         std::erase_if(steel.parts, [](const JointPart& p) { return p.places.empty(); });
         model.drawnAs = steel.name;
-        model.also.push_back(claddingPlan(model, steelParts, f, placed));
+        if (h.sheets) model.also.push_back(claddingPlan(model, steelParts, cladParts, f, placed));
         model.also.push_back(std::move(steel));
     }
     return model;

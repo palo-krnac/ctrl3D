@@ -579,6 +579,7 @@ struct ColumnBase {
     double columnLength = 0.0;                   // mm, for the stiffness class (0: not classified)
     // About the weak axis: its moment (kN·m), checked with the strong axis's by a linear interaction.
     double momentZ = 0.0;
+    double shearZ = 0.0;                         // kN across the web, with 'shear' as one force
     // The anchors in the concrete by EN 1992-4 (headed, cast in): the embedment hef, the head's
     // diameter (0: 1.7 d), cracked concrete or not; the foundation's edges from the anchors' axes
     // along the web and across it (0: far), its depth.

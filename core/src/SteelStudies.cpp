@@ -218,6 +218,7 @@ std::vector<SteelField> portalFields(PortalFrame& f, bool alone) {
     if (alone)
         form.group(FIELD("From the hall's bracing"))
             .number("braced_column", FIELD("In a column of the braced bay, up or down, characteristic"), f.bracedColumn, "kN", 0, 5000)
+            .number("braced_foot", FIELD("At its foot along the hall, characteristic"), f.bracedFoot, "kN", 0, 5000)
             .number("braced_rafter", FIELD("In its rafters as chords of the roof's girder, characteristic"), f.bracedRafter, "kN", 0, 5000);
     return form.group(FIELD("Limits"))
         .number("sway_limit", FIELD("Sway at the eaves: height divided by"), f.swayLimit, "", 50, 1000, 0)

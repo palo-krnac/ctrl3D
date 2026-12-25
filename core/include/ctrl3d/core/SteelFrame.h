@@ -69,6 +69,7 @@ struct PortalFrame {
     // What the hall's bracing adds in the frames of a braced bay with the wind along the hall, kN,
     // characteristic: in the columns up or down, in the rafters (chords of the roof's girder) by the ridge.
     double bracedColumn = 0.0, bracedRafter = 0.0;
+    double bracedFoot = 0.0;     // along the hall at the foot of the column its diagonal lifts
     // EN 1990: partial and combination factors.
     double gammaG = 1.35, gammaGinf = 1.0, gammaQ = 1.5, gammaCrane = 1.35;
     double psiSnow = 0.5, psiWind = 0.6, psiCrane = 1.0;
@@ -92,6 +93,7 @@ struct FrameCombination {
     // Along the frame from the left base over the ridge to the right base, two at each step.
     std::vector<FrameStation> stations;
     std::array<double, 3> baseLeft{}, baseRight{};  // kN level (inwards +), kN up (+ presses), kN·m
+    double foot = 0.0;           // kN along the hall at both bases, from the bracing
     double sway = 0.0, sag = 0.0;  // mm, the larger eaves' move, the ridge down
     std::vector<std::array<double, 2>> moved;  // mm, of each station
     // {moment, shear, axial} at the left and right corner (+ pulls the top) and the ridge (+ the bottom).

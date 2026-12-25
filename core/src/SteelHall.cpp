@@ -59,6 +59,7 @@ bool agree(const SteelHall& given, HallCheck& out) {
     double column = given.frame.bracedColumn, chord = given.frame.bracedRafter;
     for (out.rounds = 1; out.rounds <= 8; ++out.rounds) {
         h.frame.bracedColumn = column, h.frame.bracedRafter = chord;
+        h.frame.bracedFoot = column * h.frame.spacing / h.frame.eaves;   // the diagonal's other share
         const auto frame = checkPortal(h.frame);
         if (!frame) return false;
         out.frame = *frame;
@@ -118,6 +119,11 @@ FlyBrace flyOf(const SteelHall& h, double height, double pressed) {
     b.pressed = pressed;
     b.purlinSpan = h.frame.spacing;
     return b;
+}
+double highOf(const Purlin& p) {
+    if (const auto d = rolledDimensions(p.kind, p.size)) return d->h;
+    if (const auto t = tubeSize(p.kind, p.size)) return t->h;
+    return 100.0;
 }
 double wideOf(const Purlin& p) {
     if (const auto d = rolledDimensions(p.kind, p.size)) return d->b;
@@ -257,6 +263,13 @@ std::optional<HallCheck> checkHall(const SteelHall& given) {
     decides(out.joints.useBase, "the base");
     decides(out.purlin.worst, "the purlins");
     decides(out.rail.worst, "the rails");
+    if (out.joints.useCorner < 99.0) {
+        // The column's end is level, the roof falls away over it to its outer flange.
+        const double slope = h.frame.slope * 3.14159265358979323846 / 180.0;
+        out.purlinLeast = std::cos(slope) * ((col->h + out.joints.corner.tp) * std::tan(slope) + out.joints.corner.columnTop + out.joints.corner.cap + 3.0);
+        out.purlinHigh = highOf(h.purlin);
+        decides(out.purlinLeast / out.purlinHigh, "the purlins over the columns' ends");
+    }
     decides(out.bracing.worst, "the bracing");
     // --- The gables ---------------------------------------------------------------------------------
     out.posts = postsOf(h, out.gableSpan);
@@ -302,25 +315,69 @@ std::optional<HallCheck> checkHall(const SteelHall& given) {
     if (!out.openingRefuses.empty()) decides(99.0, out.openingRefuses);
     // --- Foundations --------------------------------------------------------------------------------
     if (h.foundations && out.frame.refuses.empty() && out.joints.useBase < 99.0) {
-        const auto under = [&](const ColumnBase& base, std::vector<std::array<double, 3>> loads, std::optional<Footing>& block, FootingCheck& check) {
+        const auto under = [&](const ColumnBase& base, std::vector<std::array<double, 4>> loads, double beside, std::optional<Footing>& block, FootingCheck& check) {
             Footing f;
-            f.base = base, f.loads = std::move(loads), f.soil = h.soil, f.depth = h.footingDepth, f.tied = h.tied;
+            f.base = base, f.loads = std::move(loads), f.soil = h.soil, f.depth = h.footingDepth, f.tied = h.tied, f.beside = beside;
+            // Along the hall no tie runs: there it is the slab itself that holds the block.
+            f.held = h.tied && h.floor.on, f.tieDepth = h.tied ? (h.floor.on ? h.floor.thickness / 2.0 : 100.0) : 0.0;
             // A block as deep as the anchors ask for, if they go deeper than the frost does.
             f.depth = std::max(f.depth, std::ceil((base.hef + 150.0) / 50.0) * 50.0);
             block = designFooting(f);
             if (block) check = *checkFooting(*block);
             decides(block ? check.worst : 99.0, "a foundation");
         };
-        std::vector<std::array<double, 3>> feet;
+        std::vector<std::array<double, 4>> feet;
         for (const FrameCombination& each : out.frame.combinations)
             if (!each.service)
                 for (const auto& b : {each.baseLeft, each.baseRight}) {
                     // One that asks no more in any way is left out.
-                    const std::array<double, 3> one = {std::fabs(b[0]), b[1], std::fabs(b[2])};
-                    if (std::none_of(feet.begin(), feet.end(), [&](const auto& k) { return k[0] >= one[0] - 0.2 && std::fabs(k[1] - one[1]) < 2.0 && k[2] >= one[2] - 0.2; })) feet.push_back(one);
+                    const std::array<double, 4> one = {std::fabs(b[0]), b[1], std::fabs(b[2]), each.foot};
+                    if (std::none_of(feet.begin(), feet.end(), [&](const auto& k) { return k[0] >= one[0] - 0.2 && std::fabs(k[1] - one[1]) < 2.0 && k[2] >= one[2] - 0.2 && k[3] >= one[3] - 0.2; })) feet.push_back(one);
                 }
-        under(out.joints.base, feet, out.columnFooting, out.columnBlock);
-        if (!out.posts.empty()) under(out.post.base, {{out.post.V, out.post.N, 0.0}, {out.post.V, 0.0, 0.0}}, out.postFooting, out.postBlock);
+        // A truck in the gate stands on the strip between two blocks: all of its wheel may come to one.
+        const bool strip = h.floor.on && h.edge.on, inGable = h.openings.gateWhere < 3;
+        const double wheel = strip && h.openings.gateWidth > 0.0 ? h.floor.wheelLoad() : 0.0;
+        under(out.joints.base, feet, !inGable || out.posts.empty() ? wheel : 0.0, out.columnFooting, out.columnBlock);
+        if (!out.posts.empty()) under(out.post.base, {{out.post.V, out.post.N, 0.0}, {out.post.V, 0.0, 0.0}}, inGable ? wheel : 0.0, out.postFooting, out.postBlock);
+    }
+    // --- The floor with its ties; the rain ------------------------------------------------------------
+    const double hallLong = h.frame.bays * h.frame.spacing;
+    if (h.floor.on) {
+        out.floor = checkFloor(h.floor, h.frame.span, h.frame.spacing, h.frame.bays);
+        if (!out.floor) return std::nullopt;
+        decides(out.floor->worst, "the floor");
+        if (h.tied && out.columnFooting) {
+            out.tie = designTie(out.columnBlock.slide, h.frame.span, out.columnFooting->length / 2.0 - 60.0, out.columnFooting->concrete);
+            decides(out.tie ? out.tie->use : 99.0, "the ties in the floor");
+        }
+        if (h.tied && out.postFooting) {
+            out.loop = designLoop(out.postBlock.slide, h.floor.concrete);
+            decides(out.loop ? out.loop->use : 99.0, "the ties in the floor");
+        }
+        if (h.tied && out.columnFooting) {
+            const Footing& block = *out.columnFooting;
+            out.hold = checkHold(h.floor, *out.floor, out.columnBlock.along, 2 * h.bracing.braced, out.postFooting ? out.postBlock.slide * 4.0 * static_cast<double>(out.posts.size()) : 0.0, block.length / 2.0,
+                                 h.floor.thickness - block.base.grout, h.frame.span, hallLong);
+            decides(out.hold ? out.hold->use : 99.0, "the floor that holds the braced columns' feet");
+        }
+        if (h.edge.on && out.columnFooting && (out.posts.empty() || out.postFooting)) {
+            // The widest between two blocks: along the walls and in the gables.
+            const Footing& block = *out.columnFooting;
+            double longest = h.frame.spacing - block.width, last = block.length / 2.0;
+            for (const GablePost& p : out.posts) longest = std::max(longest, p.from - out.postFooting->width / 2.0 - last), last = p.from + out.postFooting->width / 2.0;
+            longest = std::max(longest, h.frame.span - 2.0 * last);
+            out.edge = checkEdge(h.edge, h.floor, h.footingDepth + block.base.grout - h.floor.thickness, longest, h.openings.gateWidth, h.soil);
+            decides(out.edge ? out.edge->use : 99.0, "the frost strip");
+        }
+    }
+    if (h.gutters) {
+        RoofDrain r;
+        r.width = (h.frame.span / 2.0 + col->h / 2.0 + 400.0) / 1000.0;
+        const double beyond = 0.4;
+        for (int k = 0; k <= h.frame.bays; ++k) r.frames.push_back(k * h.frame.spacing / 1000.0);
+        r.from = -beyond, r.to = hallLong / 1000.0 + beyond, r.rain = h.rain, r.pipes = h.downpipes;
+        out.drain = designRoofDrain(r);
+        decides(out.drain ? out.drain->worst : 99.0, "the gutters");
     }
     const auto mass = [](ToolboxKind kind, const std::string& size) { return toolboxSection(kind, size)->mass; };
     const double length = h.frame.bays * h.frame.spacing / 1000.0;
@@ -335,7 +392,7 @@ std::optional<HallCheck> checkHall(const SteelHall& given) {
 
 std::optional<SteelHall> designHall(const SteelHall& given) {
     SteelHall h = given;
-    h.frame.bracedColumn = h.frame.bracedRafter = 0.0;
+    h.frame.bracedColumn = h.frame.bracedRafter = h.frame.bracedFoot = 0.0;
     if (h.gablePosts > 0) {
         h.gablePosts = postsFor(h.frame);
         // A gate in a gable stands between its two middle posts, with a jamb and a hand's room on each side.
@@ -368,7 +425,7 @@ std::optional<SteelHall> designHall(const SteelHall& given) {
         // What the bracing gives back may ask for more of the frames.
         HallCheck both;
         if (!agree(h, both)) return std::nullopt;
-        h.frame.bracedColumn = both.together.frame.bracedColumn, h.frame.bracedRafter = both.together.frame.bracedRafter;
+        h.frame.bracedColumn = both.together.frame.bracedColumn, h.frame.bracedRafter = both.together.frame.bracedRafter, h.frame.bracedFoot = both.together.frame.bracedFoot;
         if (both.frame.worst <= 1.0 && both.frame.refuses.empty() && both.bracing.worst <= 1.0) {
             const PortalJoints j = portalJoints(both.together.frame, both.frame);
             if (std::max({j.useCorner, j.useRidge, j.useBase}) <= 1.0) break;
@@ -447,12 +504,23 @@ std::optional<SteelHall> designHall(const SteelHall& given) {
     std::sort(sizes.begin(), sizes.end());
     auto c = checkHall(h);
     for (const auto& [mass, size] : sizes) {
-        if (!c || c->usePurlinFly <= 1.0) break;
+        if (!c || (c->usePurlinFly <= 1.0 && c->purlinLeast <= highOf(h.purlin))) break;
         if (mass <= toolboxSection(h.purlin.kind, h.purlin.size)->mass) continue;
         h.purlin.size = size;
         c = checkHall(h);
     }
-    h.frame.bracedColumn = h.frame.bracedRafter = 0.0;   // each check finds them itself
+    while (h.floor.on && h.floor.thickness < 600.0) {
+        const auto f = checkFloor(h.floor, h.frame.span, h.frame.spacing, h.frame.bays);
+        if (!f || f->worst <= 1.0) break;
+        h.floor.thickness += 10.0;
+    }
+    // The strip as wide as it takes, the slab as heavy as holds the bracing.
+    c = checkHall(h);
+    while (c && c->edge && c->edge->use > 1.0 && h.edge.width < 600.0) h.edge.width += 50.0, c = checkHall(h);
+    while (c && c->hold && c->hold->use > 1.0 && h.floor.thickness < 600.0) h.floor.thickness += 20.0, c = checkHall(h);
+    if (h.gutters && c && !c->drain) h.downpipes = 0;
+    c = checkHall(h);
+    h.frame.bracedColumn = h.frame.bracedRafter = h.frame.bracedFoot = 0.0;   // each check finds them itself
     // An opening without a place is for the user to change: the sizes stand, the check says which and why.
     return c && (c->worst <= 1.0 || !c->openingRefuses.empty()) ? std::optional<SteelHall>(h) : std::nullopt;
 }

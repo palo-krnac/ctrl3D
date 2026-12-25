@@ -84,6 +84,17 @@ public:
             .number("soil", FIELD("What the ground takes, design"), h.soil, "kN/m²", 20, 2000, 0).when([this] { return h.foundations; })
             .number("footing_depth", FIELD("Blocks' depth, frost-free"), h.footingDepth, "mm", 400, 4000, 0).when([this] { return h.foundations; })
             .flag("tied", FIELD("Ties in the floor take the columns' thrust"), h.tied).when([this] { return h.foundations; })
+            .group(FIELD("Floor"))
+            .flag("floor", FIELD("A concrete slab as the floor"), h.floor.on)
+            .number("floor_thickness", FIELD("Floor's thickness"), h.floor.thickness, "mm", 100, 600, 0).when([this] { return h.floor.on; })
+            .choice("truck", FIELD("Forklift that drives on it"), h.floor.truck, {{"0", FIELD("none")}, {"1", "FL1 (10 kN)"}, {"2", "FL2 (15 kN)"}, {"3", "FL3 (25 kN)"}, {"4", "FL4 (40 kN)"}, {"5", "FL5 (60 kN)"}, {"6", "FL6 (80 kN)"}}).when([this] { return h.floor.on; })
+            .number("bedding", FIELD("Bedding under the floor, modulus of reaction"), h.floor.ground, "MN/m³", 5, 500, 0).when([this] { return h.floor.on; })
+            .flag("strip", FIELD("Frost strip under its edges, from block to block"), h.edge.on).when([this] { return h.floor.on && h.foundations; })
+            .number("strip_width", FIELD("Frost strip's width"), h.edge.width, "mm", 200, 1000, 0).when([this] { return h.floor.on && h.foundations && h.edge.on; })
+            .group(FIELD("Rain"))
+            .flag("gutters", FIELD("Gutters along both eaves with downpipes"), h.gutters)
+            .number("rain", FIELD("Rain the gutters take"), h.rain, "l/(s·m²)", 0.005, 0.2, 3).when([this] { return h.gutters; })
+            .whole("downpipes", FIELD("Downpipes on each side (0: found)"), h.downpipes, 0, 60).when([this] { return h.gutters; })
             .group(FIELD("Model"))
             .flag("fasteners", FIELD("With the bolts of purlins, rails and bracing"), h.fasteners)
             .flag("sheets", FIELD("With the trapezoidal sheets of roof and walls"), h.sheets)
@@ -148,6 +159,7 @@ public:
         };
         part("Frame", portalReport(frame, translate), portalFields(frame), true);
         part("Purlins", purlinReport(whole.purlin, translate), own("purlin"), true);
+        if (c->purlinLeast > 0.0) out.checks.push_back({tr("Purlins") + std::string(": ") + tr("high enough for the sheets to pass over the columns' ends"), num(c->purlinLeast, 0), num(c->purlinHigh, 0), "mm", c->purlinLeast / c->purlinHigh, ""});
         part("Wall rails", purlinReport(whole.rail, translate), own("wall_rail"), false);
         part("Bracing", bracingReport(whole.bracing, translate), own("hall_bracing"), true);
         if (!c->posts.empty()) {
@@ -227,12 +239,14 @@ public:
             s.lines.push_back({tr("Block: along the frame / across it / deep"), "", num(f1->length, 0) + " x " + num(f1->width, 0) + " x " + num(f1->depth, 0), "mm", f1->concrete});
             s.lines.push_back({tr("Its weight"), "G", num(k.weight), "kN", ""});
             s.lines.push_back({tr(f1->tied ? "Pull in a tie of the floor, design" : "Level force, design"), "H", num(k.slide), "kN", ""});
+            if (k.along > 0.0) s.lines.push_back({tr("Along the hall at a braced column's foot, design"), "H", num(k.along), "kN", "EN 1993-1-1 5.3.2"});
+            if (f1->beside > 0.0) s.lines.push_back({tr("From a truck on the frost strip beside it, design"), "Q", num(f1->beside), "kN", ""});
             s.lines.push_back({tr("Mesh at the bottom, both ways, B500B"), "", "Ø" + std::to_string(k.bar) + " / " + std::to_string(k.pitch) + " mm", "", "EN 1992-1-1 9.8"});
             out.sections.push_back(std::move(s));
             out.checks.push_back({name + ": " + tr("the ground's pressure"), num(k.pressure, 0), num(f1->soil, 0), "kN/m²", k.usePressure, "EN 1997-1 D"});
-            out.checks.push_back({name + ": " + tr("overturning, the force's eccentricity"), num(k.off, 0), num(f1->length / 3.0, 0), "mm", k.useOff, "EN 1997-1 6.5.4"});
+            out.checks.push_back({name + ": " + tr("overturning, the force's eccentricity"), k.offAcross < 0.5 ? num(k.off, 0) : num(k.off, 0) + " / " + num(k.offAcross, 0), k.offAcross < 0.5 ? num(f1->length / 3.0, 0) : num(f1->length / 3.0, 0) + " / " + num(f1->width / 3.0, 0), "mm", k.useOff, "EN 1997-1 6.5.4"});
             if (k.lift > 0.0) out.checks.push_back({name + ": " + tr("lifting against 0.9 of its weight"), num(k.lift), num(0.9 * k.weight), "kN", k.useLift, "EN 1997-1 2.4.7.4"});
-            if (!f1->tied) out.checks.push_back({name + ": " + tr("sliding"), "", "", "", k.useSlide, "EN 1997-1 6.5.3"});
+            if (!f1->tied || (!f1->held && k.along > 0.0)) out.checks.push_back({name + ": " + tr("sliding"), "", "", "", k.useSlide, "EN 1997-1 6.5.3"});
             out.checks.push_back({name + ": " + tr("the mesh"), num(k.steel, 0), num(k.given, 0), "mm²/m", k.useSteel, "EN 1992-1-1 6.1, 9.2"});
             out.checks.push_back({name + ": " + tr("the anchors by its edges"), "", "", "", k.useAnchors, "EN 1992-4 7.2"});
         };
@@ -240,7 +254,93 @@ public:
             block("Foundation under the columns", c->columnFooting, c->columnBlock);
             if (!c->posts.empty()) block("Foundation under the gable posts", c->postFooting, c->postBlock);
             out.notes.push_back(capital(tr("the ground's resistance is as given: a survey of the site has to confirm it")));
-            if (whole.tied) out.notes.push_back(capital(tr("the columns' thrust goes into ties in the floor or into its slab: they are to be drawn with the floor")));
+            if (whole.tied && !whole.floor.on) out.notes.push_back(capital(tr("the columns' thrust goes into ties in the floor or into its slab: they are to be drawn with the floor")));
+        }
+        if (c->floor) {
+            const FloorCheck& k = *c->floor;
+            ReportSection s{tr("Floor"), {}};
+            s.lines.push_back({tr("Slab / mesh near its top, both ways, B500B"), "", num(whole.floor.thickness, 0) + " mm, " + whole.floor.concrete + " / Ø" + std::to_string(k.bar) + " / " + std::to_string(k.pitch) + " mm", "", ""});
+            s.lines.push_back({tr("Fields between the sawn joints / their depth"), "", std::to_string(k.across) + " x " + std::to_string(k.along) + " / " + num(k.jointDepth, 0) + " mm", "", ""});
+            if (k.wheel > 0.0) {
+                s.lines.push_back({tr("A wheel, design with its impact"), "Q", num(k.wheel), "kN", "EN 1991-1-1 6.3.2.3"});
+                s.lines.push_back({tr("Radius of relative stiffness"), "l", num(k.stiffness, 0), "mm", ""});
+            }
+            out.sections.push_back(std::move(s));
+            const std::string name = tr("Floor") + std::string(": ");
+            if (k.wheel > 0.0) {
+                out.checks.push_back({name + tr("a wheel in the field"), num(k.inside, 2), num(k.fctd, 2), "N/mm²", k.inside / k.fctd, "Westergaard"});
+                out.checks.push_back({name + tr("a wheel at a joint"), num(k.edge, 2), num(k.fctd, 2), "N/mm²", k.edge / k.fctd, "Westergaard"});
+            }
+            out.checks.push_back({name + tr("its mesh against shrinking"), num(k.steel, 0), num(k.given, 0), "mm²/m", k.steel / k.given, "EN 1992-1-1 7.3"});
+            if (c->tie || c->loop) {
+                ReportSection ties{tr("Ties in the floor"), {}};
+                const std::string own = tr("Ties in the floor") + std::string(": ");
+                if (c->tie) {
+                    const FloorTie& t = *c->tie;
+                    ties.lines.push_back({tr("In every frame, from column to column"), "", std::to_string(t.bars) + "\xC3\x97 Ø" + std::to_string(t.d) + " B500B", "", ""});
+                    ties.lines.push_back({tr("Where two bars meet, over each other"), "l0", num(t.lap, 0), "mm", "EN 1992-1-1 8.7"});
+                    ties.lines.push_back({tr("Their stretch in service moves the two feet apart by"), "", num(t.stretch, 1), "mm", ""});
+                    out.checks.push_back({own + tr("from column to column, stress"), num(t.stress, 0), num(500.0 / 1.15, 0), "N/mm²", t.stress / (500.0 / 1.15), "EN 1992-1-1 6.1"});
+                    out.checks.push_back({own + tr("from column to column, held in the block"), num(t.anchorage, 0), num(t.room, 0), "mm", t.anchorage / t.room, "EN 1992-1-1 8.4"});
+                }
+                if (c->loop) {
+                    const FloorLoop& l = *c->loop;
+                    ties.lines.push_back({tr("Round the foot of a gable's post, legs into the slab"), "", "Ø" + std::to_string(l.d) + " / " + num(l.leg, 0) + " mm", "", ""});
+                    out.checks.push_back({own + tr("at a gable's post, stress"), num(l.stress, 0), num(500.0 / 1.15, 0), "N/mm²", l.use, "EN 1992-1-1 6.1"});
+                }
+                out.sections.push_back(std::move(ties));
+            }
+            if (c->hold && c->hold->force > 0.0) {
+                const FloorHold& l = *c->hold;
+                const std::string own = tr("Floor holding the braced columns' feet") + std::string(": ");
+                out.sections.push_back({tr("Floor holding the braced columns' feet"), {{tr("Along the hall at a braced column's foot, design"), "H", num(l.force), "kN", ""}}});
+                out.checks.push_back({own + tr("the block's side on the slab"), num(l.bearing, 2), num(l.bearingRd, 2), "N/mm²", l.bearing / l.bearingRd, "EN 1992-1-1 6.7"});
+                out.checks.push_back({own + tr("the mesh through a sawn joint"), num(l.mesh), num(l.meshRd), "kN/m", l.mesh / l.meshRd, "EN 1992-1-1 6.1"});
+                out.checks.push_back({own + tr("all the wind on the gables against the slab's friction"), num(l.all), num(l.rubs), "kN", l.all / l.rubs, "EN 1997-1 6.5.3"});
+            }
+            if (c->edge) {
+                const EdgeCheck& e = *c->edge;
+                const std::string own = tr("Frost strip") + std::string(": ");
+                ReportSection strip{tr("Frost strip"), {}};
+                strip.lines.push_back({tr("Wide / high / the longest between two blocks"), "", num(whole.edge.width, 0) + " / " + num(e.height, 0) + " / " + num(e.longest, 0), "mm", whole.floor.concrete});
+                strip.lines.push_back({tr("Bars at its top and at its bottom / into the blocks"), "", std::to_string(e.bars) + "\xC3\x97 Ø" + std::to_string(e.d) + " / " + num(e.anchorage, 0) + " mm", "", "EN 1992-1-1 8.4"});
+                strip.lines.push_back({tr("Hoops / bars on each side between"), "", "Ø" + std::to_string(e.link) + " / " + std::to_string(e.pitch) + " mm / " + std::to_string(e.sides) + "\xC3\x97 Ø10", "", "EN 1992-1-1 9.2.2"});
+                if (e.wheel > 0.0) strip.lines.push_back({tr("A truck's wheel in the gate, design"), "Q", num(e.wheel), "kN", "EN 1991-1-1 6.3.2.3"});
+                out.sections.push_back(std::move(strip));
+                out.checks.push_back({own + tr("its bars"), num(e.steel, 0), num(e.given, 0), "mm²", e.steel / e.given, "EN 1992-1-1 6.1, 9.2"});
+                if (e.shear > 0.0) out.checks.push_back({own + tr("shear"), num(e.shear), num(e.shearRd), "kN", e.shear / e.shearRd, "EN 1992-1-1 6.2"});
+                out.checks.push_back({own + tr("the ground's pressure"), num(e.pressure, 0), num(whole.soil, 0), "kN/m²", e.pressure / whole.soil, "EN 1997-1 D"});
+            }
+        }
+        const auto bars = [&](const char* what, const std::optional<Footing>& f1, const FootingCheck& k, int blocks) {
+            if (!f1 || !whole.foundations) return;
+            ReportSection s{tr(what), {}};
+            double all = 0.0;
+            for (const Rebar& each : blockBars(*f1, k, whole.floor.on && whole.tied ? whole.floor.thickness / 2.0 - f1->base.grout : 0.0)) {
+                s.lines.push_back({jointName(each.name(), translate), "", std::to_string(each.places.size()) + "\xC3\x97 " + num(each.cut(), 0) + " mm / " + num(each.mass()) + " kg", "", ""});
+                all += each.mass();
+            }
+            s.lines.push_back({tr("One block / all of them"), "", num(all, 0) + " / " + num(all * blocks, 0), "kg", ""});
+            out.sections.push_back(std::move(s));
+        };
+        if (c->joints.useBase < 99.0) {
+            bars("Bars of a block under a column: how many, cut length, mass", c->columnFooting, c->columnBlock, 2 * (f.bays + 1));
+            bars("Bars of a block under a gable's post: how many, cut length, mass", c->postFooting, c->postBlock, 4 * static_cast<int>(c->posts.size()));
+        }
+        if (whole.gutters) {
+            const std::string name = tr("Gutters") + std::string(": ");
+            if (c->drain) {
+                const RoofDrainCheck& k = *c->drain;
+                ReportSection s{tr("Gutters"), {}};
+                s.lines.push_back({tr("Half round gutter, its sheet / across"), "", std::to_string(k.gutter) + " / " + num(k.across, 0), "mm", "EN 612"});
+                s.lines.push_back({tr("Downpipes on each side / the outlet's top at least"), "", std::to_string(k.at.size()) + "\xC3\x97 Ø" + std::to_string(k.pipe) + " / Ø" + num(k.funnel, 0) + " mm", "", "EN 12056-3 5.3"});
+                s.lines.push_back({tr("The water's longest way to an outlet"), "", num(k.run, 1), "m", ""});
+                out.sections.push_back(std::move(s));
+                out.checks.push_back({name + tr("what runs in the gutter"), num(k.gutterFlow, 2), num(k.gutterRd, 2), "l/s", k.gutterFlow / k.gutterRd, "EN 12056-3 5.1"});
+                out.checks.push_back({name + tr("what runs in a downpipe"), num(k.pipeFlow, 2), num(k.pipeRd, 2), "l/s", k.pipeFlow / k.pipeRd, "EN 12056-3 6.1"});
+            } else {
+                out.checks.push_back({tr("Gutters"), "", "", "", 99.0, "EN 12056-3"});
+            }
         }
         out.worst = c->worst;
         out.verdict = c->worst <= 1.0 ? tr("It carries it.") : tr("It does not carry it.");
@@ -250,7 +350,7 @@ public:
     }
 };
 
-[[maybe_unused]] const char* const kParts[] = {FIELD("Gate"), FIELD("Door"), FIELD("Windows"), FIELD("Pull in a tie of the floor, design"), FIELD("Level force, design"), FIELD("Frame"), FIELD("Purlins"), FIELD("Wall rails"), FIELD("Bracing"), FIELD("pressed in, bending with the axial force and buckling"), FIELD("pulled out, its inside flange free"), FIELD("deflection"),
+[[maybe_unused]] const char* const kParts[] = {FIELD("Bars of a block under a column: how many, cut length, mass"), FIELD("Bars of a block under a gable's post: how many, cut length, mass"), FIELD("Gate"), FIELD("Door"), FIELD("Windows"), FIELD("Pull in a tie of the floor, design"), FIELD("Level force, design"), FIELD("Frame"), FIELD("Purlins"), FIELD("Wall rails"), FIELD("Bracing"), FIELD("pressed in, bending with the axial force and buckling"), FIELD("pulled out, its inside flange free"), FIELD("deflection"),
     FIELD("a bolt of the head, shear"), FIELD("a bolt of the head, bearing in the slot"), FIELD("the fin in bending"), FIELD("the fin's welds"), FIELD("the foot"), FIELD("Fly braces of the rafters"), FIELD("Fly braces of the columns")};
 
 }  // namespace

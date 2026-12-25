@@ -81,6 +81,8 @@ std::string jointNote(const std::string& note, const Translate& translate);
 // Gives a joint's model, its parts and their features their names in another language.
 struct JointModel;
 void nameJoint(JointModel& model, const Translate& translate);
+// One name of a part as nameJoint says it.
+std::string jointName(const std::string& name, const Translate& translate);
 // The English texts of the notes, numbers as %1, %2.
 const std::vector<const char*>& jointNoteTexts();
 
