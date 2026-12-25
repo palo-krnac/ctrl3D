@@ -86,6 +86,7 @@ std::optional<AnnexCheck> checkAnnex(const SteelAnnex& a, const AnnexSite& site)
     if (reach < 800.0) return std::nullopt;
     for (int spaces = std::max(1, static_cast<int>(std::ceil(reach / std::max(site.purlin.pitch, 500.0) - 1e-6))); spaces < 40; ++spaces) {
         Purlin p = site.purlin;
+        p.sagRods = std::max(p.sagRods, c.sagRods);
         p.pitch = reach / spaces, p.slope = a.slope, p.mono = true, p.drift = 1.0;
         const double shape = snowShape(a.slope);
         // The one by the wall has half a strip, the next a whole one.
@@ -93,7 +94,10 @@ std::optional<AnnexCheck> checkAnnex(const SteelAnnex& a, const AnnexSite& site)
         const auto k = checkPurlin(p);
         if (!k) return std::nullopt;
         c.purlin = *k, c.pitch = p.pitch, c.purlins = spaces + 1;
-        if (k->worst <= 1.0 || p.pitch < 600.0) break;
+        if (k->worst <= 1.0) break;
+        // A steeper roof bends them across: rods first, then more of them.
+        if (p.sagRods < 3) c.sagRods = p.sagRods + 1, --spaces;
+        else if (p.pitch < 600.0) break;
     }
     decides(c.purlin.worst, "the lean-to's purlins");
     // --- A rafter from the hall's column to its own --------------------------------------------------------
@@ -115,7 +119,16 @@ std::optional<AnnexCheck> checkAnnex(const SteelAnnex& a, const AnnexSite& site)
     c.lift = std::max(0.0, f.gammaQ * pulls * one.first - f.gammaGinf * G.first);
     const double flat = L * 1000.0 / cos;
     const auto down = checkMember(a.rafterKind, a.rafterSize, a.grade, {.N = c.V * sin + chord, .My = M, .Vz = c.V, .LcrY = flat, .LcrZ = c.pitch, .LcrLT = c.pitch, .C1 = 1.0});
-    const auto up = checkMember(a.rafterKind, a.rafterSize, a.grade, {.N = std::max(chord, 0.001), .My = std::max(lifted, 0.001), .Vz = c.lift, .LcrY = flat, .LcrZ = flat, .LcrLT = flat, .C1 = 1.13});
+    auto up = checkMember(a.rafterKind, a.rafterSize, a.grade, {.N = std::max(chord, 0.001), .My = std::max(lifted, 0.001), .Vz = c.lift, .LcrY = flat, .LcrZ = flat, .LcrLT = flat, .C1 = 1.13});
+    // A deep one gets fly braces at some of its purlins, evenly.
+    for (int n = 1; up && up->worst > 1.0 && raf->h >= 295.0 && n < std::min(6, c.purlins - 1); ++n) {
+        c.flyAt.clear();
+        for (int i = 1; i <= n; ++i) c.flyAt.push_back(static_cast<int>(std::lround(i * (c.purlins - 1) / (n + 1.0))));
+        int widest = 0;
+        for (int i = 0; i <= n; ++i) widest = std::max(widest, (i < n ? c.flyAt[static_cast<std::size_t>(i)] : c.purlins - 1) - (i > 0 ? c.flyAt[static_cast<std::size_t>(i - 1)] : 0));
+        const double free = widest * c.pitch + (hall->h / 2.0 + site.beyond) / cos;
+        up = checkMember(a.rafterKind, a.rafterSize, a.grade, {.N = std::max(chord, 0.001), .My = std::max(lifted, 0.001), .Vz = c.lift, .LcrY = flat, .LcrZ = free, .LcrLT = free, .C1 = 1.0});
+    }
     if (!down || !up) return std::nullopt;
     c.pressed = *down, c.lifted = *up;
     decides(c.pressed.worst, "the lean-to's rafters");

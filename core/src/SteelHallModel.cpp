@@ -26,6 +26,10 @@ namespace {
 #define FIELD(text) QT_TRANSLATE_NOOP("Joint", text)
 
 const char* const kNames[] = {
+    // What stands beside the hall and in it: its own name follows (nameIn).
+    FIELD("Lean-to - %1"), FIELD("Mezzanine - %1"), FIELD("Stairs - %1"),
+    FIELD("Lean-to's %1 column"), FIELD("Lean-to's %1 column %2"), FIELD("%1 stud"), FIELD("%1 stud %2"), FIELD("%1 end rail"), FIELD("%1 end rail %2"), FIELD("Wall flashing %1"), FIELD("Rafter's end plate"), FIELD("Column's cap plate"),
+    FIELD("Reinforcement under the lean-to's columns - %1 blocks"), FIELD("Reinforcement under the mezzanine's columns - %1 blocks"),
     FIELD("Wall sheet with an opening %1"), FIELD("Gable sheet with an opening %1"),
     // Before the plain rails and posts: the first that fits is taken.
     FIELD("%1 gable rail"), FIELD("%1 gable rail %2"), FIELD("%1 gable post"), FIELD("%1 gable post %2"),
@@ -50,6 +54,11 @@ const char* const kNames[] = {
 };
 const char* const kNotes[] = {
     FIELD("the frame has no answer: %1"),
+    FIELD("the studs of the lean-to's end walls stand on the floor with two anchors M12 each"),
+    FIELD("the lean-to's roof runs into the hall's: a lower one"), FIELD("the lean-to's roof comes too low over its own columns: a higher or a flatter one"), FIELD("the lean-to's rafters do not fit between two of the wall's rails: rails further apart"),
+    FIELD("an opening reaches into the lean-to's roof"),
+    FIELD("the mezzanine is too wide for the hall beside its columns' blocks"), FIELD("the crane runs into the mezzanine: a lower one or none"), FIELD("the mezzanine leaves less than 2100 mm under its beams: a higher one"),
+    FIELD("the mezzanine leaves less than 2100 mm under the hall's rafters: a lower one"), FIELD("the mezzanine is too narrow for its stairs between two columns"), FIELD("the mezzanine's stairs run into the bracing of its end: a wider one"), FIELD("the mezzanine with its stairs is longer than the hall"),
     FIELD("where a block is narrower than the frost strip's bars reach they run through it and lap with the next strip's"),
     FIELD("none of the bolts and plates tried carries one of the frame's joints"),
     FIELD("the gussets of the bracing are parts of their own: they are welded to the frames' webs"),
@@ -1772,7 +1781,7 @@ std::optional<AnnexParts> annexParts(const SteelHall& h, const HallCheck& c, Ann
     BracingCheck bars;
     bars.bars = {k.roofBar, k.roofBar, k.wallBar};
     JointPart rafterBraced = s.rafter, columnBraced = s.column;
-    Braced roof{a.own(), slope, a.width, frameAt, *col, *raf, 0.0, k.joint.tp + (main->h - col->h) / 2.0 / cos, 0.0, false, 0.0, {}};
+    Braced roof{a.own(), slope, a.width, frameAt, *col, *raf, 0.0, k.joint.tp + (main->h - col->h) / 2.0 / cos + beyond / cos, 0.0, false, 0.0, {}};      // its last crosses end outside of the hall's wall
     if (!braceRoof(out.steel, b, bars, roof, rafterBraced.part, s.rafterAt, {Transform{}}, h.fasteners, error)) return std::nullopt;
     Braced wall = roof;
     wall.eaves = s.top - 130.0, wall.slope = 0.0, wall.raf.h = 0.0, wall.haunch = 80.0;
@@ -1781,12 +1790,32 @@ std::optional<AnnexParts> annexParts(const SteelHall& h, const HallCheck& c, Ann
     std::vector<double> rows = c.annexRails;       // of the end walls: as many as fit under the rafter's lower end
     const auto isBraced = [&](int bay) { return std::find(bays.begin(), bays.end(), bay) != bays.end(); };
     std::map<std::string, JointPart> rafters, columns;
+    // Fly braces to a deep rafter's lower flange, on each side of it that has a bay; none by the crosses' gussets.
+    const FlyShape fly = flyShape(h.fly, *raf, h.purlin);
+    const std::vector<double> nodes = roofNodes(b, roof);
+    BoltSet flyBolts(h.fly.bolt, h.fly.boltClass);
+    JointPart flyOne = flyPart(h.fly, fly, beamName(h.fly.kind, h.fly.size) + " fly brace");
+    const auto flies = [&](int line, int bay) {
+        if (!fly.on || bay < 0 || bay + 2 > static_cast<int>(frameAt.size()) || std::find(k.flyAt.begin(), k.flyAt.end(), line) == k.flyAt.end()) return false;
+        return !isBraced(bay) || std::none_of(nodes.begin(), nodes.end(), [&](double n) { return std::fabs(n - line * k.pitch) < 480.0; });
+    };
     for (int i = 0; i < static_cast<int>(frameAt.size()); ++i) {
         const bool with = isBraced(i - 1) || isBraced(i);
         const double g = !a.closed ? 0.0 : i == 0 ? -1.0 : i + 1 == static_cast<int>(frameAt.size()) ? 1.0 : 0.0;
         const std::string key = std::string(with ? "b" : "a") + std::to_string(static_cast<int>(g));
         const Transform z = Transform::translation(0, 0, frameAt[static_cast<std::size_t>(i)]);
-        auto [rafter, fresh] = rafters.try_emplace(key, with ? rafterBraced : s.rafter);
+        std::string own = key;
+        for (const int line : k.flyAt)
+            for (const int side : {-1, 0}) own += flies(line, i + side) ? "1" : "0";
+        auto [rafter, fresh] = rafters.try_emplace(own, with ? rafterBraced : s.rafter);
+        for (const int line : k.flyAt)
+            for (const int side : {-1, 0}) {
+                if (!flies(line, i + side)) continue;
+                const auto& [on, n, d] = s.purlins[static_cast<std::size_t>(line)];
+                const double way = side < 0 ? -1.0 : 1.0;
+                if (fresh) flyPlate(rafter->second.part, s.rafterAt.inverse(), fly, on, n, d, fly.onMember, fly.low, 0.0, way);
+                flyOne.places.push_back(flyPlace(fly, on, n, d, way, h.fasteners ? &flyBolts : nullptr, z));
+            }
         auto [column, fresh1] = columns.try_emplace(key, with ? columnBraced : s.column);
         if (fresh && g != 0.0) {
             for (const double x : k.studsAt) {
@@ -1794,8 +1823,8 @@ std::optional<AnnexParts> annexParts(const SteelHall& h, const HallCheck& c, Ann
                 p.from = x, p.length = rafterUnderside(s.as, x);
                 gableHead(rafter->second.part, s.rafterAt.inverse(), s.as, *raf, p, end, g);
             }
-            gableBrackets(column->second.part, s.columnAt.inverse(), g, *col, rows, end, h.rail);
         }
+        if (fresh1 && g != 0.0) gableBrackets(column->second.part, s.columnAt.inverse(), g, *col, rows, end, h.rail);
         rafter->second.places.push_back(z * s.rafterAt), column->second.places.push_back(z * s.columnAt);
     }
     for (auto* kinds : {&columns, &rafters}) {
@@ -1819,9 +1848,17 @@ std::optional<AnnexParts> annexParts(const SteelHall& h, const HallCheck& c, Ann
         if (bay + 2 == static_cast<int>(frameAt.size())) one.over[1] = verge;
         return one;
     };
+    if (!flyOne.places.empty()) {
+        put(out.steel, {flyOne}, {Transform{}});
+        if (h.fasteners) bolted(out.steel, std::move(flyBolts));
+    }
     PurlinKinds roofBars, wallBars;
-    placePurlins(out.steel, roofBars, h.purlin, s.purlins, frameAt, h.fasteners, {Transform{}}, [&](std::size_t, int bay, bool) { return std::vector<PurlinEnds>{over(bay)}; });
-    roofBars.finish(out.steel, h.purlin, beamName(h.purlin.kind, h.purlin.size) + " purlin", "Purlin", {}, {}, h.fasteners);
+    placePurlins(out.steel, roofBars, h.purlin, s.purlins, frameAt, h.fasteners, {Transform{}}, [&](std::size_t line, int bay, bool) {
+        PurlinEnds one = over(bay);
+        if (flies(static_cast<int>(line), bay)) one.fly = {true, true};
+        return std::vector<PurlinEnds>{one};
+    });
+    roofBars.finish(out.steel, h.purlin, beamName(h.purlin.kind, h.purlin.size) + " purlin", "Purlin", fly, {}, h.fasteners);
     const JambShape jamb = jambShape(h.openings, h.rail);
     if (c.annexGate) {
         OpeningPlace one;

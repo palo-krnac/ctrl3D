@@ -44,10 +44,12 @@ struct AnnexCheck {
     SnowDrift drift;
     double pitch = 0.0;          // mm between its purlins
     int purlins = 0;             // on its slope
+    int sagRods = 0;             // in each of their spans
     PurlinCheck purlin;
     double qp = 0.0, down = 0.0, up = 0.0;       // kN/m², net coefficients on the roof
     double M = 0.0, V = 0.0, lift = 0.0;         // of a rafter, kN·m, kN down, kN up, design
     MemberCheck pressed, lifted;                 // the rafter
+    std::vector<int> flyAt;                      // the purlins with fly braces to a deep rafter's lower flange, which the wind presses
     double sag = 0.0, useSag = 0.0;
     double N = 0.0, bent = 0.0;                  // a column, kN, kN·m
     MemberCheck column;

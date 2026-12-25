@@ -453,6 +453,12 @@ std::optional<HallCheck> checkHall(const SteelHall& given) {
         }
         if (!out.railHolds.empty()) out.flyColumn = *two, decides(two->worst, "the fly braces");
     }
+    if (out.annex && !out.annex->flyAt.empty()) {
+        const double deep = rolledDimensions(h.annex.rafterKind, h.annex.rafterSize)->h;
+        out.flyAnnex = checkFlyBrace(flyOf(h, deep, 1.5 * out.annex->lifted.useBendingY * out.annex->lifted.McRdY * 1000.0 / deep));
+        if (!out.flyAnnex) return std::nullopt;
+        decides(out.flyAnnex->worst, "the fly braces");
+    }
     // --- Gates, doors, windows ----------------------------------------------------------------------
     out.openings = openingsOf(h, out, out.openingRefuses);
     Purlin framing = h.rail;
@@ -854,6 +860,8 @@ std::optional<SteelHall> designHall(const SteelHall& given) {
         h.purlin.size = size;
         c = checkHall(h);
     }
+    // A deep one leans on its cleat with a longer arm: a thicker plate.
+    while (c && std::max(c->purlin.useCleat, c->annex ? c->annex->purlin.useCleat : 0.0) > 1.0 && h.purlin.cleat < 20.0) h.purlin.cleat += 2.0, c = checkHall(h);
     while (h.floor.on && h.floor.thickness < 600.0) {
         const auto f = checkFloor(h.floor, h.frame.width(), h.frame.longestBay(), h.frame.bays);
         if (!f || f->worst <= 1.0) break;

@@ -583,7 +583,7 @@ std::optional<JointModel> stairsModel(const SteelStairs& s, std::string* error) 
         for (int i = 0; i < count; ++i) {
             const double at1 = 60.0 + (whole - 120.0) * i / (count - 1);
             // Clear of the mitre.
-            if (at1 <= flight) flightPosts.push_back(std::min(at1, flight - (landing ? 130.0 : 60.0 + std::max(h - 80.0, 50.0) / 2.0 * sin)));
+            if (at1 <= flight) flightPosts.push_back(std::min(at1, flight - (landing ? 130.0 : 55.0 + std::max(h - 80.0, 50.0) / 2.0 * sin + h / 2.0 * sin / cos)));
             else landingPosts.push_back(std::max(at1 - flight, 130.0));
         }
     }
