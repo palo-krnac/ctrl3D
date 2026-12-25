@@ -52,6 +52,9 @@ std::string boughtAs(const core::JointPart& part) {
         if (n == "Anchor rod") return "anchors";
         if (n == "Head" || n == "Nut" || n == "Washer") return "fasteners";
         if (n == "Grating" || n == "Bearing bars") return "gratings";
+        if (n == "Kerb") return "roof_windows";
+        if (begins(part.name, "Roof light")) return "roof_lights";
+        if (n == "Sandwich panel") return "panels";
         if (n == "Trapezoidal sheet") return part.name.find("sheet") != std::string::npos ? "sheets" : "flashings";
         if (n == "Gutter") return begins(part.name, "Gutter with") || (part.name.size() > 7 && part.name[7] >= '0' && part.name[7] <= '9') ? "gutters" : "gutter_parts";
         if (n == "Downpipe") return begins(part.name, "Downpipe") ? "downpipes" : "gutter_parts";
@@ -120,11 +123,16 @@ core::TakeOff takeOff(Kernel& kernel, const core::JointModel& model, const std::
         const std::vector<double> said = numbersOf(part.name);
         if (kind == "concrete" || kind == "grout") each = volume / 1e9;
         else if (kind == "fasteners" || kind == "anchors") each = volume * 7.85e-6;
-        else if (kind == "sheets" || kind == "gratings") each = size[1] * size[2] / 1e6;      // as they cover: openings are cut out of whole ones
+        else if (kind == "sheets" || kind == "panels" || kind == "roof_lights" || kind == "gratings") each = size[1] * size[2] / 1e6;      // as they cover: openings are cut out of whole ones
         else if (kind == "flashings" || kind == "gutters") each = size[2] / 1000.0;
         else if (kind == "downpipes") each = (said.size() > 1 ? said.back() : size[2]) / 1000.0;
-        else if (kind == "gates" || kind == "doors" || kind == "windows") each = said.size() > 1 ? said[0] * said[1] / 1e6 : size[1] * size[2] / 1e6;
+        else if (kind == "gates" || kind == "doors" || kind == "windows" || kind == "roof_windows") each = said.size() > 1 ? said[0] * said[1] / 1e6 : size[1] * size[2] / 1e6;
         if (kind == "fasteners" || kind == "anchors") which = part.name;
+        if (kind == "panels") {   // "Roof panel PIR 100 x 9240": which panel it is, not how long
+            for (const char* core : {" PIR ", " MW "})
+                if (const std::size_t at = part.name.find(core); at != std::string::npos && !said.empty()) which = core + 1 + std::to_string(std::lround(said[0]));
+            if (which.empty()) which = "";
+        }
         out.pieces.push_back({part.name, kind, count, each});
         add(out.others, kind, which, each * count);
     }

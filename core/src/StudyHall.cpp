@@ -103,8 +103,15 @@ public:
             .number("floor_thickness", FIELD("Floor's thickness"), h.floor.thickness, "mm", 100, 600, 0).when([this] { return h.floor.on; })
             .choice("truck", FIELD("Forklift that drives on it"), h.floor.truck, {{"0", FIELD("none")}, {"1", "FL1 (10 kN)"}, {"2", "FL2 (15 kN)"}, {"3", "FL3 (25 kN)"}, {"4", "FL4 (40 kN)"}, {"5", "FL5 (60 kN)"}, {"6", "FL6 (80 kN)"}}).when([this] { return h.floor.on; })
             .number("bedding", FIELD("Bedding under the floor, modulus of reaction"), h.floor.ground, "MN/m³", 5, 500, 0).when([this] { return h.floor.on; })
+            .number("gravel", FIELD("Gravel under the floor"), h.gravel, "mm", 0, 1000, 0).when([this] { return h.floor.on; })
             .flag("strip", FIELD("Frost strip under its edges, from block to block"), h.edge.on).when([this] { return h.floor.on && h.foundations; })
             .number("strip_width", FIELD("Frost strip's width"), h.edge.width, "mm", 200, 1000, 0).when([this] { return h.floor.on && h.foundations && h.edge.on; })
+            .group(FIELD("Sheets and daylight"))
+            .choice("cladding_kind", FIELD("Clad with"), h.cladding.kind, {{"sheets", FIELD("trapezoidal sheets")}, {"pir", FIELD("sandwich panels, PIR")}, {"wool", FIELD("sandwich panels, mineral wool")}})
+            .number("roof_panel", FIELD("Roof panels' thickness"), h.cladding.roof, "mm", 40, 240, 0).when([this] { return h.cladding.kind > 0; })
+            .number("wall_panel", FIELD("Wall panels' thickness"), h.cladding.wall, "mm", 40, 240, 0).when([this] { return h.cladding.kind > 0; })
+            .choice("roof_lights", FIELD("Daylight through the roof"), h.cladding.lights, {{"0", FIELD("none")}, {"strips", FIELD("strips of clear sheets")}, {"windows", FIELD("roof windows on kerbs")}})
+            .number("light_share", FIELD("Of the floor's area"), h.cladding.share, "%", 0.5, 20, 1).when([this] { return h.cladding.lights > 0; })
             .group(FIELD("Rain"))
             .flag("gutters", FIELD("Gutters along both eaves with downpipes"), h.gutters)
             .number("rain", FIELD("Rain the gutters take"), h.rain, "l/(s·m²)", 0.005, 0.2, 3).when([this] { return h.gutters; })
@@ -116,7 +123,7 @@ public:
             .flag("fire_all", FIELD("The purlins and rails too"), h.fireAll).when([this] { return fireChoice > 0; })
             .group(FIELD("Model"))
             .flag("fasteners", FIELD("With the bolts of purlins, rails and bracing"), h.fasteners)
-            .flag("sheets", FIELD("With the trapezoidal sheets of roof and walls"), h.sheets)
+            .flag("sheets", FIELD("With the sheets or panels of roof and walls"), h.sheets)
             .take();
         for (SteelField& each : more) all.push_back(std::move(each));
         return all;
@@ -136,6 +143,27 @@ public:
         const SteelHall& whole = c->together;
         // The slab's mesh both ways with a sixth more for its laps.
         if (c->floor) out.push_back({"mesh", "", c->floor->given * 2.0 * 1e-6 * 7850.0 * 1.15 * whole.frame.span * whole.frame.bays * whole.frame.spacing / 1e6});
+        // The earth: upright pits with 300 mm to work in, the ground level with the floor.
+        const double plan = whole.frame.span * whole.frame.bays * whole.frame.spacing / 1e6, bed = c->floor ? (whole.floor.thickness + whole.gravel) / 1000.0 : 0.0;
+        double dug = plan * bed, back = 0.0, form = 0.0;
+        const auto pit = [&](const std::optional<Footing>& f, int many) {
+            if (!f) return;
+            const double l = f->length / 1000.0, w = f->width / 1000.0, deep = (f->depth + f->base.grout) / 1000.0, open = std::max(0.0, deep - bed);
+            dug += many * (l + 0.6) * (w + 0.6) * open, back += many * ((l + 0.6) * (w + 0.6) - l * w) * open;
+            form += many * 2.0 * (l + w) * f->depth / 1000.0;
+        };
+        pit(c->columnFooting, 2 * (whole.frame.bays + 1));
+        pit(c->postFooting, 4 * static_cast<int>(c->posts.size()));
+        if (c->edge && c->columnFooting) {
+            const double blocks = 2.0 * (whole.frame.bays + 1) * c->columnFooting->width + 4.0 * c->columnFooting->length / 2.0 + (c->postFooting ? 4.0 * static_cast<double>(c->posts.size()) * c->postFooting->width : 0.0);
+            const double run = std::max(0.0, (2.0 * (whole.frame.bays * whole.frame.spacing + whole.frame.span) - blocks) / 1000.0), high = c->edge->height / 1000.0, open = std::max(0.0, high - whole.gravel / 1000.0);
+            dug += run * (whole.edge.width / 1000.0 + 0.6) * open, back += run * 0.6 * open, form += run * 2.0 * high;
+        }
+        if (dug > 0.0) out.push_back({"excavation", "", dug});
+        if (back > 0.0) out.push_back({"backfill", "", back});
+        if (form > 0.0) out.push_back({"formwork", "", form});
+        if (c->floor && whole.gravel > 0.0) out.push_back({"gravel", "", plan * whole.gravel / 1000.0});
+        if (c->floor) out.push_back({"membrane", "", plan * 1.1, plan});
         if (c->fireArea > 0.0) {
             static const char* const by[] = {"", FIELD("a paint that foams up"), FIELD("gypsum boards round it"), FIELD("silicate boards round it"), FIELD("sprayed mineral wool")};
             out.push_back({"fire", by[static_cast<int>(whole.fire.protection)], c->fireArea});
@@ -373,6 +401,28 @@ public:
             } else {
                 out.checks.push_back({tr("Gutters"), "", "", "", 99.0, "EN 12056-3"});
             }
+        }
+        if (c->roofPanel && c->wallPanel) {
+            ReportSection s{tr("Sandwich panels"), {}};
+            const auto one = [&](const char* what, const PanelCheck& k, double thick, double pitch) {
+                s.lines.push_back({tr(what), "", std::string(whole.cladding.core()) + " " + num(thick, 0) + " mm / " + num(pitch, 0) + " mm / " + num(k.weight, 3) + " kN/m²", "", ""});
+                const std::string name = tr("Sandwich panels") + std::string(", ") + tr(what) + ": ";
+                out.checks.push_back({name + tr("the thin face wrinkles"), num(k.stress, 1), num(k.wrinkles, 1), "N/mm²", k.useStress, "EN 14509 E.4.2"});
+                out.checks.push_back({name + tr("the core in shear"), num(k.shear, 3), num(k.shearRd, 3), "N/mm²", k.useShear, "EN 14509 E.4.3"});
+                out.checks.push_back({name + tr("deflection"), num(k.sag, 1), num(k.sag / k.useSag, 1), "mm", k.useSag, "EN 14509 E.5.4"});
+            };
+            one("Roof: panel / purlins apart / weight", *c->roofPanel, whole.cladding.roof, whole.purlin.pitch);
+            one("Walls: panel / rails apart / weight", *c->wallPanel, whole.cladding.wall, whole.railPitch);
+            out.checks.push_back({tr("Sandwich panels") + std::string(": ") + tr("their weight against the cladding as given"), "", "", "", c->usePanelWeight, "EN 1991-1-1"});
+            out.sections.push_back(std::move(s));
+            out.notes.push_back(capital(tr("the panels are checked with values common for their kind, as spans of one: the maker's tables for the panel bought decide, for heat and suction by its screws too")));
+        }
+        if (c->lights.each > 0) {
+            ReportSection s{tr("Daylight through the roof"), {}};
+            s.lines.push_back({tr("On each slope / one of them"), "", std::to_string(c->lights.each) + "\xC3\x97 / " + num(c->lights.width, 0) + " x " + num(c->lights.length, 0) + " mm", "", ""});
+            s.lines.push_back({tr("All of them / of the floor's area"), "", num(c->lights.area) + " m² / " + num(c->lights.share) + " %", "", ""});
+            out.sections.push_back(std::move(s));
+            out.notes.push_back(capital(tr("the roof lights are to be safe to fall on (EN 1873, EN 1013) or fenced, and do not hold the purlins")));
         }
         if (!c->fire.empty()) {
             const std::string name = tr("Fire resistance") + std::string(" R ") + std::to_string(whole.fire.minutes);

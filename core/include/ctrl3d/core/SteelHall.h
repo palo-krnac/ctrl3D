@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "ctrl3d/core/SteelBracing.h"
+#include "ctrl3d/core/SteelCladding.h"
 #include "ctrl3d/core/SteelFrame.h"
 #include "ctrl3d/core/SteelFire.h"
 #include "ctrl3d/core/SteelFloor.h"
@@ -32,6 +33,7 @@ struct SteelHall {
     double soil = 200.0, footingDepth = 1000.0;   // kN/m², mm
     bool tied = true;            // ties in the floor take the columns' thrust
     FloorSlab floor;
+    double gravel = 200.0;       // mm under the floor
     EdgeStrip edge;              // frost-free under the slab's edges, from block to block
     bool gutters = true;         // along both eaves, with their downpipes
     double rain = 0.03;          // l/(s·m²)
@@ -39,7 +41,8 @@ struct SteelHall {
     FireDesign fire;             // how long it stands in a fire, by what protection
     bool fireAll = true;         // the purlins and rails too: they hold the frames sideways
     bool fasteners = true;       // the purlins' and bracing's bolts in the model too
-    bool sheets = false;         // the trapezoidal sheets on roof and walls in the model
+    bool sheets = false;         // the sheets or panels on roof and walls in the model
+    HallCladding cladding;       // what they are, and the daylight in the roof
 };
 // The hall with what its parts have to know of one another put in: the spans, the slope, the wind,
 // the frame's forces on the bracing.
@@ -71,6 +74,9 @@ struct HallCheck {
     std::optional<FloorHold> hold;          // the braced columns' feet along the hall
     std::optional<EdgeCheck> edge;
     std::vector<FireCheck> fire;            // of each kind of bar
+    std::optional<PanelCheck> roofPanel, wallPanel;   // of sandwich panels
+    double usePanelWeight = 0.0;            // theirs against the cladding's as given
+    RoofLights lights;
     double fireLoads = 0.0;                 // ηfi, as given or as found
     double fireArea = 0.0;                  // m² to protect
     SteelHall together;           // the hall as it was checked: what its parts give one another

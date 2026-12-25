@@ -20,10 +20,13 @@ const std::vector<BillKind>& billKinds() {
         {"anchors", FIELD("Anchor bolts"), "kg", FIELD("Steel")},
         {"workshop", FIELD("Making it in the workshop"), "kg", FIELD("Work")},
         {"assembly", FIELD("Putting it up on site"), "kg", FIELD("Work")},
+        {"transport", FIELD("Transport to the site"), "kg", FIELD("Work")},
         {"paint", FIELD("Painting"), "m²", FIELD("Surface")},
         {"galvanizing", FIELD("Hot-dip galvanizing"), "kg", FIELD("Surface")},
         {"fire", FIELD("Fire protection"), "m²", FIELD("Surface")},
         {"sheets", FIELD("Trapezoidal sheets"), "m²", FIELD("Roof and walls")},
+        {"panels", FIELD("Sandwich panels"), "m²", FIELD("Roof and walls")},
+        {"roof_lights", FIELD("Clear sheets in the roof"), "m²", FIELD("Roof and walls")},
         {"flashings", FIELD("Flashings and trims"), "m", FIELD("Roof and walls")},
         {"gutters", FIELD("Gutters"), "m", FIELD("Roof and walls")},
         {"downpipes", FIELD("Downpipes"), "m", FIELD("Roof and walls")},
@@ -31,6 +34,12 @@ const std::vector<BillKind>& billKinds() {
         {"gates", FIELD("Gates"), "m²", FIELD("Openings")},
         {"doors", FIELD("Doors"), "m²", FIELD("Openings")},
         {"windows", FIELD("Windows"), "m²", FIELD("Openings")},
+        {"roof_windows", FIELD("Roof windows"), "m²", FIELD("Openings")},
+        {"excavation", FIELD("Digging, with what is carted away"), "m³", FIELD("Foundations and floor")},
+        {"backfill", FIELD("Filling back and compacting"), "m³", FIELD("Foundations and floor")},
+        {"gravel", FIELD("Gravel bed"), "m³", FIELD("Foundations and floor")},
+        {"membrane", FIELD("Membrane under the floor"), "m²", FIELD("Foundations and floor")},
+        {"formwork", FIELD("Formwork"), "m²", FIELD("Foundations and floor")},
         {"concrete", FIELD("Concrete"), "m³", FIELD("Foundations and floor")},
         {"grout", FIELD("Grout under the plates"), "m³", FIELD("Foundations and floor")},
         {"rebar", FIELD("Reinforcing bars B500B"), "kg", FIELD("Foundations and floor")},
@@ -137,7 +146,7 @@ Bill billOf(const TakeOff& t, const std::vector<BillLine>& more, const BillSetti
     for (const BillLine& each : t.plates) add("plates", each.name, each.quantity * (1.0 + s.plates / 100.0), each.net > 0.0 ? each.net : each.quantity);
     for (const BillLine& each : t.others) add(each.kind, each.name, each.quantity, each.quantity);
     if (t.steel > 0.0) {
-        add("workshop", "", t.steel - t.cold, t.steel - t.cold), add("assembly", "", t.steel, t.steel);
+        add("workshop", "", t.steel - t.cold, t.steel - t.cold), add("assembly", "", t.steel, t.steel), add("transport", "", t.steel, t.steel);
         if (s.coating == 1) add("paint", "", t.surface, t.surface);
         if (s.coating == 2) add("galvanizing", "", t.steel - t.cold, t.steel - t.cold);
     }
