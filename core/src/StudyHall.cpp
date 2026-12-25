@@ -345,6 +345,7 @@ public:
                 ReportSection s{tr(title), {}};
                 s.lines.push_back({tr("Width / its roof at the hall and over its own columns"), "", num(a.width, 0) + " / " + num(a.height, 0) + " / " + num(a.own(), 0), "mm", ""});
                 s.lines.push_back({tr("Rafters / columns / purlins"), "", nameOf(a.rafterKind, a.rafterSize) + " / " + nameOf(a.columnKind, a.columnSize) + " / " + std::to_string(k.purlins) + "\xC3\x97 " + num(k.pitch, 0) + " mm", "", ""});
+                if (k.sagRods > whole.purlin.sagRods) s.lines.push_back({tr("Sag rods in each span"), "", std::to_string(k.sagRods), "", ""});
                 s.lines.push_back({tr("Snow drifted against the hall: by its wall / its length / at its end"), "\xCE\xBC", num(k.drift.at(0.0), 2) + " / " + num(k.drift.length / 1000.0, 1) + " m / " + num(k.drift.at(a.width), 2), "", "EN 1991-1-3 5.3.6"});
                 s.lines.push_back({tr("Wind on its roof, net: down / up"), "cp,net", num(k.down, 2) + " / " + num(k.up, 2), "", a.closed ? "EN 1991-1-4 7.2.4" : "EN 1991-1-4 Tab. 7.6"});
                 s.lines.push_back({tr("A rafter, design: moment / shear / lifted"), "", num(k.M) + " kN\xC2\xB7m / " + num(k.V) + " kN / " + num(k.lift) + " kN", "", ""});
@@ -359,6 +360,7 @@ public:
                 say("purlins with the drifted snow", "", "", "", k.purlin.worst, "6.2.9, 6.3.3");
                 say("rafters under snow and wind", num(k.M), num(k.pressed.MbRd), "kN\xC2\xB7m", k.pressed.worst, "6.3.3");
                 say("rafters lifted by the wind", "", "", "", k.lifted.worst, "6.3.3");
+                if (c->flyAnnex) say("fly braces of its rafters", num(c->flyAnnex->force), num(c->flyAnnex->NbRd), "kN", c->flyAnnex->worst, "6.3.5.2");
                 say("sag of its rafters", num(k.sag), num(k.sag / std::max(k.useSag, 1e-9)), "mm", k.useSag, "EN 1990 A1.4.3");
                 say("columns", num(k.N), "", "", k.column.worst, "6.3.3");
                 say("the plate on the hall's column", "", "", "", k.useJoint, "EN 1993-1-8");
@@ -528,6 +530,17 @@ public:
             } else {
                 out.checks.push_back({tr("Gutters"), "", "", "", 99.0, "EN 12056-3"});
             }
+            if (f.aisles > 1 && !c->valley) out.checks.push_back({tr("Gutters between the aisles"), "", "", "", 99.0, "EN 12056-3"});
+            if (c->valley) {
+                const ValleyDrainCheck& k = *c->valley;
+                const std::string own = tr("Gutters between the aisles") + std::string(": ");
+                ReportSection s{tr("Gutters between the aisles"), {}};
+                s.lines.push_back({tr("Box gutter, wide / its downpipes along each"), "", num(500.0, 0) + " mm / " + std::to_string(k.at.size()) + "\xC3\x97 \xC3\x98" + std::to_string(k.pipe) + " mm", "", "EN 12056-3 5.2"});
+                s.lines.push_back({tr("The water's longest way to an outlet"), "", num(k.run, 1), "m", ""});
+                out.sections.push_back(std::move(s));
+                out.checks.push_back({own + tr("what runs in the gutter"), num(k.gutterFlow, 2), num(k.gutterRd, 2), "l/s", k.gutterFlow / k.gutterRd, "EN 12056-3 5.1"});
+                out.checks.push_back({own + tr("what runs in a downpipe"), num(k.pipeFlow, 2), num(k.pipeRd, 2), "l/s", k.pipeFlow / k.pipeRd, "EN 12056-3 6.1"});
+            }
         }
         if (c->roofPanel && c->wallPanel) {
             ReportSection s{tr("Sandwich panels"), {}};
@@ -538,8 +551,8 @@ public:
                 out.checks.push_back({name + tr("the core in shear"), num(k.shear, 3), num(k.shearRd, 3), "N/mm²", k.useShear, "EN 14509 E.4.3"});
                 out.checks.push_back({name + tr("deflection"), num(k.sag, 1), num(k.sag / k.useSag, 1), "mm", k.useSag, "EN 14509 E.5.4"});
             };
-            one("Roof: panel / purlins apart / weight", *c->roofPanel, whole.cladding.roof, whole.purlin.pitch);
-            one("Walls: panel / rails apart / weight", *c->wallPanel, whole.cladding.wall, whole.railPitch);
+            one(FIELD("Roof: panel / purlins apart / weight"), *c->roofPanel, whole.cladding.roof, whole.purlin.pitch);
+            one(FIELD("Walls: panel / rails apart / weight"), *c->wallPanel, whole.cladding.wall, whole.railPitch);
             out.checks.push_back({tr("Sandwich panels") + std::string(": ") + tr("their weight against the cladding as given"), "", "", "", c->usePanelWeight, "EN 1991-1-1"});
             out.sections.push_back(std::move(s));
             out.notes.push_back(capital(tr("the panels are checked with values common for their kind, as spans of one: the maker's tables for the panel bought decide, for heat and suction by its screws too")));
@@ -580,7 +593,12 @@ public:
     }
 };
 
-[[maybe_unused]] const char* const kParts[] = {FIELD("Columns"), FIELD("Rafters"), FIELD("Gable posts"), FIELD("Roof diagonals"), FIELD("Wall diagonals"), FIELD("Posts and eaves struts"), FIELD("Bars of a block under a column: how many, cut length, mass"), FIELD("Bars of a block under a gable's post: how many, cut length, mass"), FIELD("Gate"), FIELD("Door"), FIELD("Windows"), FIELD("Pull in a tie of the floor, design"), FIELD("Level force, design"), FIELD("Frame"), FIELD("Purlins"), FIELD("Wall rails"), FIELD("Bracing"), FIELD("pressed in, bending with the axial force and buckling"), FIELD("pulled out, its inside flange free"), FIELD("deflection"),
+[[maybe_unused]] const char* const kParts[] = {FIELD("Canopy"), FIELD("purlins with the drifted snow"), FIELD("rafters under snow and wind"), FIELD("rafters lifted by the wind"), FIELD("sag of its rafters"), FIELD("fly braces of its rafters"), FIELD("columns"), FIELD("the plate on the hall's column"),
+    FIELD("the bolts of its columns' heads"), FIELD("crosses of its roof and wall"), FIELD("the bases of its columns"), FIELD("the hall's columns across the gap in the wall's crosses"), FIELD("studs of its end walls"), FIELD("its gate's frame"), FIELD("its gutter"),
+    FIELD("joists"), FIELD("sag of the joists"), FIELD("main beams"), FIELD("sag of the main beams"), FIELD("its columns"), FIELD("fin plates of joists and main beams"), FIELD("its crosses"), FIELD("headroom under it"), FIELD("headroom on it, under the rafters"),
+    FIELD("its stairs"), FIELD("the joist with the stairs on it"), FIELD("Foundation under the lean-to's columns"), FIELD("Foundation under the mezzanine's columns"), FIELD("Bars of a block between two aisles: how many, cut length, mass"),
+    FIELD("Bars of a block under a lean-to's column: how many, cut length, mass"), FIELD("Bars of a block under a mezzanine's column: how many, cut length, mass"),
+    FIELD("Lean-to's rafters"), FIELD("Lean-to's columns"), FIELD("Mezzanine's joists"), FIELD("Mezzanine's main beams"), FIELD("Mezzanine's columns"), FIELD("Columns"), FIELD("Rafters"), FIELD("Gable posts"), FIELD("Roof diagonals"), FIELD("Wall diagonals"), FIELD("Posts and eaves struts"), FIELD("Bars of a block under a column: how many, cut length, mass"), FIELD("Bars of a block under a gable's post: how many, cut length, mass"), FIELD("Gate"), FIELD("Door"), FIELD("Windows"), FIELD("Pull in a tie of the floor, design"), FIELD("Level force, design"), FIELD("Frame"), FIELD("Purlins"), FIELD("Wall rails"), FIELD("Bracing"), FIELD("pressed in, bending with the axial force and buckling"), FIELD("pulled out, its inside flange free"), FIELD("deflection"),
     FIELD("a bolt of the head, shear"), FIELD("a bolt of the head, bearing in the slot"), FIELD("the fin in bending"), FIELD("the fin's welds"), FIELD("the foot"), FIELD("Fly braces of the rafters"), FIELD("Fly braces of the columns")};
 
 }  // namespace

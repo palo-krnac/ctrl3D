@@ -1453,3 +1453,176 @@ TEST_CASE("Frames of two aisles and of one slope", "[hall]") {
     CHECK(s.frameAt(1) == Approx(6000.0));      // from the back
     CHECK(s.longestBay() == Approx(7000.0));
 }
+
+TEST_CASE("Sandwich panels and daylight in a hall's roof", "[hall]") {
+    HallCladding clad;
+    clad.kind = 1;
+    CHECK(panelWeight(clad, true) > 0.09);
+    CHECK(panelWeight(clad, true) < 0.16);
+    HallCladding wool = clad;
+    wool.kind = 2;
+    CHECK(panelWeight(wool, true) > 1.5 * panelWeight(clad, true));
+    const PanelCheck one = checkPanel(clad, true, 2000.0, 2.0), wider = checkPanel(clad, true, 3000.0, 2.0);
+    CHECK(wider.stress == Approx(2.25 * one.stress).epsilon(0.001));
+    CHECK(wider.shear == Approx(1.5 * one.shear).epsilon(0.001));
+    CHECK(wider.useSag > one.useSag);
+    clad.lights = 1, clad.share = 5.0;
+    const RoofLights strips = roofLights(clad, 18000.0, 36000.0, 9500.0, 1000.0, 1500.0, 6);
+    CHECK(strips.each > 0);
+    CHECK(strips.area == Approx(2.0 * strips.each * strips.width * strips.length / 1e6).epsilon(0.001));
+    CHECK(strips.share >= 4.9);
+    clad.lights = 2;
+    const RoofLights windows = roofLights(clad, 18000.0, 36000.0, 9500.0, 1000.0, 1500.0, 6);
+    CHECK(windows.each > 0);
+    CHECK(windows.length <= 1500.0);
+}
+
+TEST_CASE("Bays of a hall written one after another", "[hall]") {
+    std::vector<double> bays;
+    SteelField f;
+    f.kind = SteelField::Kind::Numbers, f.numbers = &bays, f.low = 1000.0, f.high = 15000.0;
+    CHECK(setField(f, "4500 3x6000; 5000"));
+    CHECK(bays == std::vector<double>{4500.0, 6000.0, 6000.0, 6000.0, 5000.0});
+    CHECK(fieldText(f) == "4500 3x6000 5000");
+    CHECK_FALSE(setField(f, "4500 bays"));
+    CHECK_FALSE(setField(f, "500"));
+    CHECK(bays.size() == 5);
+    CHECK(setField(f, ""));
+    CHECK(bays.empty());
+}
+
+TEST_CASE("A lean-to along a hall", "[hall]") {
+    SteelHall h;
+    h.frame.eaves = 6500.0;
+    h.annex.where = 1, h.annex.width = 6000.0, h.annex.height = 4300.0;
+    const auto c = checkHall(h);
+    REQUIRE(c);
+    REQUIRE(c->annex);
+    CHECK(c->annex->refuses.empty());
+    // It lands in the middle of a gap between two of the wall's rails.
+    const double tan = std::tan(6.0 * kPi / 180.0);
+    const auto col = rolledDimensions(h.frame.columnKind, h.frame.columnSize), rail = rolledDimensions(h.rail.kind, h.rail.size);
+    const double at = c->annexAs.height - (col->h / 2.0 + rail->h / 2.0) * tan;
+    bool between = false;
+    for (std::size_t i = 0; i + 1 < c->railsAt.size(); ++i) between = between || std::fabs((c->railsAt[i] + c->railsAt[i + 1]) / 2.0 - at) < 3.0;
+    CHECK(between);
+    // The snow slides off the hall and drifts against it: more by the wall than at its far edge.
+    const AnnexCheck& k = *c->annex;
+    CHECK(k.drift.at(0.0) > 1.5);
+    CHECK(k.drift.at(0.0) > k.drift.at(5900.0));
+    // Half of its dead weight and more than half of the drifted snow hang on the hall's columns.
+    CHECK(k.onHall.snow > 0.5 * k.drift.mean(0.0, 6000.0) * h.frame.snow * 6.0 * 5.8);
+    CHECK(c->together.frame.side.where == 1);
+    // The hall's frame carries it: what it presses its feet with grows by that.
+    SteelHall plain = h;
+    plain.annex.where = 0;
+    const auto without = checkHall(plain);
+    REQUIRE(without);
+    const auto base = [](const HallCheck& of) {
+        for (const FrameCombination& each : of.frame.combinations)
+            if (each.service && each.name == "G + Gs + S1") return each.baseLeft[1];
+        return 0.0;
+    };
+    CHECK(base(*c) == Approx(base(*without) + k.onHall.dead + k.onHall.snow).epsilon(0.05));
+
+    // Designed it carries everything, closed as well, and says what it refuses.
+    for (const bool closed : {false, true}) {
+        h.annex.closed = closed;
+        const auto found = designHall(h);
+        REQUIRE(found);
+        const auto d = checkHall(*found);
+        CHECK(d->worst <= 1.0);
+        CHECK(d->annex->worst <= 1.0);
+        CHECK(d->annexGate.has_value() == closed);
+        CHECK(d->annex->studsAt.empty() == !closed);
+    }
+    h.annex.height = 6200.0;
+    CHECK(checkHall(h)->annex->refuses.find("runs into the hall's") != std::string::npos);
+    h.annex.height = 3000.0, h.annex.width = 12000.0;
+    CHECK(checkHall(h)->annex->refuses.find("too low") != std::string::npos);
+    // An earthquake shakes it with the hall.
+    h = SteelHall{};
+    h.frame.quake.ground = 0.1;
+    const double alone = checkHall(h)->frame.quakeWeight;
+    h.annex.where = 2;
+    const auto shaken = checkHall(h);
+    CHECK(shaken->frame.quakeWeight == Approx(alone + shaken->annex->onHall.weight).epsilon(0.01));
+}
+
+TEST_CASE("A mezzanine in a hall", "[hall]") {
+    SteelHall h;
+    h.frame.eaves = 7000.0;
+    h.mezzanine.where = 1, h.mezzanine.platform.length = 9000.0, h.mezzanine.platform.bays = 2;
+    const auto found = designHall(h);
+    REQUIRE(found);
+    const auto c = checkHall(*found);
+    REQUIRE(c);
+    REQUIRE(c->mezzanine);
+    const MezzanineCheck& k = *c->mezzanine;
+    CHECK(c->worst <= 1.0);
+    CHECK(k.worst <= 1.0);
+    // Its blocks stand clear of the hall's.
+    REQUIRE(k.footing);
+    CHECK(k.across >= (c->columnFooting->length + std::max(k.footing->length, k.footing->width)) / 2.0);
+    CHECK(k.under >= 2100.0);
+    CHECK(k.over >= 2100.0);
+    REQUIRE(k.stairs);
+    CHECK(k.steps.rise == Approx(3000.0));
+    CHECK(k.useEnd > c->mezzanine->platform.joistMoment / 2.0 / k.platform.joist.MbRd);
+    // What has no place is said.
+    h.mezzanine.platform.height = 4500.0;
+    CHECK(checkHall(h)->mezzanine->refuses.find("rafters") != std::string::npos);
+    h.mezzanine.platform.height = 3000.0, h.mezzanine.platform.length = 34000.0, h.mezzanine.platform.bays = 6;
+    CHECK(checkHall(h)->mezzanine->refuses.find("longer than the hall") != std::string::npos);
+    h.mezzanine.platform.length = 6000.0, h.mezzanine.platform.bays = 1, h.mezzanine.platform.width = 1700.0;
+    CHECK(checkHall(h)->mezzanine->refuses.find("too narrow") != std::string::npos);
+}
+
+TEST_CASE("Halls of other shapes as solids", "[hall][models]") {
+    const auto kernel = ctrl3d::geom::createKernel();
+    using Values = std::vector<std::pair<std::string, std::string>>;
+    const Values small = {{"bays", "3"}, {"span", "12000"}, {"eaves", "5500"}, {"panels", "4"}, {"gate_width", "3000"}, {"gate_height", "3000"}, {"sheets", "true"}};
+    const std::vector<std::pair<const char*, Values>> halls = {
+        {"one slope with a closed lean-to on its low side", {{"mono", "true"}, {"annex", "left"}, {"annex_closed", "true"}, {"annex_gate_width", "2500"}, {"annex_gate_height", "2400"}, {"cladding_kind", "pir"}}},
+        {"two aisles, bays not alike, a canopy on the right", {{"aisles", "2"}, {"bay_lengths", "5000 6000 5500"}, {"annex", "right"}, {"annex_width", "4000"}, {"roof_lights", "windows"}}},
+        {"a mezzanine and cold-formed bars", {{"eaves", "6500"}, {"purlin", "Z 200 x 2"}, {"rail", "C 200 x 2"}, {"mezzanine", "left"}, {"mezzanine_width", "3500"}, {"roof_lights", "strips"}}},
+    };
+    for (const auto& [what, values] : halls) {
+        INFO(what);
+        std::unique_ptr<SteelStudy> study;
+        for (auto& each : steelStudies())
+            if (std::string(each->id()) == "steel_hall") study = std::move(each);
+        for (const Values* each : {&small, &values})
+            for (const auto& [field, value] : *each) {
+                bool known = false;
+                for (const SteelField& f : study->fields())
+                    if (f.id == field) known = setField(f, value);
+                CHECK(known);
+            }
+        REQUIRE(study->design());
+        std::string error;
+        const auto model = study->model(&error);
+        INFO(error);
+        REQUIRE(model);
+        checkHallModel(*model);
+        // The same name is the same piece, once.
+        std::set<std::string> names;
+        for (const JointPart& each : model->parts) {
+            INFO(each.name);
+            CHECK(names.insert(each.name).second);
+        }
+        const TakeOff counted = ctrl3d::geom::takeOff(*kernel, *model);
+        CHECK(counted.left.empty());
+        if (counted.steel <= 0.0) continue;
+        std::set<std::string> kinds;
+        for (const BillLine& each : billOf(counted, study->bill(), {}).lines) kinds.insert(each.kind);
+        for (const char* each : {"excavation", "backfill", "formwork", "gravel", "membrane", "concrete", "gutters", "gates"}) {
+            INFO(each);
+            CHECK(kinds.count(each) == 1);
+        }
+        CHECK(kinds.count(values.back().second == "pir" ? "panels" : "sheets") == 1);
+        CHECK(kinds.count("roof_windows") == (values.back().second == "windows" ? 1u : 0u));
+        CHECK(kinds.count("roof_lights") == (values.back().second == "strips" ? 1u : 0u));
+        CHECK(kinds.count("gratings") == (values.front().first == "eaves" ? 1u : 0u));
+    }
+}

@@ -89,17 +89,37 @@ std::optional<HallMezzanine> designMezzanine(const HallMezzanine& given) {
         if (!steps) return std::nullopt;
         out.steps = *steps;
     }
-    const auto stairs = given.stairs ? checkStairs(out.steps) : std::optional<StairsCheck>{};
-    SteelPlatform asked = out.platform;
-    for (int i = 0; i < 12; ++i) {
-        const auto found = designPlatform(asked);
-        if (!found) return std::nullopt;
-        out.platform = *found, out.platform.point = given.platform.point;
-        if (!stairs) break;
-        const auto c = checkPlatform(out.platform);
+    const auto found = designPlatform(out.platform);
+    if (!found) return std::nullopt;
+    out.platform = *found;
+    if (given.stairs) {
+        // Deeper joists where the last one with the stairs on it asks for them, the main beams no lower than they are.
+        const auto stairs = checkStairs(out.steps);
         const double off = std::max(0.0, (given.platform.width - out.steps.width) / 2000.0);
-        if ((c->joistMoment / 2.0 + stairs->reaction * off) / c->joist.MbRd <= 1.0) break;
-        asked.point = std::max(asked.point, 1.0) * 1.3;       // a deeper joist
+        const auto heavier = [](ToolboxKind kind, std::string& size) {
+            const double now = toolboxSection(kind, size)->mass;
+            std::string next;
+            double least = 1e9;
+            for (const std::string& each : toolboxSizes(kind))
+                if (const auto v = toolboxSection(kind, each); v && v->mass > now && v->mass < least) least = v->mass, next = each;
+            if (next.empty()) return false;
+            size = next;
+            return true;
+        };
+        for (int i = 0; i < 40; ++i) {
+            const auto c = checkPlatform(out.platform);
+            if (!c) return std::nullopt;
+            SteelPlatform& p = out.platform;
+            if ((c->joistMoment / 2.0 + stairs->reaction * off) / c->joist.MbRd > 1.0) {
+                if (!heavier(p.joistKind, p.joist)) return std::nullopt;
+            } else if (rolledDimensions(p.joistKind, p.joist)->h > rolledDimensions(p.mainKind, p.main)->h || std::max(c->useJoistFin, c->useMainFin) > 1.0 || c->main.worst > 1.0) {
+                if (!heavier(p.mainKind, p.main)) return std::nullopt;
+            } else if (c->column.worst > 1.0) {
+                if (!heavier(p.columnKind, p.column)) return std::nullopt;
+            } else {
+                break;
+            }
+        }
     }
     out.platform.height = given.platform.height;
     return out;

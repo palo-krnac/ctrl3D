@@ -79,6 +79,7 @@ struct HallCheck {
     std::optional<HallOpening> annexGate;
     std::optional<OpeningCheck> annexGateCheck;
     std::optional<RoofDrainCheck> annexDrain;
+    std::optional<FlyCheck> flyAnnex;
     double useGap = 0.0;          // of the hall's columns across the wall's crosses' gap at the lean-to's strut
     std::optional<MezzanineCheck> mezzanine;
     std::optional<RoofDrainCheck> drain;
