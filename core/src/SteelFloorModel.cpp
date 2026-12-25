@@ -115,7 +115,7 @@ JointPart floorSlab(const JointModel& hall, const FloorSlab& floor, const FloorG
         double from = 0.0;
         Sketch room = level(0.0);
         for (const JointPart& each : hall.parts) {
-            if (each.name.rfind(blocks ? "Foundation" : "Grout", 0) != 0) continue;
+            if (bareName(each.name).rfind(blocks ? "Foundation" : "Grout", 0) != 0) continue;
             for (const Transform& place : each.places) {
                 if (blocks) {
                     // The block's top: its body grows up from its underside.
@@ -128,6 +128,7 @@ JointPart floorSlab(const JointModel& hall, const FloorSlab& floor, const FloorG
                 }
                 std::array<double, 4> box = footprint(each.part, place);
                 box = {std::max(box[0], g.x0 - 5.0), std::max(box[1], g.z0 - 5.0), std::min(box[2], g.x1 + 5.0), std::min(box[3], g.z1 + 5.0)};
+                if (box[2] - box[0] < 1.0 || box[3] - box[1] < 1.0) continue;
                 rectangle(room, box[1], box[0], box[3], box[2]);
             }
         }
@@ -246,11 +247,14 @@ JointModel floorPlan(const std::string& name, const FloorSlab& floor, const Floo
     return out;
 }
 
-std::vector<StripPiece> edgeStrips(const EdgeStrip& strip, const EdgeCheck& check, const FloorSlab& floor, const FloorGround& g, const Footing& column, const std::optional<Footing>& post) {
+std::vector<StripPiece> edgeStrips(const EdgeStrip& strip, const EdgeCheck& check, const FloorSlab& floor, const FloorGround& g, const Footing& column, const std::optional<Footing>& post, const Footing* far) {
     const double w = strip.width, hall = g.length();
     std::vector<std::array<double, 4>> blocks;      // x0, z0, x1, z1
     for (const double x : {0.0, g.span})
-        for (const double k : g.frames) blocks.push_back({x - column.length / 2.0, k - column.width / 2.0, x + column.length / 2.0, k + column.width / 2.0});
+        for (const double k : g.frames) {
+            const Footing& own = far != nullptr && x > 0.0 ? *far : column;
+            blocks.push_back({x - own.length / 2.0, k - own.width / 2.0, x + own.length / 2.0, k + own.width / 2.0});
+        }
     if (g.between)
         for (const double x : g.inner)
             for (const double k : {0.0, hall}) blocks.push_back({x - g.between->length / 2.0, k - g.between->width / 2.0, x + g.between->length / 2.0, k + g.between->width / 2.0});
@@ -288,8 +292,10 @@ std::vector<StripPiece> edgeStrips(const EdgeStrip& strip, const EdgeCheck& chec
             from = std::max(from, high);
         }
     };
-    run(true, {g.x0, g.z0, g.x0 + w, g.z1}), run(true, {g.x1 - w, g.z0, g.x1, g.z1});
-    run(false, {g.x0 + w, g.z0, g.x1 - w, g.z0 + w}), run(false, {g.x0 + w, g.z1 - w, g.x1 - w, g.z1});
+    const double end = far != nullptr ? g.x1 : g.x1 - w;
+    run(true, {g.x0, g.z0, g.x0 + w, g.z1});
+    if (far == nullptr) run(true, {g.x1 - w, g.z0, g.x1, g.z1});
+    run(false, {g.x0 + w, g.z0, end, g.z0 + w}), run(false, {g.x0 + w, g.z1 - w, end, g.z1});
     std::sort(out.begin(), out.end(), [](const StripPiece& a, const StripPiece& b) { return a.length > b.length; });
     return out;
 }
@@ -343,7 +349,7 @@ JointModel blockPlan(const std::string& name, const Footing& f, const FootingChe
     return out;
 }
 
-void placeGutters(JointModel& model, const RoofDrainCheck& drain, const std::vector<double>& frames, double edgeX, double edgeY, double wallX, double from, double wide, const std::vector<Transform>& halves, const std::string& mark) {
+void placeGutters(JointModel& model, const RoofDrainCheck& drain, const std::vector<double>& frames, double edgeX, double edgeY, double wallX, double from, double wide, const std::vector<Transform>& halves, const std::string& mark, const GutterRoom& room) {
     const std::uint32_t colour = 0xFF5F6B76;
     const double R = drain.across / 2.0, t = 0.8, gap = 4.5;
     // The sheets reach a third over it, as far as the wall lets it.
@@ -440,12 +446,12 @@ void placeGutters(JointModel& model, const RoofDrainCheck& drain, const std::vec
         }
         paint(funnel, "steel", colour);
     }
-    JointPart pipe = piece("Downpipe " + std::to_string(drain.pipe) + " x " + text(std::round(top))), clip = piece("Pipe clip " + std::to_string(drain.pipe));
+    JointPart pipe = piece("Downpipe " + std::to_string(drain.pipe) + " x " + text(std::round(top - room.ground))), clip = piece("Pipe clip " + std::to_string(drain.pipe));
     {
         // From the gutter's middle to the wall, at a slope its bends have room for.
         const double back = wallPipe - x, bend = drain.pipe * 1.0;
         std::vector<Point2> path = {{0, 0}};
-        const double foot = 90.0 - top, shoe = 130.0;
+        const double foot = room.ground + 90.0 - top, shoe = 130.0;
         double hold = 0.0;                                       // where the upright part begins
         if (std::fabs(back) > 8.0) {
             double lean = 60.0;
@@ -465,10 +471,10 @@ void placeGutters(JointModel& model, const RoofDrainCheck& drain, const std::vec
         ring.circles.push_back({{0, 0}, P + 0.2});
         extrude(clip.part, std::move(ring), 25.0, "Downpipe");
         Sketch tab = level(0.0);
-        rectangle(tab, -2.0, P + 3.0, 2.0, wallX - 0.5 - at1);
+        rectangle(tab, -2.0, P + 3.0, 2.0, wallX + room.reach - 0.5 - at1);
         extrude(clip.part, std::move(tab), 25.0, "Downpipe");
         paint(clip, "steel", colour);
-        const double high = top - hold - 100.0, low = 420.0;
+        const double high = std::min(top - hold - 100.0, room.below), low = room.ground + 420.0;
         const int count = std::max(2, static_cast<int>(std::ceil((high - low) / 2000.0)) + 1);
         for (const double z : outlets) {
             funnel.places.push_back(Transform::translation(x, under, z));

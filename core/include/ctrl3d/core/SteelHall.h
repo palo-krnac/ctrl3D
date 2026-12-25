@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "ctrl3d/core/SteelAnnex.h"
 #include "ctrl3d/core/SteelBracing.h"
 #include "ctrl3d/core/SteelCladding.h"
 #include "ctrl3d/core/SteelFrame.h"
@@ -15,6 +16,7 @@
 #include "ctrl3d/core/SteelFooting.h"
 #include "ctrl3d/core/SteelGable.h"
 #include "ctrl3d/core/SteelJointModel.h"
+#include "ctrl3d/core/SteelMezzanine.h"
 #include "ctrl3d/core/SteelOpening.h"
 #include "ctrl3d/core/SteelPurlin.h"
 
@@ -43,6 +45,8 @@ struct SteelHall {
     bool fasteners = true;       // the purlins' and bracing's bolts in the model too
     bool sheets = false;         // the sheets or panels on roof and walls in the model
     HallCladding cladding;       // what they are, and the daylight in the roof
+    SteelAnnex annex;            // along one of the side walls
+    HallMezzanine mezzanine;     // a floor in it, from the back gable on
 };
 // The hall with what its parts have to know of one another put in: the spans, the slope, the wind,
 // the frame's forces on the bracing.
@@ -69,6 +73,14 @@ struct HallCheck {
     std::string openingRefuses;   // why one has no place
     std::optional<Footing> columnFooting, postFooting, innerFooting;   // the last one between two aisles
     FootingCheck columnBlock, postBlock, innerBlock;
+    std::optional<AnnexCheck> annex;
+    SteelAnnex annexAs;           // as it lands between the wall's rails
+    std::vector<double> annexRails;          // of its own wall
+    std::optional<HallOpening> annexGate;
+    std::optional<OpeningCheck> annexGateCheck;
+    std::optional<RoofDrainCheck> annexDrain;
+    double useGap = 0.0;          // of the hall's columns across the wall's crosses' gap at the lean-to's strut
+    std::optional<MezzanineCheck> mezzanine;
     std::optional<RoofDrainCheck> drain;
     std::optional<ValleyDrainCheck> valley;  // between two aisles
     std::optional<FloorCheck> floor;
@@ -100,6 +112,9 @@ std::vector<GableLine> gableLines(const SteelHall& hall, const HallCheck& check)
 // The heights of the gable's rails between two of its posts (cell 0 is by the left column): the walls'
 // ones and over them as many as fit under both posts' heads.
 std::vector<double> gableRows(const SteelHall& hall, const HallCheck& check, int cell);
+// The floor in the hall as 'check' has found that so far; and its sections by themselves.
+std::optional<MezzanineCheck> checkMezzanine(const SteelHall& hall, const HallCheck& check);
+std::optional<HallMezzanine> designMezzanine(const HallMezzanine& mezzanine);
 std::optional<HallCheck> checkHall(const SteelHall& hall);
 std::optional<SteelHall> designHall(const SteelHall& hall);
 

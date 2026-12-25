@@ -409,7 +409,7 @@ std::optional<PortalCheck> checkPortal(const PortalFrame& given) {
     const VehicleForce vehicle = vehicleForce(f.vehicle);
     if (f.building.where > 0 && f.snow > 0.0) c.drift = snowDrift(f.building, f.building.where < 3 ? f.width() : f.hallLength(), f.slope, f.snow);
     // Seen from behind the frame is the same unless something stands on one of its sides.
-    const bool lopsided = c.lopsided = f.mono || f.crane.height > 0.0 || (c.drift && f.building.where < 3);
+    const bool lopsided = c.lopsided = f.mono || f.side.where > 0 || f.crane.height > 0.0 || (c.drift && f.building.where < 3);
 
     // The purlins from the eaves up to the ridge at even distances no larger than asked for.
     const double first = std::min(150.0, rafterLength / 10.0), last = rafterLength - std::min(150.0, rafterLength / 10.0);
@@ -459,6 +459,7 @@ std::optional<PortalCheck> checkPortal(const PortalFrame& given) {
         if (f.crane.height > 0.0) all->push_back(f.crane.height);
         if (vehicle.force > 0.0) all->push_back(std::min(vehicle.height, 0.8 * underLeft));
     }
+    if (f.side.where > 0) (f.side.where == 1 ? onColumn : onRight).push_back(f.side.height);
     if (c.drift && f.building.where < 3 && c.drift->length < f.span) between.push_back((f.mono ? c.drift->length : std::min(c.drift->length, f.span - c.drift->length)) / std::cos(slope));
     if (c.drift && f.mono && c.drift->length < f.span) between.push_back((f.span - c.drift->length) / std::cos(slope));
     std::vector<double> onRafter = c.holdsRafter;
@@ -636,6 +637,28 @@ std::optional<PortalCheck> checkPortal(const PortalFrame& given) {
             }
         }
     }
+    int hung = -1;       // the node a lean-to hangs on
+    if (f.side.where > 0) {
+        // The lower roof beside it: on the column's outer flange, pushed and pulled with the wind.
+        const double x = f.side.where == 1 ? 0.0 : f.width(), out = f.side.where == 1 ? -1.0 : 1.0;
+        int node = -1;
+        for (std::size_t i = 0; i < plain.frame.nodes.size(); ++i)
+            if (plain.under[i] == 0 && std::fabs(plain.frame.nodes[i].x - x) < 1.0 && std::fabs(plain.frame.nodes[i].y - f.side.height) < 30.0) node = static_cast<int>(i);
+        hung = node;
+        if (node < 0) return std::nullopt;
+        const auto hang = [&](FrameLoad& load, double press, double level) {   // kN down, kN towards the hall
+            auto& at = load.nodes[static_cast<std::size_t>(node)];
+            at[0] += -out * level * 1000.0, at[1] -= press * 1000.0, at[2] -= press * 1000.0 * out * column->d.h / 2.0;
+        };
+        hang(dead[0].load, f.side.dead, 0.0);
+        for (Action& s : snow) hang(s.load, f.side.snow, 0.0);
+        for (Action& w : wind) {
+            // Towards it from its own side, off it with the wind from the other side or along.
+            const bool own = w.text.find(f.side.where == 1 ? "from the left" : "from the right") != std::string::npos || (f.mono && w.text.find(f.side.where == 1 ? "low eaves" : "high eaves") != std::string::npos);
+            const bool press = own && (f.slope < 5.0 || w.text.find("near side pressed") != std::string::npos || w.text.find("the roof pressed") != std::string::npos);
+            hang(w.load, press ? f.side.down : -f.side.up, own ? f.side.push : -f.side.pull);
+        }
+    }
     for (Action& a : wind) a.psi = f.psiWind;
     for (Action& a : crane) a.psi = f.psiCrane;
     // --- Temperature -------------------------------------------------------------------------
@@ -655,6 +678,9 @@ std::optional<PortalCheck> checkPortal(const PortalFrame& given) {
             weighs[i] = -dead[0].load.bars[i][1] - services.load.bars[i][1] - (snow.empty() ? 0.0 : f.snowFactor(2) * snow[0].load.bars[i][1]);
             level.bars[i] = {weighs[i], 0.0};
         }
+        const double beside = hung >= 0 ? f.side.weight * 1000.0 : 0.0;       // N, a lean-to the hall holds upright
+        const auto shaken = [&](FrameLoad& load, double force) { if (hung >= 0) load.nodes[static_cast<std::size_t>(hung)][0] += force; };
+        shaken(level, beside);
         const auto sways = plain.frame.solve(level);
         if (!sways) return std::nullopt;
         double wu = 0.0, wuu = 0.0, all = 0.0;
@@ -663,6 +689,8 @@ std::optional<PortalCheck> checkPortal(const PortalFrame& given) {
             const double w = weighs[i] * std::fabs(plain.pieces[i].to - plain.pieces[i].from), u = moveOf(i);
             wu += w * u, wuu += w * u * u, all += w;
         }
+        const double hungMove = hung >= 0 ? sways->moves[static_cast<std::size_t>(hung)][0] : 0.0;
+        wu += beside * hungMove, wuu += beside * hungMove * hungMove, all += beside;
         c.period = 2.0 * kPi * std::sqrt(wuu / (kGravity * 1000.0 * wu));
         // 4.3.3.2.4: what the hall's twist adds to a frame off its middle; this one stands a bay from the gable.
         c.quakeShare = 1.0 + 0.6 * std::max(0.0, 0.5 - 1.0 / f.bays);
@@ -670,6 +698,7 @@ std::optional<PortalCheck> checkPortal(const PortalFrame& given) {
         c.quakeForce = c.spectrum.design(c.period) * c.quakeWeight * c.quakeShare;
         FrameLoad push = plain.frame.noLoad();
         for (std::size_t i = 0; i < count; ++i) push.bars[i] = {c.quakeForce * 1000.0 * weighs[i] * moveOf(i) / wu, 0.0};
+        shaken(push, c.quakeForce * 1000.0 * beside * hungMove / wu);
         const auto moved = plain.frame.solve(push);
         if (!moved) return std::nullopt;
         c.quakeDrift = (f.quake.importance >= 2 ? 0.4 : 0.5) * c.spectrum.q * std::fabs(moved->moves[static_cast<std::size_t>(plain.leftEaves)][0]);
@@ -1247,10 +1276,10 @@ double findEndPlate(EndPlateJoint& j, const std::vector<Forces>& all) {
 }
 
 // The base: a plate all round the column, two anchors a side, deeper and thicker as needed.
-double findBase(ColumnBase& b, const PortalFrame& f, ToolboxKind kind, const std::string& size, std::vector<Forces> feet) {
+double findBase(ColumnBase& b, const std::string& grade, bool fixed, ToolboxKind kind, const std::string& size, std::vector<Forces> feet) {
     const auto column = rolledDimensions(kind, size);
     if (!column) return 99.0;
-    b.columnKind = kind, b.columnSize = size, b.columnGrade = f.grade, b.plateGrade = f.grade;
+    b.columnKind = kind, b.columnSize = size, b.columnGrade = grade, b.plateGrade = grade;
     b.af = std::max(5.0, std::ceil(0.45 * column->tf)), b.aw = std::max(4.0, std::ceil(0.45 * column->tw));
     double least = 1e9;
     ColumnBase best = b;
@@ -1275,7 +1304,7 @@ double findBase(ColumnBase& b, const PortalFrame& f, ToolboxKind kind, const std
             t.anchorClass = "8.8";
             t.hef = hef;
             t.tp = tp;
-            t.outside = f.fixedBase || column->h < 260.0;
+            t.outside = fixed || column->h < 260.0;
             t.ea = tens(1.5 * d + b.af * std::sqrt(2.0) + 12.0);
             t.lp = tens(column->h + (t.outside ? 2.0 * t.ea + 4.0 * d : 60.0));
             t.wa = t.outside ? tens(0.6 * column->b) : tens(std::max(0.5 * column->b, column->tw + 2.0 * column->r + 2.2 * d));
@@ -1295,6 +1324,12 @@ double findBase(ColumnBase& b, const PortalFrame& f, ToolboxKind kind, const std
 }
 
 }  // namespace
+
+double designBase(ColumnBase& base, ToolboxKind kind, const std::string& size, const std::string& grade, bool fixed, const std::vector<std::array<double, 4>>& feet) {
+    std::vector<Forces> all;
+    for (const auto& each : feet) all.push_back({each[2], std::fabs(each[0]), each[1], std::fabs(each[3])});
+    return findBase(base, grade, fixed, kind, size, std::move(all));
+}
 
 PortalJoints portalJoints(const PortalFrame& given, const PortalCheck& c) {
     const PortalFrame f = given.settled();
@@ -1372,10 +1407,10 @@ PortalJoints portalJoints(const PortalFrame& given, const PortalCheck& c) {
     r.extended = true;
     out.useRidge = f.mono ? 0.0 : findEndPlate(r, ridge);
 
-    out.useBase = findBase(out.base, f, f.columnKind, f.columnSize, feet);
+    out.useBase = findBase(out.base, f.grade, f.fixedBase, f.columnKind, f.columnSize, feet);
     if (f.aisles > 1) {
         out.innerBase = ColumnBase{};
-        out.useInnerBase = findBase(*out.innerBase, f, f.innerKind, f.innerSize, innerFeet);
+        out.useInnerBase = findBase(*out.innerBase, f.grade, f.fixedBase, f.innerKind, f.innerSize, innerFeet);
     }
     return out;
 }

@@ -445,6 +445,10 @@ std::optional<std::vector<std::string>> placesIn(const std::string& pattern, con
 }
 
 std::string nameIn(const std::string& name, const Translate& translate) {
+    if (const std::string bare = bareName(name); bare != name) {
+        const std::string of = name.substr(0, name.size() - bare.size()) + "%1";
+        return fill(translate(of.c_str()), {nameIn(bare, translate)});
+    }
     const std::vector<const char*> own(std::begin(kNames), std::end(kNames));
     for (const auto* list : {&own, &hallNameTexts()})
         for (const char* text : *list)

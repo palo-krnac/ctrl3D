@@ -209,7 +209,7 @@ std::optional<BracingCheck> bracedFor(const HallBracing& b, bool quake) {
 
 std::vector<int> bracedBays(const HallBracing& b) {
     std::vector<int> out;
-    for (int i = 0; i < b.braced; ++i) out.push_back(i % 2 == 0 ? i / 2 : b.bays - 1 - i / 2);
+    for (int i = 0; i < b.braced; ++i) out.push_back((i % 2 == 0) != b.turned ? i / 2 : b.bays - 1 - i / 2);
     return out;
 }
 

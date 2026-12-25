@@ -38,6 +38,7 @@ struct HallBracing {
     ToolboxKind roofKind = ToolboxKind::EqualAngle, wallKind = ToolboxKind::EqualAngle, postKind = ToolboxKind::SquareTube;
     std::string roofSize = "70 x 7", wallSize = "80 x 8", postSize = "100 x 100 x 4";
     std::string bolt = "M20", boltClass = "8.8";
+    bool turned = false;         // its bays are counted from the other end
     bool counted = false;        // what it adds to the columns is in the frames already
     double gammaQ = 1.5, gammaCrane = 1.35;
     double swayLimit = 400.0;    // of the wall: height divided by
