@@ -25,6 +25,7 @@ struct Purlin {
     bool held = true;                // the cladding holds the flange it is fixed to
     double cladding = 0.20;          // kN/m²
     double snow = 1.0, exposure = 1.0;
+    double drift = 1.0;              // how many times the snow lies here for a drift against a higher building
     double imposed = 0.40;           // category H (roofs)
     double wind = 26.0;
     int terrain = 2;

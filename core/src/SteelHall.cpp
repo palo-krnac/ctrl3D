@@ -23,6 +23,7 @@ SteelHall hallTogether(const SteelHall& given, const PortalCheck* c) {
         p->wind = f.wind, p->terrain = f.terrain, p->height = ridge, p->hallSpan = f.span;
         p->insidePressure = f.insidePressure, p->insideSuction = f.insideSuction;
         p->spans = 1;  // each from frame to frame
+        p->psiSnow = f.snowFactor(0);
     }
     h.purlin.pitch = f.purlins;
     h.rail.pitch = h.railPitch;
@@ -37,6 +38,24 @@ SteelHall hallTogether(const SteelHall& given, const PortalCheck* c) {
         b.columnAxial = std::max(c->column.N, 1.0);
     }
     if (const auto d = rolledDimensions(f.rafterKind, f.rafterSize)) b.rafterHeight = d->h;
+    if (c != nullptr && c->drift && c->drift->least > 0.0) {
+        // The purlin that has the most of the drift: by a wall the second one with its whole strip, at a gable
+        // one of the first bay, as much all along as a third of the way from the building.
+        const double mu = f.building.where < 3 ? c->drift->mean(0.5 * h.purlin.pitch, 1.5 * h.purlin.pitch) : c->drift->at(f.spacing / 3.0);
+        h.purlin.drift = std::max(1.0, mu / c->drift->least);
+    }
+    b.heat = f.heat;
+    if (const auto bolt = std::find_if(boltSizes().begin(), boltSizes().end(), [&](const BoltSize& each) { return each.name == h.rail.bolt; }); bolt != boltSizes().end()) b.slack = 2.0 * (bolt->d0 - bolt->d);
+    b.quake = 0.0;
+    if (c != nullptr && f.quake.ground > 0.0) {
+        const QuakeSpectrum s = quakeSpectrum(f.quake);
+        const double plan = f.span * f.bays * f.spacing / 1e6, tan = std::tan(f.slope * kPi / 180.0);
+        const double walls = (2.0 * f.bays * f.spacing * f.eaves + 2.0 * f.span * (f.eaves + f.span / 4.0 * tan)) / 1e6;
+        const double weight = plan * (f.roof / std::cos(f.slope * kPi / 180.0) + f.services + f.snowFactor(2) * c->snowOnRoof) + walls * f.wall + (f.bays + 1) * c->ownWeight;
+        // Without its own period: the flat top of the spectrum. The two walls stand half the span off the middle (4.3.3.2.4).
+        b.quake = s.plateau() * weight * 1.3;
+        b.quakeSway = (f.quake.importance >= 2 ? 0.4 : 0.5) * s.q;
+    }
     return h;
 }
 
@@ -56,10 +75,11 @@ namespace {
 bool agree(const SteelHall& given, HallCheck& out) {
     SteelHall h = given;
     h.bracing.counted = true;
-    double column = given.frame.bracedColumn, chord = given.frame.bracedRafter;
+    double column = given.frame.bracedColumn, chord = given.frame.bracedRafter, shaken = 0.0, shakenChord = 0.0;
     for (out.rounds = 1; out.rounds <= 8; ++out.rounds) {
         h.frame.bracedColumn = column, h.frame.bracedRafter = chord;
         h.frame.bracedFoot = column * h.frame.spacing / h.frame.eaves;   // the diagonal's other share
+        h.frame.quakeColumn = shaken, h.frame.quakeRafter = shakenChord;
         const auto frame = checkPortal(h.frame);
         if (!frame) return false;
         out.frame = *frame;
@@ -71,9 +91,10 @@ bool agree(const SteelHall& given, HallCheck& out) {
         for (const BracingCheck::Drawn& each : bracing->plan)
             if (std::fabs(each.y0 - each.y1) < 1.0) most = std::max(most, std::fabs(each.force));
         const double nextColumn = bracing->columnMore / h.bracing.gammaQ, nextChord = most / h.bracing.gammaQ;
-        const bool settled = std::fabs(nextColumn - column) < 0.005 * std::max(nextColumn, 1.0) && std::fabs(nextChord - chord) < 0.005 * std::max(nextChord, 1.0);
+        const bool settled = std::fabs(nextColumn - column) < 0.005 * std::max(nextColumn, 1.0) && std::fabs(nextChord - chord) < 0.005 * std::max(nextChord, 1.0) &&
+                             std::fabs(bracing->quakeColumn - shaken) < 0.005 * std::max(shaken, 1.0);
         if (settled || !frame->refuses.empty()) return true;
-        column = nextColumn, chord = nextChord;
+        column = nextColumn, chord = nextChord, shaken = bracing->quakeColumn, shakenChord = bracing->quakeChord;
     }
     return true;
 }
@@ -392,11 +413,11 @@ std::optional<HallCheck> checkHall(const SteelHall& given) {
         const FireMaterial* material = fireMaterial(h.fire.protection);
         FireDesign fire = h.fire;
         if (fire.reduction <= 0.0) {
-            // (2.5): what the roof weighs with ψ1 0.2 of the snow (0 of people on it) against both cold.
+            // (2.5): what the roof weighs with ψ1 of the snow (0 of people on it) against both cold.
             // The wind's share is smaller still; a crane keeps most of its load.
             const PortalFrame& f = h.frame;
             const double dead = f.roof + f.services + out.frame.ownWeight / (f.span * f.spacing / 1e6), snow = out.frame.snowOnRoof, more = std::max(snow, f.imposed);
-            fire.reduction = (dead + (snow >= f.imposed ? 0.2 * snow : 0.0)) / (f.gammaG * dead + f.gammaQ * more);
+            fire.reduction = (dead + (snow >= f.imposed ? f.snowFactor(1) * snow : 0.0)) / (f.gammaG * dead + f.gammaQ * more);
             if (f.crane.height > 0.0) fire.reduction = std::max(fire.reduction, 0.65);
         }
         out.fireLoads = fire.reduction;
@@ -447,7 +468,7 @@ std::optional<HallCheck> checkHall(const SteelHall& given) {
 std::optional<SteelHall> designHall(const SteelHall& given) {
     SteelHall h = given;
     h.fire.minutes = 0;   // the sizes come from the cold loads, the protection from the sizes
-    h.frame.bracedColumn = h.frame.bracedRafter = h.frame.bracedFoot = 0.0;
+    h.frame.bracedColumn = h.frame.bracedRafter = h.frame.bracedFoot = h.frame.quakeColumn = h.frame.quakeRafter = 0.0;
     if (h.gablePosts > 0) {
         h.gablePosts = postsFor(h.frame);
         // A gate in a gable stands between its two middle posts, with a jamb and a hand's room on each side.
@@ -481,6 +502,7 @@ std::optional<SteelHall> designHall(const SteelHall& given) {
         HallCheck both;
         if (!agree(h, both)) return std::nullopt;
         h.frame.bracedColumn = both.together.frame.bracedColumn, h.frame.bracedRafter = both.together.frame.bracedRafter, h.frame.bracedFoot = both.together.frame.bracedFoot;
+        h.frame.quakeColumn = both.together.frame.quakeColumn, h.frame.quakeRafter = both.together.frame.quakeRafter;
         if (both.frame.worst <= 1.0 && both.frame.refuses.empty() && both.bracing.worst <= 1.0) {
             const PortalJoints j = portalJoints(both.together.frame, both.frame);
             if (std::max({j.useCorner, j.useRidge, j.useBase}) <= 1.0) break;
@@ -577,7 +599,7 @@ std::optional<SteelHall> designHall(const SteelHall& given) {
     h.fire.minutes = given.fire.minutes;
     c = checkHall(h);
     if (c && h.fire.protection == FireProtection::None && std::any_of(c->fire.begin(), c->fire.end(), [](const FireCheck& each) { return each.use > 1.0; })) h.fire.protection = FireProtection::Paint, c = checkHall(h);
-    h.frame.bracedColumn = h.frame.bracedRafter = h.frame.bracedFoot = 0.0;   // each check finds them itself
+    h.frame.bracedColumn = h.frame.bracedRafter = h.frame.bracedFoot = h.frame.quakeColumn = h.frame.quakeRafter = 0.0;   // each check finds them itself
     // An opening without a place is for the user to change: the sizes stand, the check says which and why.
     return c && (c->worst <= 1.0 || !c->openingRefuses.empty()) ? std::optional<SteelHall>(h) : std::nullopt;
 }

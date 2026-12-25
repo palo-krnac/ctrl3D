@@ -46,8 +46,28 @@ const char* const kNotes[] = {
     QT_TRANSLATE_NOOP("Joint", "the haunch's underside at the column and its thin end have to be held sideways"),
     QT_TRANSLATE_NOOP("Joint", "the bases are taken as pinned; what they really hold makes the sway smaller"),
     QT_TRANSLATE_NOOP("Joint", "the bases are taken as fixed: the foundations have to take their moments"),
-    QT_TRANSLATE_NOOP("Joint", "not in it: drifts against a higher building, earthquake, temperature, vehicles running into the columns, fire"),
-    QT_TRANSLATE_NOOP("Joint", "not in it: drifts against a higher building, earthquake, temperature, vehicles running into the columns"),
+    QT_TRANSLATE_NOOP("Joint", "snow drifted against the higher building"),
+    QT_TRANSLATE_NOOP("Joint", "the frame warmer than when it was put up"),
+    QT_TRANSLATE_NOOP("Joint", "the frame colder than when it was put up"),
+    QT_TRANSLATE_NOOP("Joint", "an earthquake across the hall, to the %1"),
+    QT_TRANSLATE_NOOP("Joint", "an earthquake across the hall, to the %1, with 0.3 of the one along it, lifting the columns"),
+    QT_TRANSLATE_NOOP("Joint", "an earthquake across the hall, to the %1, with 0.3 of the one along it, pressing the columns"),
+    QT_TRANSLATE_NOOP("Joint", "an earthquake along the hall with 0.3 of the one across it, lifting the columns"),
+    QT_TRANSLATE_NOOP("Joint", "an earthquake along the hall with 0.3 of the one across it, pressing the columns"),
+    QT_TRANSLATE_NOOP("Joint", "a vehicle into the left column, from outside"),
+    QT_TRANSLATE_NOOP("Joint", "a vehicle into the left column, from inside"),
+    QT_TRANSLATE_NOOP("Joint", "a vehicle into the right column, from outside"),
+    QT_TRANSLATE_NOOP("Joint", "a vehicle into the right column, from inside"),
+    QT_TRANSLATE_NOOP("Joint", "a vehicle into a column along the hall"),
+    QT_TRANSLATE_NOOP("Joint", "the earthquake is taken by a structure that hardly yields (DCL, q up to 1.5): no rules for its joints' toughness follow"),
+    QT_TRANSLATE_NOOP("Joint", "a crane's own mass is not in the earthquake"),
+    QT_TRANSLATE_NOOP("Joint", "not in it: an earthquake"),
+    QT_TRANSLATE_NOOP("Joint", "not in it: snow drifting against a higher building"),
+    QT_TRANSLATE_NOOP("Joint", "the higher building shelters the hall or speeds the wind up: the wind is taken as if it stood alone"),
+    QT_TRANSLATE_NOOP("Joint", "not in it: temperature"),
+    QT_TRANSLATE_NOOP("Joint", "not in it: a vehicle running into a column"),
+    QT_TRANSLATE_NOOP("Joint", "the gable's posts and the jambs of the gates are to be kept from vehicles by barriers"),
+    QT_TRANSLATE_NOOP("Joint", "not in it: a fire"),
     QT_TRANSLATE_NOOP("Joint", "none of the bolts and plates tried carries the corner: a deeper haunch"),
     QT_TRANSLATE_NOOP("Joint", "none of the bolts and plates tried carries the ridge: a haunch there"),
     QT_TRANSLATE_NOOP("Joint", "none of the anchors and plates tried carries the base"),
@@ -64,6 +84,7 @@ const char* const kNotes[] = {
     QT_TRANSLATE_NOOP("Joint", "Lateral-torsional buckling"),
     QT_TRANSLATE_NOOP("Joint", "Buckling sideways"),
     QT_TRANSLATE_NOOP("Joint", "Haunch: its pressed flange buckling sideways"),
+    QT_TRANSLATE_NOOP("Joint", "A vehicle along the hall: bent both ways and buckling"),
     QT_TRANSLATE_NOOP("Joint", "yes"),
     QT_TRANSLATE_NOOP("Joint", "no"),
     QT_TRANSLATE_NOOP("Joint", "Steel"),
@@ -102,7 +123,7 @@ ReportFigure momentFigure(const PortalFrame& f, const PortalCheck& c, const Writ
         }
     }
     if (first == nullptr) return out;
-    if (f.crane.height <= 0.0) {  // the wind came from one side only: the other is its mirror
+    if (!c.lopsided) {  // the wind came from one side only: the other is its mirror
         for (std::size_t i = 0, k = range.size() - 1; i < k; ++i, --k) {
             const std::array<double, 2> both = {std::min(range[i][0], range[k][0]), std::max(range[i][1], range[k][1])};
             range[i] = range[k] = both;
@@ -205,6 +226,7 @@ std::vector<SteelField> portalFields(PortalFrame& f, bool alone) {
         .number("imposed", FIELD("People on the roof, category H"), f.imposed, "kN/m²", 0, 5, 2)
         .number("snow", FIELD("Snow on the ground, sk"), f.snow, "kN/m²", 0, 10, 2)
         .number("exposure", FIELD("Snow: exposure and thermal factor, Ce Ct"), f.exposure, "", 0.5, 1.5, 2)
+        .flag("high", FIELD("The site lies over 1000 m above the sea"), f.high)
         .number("wind", FIELD("Wind's basic speed, vb"), f.wind, "m/s", 0, 60)
         .choice("terrain", FIELD("Terrain"), f.terrain, {{"0", FIELD("0: the sea and its coast")}, {"1", FIELD("I: lakes, flat land without obstacles")}, {"2", FIELD("II: low plants, single obstacles")}, {"3", FIELD("III: villages, suburbs, forest")}, {"4", FIELD("IV: towns")}})
         .number("inside_pressure", FIELD("Wind's pressure inside, cpi"), f.insidePressure, "", 0, 0.9, 2)
@@ -215,6 +237,21 @@ std::vector<SteelField> portalFields(PortalFrame& f, bool alone) {
         .number("crane_most", FIELD("Runway's reaction at the crab"), f.crane.most, "kN", 0, 5000).when(crane)
         .number("crane_least", FIELD("Runway's reaction at the far column"), f.crane.least, "kN", 0, 5000).when(crane)
         .number("crane_across", FIELD("Level force on each column"), f.crane.across, "kN", 0, 1000).when(crane);
+    form.group(FIELD("Higher building beside it"))
+        .choice("higher", FIELD("A higher building stands"), f.building.where, {{"0", FIELD("nowhere")}, {"1", FIELD("by the left wall")}, {"2", FIELD("by the right wall")}, {"3", FIELD("at the front gable")}, {"4", FIELD("at the back gable")}})
+        .number("higher_rise", FIELD("Its edge over the hall's roof there"), f.building.rise, "mm", 100, 50000, 0).when([&f] { return f.building.where > 0; })
+        .number("higher_width", FIELD("Its own depth, away from the hall"), f.building.width, "mm", 1000, 200000, 0).when([&f] { return f.building.where > 0; })
+        .number("higher_slope", FIELD("Its roof falls towards the hall by (0: it does not)"), f.building.slope, "°", 0, 60).when([&f] { return f.building.where > 0; });
+    const auto shakes = [&f] { return f.quake.ground > 0.0; };
+    form.group(FIELD("Earthquake"))
+        .number("quake", FIELD("Ground acceleration agR (0: none)"), f.quake.ground, "g", 0, 0.6, 3)
+        .choice("quake_ground", FIELD("Ground type"), f.quake.soil, {{"A", FIELD("A: rock")}, {"B", FIELD("B: very dense sand, gravel, stiff clay")}, {"C", FIELD("C: dense sand, gravel, stiff clay, deep")}, {"D", FIELD("D: loose sand, soft clay")}, {"E", FIELD("E: a soft layer 5 to 20 m on rock")}}).when(shakes)
+        .choice("quake_spectrum", FIELD("Spectrum"), f.quake.spectrum, {{"1", FIELD("type 1")}, {"2", FIELD("type 2, weak near earthquakes")}}).when(shakes)
+        .choice("quake_importance", FIELD("Importance class"), f.quake.importance, {{"1", FIELD("I: farm buildings")}, {"2", FIELD("II: ordinary buildings")}, {"3", FIELD("III: schools, halls for many people")}, {"4", FIELD("IV: hospitals, fire stations")}}).when(shakes)
+        .number("quake_q", FIELD("Behaviour factor q"), f.quake.q, "", 1, 1.5, 2).when(shakes);
+    form.group(FIELD("Temperature and vehicles"))
+        .number("heat", FIELD("Warmer and colder than when it was put up (0: not counted)"), f.heat, "K", 0, 80, 0)
+        .choice("vehicle", FIELD("May run into a column"), f.vehicle, {{"0", FIELD("nothing")}, {"1", "FL1"}, {"2", "FL2"}, {"3", "FL3"}, {"4", "FL4"}, {"5", "FL5"}, {"6", "FL6"}, {"7", FIELD("a car")}, {"8", FIELD("a lorry in a yard")}, {"9", FIELD("a lorry in a town's street")}});
     // In a hall the bracing says it itself.
     if (alone)
         form.group(FIELD("From the hall's bracing"))
@@ -269,6 +306,21 @@ public:
         actions.lines.push_back({tr("The frame's own weight"), "", num(c->ownWeight), "kN", ""});
         for (const FrameCase& each : c->cases) actions.lines.push_back({jointNote(each.text, translate), each.symbol, "", "", ""});
         out.sections.push_back(std::move(actions));
+        if (c->drift) {
+            const SnowDrift& d = *c->drift;
+            out.sections.push_back({tr("Snow against the higher building"), {{tr("Slid down from its roof / blown there"), "μs / μw", num(d.slid, 2) + " / " + num(d.blown, 2), "", "EN 1991-1-3 5.3.6"}, {tr("Shape factor by the building / past the drift"), "μ2 / μ1", num(d.most, 2) + " / " + num(d.least, 2), "", "(5.7)"},
+                                                                                {tr("The drift's length"), "ls", num(d.length / 1000.0, 1), "m", "(5.9)"}, {tr("Snow by the building"), "s", num(d.most * f.exposure * f.snow, 2), "kN/m²", ""}}});
+        }
+        if (f.quake.ground > 0.0) {
+            const QuakeSpectrum& q = c->spectrum;
+            out.sections.push_back({tr("Earthquake"), {{tr("Importance / design ground acceleration"), "γI / ag", num(q.importance, 1) + " / " + num(q.ag, 3) + " g", "", "EN 1998-1 4.2.5"}, {tr("Soil factor / corners of the spectrum"), "S / TB, TC, TD", num(q.S, 2) + " / " + num(q.TB, 2) + ", " + num(q.TC, 2) + ", " + num(q.TD, 1) + " s", "", "EN 1998-1 3.2.2"},
+                                                         {tr("The frame's period / its share of the spectrum"), "T1 / Sd", num(c->period, 2) + " s / " + num(q.design(c->period), 3) + " g", "", "EN 1998-1 3.2.2.5"}, {tr("Weight that shakes, one frame / what the hall's twist adds"), "G / δ", num(c->quakeWeight) + " kN / " + num(c->quakeShare, 2), "", "EN 1998-1 4.3.3.2.4"},
+                                                         {tr("Level force on the frame"), "Fb", num(c->quakeForce), "kN", "EN 1998-1 4.3.3.2.2"}}});
+        }
+        if (f.vehicle > 0) {
+            const VehicleForce v = vehicleForce(f.vehicle);
+            out.sections.push_back({tr("Vehicle into a column"), {{tr("Force / height over the floor"), "Fd", num(v.force, 0) + " kN / " + num(v.height, 0) + " mm", "", f.vehicle < 7 ? "EN 1991-1-7 4.4" : "EN 1991-1-7 Tab. 4.1"}, {tr("Along the hall: moment / on its foot"), "Mz / V", num(c->hitMoment) + " kN·m / " + num(c->hitFoot) + " kN", "", ""}}});
+        }
         ReportSection stability{tr("Stability of the frame"), {}};
         const auto named = [&](int id) { return id >= 0 ? c->combinations[static_cast<std::size_t>(id)].name : std::string(); };
         if (c->alphaCr > 0.0) stability.lines.push_back({tr("Load factor to buckling") + ": " + named(c->alphaCombination), "αcr", c->alphaCr >= 199.0 ? "> 200" : num(c->alphaCr), "", "5.2.1"});
@@ -306,6 +358,7 @@ public:
                     out.checks.push_back({tr(m->name.c_str()) + ": " + tr(u.name.c_str()) + " (" + named(u.combination) + "; " + metres(u.at) + " m)", u.resistance > 0.0 ? num(u.acting) : "", u.resistance > 0.0 ? num(u.resistance) : "", u.resistance > 0.0 ? u.unit : "", std::min(u.use, 99.0), u.clause});
             out.checks.push_back({tr("Sway at the eaves") + " (" + named(c->swayCombination) + ")", num(c->sway), num(f.eaves / f.swayLimit), "mm", c->useSway, "EN 1990 A1.4.3"});
             out.checks.push_back({tr("Sag of the ridge") + " (" + named(c->sagCombination) + ")", num(std::fabs(c->sag)), num(f.span / f.sagLimit), "mm", c->useSag, "EN 1990 A1.4.3"});
+            if (f.quake.ground > 0.0) out.checks.push_back({tr("Sway in an earthquake"), num(c->quakeDrift), num(0.0075 * f.eaves), "mm", c->useQuakeDrift, "EN 1998-1 4.4.3.2"});
             out.checks.push_back({tr("Corner"), "", "", "", joints.useCorner, "EN 1993-1-8"});
             out.checks.push_back({tr("Ridge"), "", "", "", joints.useRidge, "EN 1993-1-8"});
             out.checks.push_back({tr("Base"), "", "", "", joints.useBase, "EN 1993-1-8"});

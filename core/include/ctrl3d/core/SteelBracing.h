@@ -25,6 +25,10 @@ struct HallBracing {
     double rafterMoment = 280.0, rafterAxial = 60.0, rafterHeight = 450.0;  // kN·m, kN, mm
     double columnAxial = 135.0;  // kN
     double crane = 0.0;          // kN, a crane's pull along the hall on one wall
+    double quake = 0.0;          // kN, an earthquake along the whole hall, design, its twist in it (0: none)
+    double quakeSway = 0.75;     // ν q: how far the hall moves for the sway of the design forces
+    double heat = 0.0;           // K, warmer or colder than when it was put up
+    double slack = 2.0;          // mm, what the holes of a purlin's or rail's bolts give over one bay
     std::string grade = "S235";
     ToolboxKind roofKind = ToolboxKind::EqualAngle, wallKind = ToolboxKind::EqualAngle, postKind = ToolboxKind::SquareTube;
     std::string roofSize = "70 x 7", wallSize = "80 x 8", postSize = "100 x 100 x 4";
@@ -56,6 +60,8 @@ struct BracingCheck {
     double wallForce = 0.0;      // kN, on top of one braced bay of the wall
     double columnMore = 0.0;     // kN in the columns of the braced bay
     double drift = 0.0, useDrift = 0.0;  // mm at the eaves (characteristic)
+    double quakeWall = 0.0, quakeColumn = 0.0, quakeChord = 0.0, quakeDrift = 0.0, useQuakeDrift = 0.0;   // of the earthquake
+    double stretch = 0.0, heatForce = 0.0;   // mm of one bay, kN on a braced bay of the wall (characteristic)
     std::vector<BracingBar> bars;
     // The girder in plan, for a picture: nodes (mm along the roof, across the bay) and bars with forces.
     struct Drawn {

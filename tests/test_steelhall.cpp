@@ -1204,3 +1204,142 @@ TEST_CASE("The bill of a hall counted out of its model", "[hall]") {
     CHECK(of("gutters") > 72.0);
     for (const BillLine& each : bill.lines) CHECK(each.quantity >= each.net - 0.01);
 }
+
+TEST_CASE("Snow drifting against a higher building", "[hall]") {
+    // h 4 m: ls 8 m, μw the least of (15 + 18) / 8, 2 · 4 / 1 and 4.
+    const SnowDrift d = snowDrift({1, 4000.0, 15000.0, 0.0}, 18000.0, 6.0, 1.0);
+    CHECK(d.length == Approx(8000.0));
+    CHECK(d.slid == 0.0);
+    CHECK(d.blown == Approx(4.0));
+    CHECK(snowDrift({1, 4000.0, 15000.0, 0.0}, 9000.0, 6.0, 1.0).blown == Approx(3.0));
+    CHECK(snowDrift({1, 1000.0, 15000.0, 0.0}, 18000.0, 6.0, 1.0).blown == Approx(2.0));
+    CHECK(snowDrift({1, 1000.0, 15000.0, 0.0}, 18000.0, 6.0, 1.0).length == Approx(5000.0));
+    CHECK(snowDrift({1, 20000.0, 15000.0, 0.0}, 18000.0, 6.0, 1.0).length == Approx(15000.0));
+    // A slope of 30° throws half of 0.8 · 7.5 m: a triangle over 8 m.
+    CHECK(snowDrift({1, 4000.0, 15000.0, 30.0}, 18000.0, 6.0, 1.0).slid == Approx(0.75));
+    CHECK(d.at(0.0) == Approx(4.0));
+    CHECK(d.at(4000.0) == Approx(2.4));
+    CHECK(d.at(12000.0) == Approx(0.8));
+    CHECK(d.mean(0.0, 8000.0) == Approx(2.4));
+    CHECK(d.mean(0.0, 16000.0) == Approx(1.6));
+    // On the frame: by the left wall the left side has more, by the right one its mirror.
+    PortalFrame f;
+    f.building.where = 1;
+    const auto left = checkPortal(f);
+    f.building.where = 2;
+    const auto right = checkPortal(f);
+    REQUIRE(left);
+    REQUIRE(right);
+    CHECK(left->worst == Approx(right->worst).epsilon(0.002));
+    PortalFrame plain;
+    CHECK(left->corner.moment > 1.2 * checkPortal(plain)->corner.moment);
+    const auto of = [](const PortalCheck& c, const std::string& name) {
+        for (const FrameCombination& each : c.combinations)
+            if (each.name == name) return each;
+        return FrameCombination{};
+    };
+    const FrameCombination s = of(*left, "G + Gs + S4"), none = of(*left, "G + Gs + S1");
+    // All of the drift comes down: (4 - 0.8) / 2 · 8 m · 6 m more than the even snow.
+    CHECK(s.baseLeft[1] + s.baseRight[1] - none.baseLeft[1] - none.baseRight[1] == Approx(3.2 / 2.0 * 8.0 * 6.0).epsilon(0.01));
+    CHECK(s.baseLeft[1] > s.baseRight[1]);
+}
+
+TEST_CASE("An earthquake on a hall", "[hall]") {
+    Earthquake e;
+    e.ground = 0.1, e.soil = 1;
+    const QuakeSpectrum s = quakeSpectrum(e);
+    CHECK(s.design(0.0) == Approx(0.1 * 1.2 * 2.0 / 3.0));
+    CHECK(s.design(0.3) == Approx(0.1 * 1.2 * 2.5 / 1.5));
+    CHECK(s.design(1.0) == Approx(0.2 * 0.5));
+    CHECK(s.design(2.5) == Approx(0.2 * 0.5 * 2.0 / 6.25));
+    CHECK(s.design(9.0) == Approx(0.02));
+    e.spectrum = 1, e.soil = 3, e.importance = 3;
+    CHECK(quakeSpectrum(e).plateau() == Approx(0.14 * 1.8 * 2.5 / 1.5));
+    PortalFrame f;
+    f.quake.ground = 0.15;
+    const auto c = checkPortal(f);
+    REQUIRE(c);
+    // What it weighs: the roof and its services, the walls, itself.
+    CHECK(c->quakeWeight == Approx((0.35 + 0.10) * 6.0 * 18.0 / std::cos(6.0 * 3.14159265 / 180.0) + 0.25 * 6.0 * 12.0 + c->ownWeight).epsilon(0.002));
+    CHECK(c->quakeForce == Approx(c->spectrum.design(c->period) * c->quakeWeight * c->quakeShare));
+    CHECK(c->period > 0.3);
+    CHECK(c->period < 1.2);
+    double level = 0.0;
+    for (const FrameCombination& each : c->combinations)
+        if (each.name == "G + Gs + E1 +φ") level = -(each.baseLeft[0] - each.baseRight[0]);
+    CHECK(level == Approx(c->quakeForce).epsilon(0.01));
+    SteelHall h;
+    h.frame.quake.ground = 0.15, h.frame.quake.soil = 3;
+    const auto hall = checkHall(h);
+    REQUIRE(hall);
+    CHECK(hall->bracing.quakeWall > 0.0);
+    CHECK(hall->together.frame.quakeColumn == Approx(hall->bracing.quakeColumn).epsilon(0.02));
+}
+
+TEST_CASE("The frame's temperature", "[hall]") {
+    // A bar held at both its ends.
+    PlaneFrame bar;
+    bar.nodes = {{0.0, 0.0, true, true, true}, {3000.0, 0.0}, {6000.0, 0.0, true, true, true}};
+    bar.bars = {{0, 1, 210000.0 * 5000.0, 210000.0 * 1e7}, {1, 2, 210000.0 * 5000.0, 210000.0 * 1e7}};
+    FrameLoad load = bar.noLoad();
+    load.heat = {12e-6 * 30.0, 12e-6 * 30.0};
+    const auto held = bar.solve(load);
+    REQUIRE(held);
+    CHECK(held->bars[0][0].N == Approx(12e-6 * 30.0 * 210000.0 * 5000.0));
+    CHECK(held->reactions[0][0] == Approx(12e-6 * 30.0 * 210000.0 * 5000.0));
+    // Free at one end it moves and is not pressed.
+    bar.nodes[2].holdX = false;
+    const auto loose = bar.solve(load, true);
+    REQUIRE(loose);
+    CHECK(loose->moves[2][0] == Approx(12e-6 * 30.0 * 6000.0));
+    CHECK(std::fabs(loose->bars[0][0].N) < 1.0);
+    PortalFrame f;
+    const auto cold = checkPortal(f);
+    f.heat = 35.0;
+    const auto warm = checkPortal(f);
+    REQUIRE(warm);
+    CHECK(warm->worst > cold->worst);
+    CHECK(warm->worst < 1.15 * cold->worst);
+    CHECK(warm->combinations.size() > cold->combinations.size());
+    // Along the hall the holes of the bolts give; past them the walls' crosses are pushed apart.
+    HallBracing b;
+    b.heat = 35.0, b.bays = 12, b.slack = 4.0;
+    CHECK(checkBracing(b)->heatForce == 0.0);
+    CHECK(checkBracing(b)->stretch == Approx(2.52));
+    b.slack = 1.0;
+    CHECK(checkBracing(b)->heatForce > 0.0);
+}
+
+TEST_CASE("A vehicle into a column", "[hall]") {
+    CHECK(vehicleForce(0).force == 0.0);
+    CHECK(vehicleForce(1).force == Approx(155.0));
+    CHECK(vehicleForce(6).force == Approx(950.0));
+    CHECK(vehicleForce(8).height == Approx(1250.0));
+    PortalFrame f;
+    f.vehicle = 1;
+    const auto c = checkPortal(f);
+    REQUIRE(c);
+    const double held = c->holdsColumn[1];
+    CHECK(c->hitMoment == Approx(155.0 * 0.75 * (held - 750.0) / held));
+    CHECK(c->hitFoot == Approx(155.0 * (held - 750.0) / held));
+    CHECK(c->useHit > 0.3);
+    double most = 0.0;
+    for (const FrameCombination& each : c->combinations) most = std::max(most, std::fabs(each.baseLeft[0]));
+    CHECK(most > 100.0);
+    CHECK(portalJoints(f, *c).useBase <= 1.0);
+}
+
+TEST_CASE("A hall designed for all of the rarer actions", "[hall]") {
+    SteelHall h;
+    h.frame.building.where = 1;
+    h.frame.quake.ground = 0.1;
+    h.frame.heat = 35.0;
+    h.frame.vehicle = 1;
+    h.frame.high = true;
+    const auto found = designHall(h);
+    REQUIRE(found);
+    const auto c = checkHall(*found);
+    REQUIRE(c);
+    CHECK(c->worst <= 1.0);
+    CHECK(c->purlin.snowOnRoof > 1.5 * c->frame.snowOnRoof);
+}

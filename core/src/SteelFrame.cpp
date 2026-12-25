@@ -248,6 +248,7 @@ struct Action {
     FrameLoad load;
     double chord = 0.0;          // kN pressing the rafters by the ridge, as chords of the roof's girder
     double foot = 0.0;           // kN along the hall at the columns' feet
+    double psi = 0.0;            // ψ0
 };
 
 }  // namespace
@@ -302,7 +303,7 @@ std::optional<PortalCheck> checkPortal(const PortalFrame& f) {
     const auto column = rolled(f.columnKind, f.columnSize, f.grade), rafter = rolled(f.rafterKind, f.rafterSize, f.grade);
     if (!column || !rafter || f.span < 3000.0 || f.eaves < 1500.0 || f.slope < 0.0 || f.slope > 45.0 || f.spacing < 500.0 || f.bays < 1 || f.purlins < 300.0 ||
         f.flyEvery < 0 || f.columnHolds < 0 || f.haunchDepth < 0.0 || (f.haunchDepth > 0.0 && f.haunchLength < f.haunchDepth) || f.ridgeDepth < 0.0 ||
-        (f.ridgeDepth > 0.0 && f.ridgeLength < f.ridgeDepth) || f.swayLimit <= 0.0 || f.sagLimit <= 0.0) return std::nullopt;
+        (f.ridgeDepth > 0.0 && f.ridgeLength < f.ridgeDepth) || f.heat < 0.0 || f.quake.ground < 0.0 || f.swayLimit <= 0.0 || f.sagLimit <= 0.0) return std::nullopt;
     PortalCheck c;
     const double slope = f.slope * kPi / 180.0, rafterLength = f.span / 2.0 / std::cos(slope);
     if ((f.haunchDepth > 0.0 ? f.haunchLength : 0.0) + (f.ridgeDepth > 0.0 ? f.ridgeLength : 0.0) + column->d.h > rafterLength) return std::nullopt;
@@ -310,6 +311,10 @@ std::optional<PortalCheck> checkPortal(const PortalFrame& f) {
     c.height = f.eaves + f.span / 2.0 * std::tan(slope);
     c.pressure = windPressure(f.wind, f.terrain, c.height);
     c.snowOnRoof = snowShape(f.slope) * f.exposure * f.snow;
+    const VehicleForce vehicle = vehicleForce(f.vehicle);
+    if (f.building.where > 0 && f.snow > 0.0) c.drift = snowDrift(f.building, f.building.where < 3 ? f.span : f.bays * f.spacing, f.slope, f.snow);
+    // Seen from behind the frame is the same unless something stands on one of its sides.
+    const bool lopsided = c.lopsided = f.crane.height > 0.0 || (c.drift && f.building.where < 3);
 
     // The purlins from the eaves up to the ridge at even distances no larger than asked for.
     const double first = std::min(150.0, rafterLength / 10.0), last = rafterLength - std::min(150.0, rafterLength / 10.0);
@@ -347,6 +352,8 @@ std::optional<PortalCheck> checkPortal(const PortalFrame& f) {
         for (int i = 1; i < 6; ++i)
             if (to > from + 1.0) between.push_back(from + (to - from) * i / 6.0);
     if (f.crane.height > 0.0) onColumn.push_back(f.crane.height);
+    if (vehicle.force > 0.0) onColumn.push_back(std::min(vehicle.height, 0.8 * probe.under));
+    if (c.drift && f.building.where < 3 && c.drift->length < f.span) between.push_back(std::min(c.drift->length, f.span - c.drift->length) / std::cos(slope));
     const Layout plain = layOut(f, *column, *rafter, {onColumn, {}}, {c.holdsRafter, between});
     if (f.crane.height > 0.0 && (plain.leftBracket < 0 || plain.rightBracket < 0)) return std::nullopt;
 
@@ -359,7 +366,7 @@ std::optional<PortalCheck> checkPortal(const PortalFrame& f) {
         return load;
     };
     const auto isRafter = [](const Piece& p) { return p.member == 1 || p.member == 2; };
-    std::vector<Action> dead, snow, wind, crane;
+    std::vector<Action> dead, snow, wind, crane, heat, quake, hits;
     double weight = 0.0;
     dead.push_back({"G", "the frame itself with a tenth more for its plates and bolts, the roof and the walls", each([&](const Piece& p) {
                         const double own = p.section.A * 7.85e-6 * kGravity * 1.1;
@@ -376,6 +383,19 @@ std::optional<PortalCheck> checkPortal(const PortalFrame& f) {
         snow.push_back({"S1", "snow over the whole roof", snowed(1.0, 1.0)});
         snow.push_back({"S2", "snow drifted off the left side", snowed(0.5, 1.0)});
         snow.push_back({"S3", "snow drifted off the right side", snowed(1.0, 0.5)});
+        if (c.drift) {
+            // By a wall it falls away over the frame; at a gable all of a frame's strip has it alike. The
+            // frame in the gable has half a strip, but the one with the most.
+            const double strip = std::max(c.drift->mean(0.5 * f.spacing, 1.5 * f.spacing), 0.5 * c.drift->mean(0.0, 0.5 * f.spacing));
+            snow.push_back({"S4", "snow drifted against the higher building", each([&](const Piece& p) {
+                                if (!isRafter(p)) return std::array<double, 2>{0.0, 0.0};
+                                const double plan = (p.from + p.to) / 2.0 * plain.cos, wide = std::fabs(p.to - p.from) * plain.cos / 2.0;
+                                const double x = (p.member == 1) == (f.building.where == 1) ? plan : f.span - plan;
+                                const double mu = f.building.where < 3 ? c.drift->mean(x - wide, x + wide) : strip;
+                                return std::array<double, 2>{0.0, -mu * f.exposure * f.snow * B * plain.cos};
+                            })});
+        }
+        for (Action& each1 : snow) each1.psi = f.snowFactor(0);
     }
     // The first frame behind the gable has the most of the edge zones: what of its strip lies in them.
     const double from = 0.5 * f.spacing, to = 1.5 * f.spacing;
@@ -395,7 +415,7 @@ std::optional<PortalCheck> checkPortal(const PortalFrame& f) {
         const RoofPressure roof = duopitchAcross(f.slope);
         const bool flat = f.slope < 5.0;
         for (const bool left : {true, false}) {
-            if (!left && f.crane.height <= 0.0) continue;  // the frame is the same seen from behind
+            if (!left && !lopsided) continue;
             for (const bool near : {false, true}) {
                 if (flat && near) continue;
                 if (!flat && near && roof.low[1] == roof.high[1] && roof.low[2] == roof.high[2]) continue;
@@ -462,16 +482,92 @@ std::optional<PortalCheck> checkPortal(const PortalFrame& f) {
             }
         }
     }
+    for (Action& a : wind) a.psi = f.psiWind;
+    for (Action& a : crane) a.psi = f.psiCrane;
+    // --- Temperature -------------------------------------------------------------------------
+    if (f.heat > 0.0) {
+        for (const double way : {1.0, -1.0}) {
+            FrameLoad load = plain.frame.noLoad();
+            load.heat.assign(count, way * kSteelStretch * f.heat);
+            heat.push_back({"T" + std::to_string(heat.size() + 1), way > 0.0 ? "the frame warmer than when it was put up" : "the frame colder than when it was put up", std::move(load), 0.0, 0.0, f.psiHeat});
+        }
+    }
+    // --- An earthquake: lateral forces by the frame's own shape as it sways (4.3.3.2) --------------
+    if (f.quake.ground > 0.0) {
+        c.spectrum = quakeSpectrum(f.quake);
+        std::vector<double> weighs(count);   // N/mm of each bar
+        FrameLoad level = plain.frame.noLoad();
+        for (std::size_t i = 0; i < count; ++i) {
+            weighs[i] = -dead[0].load.bars[i][1] - services.load.bars[i][1] - (snow.empty() ? 0.0 : f.snowFactor(2) * snow[0].load.bars[i][1]);
+            level.bars[i] = {weighs[i], 0.0};
+        }
+        const auto sways = plain.frame.solve(level);
+        if (!sways) return std::nullopt;
+        double wu = 0.0, wuu = 0.0, all = 0.0;
+        const auto moveOf = [&](std::size_t i) { return (sways->moves[i][0] + sways->moves[i + 1][0]) / 2.0; };
+        for (std::size_t i = 0; i < count; ++i) {
+            const double w = weighs[i] * std::fabs(plain.pieces[i].to - plain.pieces[i].from), u = moveOf(i);
+            wu += w * u, wuu += w * u * u, all += w;
+        }
+        c.period = 2.0 * kPi * std::sqrt(wuu / (kGravity * 1000.0 * wu));
+        // 4.3.3.2.4: what the hall's twist adds to a frame off its middle; this one stands a bay from the gable.
+        c.quakeShare = 1.0 + 0.6 * std::max(0.0, 0.5 - 1.0 / f.bays);
+        c.quakeWeight = all / 1000.0;
+        c.quakeForce = c.spectrum.design(c.period) * c.quakeWeight * c.quakeShare;
+        FrameLoad push = plain.frame.noLoad();
+        for (std::size_t i = 0; i < count; ++i) push.bars[i] = {c.quakeForce * 1000.0 * weighs[i] * moveOf(i) / wu, 0.0};
+        const auto moved = plain.frame.solve(push);
+        if (!moved) return std::nullopt;
+        c.quakeDrift = (f.quake.importance >= 2 ? 0.4 : 0.5) * c.spectrum.q * std::fabs(moved->moves[static_cast<std::size_t>(plain.leftEaves)][0]);
+        c.useQuakeDrift = c.quakeDrift / (0.0075 * f.eaves);   // 4.4.3.2: cladding that gives
+        const bool both = f.quakeColumn > 0.0 || f.quakeRafter > 0.0;
+        const auto shake = [&](double across, double along, const std::string& text) {
+            FrameLoad load = plain.frame.noLoad();
+            load.add(push, across);
+            for (const int node : {plain.leftEaves, plain.rightEaves}) load.nodes[static_cast<std::size_t>(node)][1] += along * f.quakeColumn * 1000.0;
+            quake.push_back({"E" + std::to_string(quake.size() + 1), text, std::move(load), std::fabs(along) * f.quakeRafter, along > 0.0 ? along * f.quakeColumn * f.spacing / f.eaves : 0.0});
+        };
+        for (const double way : {1.0, -1.0}) {
+            if (way < 0.0 && !lopsided) continue;
+            const std::string where = way > 0.0 ? "to the right" : "to the left";
+            if (!both) shake(way, 0.0, "an earthquake across the hall, " + where);
+            else for (const double along : {0.3, -0.3}) shake(way, along, "an earthquake across the hall, " + where + ", with 0.3 of the one along it, " + (along > 0.0 ? "lifting the columns" : "pressing the columns"));
+        }
+        if (both)
+            for (const double along : {1.0, -1.0}) shake(0.3, along, std::string("an earthquake along the hall with 0.3 of the one across it, ") + (along > 0.0 ? "lifting the columns" : "pressing the columns"));
+    }
+    // --- A vehicle into a column -----------------------------------------------------------------
+    double hitAt = 0.0;
+    if (vehicle.force > 0.0) {
+        hitAt = std::min(vehicle.height, 0.8 * probe.under);
+        for (const bool left : {true, false}) {
+            if (!left && !lopsided) continue;
+            int node = -1;
+            for (std::size_t i = 0; i < plain.frame.nodes.size(); ++i)
+                if (std::fabs(plain.frame.nodes[i].x - (left ? 0.0 : f.span)) < 1.0 && std::fabs(plain.frame.nodes[i].y - hitAt) < 30.0) node = static_cast<int>(i);
+            if (node < 0) return std::nullopt;
+            for (const double way : {1.0, -1.0}) {
+                FrameLoad load = plain.frame.noLoad();
+                load.nodes[static_cast<std::size_t>(node)][0] = way * vehicle.force * 1000.0;
+                hits.push_back({"A" + std::to_string(hits.size() + 1), std::string("a vehicle into the ") + (left ? "left" : "right") + " column, from " + ((way > 0.0) == left ? "outside" : "inside"), std::move(load)});
+            }
+        }
+        // Along the hall the column spans from its foot to where it is first held.
+        const double held = c.holdsColumn[1];
+        c.hitMoment = vehicle.force * hitAt * std::max(held - hitAt, 0.0) / held / 1000.0;
+        c.hitFoot = vehicle.force * std::max(held - hitAt, 0.0) / held;
+        hits.push_back({"A" + std::to_string(hits.size() + 1), "a vehicle into a column along the hall", plain.frame.noLoad(), 0.0, c.hitFoot});
+    }
     c.cases.push_back({dead[0].symbol, dead[0].text});
     if (f.services > 0.0) c.cases.push_back({services.symbol, services.text});
     if (f.imposed > 0.0) c.cases.push_back({imposed.symbol, imposed.text});
-    for (const auto* group : {&snow, &wind, &crane})
+    for (const auto* group : {&snow, &wind, &crane, &heat, &quake, &hits})
         for (const Action& a : *group) c.cases.push_back({a.symbol, a.text});
 
     // --- The combinations, (6.10) and the characteristic ones ----------------------------------
     struct Mix {
         std::vector<std::pair<double, const Action*>> parts;
-        bool service = false, light = false;
+        bool service = false, light = false, accident = false, along = false;
     };
     std::vector<Mix> mixes;
     for (const bool service : {false, true}) {
@@ -491,7 +587,7 @@ std::optional<PortalCheck> checkPortal(const PortalFrame& f) {
             base.push_back(with(heavy, {{gQ, &w}}));
             for (const Action& s : snow) {
                 base.push_back(with(heavy, {{gQ, &s}, {gQ * f.psiWind, &w}}));
-                base.push_back(with(heavy, {{gQ, &w}, {gQ * f.psiSnow, &s}}));
+                base.push_back(with(heavy, {{gQ, &w}, {gQ * f.snowFactor(0), &s}}));
             }
             base.push_back(with(Mix{{{service ? 1.0 : f.gammaGinf, &dead[0]}}, service, true}, {{gQ, &w}}));
         }
@@ -502,6 +598,28 @@ std::optional<PortalCheck> checkPortal(const PortalFrame& f) {
         }
         if (f.psiCrane < 1.0)
             for (const Action& each1 : crane) mixes.push_back(with(heavy, {{gC, &each1}}));
+    }
+    // (6.11), (6.12): everything as it is, the snow or the wind that is there more often.
+    {
+        Mix plainly{{{1.0, &dead[0]}}, false, false, true};
+        if (f.services > 0.0) plainly.parts.push_back({1.0, &services});
+        const Action* const lies = snow.empty() ? nullptr : &snow.back();   // the drifted one where there is one
+        const auto more = [&](Mix mix, double factor, const Action* action) {
+            if (action != nullptr && factor > 0.0) mix.parts.push_back({factor, action});
+            return mix;
+        };
+        for (const Action& e : quake) mixes.push_back(more(more(plainly, f.snowFactor(2), lies), 1.0, &e));
+        for (const Action& a : hits) {
+            const bool along = &a == &hits.back();
+            Mix one = more(more(plainly, f.snowFactor(1), lies), 1.0, &a);
+            one.along = along;
+            mixes.push_back(one);
+            for (const Action& w : wind) {
+                Mix windy = more(more(more(plainly, 0.2, &w), f.snowFactor(2), lies), 1.0, &a);
+                windy.along = along;
+                mixes.push_back(windy);
+            }
+        }
     }
 
     // --- The imperfect frames, leaning and bowed one way and the other -------------------------
@@ -535,10 +653,13 @@ std::optional<PortalCheck> checkPortal(const PortalFrame& f) {
         FrameResult state;
     };
     std::vector<Pressed> pressedMost;
-    for (const Mix& mix : mixes) {
+    std::vector<int> mixOf, alongHits;   // of each combination
+    const auto work = [&](std::size_t which) {
+        const Mix& mix = mixes[which];
         FrameLoad load = plain.frame.noLoad();
         FrameCombination out;
         out.service = mix.service;
+        out.accident = mix.accident;
         for (const auto& [factor, action] : mix.parts) {
             load.add(action->load, factor);
             out.name += (out.name.empty() ? "" : " + ") + (factor == 1.0 ? std::string() : factorText(factor) + " ") + action->symbol;
@@ -553,7 +674,7 @@ std::optional<PortalCheck> checkPortal(const PortalFrame& f) {
                 c.refuses = "the frame buckles under " + name;
                 c.worst = 99.0;
                 c.decides = c.refuses;
-                return c;
+                return false;
             }
             FrameCombination one = out;
             one.name = name + (mix.service ? "" : side == 0 ? " +φ" : " -φ");
@@ -586,8 +707,52 @@ std::optional<PortalCheck> checkPortal(const PortalFrame& f) {
                     }
                 }
             }
+            if (mix.along) alongHits.push_back(number);
+            mixOf.push_back(static_cast<int>(which));
             c.combinations.push_back(std::move(one));
         }
+        return true;
+    };
+    for (std::size_t i = 0; i < mixes.size(); ++i)
+        if (!work(i)) return c;
+    if (!heat.empty()) {
+        // The temperature goes with what each place is pressed and bent the most by, one way and the other.
+        std::vector<int> chosen;
+        const auto choose = [&](const std::function<double(const FrameCombination&)>& of, bool service) {
+            int low = -1, high = -1;
+            for (std::size_t i = 0; i < c.combinations.size(); ++i) {
+                const FrameCombination& k = c.combinations[i];
+                if (k.service != service || k.accident) continue;
+                if (low < 0 || of(k) < of(c.combinations[static_cast<std::size_t>(low)])) low = static_cast<int>(i);
+                if (high < 0 || of(k) > of(c.combinations[static_cast<std::size_t>(high)])) high = static_cast<int>(i);
+            }
+            for (const int each1 : {low, high})
+                if (each1 >= 0 && std::find(chosen.begin(), chosen.end(), mixOf[static_cast<std::size_t>(each1)]) == chosen.end()) chosen.push_back(mixOf[static_cast<std::size_t>(each1)]);
+        };
+        choose([](const FrameCombination& k) { return k.sway; }, true);
+        choose([](const FrameCombination& k) { return k.sag; }, true);
+        for (std::size_t at = 0; at < 2 * count; at += std::max<std::size_t>(1, count / 12)) choose([&](const FrameCombination& k) { return k.stations[at].M; }, false);
+        for (const std::size_t at : {std::size_t{0}, count, 2 * count - 1}) choose([&](const FrameCombination& k) { return k.stations[at].N; }, false);
+        choose([](const FrameCombination& k) { return k.baseLeft[0]; }, false);
+        choose([](const FrameCombination& k) { return k.baseRight[0]; }, false);
+        const std::size_t before = mixes.size();
+        for (const int which : chosen)
+            for (const Action& t : heat) {
+                const Mix was = mixes[static_cast<std::size_t>(which)];
+                const double gQ = was.service ? 1.0 : f.gammaQ;
+                Mix beside = was, leads = was;
+                beside.parts.push_back({gQ * f.psiHeat, &t});
+                leads.parts.clear();
+                for (const auto& [factor, action] : was.parts) {
+                    const bool dead1 = action == &dead[0] || action == &services;
+                    const double less = dead1 ? factor : std::min(factor, gQ * action->psi);
+                    if (less > 0.0) leads.parts.push_back({less, action});
+                }
+                leads.parts.push_back({gQ, &t});
+                mixes.push_back(std::move(beside)), mixes.push_back(std::move(leads));
+            }
+        for (std::size_t i = before; i < mixes.size(); ++i)
+            if (!work(i)) return c;
     }
     for (const Pressed& p : pressedMost) {
         const double alpha = plain.frame.buckling(p.state, 200.0).value_or(200.0);
@@ -750,6 +915,18 @@ std::optional<PortalCheck> checkPortal(const PortalFrame& f) {
             }
         }
     }
+    // A vehicle along the hall: the column bent about its weak axis beside what it has.
+    for (const int id : alongHits) {
+        const FrameCombination& k = c.combinations[static_cast<std::size_t>(id)];
+        double N = 0.0, M = 0.0;
+        for (const std::size_t member : {std::size_t{0}, std::size_t{3}})
+            for (std::size_t i = ranges[member][0]; i < ranges[member][1]; ++i)
+                if (k.stations[i].s <= c.holdsColumn[1] + 1.0) N = std::max(N, k.stations[i].N), M = std::max(M, std::fabs(k.stations[i].M));
+        const auto m = checkMember(f.columnKind, f.columnSize, f.grade, {.N = N, .My = M, .Mz = c.hitMoment, .LcrY = f.eaves, .LcrZ = c.holdsColumn[1], .LcrLT = c.holdsColumn[1]});
+        if (!m) return std::nullopt;
+        if (m->worst > c.useHit) c.useHit = m->worst;
+        note(c.column, "A vehicle along the hall: bent both ways and buckling", c.hitMoment, 0.0, "kN·m", m->worst, "EN 1991-1-7 4.3, 6.3.3", id, hitAt);
+    }
     c.useSway = c.sway / (f.eaves / f.swayLimit);
     c.useSag = std::fabs(c.sag) / (f.span / f.sagLimit);
     const auto decides = [&](double use, const std::string& what) {
@@ -759,6 +936,7 @@ std::optional<PortalCheck> checkPortal(const PortalFrame& f) {
         for (const FrameUse& u : m->uses) decides(u.use, m->name + ": " + u.name);
     decides(c.useSway, "Sway at the eaves");
     decides(c.useSag, "Sag of the ridge");
+    if (f.quake.ground > 0.0) decides(c.useQuakeDrift, "Sway in an earthquake");
 
     if (c.alphaCr > 0.0 && c.alphaCr < 10.0) c.notes.push_back("the frame sways (αcr under 10): second order counts, and it is in the forces");
     if (c.alphaCr > 0.0 && c.alphaCr < 1.2) c.notes.push_back("αcr is near 1: a stiffer frame is wanted");
@@ -769,7 +947,18 @@ std::optional<PortalCheck> checkPortal(const PortalFrame& f) {
     if (f.haunchDepth > 0.0) c.notes.push_back("the haunch's underside at the column and its thin end have to be held sideways");
     if (!f.fixedBase) c.notes.push_back("the bases are taken as pinned; what they really hold makes the sway smaller");
     else c.notes.push_back("the bases are taken as fixed: the foundations have to take their moments");
-    c.notes.push_back("not in it: drifts against a higher building, earthquake, temperature, vehicles running into the columns, fire");
+    if (f.quake.ground > 0.0) {
+        c.notes.push_back("the earthquake is taken by a structure that hardly yields (DCL, q up to 1.5): no rules for its joints' toughness follow");
+        if (f.crane.height > 0.0) c.notes.push_back("a crane's own mass is not in the earthquake");
+    } else {
+        c.notes.push_back("not in it: an earthquake");
+    }
+    if (f.building.where == 0) c.notes.push_back("not in it: snow drifting against a higher building");
+    if (f.building.where > 0) c.notes.push_back("the higher building shelters the hall or speeds the wind up: the wind is taken as if it stood alone");
+    if (f.heat <= 0.0) c.notes.push_back("not in it: temperature");
+    if (f.vehicle == 0) c.notes.push_back("not in it: a vehicle running into a column");
+    else c.notes.push_back("the gable's posts and the jambs of the gates are to be kept from vehicles by barriers");
+    c.notes.push_back("not in it: a fire");
     return c;
 }
 

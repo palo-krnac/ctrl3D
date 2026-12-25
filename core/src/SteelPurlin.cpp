@@ -35,7 +35,7 @@ std::optional<PurlinCheck> checkPurlin(const Purlin& p) {
     const double slope = p.slope * kPi / 180.0, L = p.span / 1000.0, B = p.pitch / 1000.0;
     c.pressure = windPressure(p.wind, p.terrain, p.height);
     c.own = v->mass * 9.81 / 1000.0;
-    c.snowOnRoof = p.rail ? 0.0 : snowShape(p.slope) * p.exposure * p.snow;
+    c.snowOnRoof = p.rail ? 0.0 : snowShape(p.slope) * p.exposure * p.snow * std::max(p.drift, 1.0);
     // 7.2.1: between 1 and 10 m² the coefficients go by the logarithm of the area.
     const double area = std::clamp(L * B, 1.0, 10.0);
     const auto byArea = [&](double one, double ten) { return one - (one - ten) * std::log10(area); };
