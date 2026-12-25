@@ -45,6 +45,7 @@
 #include "ctrl3d/geom/CurveFollow.h"
 #include "ctrl3d/geom/DrawingExport.h"
 #include "ctrl3d/geom/JointDrawing.h"
+#include "ctrl3d/geom/Bill.h"
 #include "ctrl3d/geom/NcExport.h"
 #include "ctrl3d/geom/DrawingModel.h"
 #include "ctrl3d/geom/DxfImport.h"
@@ -4275,7 +4276,15 @@ struct Server::Impl {
                 properties["model_folder"] = {{"type", "string"}};
                 properties["drawing"] = {{"type", "boolean"}};
                 properties["nc"] = {{"type", "boolean"}};
+                properties["bill"] = {{"type", "string"}};
+                properties["prices"] = {{"type", "object"}};
                 about += " 'model_folder' writes it as solids with a drawing and the calculation; with 'nc' true also an NC file (DSTV *.nc1) of every bar and plate for the saw, the drill line and the plate cutter.";
+            }
+            if (made->hasModel()) {
+                std::string kinds;
+                for (const core::BillKind& each : core::billKinds()) kinds += (kinds.empty() ? "" : ", ") + std::string(each.id) + " (" + each.unit + ")";
+                about += " 'bill' (a path *.xlsx, or \"\" for the answer alone) counts what the structure takes and costs: bars cut out of the 'stock' [mm...] lengths they are sold in (each profile in the one that wastes least), plates, bolts, cladding, concrete, reinforcement, work, by 'prices' of a unit {" + kinds +
+                         "; vat %, stock [mm], plates_waste %, coating 0 none 1 paint 2 galvanizing, currency}: none are known, give them.";
             }
             about += " 'report' writes the calculation as a PDF. Fields:";
             for (const core::SteelField& f : made->fields()) {
@@ -4310,7 +4319,7 @@ struct Server::Impl {
                 for (auto& each : core::steelStudies())
                     if (id == each->id()) study = std::move(each);
                 // A misspelt field would leave its usual value in the calculation without a word.
-                std::set<std::string> known = {"report", "project", "author", "design", "model_folder", "drawing", "nc"};
+                std::set<std::string> known = {"report", "project", "author", "design", "model_folder", "drawing", "nc", "bill", "prices"};
                 for (const core::SteelField& f : study->fields()) known.insert(f.id);
                 for (const auto& [name, value] : args.items())
                     if (!known.contains(name)) throw ParamError("'" + name + "' is no field of this tool");
@@ -4337,9 +4346,52 @@ struct Server::Impl {
                 }
                 if (study->hasModel()) withJointModel(out, args, report, [&](double, std::string* why) { return study->model(why); });
                 else withJointModel(out, args, report);
+                if (args.contains("bill")) {
+                    if (!study->hasModel()) throw ToolError("This calculation has no model to count");
+                    out["bill"] = billJson(*study, args);
+                }
                 return out;
             });
         }
+    }
+
+    json billJson(core::SteelStudy& study, const json& args) {
+        core::BillSettings settings;
+        const json given = args.value("prices", json::object());
+        for (const auto& [key, value] : given.items()) {
+            if (key == "currency" && value.is_string()) {
+                settings.currency = value.get<std::string>();
+                continue;
+            }
+            if (key == "stock" && value.is_array()) {
+                settings.stock.clear();
+                for (const json& each : value)
+                    if (each.is_number() && each.get<double>() >= 500.0) settings.stock.push_back(each.get<double>());
+                continue;
+            }
+            if (!value.is_number() || value.get<double>() < 0.0) throw ParamError("'prices': '" + key + "' must be a number, not negative");
+            const double number = value.get<double>();
+            if (key == "vat") settings.vat = number;
+            else if (key == "plates_waste") settings.plates = number;
+            else if (key == "coating") settings.coating = static_cast<int>(number);
+            else if (core::findBillKind(key) != nullptr) settings.prices[key] = number;
+            else throw ParamError("'prices': no such thing as '" + key + "'");
+        }
+        std::string error;
+        const auto model = study.model(&error);
+        if (!model) throw ToolError("The structure cannot be modelled: " + error);
+        const core::Bill bill = core::billOf(geom::takeOff(*kernel, *model), study.bill(), settings);
+        const core::BillSum sum = core::billSum(bill, settings);
+        const auto cents = [](double v) { return std::round(v * 100.0) / 100.0; };
+        json lines = json::array();
+        for (const core::BillLine& l : bill.lines) lines.push_back({{"kind", l.kind}, {"which", l.name}, {"quantity", l.quantity}, {"net", l.net}, {"unit", core::findBillKind(l.kind)->unit}});
+        json out = {{"lines", lines}, {"without_tax", cents(sum.net)}, {"tax", cents(sum.tax)}, {"with_tax", cents(sum.gross)}, {"currency", settings.currency}, {"lines_without_a_price", sum.unpriced}, {"not_counted", bill.left}};
+        const std::string path = args["bill"].is_string() ? args["bill"].get<std::string>() : std::string();
+        if (!path.empty()) {
+            if (!io::writeXlsx(path, io::billSheets(bill, settings), error)) throw ToolError("Writing the bill failed: " + error);
+            out["path"] = path;
+        }
+        return out;
     }
 
     // Writes a checked joint as solids where 'model_folder' asks for it, with its drawing and its

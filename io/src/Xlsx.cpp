@@ -125,6 +125,12 @@ std::size_t width(const std::string& text) {
 
 }  // namespace
 
+std::string xlsxSheetRef(const std::string& name) {
+    std::string out = "'";
+    for (const char c : sheetName(name, 0)) out += c == '\'' ? std::string("''") : std::string(1, c);
+    return out + "'!";
+}
+
 std::string xlsxBytes(const std::vector<XlsxSheet>& sheets) {
     std::vector<std::pair<std::string, std::string>> files;
     std::string types =
@@ -163,16 +169,24 @@ std::string xlsxBytes(const std::vector<XlsxSheet>& sheets) {
             "\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/></Relationships>";
     files.push_back({"xl/workbook.xml", workbook});
     files.push_back({"xl/_rels/workbook.xml.rels", rels});
-    // Style 1: bold, for the heading.
+    // Styles: 2 (d + 1) for d decimals of a column (0: as it is), one more when bold.
+    std::string formats;
+    for (const int number : {0, 3, 170, 4, 171})
+        for (const int font : {0, 1})
+            formats += "<xf numFmtId=\"" + std::to_string(number) + "\" fontId=\"" + std::to_string(font) + "\" fillId=\"0\" borderId=\"0\" xfId=\"0\"" + (font == 1 ? " applyFont=\"1\"" : "") +
+                       (number != 0 ? " applyNumberFormat=\"1\"" : "") + "/>";
     files.push_back({"xl/styles.xml",
                      "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
                      "<styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">"
+                     "<numFmts count=\"2\"><numFmt numFmtId=\"170\" formatCode=\"#,##0.0\"/><numFmt numFmtId=\"171\" formatCode=\"#,##0.000\"/></numFmts>"
                      "<fonts count=\"2\"><font><sz val=\"11\"/><name val=\"Calibri\"/></font><font><b/><sz val=\"11\"/><name val=\"Calibri\"/></font></fonts>"
                      "<fills count=\"2\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill></fills>"
                      "<borders count=\"1\"><border><left/><right/><top/><bottom/><diagonal/></border></borders>"
                      "<cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs>"
-                     "<cellXfs count=\"2\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>"
-                     "<xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyFont=\"1\"/></cellXfs>"
+                     "<cellXfs count=\"13\">" + formats +
+                     "<xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyFont=\"1\" applyAlignment=\"1\"><alignment horizontal=\"right\"/></xf>"
+                     "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"left\" indent=\"1\"/></xf>"
+                     "<xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyFont=\"1\" applyAlignment=\"1\"><alignment horizontal=\"left\" indent=\"1\"/></xf></cellXfs>"
                      "</styleSheet>"});
     for (std::size_t i = 0; i < sheets.size(); ++i) {
         const XlsxSheet& sheet = sheets[i];
@@ -180,14 +194,14 @@ std::string xlsxBytes(const std::vector<XlsxSheet>& sheets) {
         for (const auto& row : sheet.rows) {
             for (std::size_t c = 0; c < row.size(); ++c) {
                 if (widths.size() <= c) widths.resize(c + 1, 8);
-                const std::size_t w = std::holds_alternative<std::string>(row[c]) ? width(std::get<std::string>(row[c])) : 10;
+                const std::size_t w = std::holds_alternative<std::string>(row[c]) ? width(std::get<std::string>(row[c])) : 12;
                 widths[c] = std::max(widths[c], std::min<std::size_t>(w + 2, 80));
             }
         }
         std::string xml =
             "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
             "<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">"
-            "<sheetViews><sheetView workbookViewId=\"0\"><pane ySplit=\"1\" topLeftCell=\"A2\" activePane=\"bottomLeft\" state=\"frozen\"/>"
+            "<sheetPr><pageSetUpPr fitToPage=\"1\"/></sheetPr><sheetViews><sheetView workbookViewId=\"0\"><pane ySplit=\"1\" topLeftCell=\"A2\" activePane=\"bottomLeft\" state=\"frozen\"/>"
             "</sheetView></sheetViews>";
         if (!widths.empty()) {
             xml += "<cols>";
@@ -203,20 +217,28 @@ std::string xlsxBytes(const std::vector<XlsxSheet>& sheets) {
             xml += "<row r=\"" + rn + "\">";
             for (std::size_t c = 0; c < sheet.rows[r].size(); ++c) {
                 const std::string ref = column(c) + rn;
-                const std::string style = r == 0 ? " s=\"1\"" : "";
-                if (std::holds_alternative<double>(sheet.rows[r][c])) {
+                const XlsxFormula* formula = std::get_if<XlsxFormula>(&sheet.rows[r][c]);
+                const bool text = std::holds_alternative<std::string>(sheet.rows[r][c]);
+                const int kind = !text && c < sheet.decimals.size() && sheet.decimals[c] >= 0 && r > 0 ? std::min(sheet.decimals[c], 3) + 1 : 0;
+                const auto numbers = [&](std::size_t of) { return of < sheet.decimals.size() && sheet.decimals[of] >= 0; };
+                int look = 2 * kind + (r == 0 || std::find(sheet.bold.begin(), sheet.bold.end(), r) != sheet.bold.end() ? 1 : 0);
+                // A heading stands over its numbers, words do not touch those before them.
+                if (text && numbers(c) && look == 1) look = 10;
+                else if (text && c > 0 && !numbers(c) && numbers(c - 1)) look += 11;
+                const std::string style = look > 0 ? " s=\"" + std::to_string(look) + "\"" : "";
+                if (!text) {
                     char number[40];
-                    std::snprintf(number, sizeof number, "%.10g", std::get<double>(sheet.rows[r][c]));
-                    xml += "<c r=\"" + ref + "\"" + style + "><v>" + number + "</v></c>";
+                    std::snprintf(number, sizeof number, "%.10g", formula != nullptr ? formula->value : std::get<double>(sheet.rows[r][c]));
+                    xml += "<c r=\"" + ref + "\"" + style + ">" + (formula != nullptr ? "<f>" + escaped(formula->text) + "</f>" : std::string()) + "<v>" + number + "</v></c>";
                 } else {
-                    const std::string& text = std::get<std::string>(sheet.rows[r][c]);
-                    if (text.empty()) continue;
-                    xml += "<c r=\"" + ref + "\"" + style + " t=\"inlineStr\"><is><t xml:space=\"preserve\">" + escaped(text) + "</t></is></c>";
+                    const std::string& words = std::get<std::string>(sheet.rows[r][c]);
+                    if (words.empty()) continue;
+                    xml += "<c r=\"" + ref + "\"" + style + " t=\"inlineStr\"><is><t xml:space=\"preserve\">" + escaped(words) + "</t></is></c>";
                 }
             }
             xml += "</row>";
         }
-        xml += "</sheetData></worksheet>";
+        xml += "</sheetData><pageMargins left=\"0.4\" right=\"0.4\" top=\"0.5\" bottom=\"0.5\" header=\"0.3\" footer=\"0.3\"/><pageSetup paperSize=\"9\" orientation=\"landscape\" fitToHeight=\"0\"/></worksheet>";
         files.push_back({"xl/worksheets/sheet" + std::to_string(i + 1) + ".xml", xml});
     }
     return zipStored(files);
