@@ -535,9 +535,9 @@ namespace {
 // Concrete, and what is bought by the piece: bolts and what goes with them, gratings.
 bool isBought(const core::Document& part) {
     if (part.appearance().material == "concrete") return true;
-    static const std::vector<std::string> names = {"Head", "Nut", "Washer", "Anchor rod", "Bearing bars", "Grating", "Trapezoidal sheet", "Gate leaf", "Glazing"};
+    static const std::vector<std::string> names = {"Head", "Nut", "Washer", "Anchor rod", "Bearing bars", "Grating", "Trapezoidal sheet", "Gate leaf", "Glazing", "Gutter", "Downpipe"};
     return std::any_of(part.features().begin(), part.features().end(), [](const Feature& each) {
-        return each.type == FeatureType::Extrude && (std::find(names.begin(), names.end(), each.name) != names.end() || (each.params.count("nc") && each.params.at("nc") < 0.0));
+        return (each.type == FeatureType::Extrude || each.type == FeatureType::Sweep || each.type == FeatureType::Loft) && (std::find(names.begin(), names.end(), each.name) != names.end() || (each.params.count("nc") && each.params.at("nc") < 0.0));
     });
 }
 }  // namespace

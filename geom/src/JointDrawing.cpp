@@ -40,13 +40,25 @@ void annotate(DrawingBuilder& builder, core::Drawing& drawing, std::size_t index
         if (frame == picture.frames.end() || box == picture.views.end()) continue;
         const double k = frame->second.scale;
         const core::ViewOrientation orientation = drawing.viewOrientation(view);
-        const core::Point2 low = frame->second.fromPaper(box->second[0], box->second[1]);
-        const core::Point2 high = frame->second.fromPaper(box->second[2], box->second[3]);
+        core::Point2 low = frame->second.fromPaper(box->second[0], box->second[1]);
+        core::Point2 high = frame->second.fromPaper(box->second[2], box->second[3]);
         const auto put = [&](core::Annotation annotation) {
             annotation.id = drawing.nextAnnotationId++;
             annotation.view = view.id;
             made.push_back(std::move(annotation));
         };
+        for (const core::JointOutline& outline : views[i].outlines) {
+            core::Annotation drawn;
+            drawn.kind = core::AnnotationKind::Sketch;
+            for (const core::Vec3d& p : outline.points) {
+                drawn.points.push_back(seenAt(orientation, p));
+                low = {std::min(low.x, drawn.points.back().x), std::min(low.y, drawn.points.back().y)};
+                high = {std::max(high.x, drawn.points.back().x), std::max(high.y, drawn.points.back().y)};
+            }
+            drawn.closed = outline.closed;
+            drawn.line = outline.chain ? core::PaperLine::Centre : core::PaperLine::Visible;
+            put(std::move(drawn));
+        }
         for (const core::JointDimension& dimension : views[i].dimensions) {
             std::vector<core::Point2> points;
             for (const core::Vec3d& p : dimension.points) points.push_back(seenAt(orientation, p));
@@ -329,7 +341,7 @@ core::Document jointDrawing(DrawingBuilder& builder, const core::JointModel& giv
     // A long parts list has a sheet of its own, with the view its numbers stand in.
     const auto stands = std::count_if(model.parts.begin(), model.parts.end(), [](const core::JointPart& p) { return !p.places.empty(); });
     const auto isometric = std::find_if(model.views.begin(), model.views.end(), [](const core::JointView& v) { return v.from == "isometric"; });
-    const bool listed = model.large && (stands > 45 || model.apart) && model.views.size() > 1 && isometric != model.views.end();
+    const bool listed = model.large && (stands > 45 || (model.apart && stands > 25)) && model.views.size() > 1 && isometric != model.views.end();
     if (listed) {
         core::JointModel list = model;
         list.also.clear(), list.views = {*isometric};
@@ -462,7 +474,9 @@ core::Document jointDrawing(DrawingBuilder& builder, const core::JointModel& giv
         const auto part = std::find_if(model.parts.begin(), model.parts.end(), [&](const core::JointPart& each) { return row.name == each.name; });
         return part == model.parts.end() || part->bar;
     };
-    fit(0, model.large ? bays : std::vector<Paper>{{SheetFormat::A3, 5.0}, {SheetFormat::A2, 5.0}, {SheetFormat::A3, 10.0}, {SheetFormat::A2, 10.0}, {SheetFormat::A1, 10.0}, {SheetFormat::A2, 20.0}, {SheetFormat::A1, 20.0}}, [&] {
+    // A single block with its bars is no hall.
+    const std::vector<Paper> closer = {{SheetFormat::A2, 10.0}, {SheetFormat::A1, 10.0}, {SheetFormat::A2, 20.0}, {SheetFormat::A1, 20.0}, {SheetFormat::A1, 25.0}, {SheetFormat::A1, 50.0}, {SheetFormat::A1, 100.0}};
+    fit(0, model.large && model.apart && stands < 12 ? closer : model.large ? bays : std::vector<Paper>{{SheetFormat::A3, 5.0}, {SheetFormat::A2, 5.0}, {SheetFormat::A3, 10.0}, {SheetFormat::A2, 10.0}, {SheetFormat::A1, 10.0}, {SheetFormat::A2, 20.0}, {SheetFormat::A1, 20.0}}, [&] {
         annotate(builder, drawing, 0, model.views);
         core::Sheet& sheet = drawing.sheets[0];
         for (std::size_t i = 0; i < model.views.size() && i < sheet.views.size(); ++i) {

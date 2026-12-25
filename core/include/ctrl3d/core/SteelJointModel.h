@@ -55,6 +55,11 @@ struct JointCallout {
     std::string text;
     Point2 lean{15.0, 12.0};
 };
+// Lines drawn on a view of what is not in its model: the concrete round its bars, a sawn joint.
+struct JointOutline {
+    std::vector<Vec3d> points;
+    bool closed = true, chain = false;
+};
 struct JointView {
     std::string from;           // a named orientation; all but the first lie projected from it
     bool hiddenLines = false;
@@ -63,6 +68,7 @@ struct JointView {
     std::vector<JointCallout> callouts;
     std::vector<JointAngle> angles{};
     std::vector<std::array<Vec3d, 2>> axes{};  // centre lines
+    std::vector<JointOutline> outlines{};
     // A detail of the first view, what lies in a circle round 'about', at a scale of its own (1 : this).
     Vec3d about{};
     double radius = 0.0;        // 0: not a detail

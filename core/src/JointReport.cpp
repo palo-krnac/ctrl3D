@@ -477,6 +477,8 @@ std::string jointNote(const std::string& note, const Translate& translate) {
     return note;
 }
 
+std::string jointName(const std::string& name, const Translate& translate) { return translate ? nameIn(name, translate) : name; }
+
 void nameJoint(JointModel& model, const Translate& translate) {
     if (!translate) return;
     for (JointModel& each : model.also) nameJoint(each, translate);

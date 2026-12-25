@@ -2883,6 +2883,23 @@ public:
                     meshAbove = 2000;
                 }
             }
+            // Bent rods one behind the other (the bars of a block, the hoops of a strip): few faces, but the
+            // curves of each bend are met with those of all the others.
+            if (faces > 200 && faces <= meshAbove) {
+                int bodies = 0, bends = 0;
+                for (TopExp_Explorer at(occ, TopAbs_SOLID); at.More(); at.Next()) {
+                    ++bodies;
+                }
+                for (TopExp_Explorer at(occ, TopAbs_FACE); bodies > 25 && at.More(); at.Next()) {
+                    const GeomAbs_SurfaceType kind = BRepAdaptor_Surface(TopoDS::Face(at.Current()), false).GetType();
+                    if (kind != GeomAbs_Plane && kind != GeomAbs_Cylinder && kind != GeomAbs_Cone) {
+                        ++bends;
+                    }
+                }
+                if (bends > 40) {
+                    meshAbove = 200;
+                }
+            }
             const gp_Ax2 axes(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(eye[0], eye[1], eye[2]), gp_Dir(right[0], right[1], right[2]));
             const HLRAlgo_Projector projector(axes);
             // The kinds of edge the projection gives, as the drawing shows them.
