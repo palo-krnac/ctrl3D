@@ -5639,5 +5639,10 @@
  "Glass": "Glas",
  "Insulating glass (4-16-4)": "Isolierglas (4-16-4)",
  "Acrylic glass (PMMA)": "Acrylglas (PMMA)",
- "Polycarbonate (PC)": "Polycarbonat (PC)"
+ "Polycarbonate (PC)": "Polycarbonat (PC)",
+ "%1 is an assembly of several parts. How should it be opened?": "%1 ist eine Baugruppe aus mehreren Teilen. Wie soll sie geöffnet werden?",
+ "Taken apart, every part is a file of its own with its name and colour and can be edited, moved and listed in a bill.": "Zerlegt ist jedes Teil eine eigene Datei mit Name und Farbe und lässt sich bearbeiten, verschieben und in der Stückliste führen.",
+ "Take apart": "Zerlegen",
+ "As one body": "Als ein Körper",
+ "Taken apart: %1 different parts, %2 sub-assemblies, %3 placed.": "Zerlegt: %1 verschiedene Teile, %2 Unterbaugruppen, %3 platziert."
 }

@@ -71,6 +71,7 @@
 #include "ctrl3d/core/Piping.h"
 #include "ctrl3d/core/Toolbox.h"
 #include "ctrl3d/core/Gear.h"
+#include "ctrl3d/geom/StepImport.h"
 #include "ctrl3d/geom/Measure.h"
 #include "ctrl3d/geom/Model.h"
 #include "ctrl3d/geom/Stl.h"
@@ -5072,10 +5073,16 @@ bool MainWindow::openFile(const QString& path) {
             statusBar()->showMessage(tr("Importing STEP needs a build with Open CASCADE."), 5000);
             return false;
         }
+        QString assembly;
+        switch (takeApartStep(path, assembly)) {
+            case StepChoice::Cancelled: return false;
+            case StepChoice::Apart: return openFile(assembly);
+            case StepChoice::OneBody: break;
+        }
         if (!isPristine()) {
             addDocument(Document(DocumentType::Part, QFileInfo(path).completeBaseName().toStdString()), QString());
         }
-        importStepFile(path);
+        importStepFile(path, false);
         return !m_shape.isNull();
     }
     // Already open: just show it.
@@ -6364,8 +6371,20 @@ void MainWindow::insertComponentFiles(const QStringList& paths) {
             statusBar()->showMessage(tr("An assembly cannot contain itself."), 6000);
             continue;
         }
+        QString file = path;
+        const QString suffix = QFileInfo(path).suffix().toLower();
+        if (suffix == QLatin1String("step") || suffix == QLatin1String("stp")) {
+            QString assembly;
+            const StepChoice choice = takeApartStep(path, assembly);
+            if (choice == StepChoice::Cancelled) {
+                continue;
+            }
+            if (choice == StepChoice::Apart) {
+                file = assembly;
+            }
+        }
         ctrl3d::core::Component component;
-        component.path = QFileInfo(path).absoluteFilePath().toStdString();
+        component.path = QFileInfo(file).absoluteFilePath().toStdString();
         // The first component is the base of the assembly: it stays put.
         component.fixed = m_document.components().empty();
         auto command = std::make_unique<ctrl3d::core::AddComponentCommand>(std::move(component));
@@ -6807,10 +6826,68 @@ void MainWindow::importStep() {
     importStepFile(path);
 }
 
-void MainWindow::importStepFile(const QString& path) {
+MainWindow::StepChoice MainWindow::takeApartStep(const QString& path, QString& assembly) {
+    if (!m_kernel->isExact() || !ctrl3d::geom::isStepAssembly(path.toStdString())) {
+        return StepChoice::OneBody;
+    }
+    QMessageBox ask(QMessageBox::Question, tr("Import STEP"),
+                    tr("%1 is an assembly of several parts. How should it be opened?").arg(QFileInfo(path).fileName()),
+                    QMessageBox::Cancel, this);
+    ask.setInformativeText(tr("Taken apart, every part is a file of its own with its name and colour and can be edited, moved and listed in a bill."));
+    QPushButton* apart = ask.addButton(tr("Take apart"), QMessageBox::AcceptRole);
+    QPushButton* whole = ask.addButton(tr("As one body"), QMessageBox::ActionRole);
+    ask.setDefaultButton(apart);
+    ask.exec();
+    if (ask.clickedButton() == whole) {
+        return StepChoice::OneBody;
+    }
+    if (ask.clickedButton() != apart) {
+        return StepChoice::Cancelled;
+    }
+    // Beside the assembly it goes into, else beside the file.
+    const QFileInfo info(path);
+    const QDir folder = isAssembly() && !m_filePath.isEmpty() ? QFileInfo(m_filePath).dir() : info.dir();
+    QString target = QFileDialog::getSaveFileName(this, tr("Save Assembly As"), folder.filePath(info.completeBaseName() + QStringLiteral(".ctrl3dasm")),
+                                                  tr("ctrl3D assembly (*.ctrl3dasm)"));
+    if (target.isEmpty()) {
+        return StepChoice::Cancelled;
+    }
+    if (!target.endsWith(QStringLiteral(".ctrl3dasm"), Qt::CaseInsensitive)) {
+        target += QStringLiteral(".ctrl3dasm");
+    }
+    statusBar()->showMessage(tr("Importing %1…").arg(path));
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    QApplication::processEvents();
+    Document made;
+    ctrl3d::geom::StepImportStats stats;
+    std::string error;
+    const bool ok = ctrl3d::geom::importStepAssembly(
+        *m_kernel, path.toStdString(), target.toStdString(),
+        [](const Document& each, const std::string& to, std::string& why) { return ctrl3d::io::save(each, to, why); }, made, stats, error);
+    QApplication::restoreOverrideCursor();
+    if (!ok) {
+        QMessageBox::warning(this, tr("Import STEP"), tr("The file could not be imported:\n%1").arg(QString::fromStdString(error)));
+        return StepChoice::Cancelled;
+    }
+    assembly = target;
+    // After the window has shown it: that says something of its own.
+    const QString said = tr("Taken apart: %1 different parts, %2 sub-assemblies, %3 placed.").arg(stats.parts).arg(stats.assemblies).arg(stats.components);
+    QTimer::singleShot(0, this, [this, said] { statusBar()->showMessage(said, 12000); });
+    return StepChoice::Apart;
+}
+
+void MainWindow::importStepFile(const QString& path, bool ask) {
     if (isAssembly()) {
         insertComponentFiles({path});  // in an assembly a STEP file is a component
         return;
+    }
+    if (ask) {
+        QString assembly;
+        switch (takeApartStep(path, assembly)) {
+            case StepChoice::Cancelled: return;
+            case StepChoice::Apart: openFile(assembly); return;
+            case StepChoice::OneBody: break;
+        }
     }
     if (m_activeSketch != 0) {
         finishSketch();

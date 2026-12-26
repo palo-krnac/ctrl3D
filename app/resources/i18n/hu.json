@@ -5639,5 +5639,10 @@
  "Glass": "Üveg",
  "Insulating glass (4-16-4)": "Hőszigetelő üveg (4-16-4)",
  "Acrylic glass (PMMA)": "Plexi (PMMA)",
- "Polycarbonate (PC)": "Polikarbonát (PC)"
+ "Polycarbonate (PC)": "Polikarbonát (PC)",
+ "%1 is an assembly of several parts. How should it be opened?": "A(z) %1 több alkatrészből álló összeállítás. Hogyan nyissa meg?",
+ "Taken apart, every part is a file of its own with its name and colour and can be edited, moved and listed in a bill.": "Szétszedve minden alkatrész külön fájl a nevével és színével; szerkeszthető, mozgatható és szerepel a darabjegyzékben.",
+ "Take apart": "Szétszedés",
+ "As one body": "Egy testként",
+ "Taken apart: %1 different parts, %2 sub-assemblies, %3 placed.": "Szétszedve: %1 különböző alkatrész, %2 alösszeállítás, %3 elhelyezve."
 }

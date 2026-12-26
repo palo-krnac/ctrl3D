@@ -34,6 +34,7 @@
 #include "ctrl3d/io/SignalFiles.h"
 #include "ctrl3d/core/VirtualDrive.h"
 #include "ctrl3d/geom/IfcExport.h"
+#include "ctrl3d/geom/StepImport.h"
 #include "ctrl3d/geom/Commissioning.h"
 #include "ctrl3d/core/Piping.h"
 #include "ctrl3d/core/SteelJoint.h"
@@ -2529,6 +2530,32 @@ struct Server::Impl {
                 command->setPath(args["path"].get<std::string>());
                 const FeatureId id = addAndReport(std::move(command));
                 return json{{"feature", featureJson(requireFeature(id))}, {"model", modelJson()}};
+            });
+
+        add("import_step_assembly",
+            "Opens a STEP file taken apart: every part in a file of its own with its name and colour, sub-assemblies as "
+            "assemblies, all in their places. The parts are written next to 'assembly_path' in a '.parts' folder. "
+            "Replaces the open document; not undoable. Needs an exact kernel.",
+            objectSchema({{"path", {{"type", "string"}, {"description", "The STEP file"}}},
+                          {"assembly_path", {{"type", "string"}, {"description", "Where to save the *.ctrl3dasm"}}}},
+                         {"path", "assembly_path"}),
+            [this](const json& args) {
+                if (!args.contains("path") || !args["path"].is_string() || !args.contains("assembly_path") || !args["assembly_path"].is_string()) {
+                    throw ParamError("'path' and 'assembly_path' must be strings");
+                }
+                Document imported;
+                geom::StepImportStats stats;
+                std::string error;
+                if (!geom::importStepAssembly(*kernel, args["path"].get<std::string>(), args["assembly_path"].get<std::string>(),
+                                              [](const Document& each, const std::string& to, std::string& why) { return io::save(each, to, why); }, imported, stats, error)) {
+                    throw ToolError("Import failed: " + error);
+                }
+                document = std::move(imported);
+                history.clear();
+                shape = {};
+                json result = documentJson();
+                result["parts"] = stats.parts, result["assemblies"] = stats.assemblies, result["placed"] = stats.components, result["skipped"] = stats.skipped;
+                return result;
             });
 
         add("import_freecad",

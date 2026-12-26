@@ -165,7 +165,10 @@ private:
     // Asks to save unsaved changes. False means the user cancelled.
     bool confirmDiscard();
     void importStep();
-    void importStepFile(const QString& path);
+    void importStepFile(const QString& path, bool ask = true);
+    // Of a STEP file with an assembly in it: whether to take it apart, and that done.
+    enum class StepChoice { OneBody, Apart, Cancelled };
+    StepChoice takeApartStep(const QString& path, QString& assembly);
     void exportStep();
     void exportStl();
     void exportNc();

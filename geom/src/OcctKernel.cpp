@@ -127,6 +127,7 @@
 #include <STEPCAFControl_Reader.hxx>
 #include <STEPCAFControl_Writer.hxx>
 #include <TDF_Label.hxx>
+#include <TDF_Tool.hxx>
 #include <TDataStd_Name.hxx>
 #include <TDF_LabelSequence.hxx>
 #include <TDocStd_Document.hxx>
@@ -349,12 +350,12 @@ TopoDS_Wire wireOf(const core::Loop& loop, const Frame& frame) {
 
 // 0xFFRRGGBB from an OCCT colour, which stores linear RGB.
 std::uint32_t toArgb(const Quantity_Color& color) {
-    const auto channel = [](double linear) {
-        const double srgb = std::pow(std::clamp(linear, 0.0, 1.0), 1.0 / 2.2);
-        return static_cast<std::uint32_t>(std::lround(srgb * 255.0));
+    double red = 0.0, green = 0.0, blue = 0.0;
+    color.Values(red, green, blue, Quantity_TOC_sRGB);
+    const auto channel = [](double value) {
+        return static_cast<std::uint32_t>(std::lround(std::clamp(value, 0.0, 1.0) * 255.0));
     };
-    return 0xFF000000u | (channel(color.Red()) << 16) | (channel(color.Green()) << 8) |
-           channel(color.Blue());
+    return 0xFF000000u | (channel(red) << 16) | (channel(green) << 8) | channel(blue);
 }
 
 bool colorOf(const Handle(XCAFDoc_ColorTool)& tool, const TDF_Label& label, Quantity_Color& color) {
@@ -457,6 +458,163 @@ Shape readStep(const std::string& path) {
         collectColors(shapes, tool, roots.Value(i), TopLoc_Location(), false, 0, *colors);
     }
     return wrap(result, colors->IsEmpty() ? nullptr : colors);
+}
+
+std::string nameOf(const TDF_Label& label) {
+    Handle(TDataStd_Name) name;
+    if (!label.FindAttribute(TDataStd_Name::GetID(), name)) {
+        return {};
+    }
+    const TCollection_ExtendedString& text = name->Get();
+    std::string out(static_cast<std::size_t>(text.LengthOfCString()) + 1, '\0');
+    char* to = out.data();
+    out.resize(static_cast<std::size_t>(text.ToUTF8CString(to)));
+    const std::size_t first = out.find_first_not_of(" \t\r\n"), last = out.find_last_not_of(" \t\r\n");
+    return first == std::string::npos ? std::string() : out.substr(first, last - first + 1);
+}
+
+core::Transform placementOf(const TopLoc_Location& location) {
+    const gp_Trsf trsf = location.Transformation();
+    core::Transform out;
+    for (int row = 1; row <= 3; ++row) {
+        for (int column = 1; column <= 4; ++column) {
+            out.m[static_cast<std::size_t>((row - 1) * 4 + column - 1)] = trsf.Value(row, column);
+        }
+    }
+    return out;
+}
+
+// The structure under XDE labels, each part and each sub-assembly once.
+struct StepWalk {
+    const Handle(XCAFDoc_ColorTool)& tool;
+    StepTree& tree;
+    std::map<std::string, int> parts{}, wholes{};   // by the label's entry
+
+    static std::string keyOf(const TDF_Label& label) {
+        TCollection_AsciiString entry;
+        TDF_Tool::Entry(label, entry);
+        return entry.ToCString();
+    }
+    std::uint32_t colourOf(const TDF_Label& label) const {
+        Quantity_Color own;
+        return colorOf(tool, label, own) ? toArgb(own) : 0;
+    }
+
+    int part(const TDF_Label& label) {
+        const auto [at, fresh] = parts.try_emplace(keyOf(label), -1);
+        if (!fresh) {
+            return at->second;
+        }
+        const TopoDS_Shape shape = XCAFDoc_ShapeTool::GetShape(label);
+        TopTools_IndexedMapOfShape faces;
+        if (!shape.IsNull()) {
+            TopExp::MapShapes(shape, TopAbs_FACE, faces);
+        }
+        if (faces.IsEmpty()) {
+            return -1;                       // curves and points are no part
+        }
+        StepTree::Part made;
+        made.name = nameOf(label);
+        made.shape = wrap(shape);
+        made.colour = colourOf(label);
+        ColorMap painted;
+        TDF_LabelSequence inside;
+        XCAFDoc_ShapeTool::GetSubShapes(label, inside);
+        // The solids first, so that a face of its own colour wins.
+        for (const bool single : {false, true}) {
+            for (int i = 1; i <= inside.Length(); ++i) {
+                const std::uint32_t colour = colourOf(inside.Value(i));
+                const TopoDS_Shape piece = XCAFDoc_ShapeTool::GetShape(inside.Value(i));
+                if (colour != 0 && !piece.IsNull() && (piece.ShapeType() == TopAbs_FACE) == single) {
+                    paintFaces(piece, colour, true, painted);
+                }
+            }
+        }
+        std::map<std::uint32_t, int> often;
+        for (int face = 1; face <= faces.Extent(); ++face) {
+            if (painted.IsBound(faces.FindKey(face))) {
+                const std::uint32_t colour = painted.Find(faces.FindKey(face));
+                made.faces[face - 1] = colour;
+                ++often[colour];
+            }
+        }
+        // What most of a part without a colour of its own has is the part's.
+        for (const auto& [colour, count] : often) {
+            if (made.colour == 0 && count * 2 > faces.Extent()) {
+                made.colour = colour;
+            }
+        }
+        for (auto it = made.faces.begin(); it != made.faces.end();) {
+            it = it->second == made.colour ? made.faces.erase(it) : std::next(it);
+        }
+        at->second = static_cast<int>(tree.parts.size());
+        tree.parts.push_back(std::move(made));
+        return at->second;
+    }
+
+    void place(const TDF_Label& component, std::vector<StepTree::Piece>& pieces) {
+        TDF_Label what = component;
+        TopLoc_Location location = XCAFDoc_ShapeTool::GetLocation(component);
+        if (XCAFDoc_ShapeTool::IsReference(component) && !XCAFDoc_ShapeTool::GetReferredShape(component, what)) {
+            return;
+        }
+        StepTree::Piece piece;
+        piece.name = what == component ? std::string() : nameOf(component);
+        piece.colour = what == component ? 0 : colourOf(component);
+        piece.placement = placementOf(location);
+        if (XCAFDoc_ShapeTool::IsAssembly(what)) {
+            piece.assembly = whole(what);
+        } else {
+            piece.part = part(what);
+        }
+        if (piece.assembly >= 0 || piece.part >= 0) {
+            pieces.push_back(std::move(piece));
+        }
+    }
+
+    int whole(const TDF_Label& label) {
+        const auto [at, fresh] = wholes.try_emplace(keyOf(label), static_cast<int>(tree.assemblies.size()));
+        const int own = at->second;
+        if (!fresh) {
+            return own;
+        }
+        tree.assemblies.push_back({nameOf(label), {}});
+        TDF_LabelSequence components;
+        XCAFDoc_ShapeTool::GetComponents(label, components);
+        std::vector<StepTree::Piece> pieces;
+        for (int i = 1; i <= components.Length(); ++i) {
+            place(components.Value(i), pieces);
+        }
+        tree.assemblies[static_cast<std::size_t>(own)].pieces = std::move(pieces);
+        return own;
+    }
+};
+
+bool readStepTree(const std::string& path, StepTree& tree) {
+    Handle(TDocStd_Document) document;
+    XCAFApp_Application::GetApplication()->NewDocument("MDTV-XCAF", document);
+    STEPCAFControl_Reader reader;
+    reader.SetColorMode(Standard_True);
+    reader.SetNameMode(Standard_True);
+    if (reader.ReadFile(path.c_str()) != IFSelect_RetDone || !reader.Transfer(document)) {
+        return false;
+    }
+    const Handle(XCAFDoc_ShapeTool) shapes = XCAFDoc_DocumentTool::ShapeTool(document->Main());
+    const Handle(XCAFDoc_ColorTool) tool = XCAFDoc_DocumentTool::ColorTool(document->Main());
+    TDF_LabelSequence roots;
+    shapes->GetFreeShapes(roots);
+    StepWalk walk{tool, tree};
+    if (roots.Length() == 1 && XCAFDoc_ShapeTool::IsAssembly(roots.Value(1))) {
+        walk.whole(roots.Value(1));
+    } else {
+        tree.assemblies.push_back({});
+        std::vector<StepTree::Piece> pieces;
+        for (int i = 1; i <= roots.Length(); ++i) {
+            walk.place(roots.Value(i), pieces);
+        }
+        tree.assemblies.front().pieces = std::move(pieces);
+    }
+    return !tree.assemblies.front().pieces.empty();
 }
 
 #else
@@ -4707,6 +4865,30 @@ public:
         }
     }
 
+    bool importStep(const std::string& path, StepTree& tree) override {
+        tree = {};
+#ifdef CTRL3D_HAVE_XCAF
+        try {
+            quiet();
+            return readStepTree(path, tree);
+        } catch (const Standard_Failure&) {
+            return false;
+        }
+#else
+        // One part, without names.
+        StepTree::Part part;
+        part.shape = importStep(path);
+        if (part.shape.isNull()) {
+            return false;
+        }
+        tree.parts.push_back(std::move(part));
+        StepTree::Piece piece;
+        piece.part = 0;
+        tree.assemblies.push_back({{}, {piece}});
+        return true;
+#endif
+    }
+
     Shape importBrep(const std::string& path) override {
         const auto cached = m_imports.find(path);
         if (cached != m_imports.end()) {
@@ -4731,6 +4913,7 @@ public:
             return false;
         }
         try {
+            m_imports.erase(path);  // what was read from there before is no more
             return BRepTools::Write(unwrap(shape), path.c_str()) == Standard_True;
         } catch (const Standard_Failure&) {
             return false;
@@ -4848,7 +5031,7 @@ public:
                 call(wholes.back(), each.name);
             }
             // The innermost first, so that each is whole when it is placed.
-            for (std::size_t i = tree.assemblies.size(); i-- > 0;) {
+            for (const std::size_t i : tree.innermostFirst()) {
                 for (const StepTree::Piece& piece : tree.assemblies[i].pieces) {
                     const std::array<double, 12>& m = piece.placement.m;
                     gp_Trsf trsf;
