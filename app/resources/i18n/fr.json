@@ -5639,5 +5639,10 @@
  "Glass": "Verre",
  "Insulating glass (4-16-4)": "Double vitrage (4-16-4)",
  "Acrylic glass (PMMA)": "Verre acrylique (PMMA)",
- "Polycarbonate (PC)": "Polycarbonate (PC)"
+ "Polycarbonate (PC)": "Polycarbonate (PC)",
+ "%1 is an assembly of several parts. How should it be opened?": "%1 est un assemblage de plusieurs pièces. Comment l'ouvrir ?",
+ "Taken apart, every part is a file of its own with its name and colour and can be edited, moved and listed in a bill.": "Démonté, chaque pièce est un fichier à part avec son nom et sa couleur ; on peut la modifier, la déplacer et la lister.",
+ "Take apart": "Démonter",
+ "As one body": "En un seul corps",
+ "Taken apart: %1 different parts, %2 sub-assemblies, %3 placed.": "Démonté : %1 pièces différentes, %2 sous-assemblages, %3 placés."
 }

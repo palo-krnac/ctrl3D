@@ -5639,5 +5639,10 @@
  "Glass": "Sklo",
  "Insulating glass (4-16-4)": "Izolačné sklo (4-16-4)",
  "Acrylic glass (PMMA)": "Plexisklo (PMMA)",
- "Polycarbonate (PC)": "Polykarbonát (PC)"
+ "Polycarbonate (PC)": "Polykarbonát (PC)",
+ "%1 is an assembly of several parts. How should it be opened?": "%1 je zostava z viacerých dielov. Ako ju otvoriť?",
+ "Taken apart, every part is a file of its own with its name and colour and can be edited, moved and listed in a bill.": "Po rozobratí je každý diel samostatný súbor s názvom a farbou, dá sa upraviť, posunúť a je v kusovníku.",
+ "Take apart": "Rozobrať na diely",
+ "As one body": "Ako jedno teleso",
+ "Taken apart: %1 different parts, %2 sub-assemblies, %3 placed.": "Rozobraté: %1 rôznych dielov, %2 podzostáv, %3 umiestnených."
 }

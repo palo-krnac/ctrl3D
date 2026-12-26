@@ -5639,5 +5639,10 @@
  "Glass": "Vidrio",
  "Insulating glass (4-16-4)": "Vidrio aislante (4-16-4)",
  "Acrylic glass (PMMA)": "Metacrilato (PMMA)",
- "Polycarbonate (PC)": "Policarbonato (PC)"
+ "Polycarbonate (PC)": "Policarbonato (PC)",
+ "%1 is an assembly of several parts. How should it be opened?": "%1 es un ensamblaje de varias piezas. ¿Cómo abrirlo?",
+ "Taken apart, every part is a file of its own with its name and colour and can be edited, moved and listed in a bill.": "Desmontado, cada pieza es un archivo propio con su nombre y color y se puede editar, mover y listar.",
+ "Take apart": "Desmontar",
+ "As one body": "Como un solo cuerpo",
+ "Taken apart: %1 different parts, %2 sub-assemblies, %3 placed.": "Desmontado: %1 piezas distintas, %2 subensamblajes, %3 colocados."
 }

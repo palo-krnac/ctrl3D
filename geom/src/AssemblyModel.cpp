@@ -671,6 +671,27 @@ Shape AssemblyBuilder::solids(const core::Document& assembly, std::vector<std::s
     return solidsOf(assembly, 0, &errors);
 }
 
+std::vector<std::size_t> StepTree::innermostFirst() const {
+    std::vector<std::size_t> order;
+    std::vector<bool> met(assemblies.size(), false);
+    const std::function<void(std::size_t)> visit = [&](std::size_t i) {
+        if (met[i]) {
+            return;
+        }
+        met[i] = true;
+        for (const Piece& piece : assemblies[i].pieces) {
+            if (piece.assembly >= 0) {
+                visit(static_cast<std::size_t>(piece.assembly));
+            }
+        }
+        order.push_back(i);
+    };
+    for (std::size_t i = 0; i < assemblies.size(); ++i) {
+        visit(i);
+    }
+    return order;
+}
+
 bool AssemblyBuilder::exportStep(const core::Document& assembly, const std::string& path, std::vector<std::string>& errors) {
     StepTree tree;
     std::map<std::string, int> parts, wholes;       // by file: each once
