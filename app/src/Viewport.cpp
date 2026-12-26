@@ -229,6 +229,7 @@ void Viewport::setMesh(ctrl3d::geom::Mesh mesh, bool fit) {
     ++m_meshVersion;
     m_selectedFace = -1;
     m_moreFaces.clear();
+    m_selectedCorner.reset();
     m_selectedEdges.clear();
     // What was measured belonged to the old body.
     m_measureFirst.reset();
@@ -1939,10 +1940,24 @@ void Viewport::pick(const QPointF& pos, bool add) {
     const float factor = view.factor;
     const ctrl3d::view::Camera& cam = view.camera;
     const float fx = view.x, fy = view.y;
-    const int edge = m_edgePicking ? ctrl3d::view::pickEdge(m_mesh, cam, *view.frame, fx, fy,
+    const int edge = !m_edgePicking || m_edgePicking() ? ctrl3d::view::pickEdge(m_mesh, cam, *view.frame, fx, fy,
                                                             static_cast<float>(kHitPixels) * factor)
                                    : -1;
+    m_selectedCorner.reset();
     if (edge >= 0) {
+        const std::vector<float>& line = m_mesh.edges[static_cast<std::size_t>(edge)];
+        if (line.size() >= 6) {
+            const QVector3D ends[2] = {{line[0], line[1], line[2]}, {line[line.size() - 3], line[line.size() - 2], line[line.size() - 1]}};
+            double nearest = kSnapPixels;
+            // A closed edge, a circle, has no corners.
+            for (int k = 0; k < 2 && (ends[0] - ends[1]).length() > 1e-4f; ++k) {
+                const double away = QLineF(project(ends[k]), pos).length();
+                if (away < nearest) {
+                    nearest = away;
+                    m_selectedCorner = ends[k];
+                }
+            }
+        }
         const auto it = std::find(m_selectedEdges.begin(), m_selectedEdges.end(), edge);
         if (!add) {
             m_selectedEdges.assign(1, edge);
@@ -2006,6 +2021,7 @@ void Viewport::clearSelection() {
         m_selectedFace = -1;
         m_moreFaces.clear();
         m_selectedEdges.clear();
+        m_selectedCorner.reset();
         emit selectionChanged();
         invalidate();
     }
@@ -3308,7 +3324,15 @@ void Viewport::drawSelectedEdges(QPainter& painter) const {
         for (std::size_t i = 0; i + 2 < line.size(); i += 3) {
             polyline << project({line[i], line[i + 1], line[i + 2]});
         }
+        if (m_selectedCorner && edge == m_selectedEdges.back() && !m_selectedEdges.empty()) {
+            continue;  // the corner is what was clicked
+        }
         painter.drawPolyline(polyline);
+    }
+    if (m_selectedCorner && !m_selectedEdges.empty()) {
+        painter.setBrush(kSelectionColor);
+        painter.drawEllipse(project(*m_selectedCorner), 4.0, 4.0);
+        painter.setBrush(Qt::NoBrush);
     }
 }
 

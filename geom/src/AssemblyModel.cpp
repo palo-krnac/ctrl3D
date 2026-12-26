@@ -242,6 +242,76 @@ void append(Mesh& whole, const Mesh& part, std::size_t faces, const core::Transf
 
 }  // namespace
 
+std::optional<core::MateAnchor> edgeAnchor(const Mesh& mesh, int edge) {
+    if (edge < 0 || static_cast<std::size_t>(edge) >= mesh.edges.size() || mesh.edges[static_cast<std::size_t>(edge)].size() < 6) {
+        return std::nullopt;
+    }
+    using Vec = std::array<double, 3>;
+    const std::vector<float>& line = mesh.edges[static_cast<std::size_t>(edge)];
+    const std::size_t count = line.size() / 3;
+    const auto at = [&](std::size_t i) { return Vec{line[i * 3], line[i * 3 + 1], line[i * 3 + 2]}; };
+    const auto sub = [](const Vec& a, const Vec& b) { return Vec{a[0] - b[0], a[1] - b[1], a[2] - b[2]}; };
+    const auto dot = [](const Vec& a, const Vec& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
+    const auto cross = [](const Vec& a, const Vec& b) {
+        return Vec{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+    };
+    const auto length = [&](const Vec& a) { return std::sqrt(dot(a, a)); };
+    double run = 0.0;
+    for (std::size_t i = 1; i < count; ++i) {
+        run += length(sub(at(i), at(i - 1)));
+    }
+    const double fine = std::max(1e-3, run * 1e-4);   // what the numbers of a mesh are good for
+    if (run < 1e-6) {
+        return std::nullopt;
+    }
+    core::MateAnchor anchor;
+    const Vec from = at(0), chord = sub(at(count - 1), from);
+    const double straight = length(chord);
+    if (straight > run * 0.5) {
+        const Vec way = {chord[0] / straight, chord[1] / straight, chord[2] / straight};
+        bool line3 = true;
+        for (std::size_t i = 1; line3 && i + 1 < count; ++i) {
+            line3 = length(cross(sub(at(i), from), way)) < fine;
+        }
+        if (line3) {
+            anchor.kind = core::MateAnchor::Kind::Line;
+            anchor.point = {from[0] + chord[0] / 2.0, from[1] + chord[1] / 2.0, from[2] + chord[2] / 2.0};
+            anchor.direction = way;
+            return anchor;
+        }
+    }
+    // The circle through three points well apart; the others must lie on it.
+    if (count < 4) {
+        return std::nullopt;
+    }
+    const Vec p = at(0), q = at(count / 3), r = at(2 * count / 3);
+    const Vec u = sub(q, p), v = sub(r, p), n = cross(u, v);
+    const double area = dot(n, n);
+    if (area < 1e-12) {
+        return std::nullopt;
+    }
+    const Vec first = cross(v, n), second = cross(n, u);
+    const double uu = dot(u, u), vv = dot(v, v);
+    Vec centre{};
+    for (std::size_t k = 0; k < 3; ++k) {
+        // From p: (|u|^2 (v x n) + |v|^2 (n x u)) / 2 |n|^2.
+        centre[k] = p[k] + (uu * first[k] + vv * second[k]) / (2.0 * area);
+    }
+    const double radius = length(sub(p, centre)), size = std::sqrt(area);
+    const Vec axis = {n[0] / size, n[1] / size, n[2] / size};
+    for (std::size_t i = 0; i < count; ++i) {
+        const Vec d = sub(at(i), centre);
+        if (std::abs(length(d) - radius) > std::max(fine, radius * 2e-3) || std::abs(dot(d, axis)) > std::max(fine, radius * 2e-3)) {
+            return std::nullopt;
+        }
+    }
+    anchor.kind = core::MateAnchor::Kind::Axis;
+    anchor.point = centre;
+    anchor.direction = axis;
+    anchor.radius = radius;
+    return anchor;
+}
+
 std::optional<core::MateAnchor> faceAnchor(const Mesh& mesh, int face) {
     using Vec = std::array<double, 3>;
     const auto sub = [](const Vec& a, const Vec& b) { return Vec{a[0] - b[0], a[1] - b[1], a[2] - b[2]}; };
@@ -669,6 +739,27 @@ Shape AssemblyBuilder::solidsOf(const core::Document& assembly, int depth,
 
 Shape AssemblyBuilder::solids(const core::Document& assembly, std::vector<std::string>& errors) {
     return solidsOf(assembly, 0, &errors);
+}
+
+std::vector<std::size_t> StepTree::innermostFirst() const {
+    std::vector<std::size_t> order;
+    std::vector<bool> met(assemblies.size(), false);
+    const std::function<void(std::size_t)> visit = [&](std::size_t i) {
+        if (met[i]) {
+            return;
+        }
+        met[i] = true;
+        for (const Piece& piece : assemblies[i].pieces) {
+            if (piece.assembly >= 0) {
+                visit(static_cast<std::size_t>(piece.assembly));
+            }
+        }
+        order.push_back(i);
+    };
+    for (std::size_t i = 0; i < assemblies.size(); ++i) {
+        visit(i);
+    }
+    return order;
 }
 
 bool AssemblyBuilder::exportStep(const core::Document& assembly, const std::string& path, std::vector<std::string>& errors) {

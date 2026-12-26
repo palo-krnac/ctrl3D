@@ -622,7 +622,9 @@ Zostava si pamätá cesty ku komponentom relatívne k svojmu súboru, takže pri
 
 Na karte **Zostava** sú väzby **Zhodné** (dve rovné plochy na seba), **Vzdialenosť** (rovnobežne v zadanej vzdialenosti) a **Sústredné** (dve valcové plochy, napríklad čap a diera, na spoločnú os). Klikni na väzbu, potom na plochu jedného a na plochu druhého komponentu; druhý komponent príde k prvému. Väzby sú v strome pod **Väzby**; po kliknutí na väzbu sa v paneli Parametre dá zmeniť vzdialenosť, otočiť plochy rovnakým smerom alebo väzbu potlačiť, klávesom Delete ju zmažeš.
 
-Voľný komponent sa dá chytiť myšou priamo na modeli a ťahať; drží sa svojich väzieb a čo je s ním zviazané, ide s ním. Posun a otočenie cez panel sa tiež riadia väzbami. Väzby, ktoré si odporujú, program odmietne. Zatiaľ chýbajú hrany a body ako miesta väzby.
+Voľný komponent sa dá chytiť myšou priamo na modeli a ťahať; drží sa svojich väzieb a čo je s ním zviazané, ide s ním. Posun a otočenie cez panel sa tiež riadia väzbami. Väzby, ktoré si odporujú, program odmietne.
+
+**Hrany a rohy.** Kým program čaká na miesto väzby alebo na os kĺbu, dá sa kliknúť aj na hranu a na roh dielu (klik blízko konca hrany znamená roh, označí sa bodkou). Zhodné a Vzdialenosť spoja ktorúkoľvek dvojicu: roh s rohom, roh s hranou alebo plochou, hranu s hranou alebo plochou; kruhová hrana je v nich svojím stredom. Sústredná berie aj kruhové hrany a roh na osi, Rovnobežná, Kolmá a Uhol aj rovné hrany. Hrana voči ploche sa meria tak, ako ju vidno: rovnobežná hrana leží pozdĺž plochy. Komponent sa k miestu najprv len posunie; otočí sa iba vtedy, keď väzby inak nesplní.
 
 **Dotyčnica** položí oblú plochu na rovnú (os valca beží pozdĺž plochy, o polomer nad ňou, takže valček sa po doske môže kotúľať a posúvať) alebo k inej oblej ploche (osi sú rovnobežné a vzdialené o súčet polomerov). Pri dvoch oblých plochách sa v paneli Parametre dá zvoliť dotyk zvnútra, napríklad čap ležiaci na stene väčšej diery. Aspoň jedna z dvoch plôch musí byť oblá.
 
@@ -661,6 +663,8 @@ Kontrola pracuje so sieťou trojuholníkov, ktorou je zostava zobrazená. Plochy
 ### Pózy a prehratie pohybu
 
 **Uložiť pózu** (karta Pohyb) si zapamätá, kde kĺby práve stoja. Pózy sú v strome pod **Pózy** a za sebou tvoria pohyb: nastav kĺby, ulož pózu, pohni nimi, ulož ďalšiu. **Prehrať pohyb** prejde cez pózy od prvej po poslednú, medzi dvoma pózami sa každý kĺb plynulo rozbehne a plynulo dobehne; po skončení sa kĺby vrátia tam, kde boli. Po kliknutí na pózu sa v paneli Parametre dá zmeniť jej názov a čas na dosiahnutie z predošlej pózy, prejsť do nej (aj dvojklikom v strome), posunúť ju v poradí **Skôr** alebo **Neskôr**, alebo do nej prevziať terajšie hodnoty kĺbov; Delete ju zmaže. Cez MCP: `save_pose`, `go_to_pose` (póza alebo čas v pohybe), `remove_pose`.
+
+**Import zostavy zo STEP.** Pri otvorení alebo vložení súboru STEP s viacerými dielmi sa program opýta, či ho **rozobrať na diely**, alebo vziať ako jedno teleso. Po rozobratí je každý rôzny diel vlastný súbor `.ctrl3d` s názvom a farbou, podzostavy sú `.ctrl3dasm` a všetko je na svojom mieste, zatiaľ pevné. Diely ležia v priečinku `<názov>.parts` vedľa zostavy a každý je tam raz, aj keď je v zostave stokrát. Diel zo STEP nemá históriu prvkov: dá sa naň pridávať, vŕtať doň a rezať, nie meniť jeho pôvodné rozmery. Cez MCP `import_step_assembly`.
 
 **Export zostavy do STEP** (Súbor > Exportovať STEP) zapíše všetky viditeľné komponenty na ich miestach do jedného súboru aj s názvami, farbami a podzostavami. Každý diel je v súbore raz, preto je súbor zostavy s mnohými rovnakými dielmi malý. Komponenty zo súborov STL nie sú telesá, tie sa vynechajú a program to povie.
 
