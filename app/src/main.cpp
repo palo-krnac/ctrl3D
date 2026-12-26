@@ -73,6 +73,10 @@ int main(int argc, char* argv[]) {
         {"concrete", QT_TRANSLATE_NOOP("Material", "Concrete")},
         {"wood", QT_TRANSLATE_NOOP("Material", "Wood (beech)")},
         {"mineral-wool", QT_TRANSLATE_NOOP("Material", "Mineral wool")},
+        {"glass", QT_TRANSLATE_NOOP("Material", "Glass")},
+        {"insulating-glass", QT_TRANSLATE_NOOP("Material", "Insulating glass (4-16-4)")},
+        {"acrylic", QT_TRANSLATE_NOOP("Material", "Acrylic glass (PMMA)")},
+        {"polycarbonate", QT_TRANSLATE_NOOP("Material", "Polycarbonate (PC)")},
         {"elastomer", QT_TRANSLATE_NOOP("Material", "Rubber insulation (elastomer)")},
         {"pu-foam", QT_TRANSLATE_NOOP("Material", "Polyurethane foam (PUR)")},
     };

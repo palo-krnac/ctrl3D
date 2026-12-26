@@ -11803,13 +11803,22 @@ struct Server::Impl {
             "tracing with studio lights, soft shadows, reflections and the look of the part's "
             "material, seen from the front, right and above. 'samples' per pixel (64 by default; "
             "more is cleaner and slower), 'width' and 'height' in pixels (1280 x 720 by default), "
-            "'floor' (default true) puts a floor under the model, 'perspective' (default true).",
+            "'floor' (default true) puts a floor under the model, 'perspective' (default true). 'lighting': studio, daylight (the sun and a blue sky), "
+            "overcast (even, hardly a shadow) or dramatic (one lamp from the side); 'brightness' of it (1), 'light_turn' in degrees about the model, 'light_height' of the main lamp or "
+            "the sun in degrees over the floor, 'softness' of its shadows (1). 'background': studio (a light wall and a grey floor), sky, none (a see-through PNG with only the shadow), "
+            "a colour '#RRGGBB', or two '#RRGGBB #RRGGBB' from top to bottom. Glass, acrylic and polycarbonate are clear and bend the light.",
             objectSchema({{"path", {{"type", "string"}, {"description", "Output PNG file path"}}},
                           {"width", {{"type", "integer"}}},
                           {"height", {{"type", "integer"}}},
                           {"samples", {{"type", "integer"}}},
                           {"floor", {{"type", "boolean"}}},
                           {"perspective", {{"type", "boolean"}}},
+                          {"lighting", {{"type", "string"}, {"enum", {"studio", "daylight", "overcast", "dramatic"}}}},
+                          {"brightness", {{"type", "number"}}},
+                          {"light_turn", {{"type", "number"}}},
+                          {"light_height", {{"type", "number"}}},
+                          {"softness", {{"type", "number"}}},
+                          {"background", {{"type", "string"}}},
                           {"smooth", {{"type", "boolean"},
                                       {"description", "Smooth the grain of few samples away (default true)"}}}},
                          {"path"}),
@@ -11836,6 +11845,37 @@ struct Server::Impl {
                 options.floor = !args.contains("floor") || !args["floor"].is_boolean() || args["floor"].get<bool>();
                 options.perspective = !args.contains("perspective") || !args["perspective"].is_boolean() ||
                                       args["perspective"].get<bool>();
+                const auto amount = [&](const char* key, float fallback, double low, double high) {
+                    if (!args.contains(key)) return fallback;
+                    if (!args[key].is_number() || args[key].get<double>() < low || args[key].get<double>() > high) {
+                        throw ParamError(std::string("'") + key + "' must be a number from " + std::to_string(low) + " to " + std::to_string(high));
+                    }
+                    return args[key].get<float>();
+                };
+                options.brightness = amount("brightness", 1.0f, 0.05, 20.0);
+                options.lampTurn = amount("light_turn", 0.0f, -360.0, 360.0);
+                options.lampHeight = amount("light_height", 0.0f, 0.0, 90.0);
+                options.softness = amount("softness", 1.0f, 0.1, 10.0);
+                if (args.contains("lighting")) {
+                    const std::string wanted = args["lighting"].is_string() ? args["lighting"].get<std::string>() : std::string();
+                    if (wanted == "daylight") options.lighting = view::Lighting::Daylight;
+                    else if (wanted == "overcast") options.lighting = view::Lighting::Overcast;
+                    else if (wanted == "dramatic") options.lighting = view::Lighting::Dramatic;
+                    else if (wanted != "studio") throw ParamError("'lighting' must be studio, daylight, overcast or dramatic");
+                }
+                if (args.contains("background")) {
+                    const std::string wanted = args["background"].is_string() ? args["background"].get<std::string>() : std::string();
+                    const auto colour = [&](std::size_t at) -> std::optional<std::uint32_t> {
+                        if (wanted.size() < at + 7 || wanted[at] != '#' || wanted.find_first_not_of("0123456789abcdefABCDEF", at + 1) < at + 7) return std::nullopt;
+                        return 0xFF000000u | static_cast<std::uint32_t>(std::stoul(wanted.substr(at + 1, 6), nullptr, 16));
+                    };
+                    const auto first = colour(0), second = colour(8);
+                    if (wanted == "sky") options.backdrop = view::Backdrop::Sky;
+                    else if (wanted == "none") options.backdrop = view::Backdrop::None;
+                    else if (first && wanted.size() == 7) options.backdrop = view::Backdrop::Plain, options.backdropTop = *first;
+                    else if (first && second && wanted.size() == 15) options.backdrop = view::Backdrop::Gradient, options.backdropTop = *first, options.backdropBottom = *second;
+                    else if (wanted != "studio") throw ParamError("'background' must be studio, sky, none, '#RRGGBB' or '#RRGGBB #RRGGBB'");
+                }
                 const std::string path = args["path"].get<std::string>();
                 geom::Mesh mesh;
                 if (document.type() == DocumentType::Assembly) {
@@ -11856,7 +11896,7 @@ struct Server::Impl {
                 }
                 const bool smooth = !args.contains("smooth") || !args["smooth"].is_boolean() || args["smooth"].get<bool>();
                 if (!view::writePng(smooth ? tracer.smoothImage() : tracer.image(), options.width, options.height,
-                                    path)) {
+                                    path, options.backdrop == view::Backdrop::None)) {
                     throw ToolError("Writing the PNG file failed: " + path);
                 }
                 return json{{"path", path}, {"width", options.width}, {"height", options.height},
