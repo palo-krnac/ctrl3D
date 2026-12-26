@@ -82,6 +82,31 @@ bool round(MemberKind kind) { return kind == MemberKind::RoundTube || kind == Me
 
 }  // namespace
 
+const char* memberKindName(MemberKind kind) {
+    switch (kind) {
+        case MemberKind::RectTube: return "Rectangular tube";
+        case MemberKind::RoundTube: return "Round tube";
+        case MemberKind::Angle: return "Angle (L)";
+        case MemberKind::FlatBar: return "Flat bar";
+        case MemberKind::RoundBar: return "Round bar";
+        case MemberKind::IBeam: return "I beam";
+        case MemberKind::Channel: return "Channel (U)";
+    }
+    return "";
+}
+
+std::optional<MemberProfile> standardMember(ToolboxKind kind, const std::string& size) {
+    const bool beam = kind == ToolboxKind::IBeam || kind == ToolboxKind::WideBeamA || kind == ToolboxKind::WideBeamB || kind == ToolboxKind::WideBeamM;
+    if (!beam && kind != ToolboxKind::Channel) return std::nullopt;
+    // "IPE 200" and "200" are one.
+    const auto d = rolledDimensions(kind, size.substr(std::min(size.find_first_of("0123456789"), size.size())));
+    if (!d) return std::nullopt;
+    MemberProfile out;
+    out.kind = beam ? MemberKind::IBeam : MemberKind::Channel;
+    out.width = d->b, out.height = d->h, out.wall = d->tw, out.flange = d->tf, out.root = d->r;
+    return out;
+}
+
 std::string sizeText(const MemberProfile& profile) {
     switch (profile.kind) {
         case MemberKind::RectTube:

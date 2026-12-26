@@ -48,6 +48,7 @@ struct WeldBody {
     core::FeatureId feature = 0;
     Shape shape;
     Shape hull;                  // of a bar: the same without its hollow and square at its ends
+    Shape sharp;                 // of a rectangular tube: the hull with sharp corners, where a weld bridges the rounding
     core::SketchFrame frame;     // a bar: from its sketched start, along the normal; a plate: on its face
     core::MemberProfile profile; // of a bar
     double run = 0.0;            // of a bar: as long as its line is drawn, mm
@@ -80,6 +81,8 @@ struct WeldItem {
 };
 // "40 x 40 x 3", of a plate its size and thickness.
 std::string sizeText(const WeldItem& item);
+// English: "Rectangular tube", "End cap", "Gusset", "Other part".
+const char* kindName(const WeldItem& item);
 struct WeldList {
     std::vector<WeldBody> pieces;  // as they are at the end: with the holes and cuts made since
     std::vector<WeldItem> items;   // bars first, longest first
@@ -87,6 +90,9 @@ struct WeldList {
 };
 // The pieces of the part's frame; none without one, or without an exact kernel.
 WeldList weldList(Kernel& kernel, const core::Document& document);
+
+// "1 Rectangular tube 40 x 40 x 3 - 640": what each item is called, 'say' translating the kind.
+std::vector<std::string> weldNames(const WeldList& list, const std::function<std::string(const char*)>& say = {});
 
 // A place where two pieces are welded: all the edges they share that a torch reaches.
 struct WeldSeam {

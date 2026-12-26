@@ -173,7 +173,9 @@ Shape cutTo(Kernel& kernel, const Shape& shape, WeldBody& body, const core::Prof
         one = met;
     }
     if (plain && one) {
-        const Shape made = sawn(kernel, shape, one->first, 4.0 * (std::max(half.x, half.y) * 2.0 + body.run));
+        const double reach = 4.0 * (std::max(half.x, half.y) * 2.0 + body.run);
+        const Shape made = sawn(kernel, shape, one->first, reach);
+        if (!body.sharp.isNull()) body.sharp = sawn(kernel, body.sharp, one->first, reach);
         if (body.angle[k] != 90.0) body.shaped[k] = true;    // cut twice
         else body.angle[k] = one->second;
         return made;
@@ -183,6 +185,7 @@ Shape cutTo(Kernel& kernel, const Shape& shape, WeldBody& body, const core::Prof
         const Shape less = kernel.cut(made, cutter.body->hull);
         if (!less.isNull()) made = less;
     }
+    body.sharp = {};
     body.shaped[k] = true;
     return mainPiece(kernel, made, body, section);
 }
@@ -281,6 +284,13 @@ bool addMembers(Kernel& kernel, const core::Feature& feature, const core::Sketch
         bar.body.shape = extruded(kernel, bar, true);
         bar.body.hull = bar.section.holes.empty() ? bar.body.shape : extruded(kernel, bar, false);
         if (bar.body.shape.isNull() || bar.body.hull.isNull()) return refuse(error, failed);
+        if (profile.kind == core::MemberKind::RectTube) {
+            Bar plain = bar;
+            const double c = std::cos(profile.turn * kPi / 180.0), s = std::sin(profile.turn * kPi / 180.0), x = profile.width / 2.0, y = profile.height / 2.0;
+            plain.section = {};
+            for (const Point2& p : {Point2{-x, -y}, Point2{x, -y}, Point2{x, y}, Point2{-x, y}}) plain.section.outer.points.push_back({p.x * c - p.y * s, p.x * s + p.y * c});
+            bar.body.sharp = extruded(kernel, plain, false);
+        }
     }
     if (trim) {
         // To the bars of earlier frames: those it runs into, and those that end where it ends.
@@ -641,6 +651,26 @@ std::string sizeText(const WeldItem& item) {
     return numberText(item.size[0]) + " x " + numberText(item.size[1]) + " x " + numberText(item.thickness);
 }
 
+const char* kindName(const WeldItem& item) {
+    switch (item.kind) {
+        case WeldBody::Kind::Bar: return core::memberKindName(item.profile.kind);
+        case WeldBody::Kind::EndCap: return "End cap";
+        case WeldBody::Kind::Gusset: return "Gusset";
+        case WeldBody::Kind::Other: return "Other part";
+    }
+    return "";
+}
+
+std::vector<std::string> weldNames(const WeldList& list, const std::function<std::string(const char*)>& say) {
+    std::vector<std::string> names;
+    for (const WeldItem& item : list.items) {
+        std::string name = std::to_string(names.size() + 1) + " " + (say ? say(kindName(item)) : std::string(kindName(item))) + " " + sizeText(item);
+        if (item.kind == WeldBody::Kind::Bar) name += " - " + numberText(item.length);
+        names.push_back(std::move(name));
+    }
+    return names;
+}
+
 WeldList weldList(Kernel& kernel, const core::Document& document) {
     WeldList list;
     if (!kernel.isExact()) return list;
@@ -758,7 +788,17 @@ std::vector<WeldSeam> weldSeams(Kernel& kernel, const WeldList& list, double thr
             if (apart) continue;
             WeldSeam fillet, butt;
             fillet.a = butt.a = a, fillet.b = butt.b = b, butt.fillet = false;
-            for (Kernel::ContactEdge& edge : kernel.contactEdges(list.pieces[a].shape, list.pieces[b].shape)) {
+            std::vector<Kernel::ContactEdge> edges = kernel.contactEdges(list.pieces[a].shape, list.pieces[b].shape);
+            // A bar that ends on the side of a rectangular tube is welded round its whole end: over
+            // the tube's rounded corners the weld fills the gap.
+            const auto endsHere = [&](std::size_t k) {
+                const WeldBody& piece = list.pieces[k];
+                return piece.kind == WeldBody::Kind::Bar && !edges.empty() && std::abs(dot(edges.front().normals.front(), piece.frame.normal)) > 0.3;
+            };
+            const bool endsA = endsHere(a), endsB = endsHere(b);
+            if (endsA && !endsB && !list.pieces[b].sharp.isNull()) edges = kernel.contactEdges(list.pieces[a].shape, list.pieces[b].sharp);
+            if (endsB && !endsA && !list.pieces[a].sharp.isNull()) edges = kernel.contactEdges(list.pieces[a].sharp, list.pieces[b].shape);
+            for (Kernel::ContactEdge& edge : edges) {
                 const std::size_t m = edge.points.size() / 2;
                 const Vec at = edge.points.size() == 2 ? Vec{(edge.points[0][0] + edge.points[1][0]) / 2.0, (edge.points[0][1] + edge.points[1][1]) / 2.0, (edge.points[0][2] + edge.points[1][2]) / 2.0}
                                                        : edge.points[m];
@@ -767,7 +807,12 @@ std::vector<WeldSeam> weldSeams(Kernel& kernel, const WeldList& list, double thr
                 bool open[2];
                 for (int side = 0; side < 2; ++side) {
                     const Vec p = add(add(at, edge.outs[m], 0.05), edge.normals[m], side == 0 ? 0.05 : -0.05);
-                    open[side] = kernel.pieceAt(list.pieces[a].hull, p).isNull() && kernel.pieceAt(list.pieces[b].hull, p).isNull();
+                    open[side] = true;
+                    for (std::size_t k = 0; k < list.pieces.size() && open[side]; ++k) {
+                        bool near = boxes[k].has_value();
+                        for (std::size_t d = 0; d < 3 && near; ++d) near = p[d] >= (*boxes[k])[d] && p[d] <= (*boxes[k])[d + 3];
+                        if (near && !kernel.pieceAt(list.pieces[k].sharp.isNull() || (k == a && endsA) || (k == b && endsB) ? list.pieces[k].hull : list.pieces[k].sharp, p).isNull()) open[side] = false;
+                    }
                 }
                 if (!open[0] && !open[1]) continue;
                 if (open[0] == open[1]) {

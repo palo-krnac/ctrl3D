@@ -285,6 +285,9 @@ private:
     // What the study's structure takes and costs, with the user's own prices; saved as a workbook.
     void showSteelBill(ctrl3d::core::SteelStudy& study, QWidget* over);
     bool askMember(std::map<std::string, double>& params);
+    bool askEndCap(std::map<std::string, double>& params);
+    bool askGusset(std::map<std::string, double>& params);
+    void addWeldPlate(bool gusset);
     // Asks for the sizes of a sheet; 'bent' also for its bends and depth.
     bool askFlange(std::map<std::string, double>& params, bool bent);
     void toggleConstruction();

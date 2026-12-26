@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "ctrl3d/core/Sketch.h"
+#include "ctrl3d/core/Toolbox.h"
 
 namespace ctrl3d::core {
 
@@ -33,6 +34,11 @@ double widthInPlane(const MemberProfile& profile);
 
 // "40 x 40 x 3" and the like: the sizes that name the bar, in mm.
 std::string sizeText(const MemberProfile& profile);
+
+// English: "Rectangular tube".
+const char* memberKindName(MemberKind kind);
+// An I beam or a channel of the toolbox ("ipe", "hea", "upe"... by its kind) in a size of its table.
+std::optional<MemberProfile> standardMember(ToolboxKind kind, const std::string& size);
 
 // The cross-section, centred on the origin: x across, y square to the sketch
 // plane. Nothing, with 'error' set, when the sizes make no bar.

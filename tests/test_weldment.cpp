@@ -220,12 +220,17 @@ TEST_CASE("The pieces of a frame, their bill and their welds", "[weldment]") {
     const auto seams = geom::weldSeams(*kernel, list);
     const auto rows = geom::weldRows(list, seams);
     int butts = 0, fillets = 0;
-    for (const auto& row : rows) (row.fillet ? fillets : butts) += row.count;
-    CHECK(butts == 4);
+    double brace = 0.0;
+    for (const auto& row : rows) {
+        (row.fillet ? fillets : butts) += row.count;
+        if (row.itemB == 2) brace += row.length * row.count;
+    }
+    CHECK(butts == 6);   // the mitres, and the flush sides of the brace
     CHECK(fillets == 2);
+    CHECK(brace == Approx(2.0 * (4.0 * 28.0 + std::acos(-1.0) * 12.0)).margin(0.1));   // all round both its ends
     for (const auto& seam : seams) {
         if (!seam.fillet) {
-            CHECK(seam.length > 2.0 * 28.0 * std::sqrt(2.0) + 2.0 * 28.0);
+            CHECK(seam.length > 2.0 * 28.0 - 0.1);
             CHECK(seam.length < 4.0 * 40.0 * std::sqrt(2.0));
             CHECK(seam.throat == Approx(3.0));
         } else {
