@@ -14,6 +14,7 @@
 #include "ctrl3d/core/Toolbox.h"
 #include "ctrl3d/geom/AssemblyModel.h"
 #include "ctrl3d/geom/IfcExport.h"
+#include "ctrl3d/geom/StepImport.h"
 #include "ctrl3d/io/DocumentFile.h"
 
 using namespace ctrl3d;
@@ -193,4 +194,54 @@ TEST_CASE("An assembly in a STEP file keeps its names and its structure") {
     const auto a = kernel->boundingBox(back), b = kernel->boundingBox(here);
     REQUIRE((a && b));
     for (std::size_t i = 0; i < 6; ++i) CHECK((*a)[i] == Approx((*b)[i]).margin(0.5));
+}
+
+TEST_CASE("A STEP file of an assembly comes back taken apart") {
+    const Files files;
+    const auto kernel = geom::createKernel();
+    if (!kernel->isExact()) return;
+    geom::AssemblyBuilder builder(*kernel, readDocument);
+    Document all;
+    std::string error;
+    REQUIRE(io::load(files.whole, all, error));
+    // The frame also stands in another assembly, which is met after it.
+    Document shed(DocumentType::Assembly, "Sklad: 1/2");
+    Component one;
+    one.path = files.at("frame.ctrl3dasm"), one.name = "Rám <1>";
+    shed.addComponent(one);
+    REQUIRE(io::save(shed, files.at("shed.ctrl3dasm"), error));
+    one.path = files.at("shed.ctrl3dasm"), one.name = "Sklad <1>", one.placement = Transform::translation(0, 0, -5000);
+    all.addComponent(one);
+    std::vector<std::string> errors;
+    const std::string path = files.at("out.step"), target = files.at("Dovoz.ctrl3dasm");
+    REQUIRE(builder.exportStep(all, path, errors));
+    CHECK(geom::isStepAssembly(path));
+    CHECK_FALSE(geom::isStepAssembly(files.at("frame.ctrl3dasm")));
+    const geom::DocumentSaver save = [](const Document& each, const std::string& to, std::string& why) { return io::save(each, to, why); };
+    geom::StepImportStats stats;
+    Document back;
+    const bool read = geom::importStepAssembly(*kernel, path, target, save, back, stats, error);
+    INFO(error);
+    REQUIRE(read);
+    CHECK(stats.parts == 2);
+    CHECK(stats.assemblies == 2);
+    CHECK(stats.components == 4 + 2 + 1);
+    CHECK(stats.skipped == 0);
+    REQUIRE(back.components().size() == 4);
+    CHECK(back.components()[0].name == "Rám <1>");
+    CHECK(back.components()[2].name == "Väznica <1>");
+    CHECK(back.components()[2].color == 0xFFC86428);
+    CHECK(fs::exists(files.folder / "Dovoz.parts" / std::u8string(u8"Stĺp.ctrl3d")));
+    CHECK(fs::exists(files.folder / "Dovoz.parts" / std::u8string(u8"Sklad_ 1_2.ctrl3dasm")));
+    // As it is on the disk it is the same steel in the same places.
+    Document again;
+    REQUIRE(io::load(target, again, error));
+    geom::AssemblyBuilder fresh(*kernel, readDocument);
+    const geom::Shape a = builder.solids(all, errors), b = fresh.solids(again, errors);
+    CHECK(errors.empty());
+    CHECK(kernel->volume(b) == Approx(kernel->volume(a)).epsilon(1e-6));
+    const auto boxA = kernel->boundingBox(a), boxB = kernel->boundingBox(b);
+    REQUIRE((boxA && boxB));
+    for (std::size_t i = 0; i < 6; ++i) CHECK((*boxA)[i] == Approx((*boxB)[i]).margin(0.5));
+    CHECK_FALSE(geom::importStepAssembly(*kernel, files.at("none.step"), target, save, back, stats, error));
 }

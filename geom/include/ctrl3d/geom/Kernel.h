@@ -134,6 +134,9 @@ struct StepTree {
     };
     std::vector<Part> parts;
     std::vector<Assembly> assemblies;          // the first is the whole
+
+    // The assemblies in an order in which each comes after all that it is made of.
+    std::vector<std::size_t> innermostFirst() const;
 };
 
 class Kernel {
@@ -440,6 +443,9 @@ public:
     virtual bool exportStep(const StepTree& /*tree*/, const std::string& /*path*/) { return false; }
     // Reads a STEP file (UTF-8 path). Null shape when it cannot be read.
     virtual Shape importStep(const std::string& path) = 0;
+    // The same with its structure: parts, sub-assemblies, names, places and colours. A file of one part is an assembly of that one. False
+    // when it cannot be read so.
+    virtual bool importStep(const std::string& /*path*/, StepTree& /*tree*/) { return false; }
     // Reads a B-rep file (.brep, .brp), the kernel's own exchange format;
     // FreeCAD stores its shapes this way. A null shape on failure.
     virtual Shape importBrep(const std::string& path) = 0;

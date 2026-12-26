@@ -165,7 +165,10 @@ private:
     // Asks to save unsaved changes. False means the user cancelled.
     bool confirmDiscard();
     void importStep();
-    void importStepFile(const QString& path);
+    void importStepFile(const QString& path, bool ask = true);
+    // Of a STEP file with an assembly in it: whether to take it apart, and that done.
+    enum class StepChoice { OneBody, Apart, Cancelled };
+    StepChoice takeApartStep(const QString& path, QString& assembly);
     void exportStep();
     void exportStl();
     void exportNc();
@@ -358,6 +361,9 @@ private:
     void startMate(ctrl3d::core::Mate::Type type);
     void pickForMate();
     std::optional<ctrl3d::core::MateAnchor> anchorOfSelectedFace();
+    // The same of whatever is selected: a corner, an edge or a face.
+    std::optional<ctrl3d::core::MateAnchor> anchorOfSelection();
+    std::optional<ctrl3d::core::MateAnchor> anchorOn(std::optional<ctrl3d::core::MateAnchor> anchor, ctrl3d::core::ComponentId component) const;
     std::vector<ctrl3d::core::MateId> selectedMates() const;
     // Joints: motion of one component against another.
     void startJoint(ctrl3d::core::Joint::Type type);

@@ -5,6 +5,8 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- **Import zostavy zo STEP** ju vie rozobrať na diely a podzostavy s názvami a farbami (MCP `import_step_assembly`).
+- **Väzby na hrany a rohy**: v zostave sa dá chytiť aj rovná a kruhová hrana a roh dielu, v ľubovoľnej dvojici s plochou, hranou alebo rohom. Komponent sa k miestu väzby najprv len posunie a otočí sa iba vtedy, keď musí.
 - **Export IFC4** (Súbor – Exportovať IFC; MCP `export_ifc`): model stavby pre projektantov a statikov. Stĺpy, nosníky, väznice, stužidlá, plechy, skrutky, základy, opláštenie, brány a okná sú v ňom ako také, prúty s prierezom, oceľou, osou, dĺžkou a hmotnosťou.
 - **STEP zostavy** má názvy dielov, farby a podzostavy a každý diel je v ňom raz: súbor haly je takmer desaťkrát menší.
 - **Render** má voľbu svetla (štúdio, slnko, zamračené, lampa zboku) s jasom, smerom, výškou a mäkkosťou tieňov, voľbu pozadia vrátane priehľadného, **sklo** a plasty, cez ktoré prechádza svetlo, a lepšie vyhladenie zrna. V zostave má každý diel lesk svojho materiálu.

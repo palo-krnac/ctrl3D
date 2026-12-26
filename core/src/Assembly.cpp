@@ -68,6 +68,26 @@ Transform Transform::inverse() const {
     return out;
 }
 
+const char* toString(MateAnchor::Kind kind) {
+    switch (kind) {
+        case MateAnchor::Kind::Plane: return "Plane";
+        case MateAnchor::Kind::Axis: return "Axis";
+        case MateAnchor::Kind::Line: return "Line";
+        case MateAnchor::Kind::Point: return "Point";
+    }
+    return "Plane";
+}
+
+bool anchorKindFromString(const std::string& text, MateAnchor::Kind& kind) {
+    for (const MateAnchor::Kind each : {MateAnchor::Kind::Plane, MateAnchor::Kind::Axis, MateAnchor::Kind::Line, MateAnchor::Kind::Point}) {
+        if (text == toString(each)) {
+            kind = each;
+            return true;
+        }
+    }
+    return false;
+}
+
 const char* toString(Mate::Type type) {
     switch (type) {
         case Mate::Type::Coincident:    return "Coincident";
