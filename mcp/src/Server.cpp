@@ -396,7 +396,7 @@ struct Server::Impl {
 
     static json anchorJson(const core::MateAnchor& anchor) {
         json value = {{"component", anchor.component},
-                      {"kind", anchor.kind == core::MateAnchor::Kind::Axis ? "Axis" : "Plane"},
+                      {"kind", core::toString(anchor.kind)},
                       {"point", anchor.point},
                       {"direction", anchor.direction}};
         if (anchor.radius > 0.0) {
@@ -420,23 +420,30 @@ struct Server::Impl {
     core::MateAnchor readAnchor(const json& value, core::MateAnchor::Kind kind) const {
         if (!value.is_object() || !value.contains("component") ||
             !value["component"].is_number_unsigned() || !value.contains("point") ||
-            !value.contains("direction") || !value["point"].is_array() ||
-            value["point"].size() != 3 || !value["direction"].is_array() ||
-            value["direction"].size() != 3) {
+            !value["point"].is_array() || value["point"].size() != 3) {
             throw ParamError("a mate side needs 'component', 'point' [x,y,z] and 'direction' [x,y,z]");
         }
         core::MateAnchor anchor;
         anchor.kind = kind;
+        if (value.contains("kind") && (!value["kind"].is_string() || !core::anchorKindFromString(value["kind"].get<std::string>(), anchor.kind))) {
+            throw ParamError("'kind' of a mate side must be Plane, Axis, Line or Point");
+        }
+        const bool aims = anchor.kind != core::MateAnchor::Kind::Point;
+        if (aims && (!value.contains("direction") || !value["direction"].is_array() || value["direction"].size() != 3)) {
+            throw ParamError("a mate side needs 'direction' [x,y,z] unless its kind is Point");
+        }
         anchor.component = value["component"].get<core::ComponentId>();
         if (document.findComponent(anchor.component) == nullptr) {
             throw ToolError("No component with this id");
         }
         for (std::size_t i = 0; i < 3; ++i) {
-            if (!value["point"][i].is_number() || !value["direction"][i].is_number()) {
+            if (!value["point"][i].is_number() || (aims && !value["direction"][i].is_number())) {
                 throw ParamError("'point' and 'direction' must be numbers");
             }
             anchor.point[i] = value["point"][i].get<double>();
-            anchor.direction[i] = value["direction"][i].get<double>();
+            if (aims) {
+                anchor.direction[i] = value["direction"][i].get<double>();
+            }
         }
         if (value.contains("radius") && value["radius"].is_number() && value["radius"].get<double>() > 0.0) {
             anchor.radius = value["radius"].get<double>();
@@ -2714,6 +2721,8 @@ struct Server::Impl {
             "within. Each "
             "side gives the component id and, in the component's own coordinates, a point and "
             "a direction: the outward normal of the flat face, or the direction of the axis. "
+            "A side may say its 'kind': Plane, Axis, Line (a straight edge) or Point (a corner, no direction); Coincident and "
+            "Distance take any two of them, Parallel, Perpendicular and Angle also a Line against a Plane, Concentric an Axis and a Point. "
             "'aligned' makes flat faces look the same way. Fails when the mates cannot all "
             "hold. Undoable.",
             objectSchema({{"type", {{"type", "string"}, {"enum", {"Coincident", "Distance", "Concentric", "Parallel",
@@ -2751,12 +2760,16 @@ struct Server::Impl {
                 if (mate.type == core::Mate::Type::Tangent) {
                     // A side with a radius is a round face, one without is flat.
                     for (core::MateAnchor* side : {&mate.a, &mate.b}) {
+                        if (args[side == &mate.a ? "a" : "b"].contains("kind")) continue;
                         side->kind = side->radius > 0.0 ? core::MateAnchor::Kind::Axis
                                                          : core::MateAnchor::Kind::Plane;
                     }
                     if (mate.a.radius <= 0.0 && mate.b.radius <= 0.0) {
                         throw ParamError("Tangent needs a 'radius' on at least one side: the round face");
                     }
+                }
+                if (const char* problem = core::mateProblem(mate.type, mate.a, mate.b)) {
+                    throw ParamError(problem);
                 }
                 if (mate.a.component == mate.b.component) {
                     throw ToolError("A mate needs two different components");

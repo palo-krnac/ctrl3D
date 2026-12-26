@@ -1167,7 +1167,7 @@ std::string toJson(const Document& document) {
         json mates = json::array();
         const auto anchorJson = [](const core::MateAnchor& anchor) {
             json value = {{"component", anchor.component},
-                          {"kind", anchor.kind == core::MateAnchor::Kind::Axis ? "Axis" : "Plane"},
+                          {"kind", core::toString(anchor.kind)},
                           {"point", anchor.point},
                           {"direction", anchor.direction}};
             if (anchor.radius > 0.0) {
@@ -1351,9 +1351,10 @@ bool fromJson(const std::string& text, Document& document, std::string& error) {
             const auto anchorFrom = [](const json& value) {
                 core::MateAnchor anchor;
                 anchor.component = value.at("component").get<core::ComponentId>();
-                anchor.kind = value.value("kind", std::string("Plane")) == "Axis"
-                                  ? core::MateAnchor::Kind::Axis
-                                  : core::MateAnchor::Kind::Plane;
+                const std::string held = value.value("kind", std::string("Plane"));
+                if (!core::anchorKindFromString(held, anchor.kind)) {
+                    throw FormatError("a mate holds on to something this version does not know: '" + held + "'");
+                }
                 const json point = value.value("point", json::array());
                 const json direction = value.value("direction", json::array());
                 if (!point.is_array() || point.size() != 3 || !direction.is_array() ||

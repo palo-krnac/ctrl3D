@@ -1040,3 +1040,110 @@ TEST_CASE("a face coloured in the part keeps its colour in the assembly") {
     // A colour set on the component itself still wins.
     CHECK(result.mesh.faceColor[1] == 0xFFFF0000);
 }
+
+TEST_CASE("mates hold on to edges and corners") {
+    using Kind = MateAnchor::Kind;
+    const auto point = [](const Transform& t, const std::array<double, 3>& p) { return t.apply(p); };
+    const auto held = [](ComponentId id, Kind kind, std::array<double, 3> at, std::array<double, 3> way = {0, 0, 1}, double radius = 0.0) {
+        MateAnchor anchor;
+        anchor.component = id, anchor.kind = kind, anchor.point = at, anchor.direction = way, anchor.radius = radius;
+        return anchor;
+    };
+    std::vector<Component> parts(2);
+    parts[0].id = 1, parts[0].fixed = true, parts[1].id = 2;
+    parts[1].placement = Transform::translation(40, -25, 60) * Transform::rotation(1, 2, 3, 0.7);
+    const auto solve = [&](Mate::Type type, const MateAnchor& a, const MateAnchor& b, double distance = 0.0, bool aligned = false, double angle = 0.0) {
+        Mate mate;
+        mate.id = 1, mate.type = type, mate.a = a, mate.b = b, mate.distance = distance, mate.aligned = aligned, mate.angle = angle;
+        REQUIRE(mateProblem(type, a, b) == nullptr);
+        std::vector<Component> placed = parts;
+        std::string error;
+        const bool ok = solveMates(placed, {mate}, 0, &error);
+        INFO(error);
+        REQUIRE(ok);
+        return placed[1].placement;
+    };
+    const auto away = [](const std::array<double, 3>& a, const std::array<double, 3>& b) {
+        return std::sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]));
+    };
+    const auto turned = [&](const Transform& t, const std::array<double, 3>& way) {
+        const auto o = t.apply({0, 0, 0}), p = t.apply(way);
+        return std::array<double, 3>{p[0] - o[0], p[1] - o[1], p[2] - o[2]};
+    };
+    const std::array<double, 3> corner = {10, 0, 5}, own = {-3, 4, 8};
+    // Corner on corner, and a length apart, also from where they already meet.
+    CHECK(away(point(solve(Mate::Type::Coincident, held(1, Kind::Point, corner), held(2, Kind::Point, own)), own), corner) < 1e-5);
+    // It is only moved there, not tilted on the way.
+    const Transform moved = solve(Mate::Type::Coincident, held(1, Kind::Point, corner), held(2, Kind::Point, own));
+    for (const int k : {0, 1, 2, 4, 5, 6, 8, 9, 10}) {
+        CHECK(moved.m[static_cast<std::size_t>(k)] == Approx(parts[1].placement.m[static_cast<std::size_t>(k)]).margin(1e-9));
+    }
+    CHECK(away(point(solve(Mate::Type::Distance, held(1, Kind::Point, corner), held(2, Kind::Point, own), 12.5), own), corner) == Approx(12.5).margin(1e-5));
+    parts[1].placement = {};
+    CHECK(away(point(solve(Mate::Type::Distance, held(1, Kind::Point, corner), held(2, Kind::Point, corner), 7.0), corner), corner) == Approx(7.0).margin(1e-5));
+    parts[1].placement = Transform::translation(40, -25, 60) * Transform::rotation(1, 2, 3, 0.7);
+    // A corner on an edge along Z through (10, 0), and beside it.
+    const MateAnchor edge = held(1, Kind::Line, corner, {0, 0, 1});
+    auto at = point(solve(Mate::Type::Coincident, edge, held(2, Kind::Point, own)), own);
+    CHECK(std::hypot(at[0] - 10.0, at[1]) < 1e-5);
+    at = point(solve(Mate::Type::Distance, held(2, Kind::Point, own), edge, 3.0), own);
+    CHECK(std::hypot(at[0] - 10.0, at[1]) == Approx(3.0).margin(1e-5));
+    // A corner in the face z = 5, over it and under it.
+    const MateAnchor face = held(1, Kind::Plane, {0, 0, 5}, {0, 0, 1});
+    CHECK(point(solve(Mate::Type::Coincident, face, held(2, Kind::Point, own)), own)[2] == Approx(5.0).margin(1e-5));
+    CHECK(point(solve(Mate::Type::Distance, face, held(2, Kind::Point, own), 4.0), own)[2] == Approx(9.0).margin(1e-5));
+    CHECK(point(solve(Mate::Type::Distance, held(2, Kind::Point, own), face, 4.0, true), own)[2] == Approx(1.0).margin(1e-5));
+    // Edge on edge, edge beside edge, edge in a face, even from square to it.
+    const MateAnchor mine = held(2, Kind::Line, own, {1, 0, 0});
+    Transform t = solve(Mate::Type::Coincident, edge, mine);
+    CHECK(std::hypot(point(t, own)[0] - 10.0, point(t, own)[1]) < 1e-5);
+    CHECK(std::abs(turned(t, {1, 0, 0})[2]) == Approx(1.0).margin(1e-6));
+    t = solve(Mate::Type::Distance, edge, mine, 20.0);
+    CHECK(std::hypot(point(t, own)[0] - 10.0, point(t, own)[1]) == Approx(20.0).margin(1e-5));
+    CHECK(std::abs(turned(t, {1, 0, 0})[2]) == Approx(1.0).margin(1e-6));
+    parts[1].placement = Transform::rotation(0, 1, 0, 1.5707963267948966);
+    t = solve(Mate::Type::Coincident, face, mine);
+    CHECK(turned(t, {1, 0, 0})[2] == Approx(0.0).margin(1e-6));
+    CHECK(point(t, own)[2] == Approx(5.0).margin(1e-5));
+    // An edge against a face as one sees it; the axis of an old file against its normal.
+    CHECK(turned(solve(Mate::Type::Parallel, face, mine), {1, 0, 0})[2] == Approx(0.0).margin(1e-6));
+    CHECK(std::abs(turned(solve(Mate::Type::Perpendicular, face, mine), {1, 0, 0})[2]) == Approx(1.0).margin(1e-6));
+    CHECK(turned(solve(Mate::Type::Angle, face, mine, 0.0, false, 30.0), {1, 0, 0})[2] == Approx(0.5).margin(1e-6));
+    CHECK(std::abs(turned(solve(Mate::Type::Parallel, face, held(2, Kind::Axis, own, {1, 0, 0}, 3.0)), {1, 0, 0})[2]) == Approx(1.0).margin(1e-6));
+    // A corner on an axis.
+    at = point(solve(Mate::Type::Concentric, held(1, Kind::Axis, corner, {0, 0, 1}, 6.0), held(2, Kind::Point, own)), own);
+    CHECK(std::hypot(at[0] - 10.0, at[1]) < 1e-5);
+    CHECK(mateProblem(Mate::Type::Parallel, edge, held(2, Kind::Point, own)) != nullptr);
+    CHECK(mateProblem(Mate::Type::Concentric, face, held(2, Kind::Axis, own)) != nullptr);
+    CHECK(mateProblem(Mate::Type::Tangent, face, mine) != nullptr);
+}
+
+TEST_CASE("an edge gives a mate a line or a circle") {
+    geom::Mesh mesh;
+    mesh.edges.push_back({0, 0, 0, 0, 0, 40});
+    std::vector<float> circle, arc, wave;
+    for (int i = 0; i <= 24; ++i) {
+        const double a = 2.0 * 3.14159265358979 * i / 24.0;
+        circle.insert(circle.end(), {static_cast<float>(20 + 8 * std::cos(a)), 5.0f, static_cast<float>(-3 + 8 * std::sin(a))});
+        arc.insert(arc.end(), {static_cast<float>(20 + 8 * std::cos(a / 5)), 5.0f, static_cast<float>(-3 + 8 * std::sin(a / 5))});
+        wave.insert(wave.end(), {static_cast<float>(i), static_cast<float>(std::sin(a)), 0.0f});
+    }
+    mesh.edges.push_back(circle), mesh.edges.push_back(arc), mesh.edges.push_back(wave), mesh.edges.push_back({});
+    const auto line = geom::edgeAnchor(mesh, 0);
+    REQUIRE(line);
+    CHECK(line->kind == MateAnchor::Kind::Line);
+    CHECK(line->point[2] == Approx(20.0));
+    CHECK(std::abs(line->direction[2]) == Approx(1.0));
+    for (const int edge : {1, 2}) {
+        const auto round = geom::edgeAnchor(mesh, edge);
+        REQUIRE(round);
+        CHECK(round->kind == MateAnchor::Kind::Axis);
+        CHECK(round->radius == Approx(8.0).margin(1e-3));
+        CHECK(round->point[0] == Approx(20.0).margin(1e-3));
+        CHECK(round->point[2] == Approx(-3.0).margin(1e-3));
+        CHECK(std::abs(round->direction[1]) == Approx(1.0).margin(1e-5));
+    }
+    CHECK_FALSE(geom::edgeAnchor(mesh, 3));
+    CHECK_FALSE(geom::edgeAnchor(mesh, 4));
+    CHECK_FALSE(geom::edgeAnchor(mesh, 9));
+}

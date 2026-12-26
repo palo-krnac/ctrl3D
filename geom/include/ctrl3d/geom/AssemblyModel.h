@@ -45,6 +45,10 @@ struct AssemblyResult {
 // on the axis and its direction), in the coordinates of the mesh. The
 // component is left unset. Nothing for other kinds of faces.
 std::optional<core::MateAnchor> faceAnchor(const Mesh& mesh, int face);
+// The same of an edge: a straight one is a line (its middle and direction), a
+// circle or a part of one an axis through its centre, with its radius.
+// Nothing for other curves.
+std::optional<core::MateAnchor> edgeAnchor(const Mesh& mesh, int edge);
 
 // Builds the picture of an assembly. Each file is loaded, built and meshed
 // once and then placed for every component that uses it; the cache lives as

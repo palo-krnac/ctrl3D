@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <optional>
 #include <vector>
 
@@ -131,7 +132,7 @@ public:
     void updateMesh(ctrl3d::geom::Mesh mesh);
     // Whether a click may choose an edge. Off in an assembly, where a click
     // chooses the component under it and an edge would only be in the way.
-    void setEdgePicking(bool on) { m_edgePicking = on; }
+    void setEdgePicking(std::function<bool()> wanted) { m_edgePicking = std::move(wanted); }
     // Moves one run of the mesh (a component of an assembly) by a placement,
     // twelve numbers [R | t] row by row. Only that run is sent to the
     // graphics card again, so dragging a component of a very large assembly
@@ -180,6 +181,8 @@ public:
     void clearEntity();
 
     const std::vector<int>& selectedEdges() const { return m_selectedEdges; }
+    // The corner at the end of the edge selected last, when the click was right on it.
+    std::optional<QVector3D> selectedCorner() const { return m_selectedCorner; }
     bool hasSelectedFace() const { return m_selectedFace >= 0; }
     // Plane of the selected face as sketch plane data, when the face is
     // planar and parallel to a base plane.
@@ -374,7 +377,7 @@ private:
     int m_lineVertices = 0;
     int m_tintVertices = 0;
     bool m_seeThrough = false;  // some faces are see-through: a second, blended pass
-    bool m_edgePicking = true;
+    std::function<bool()> m_edgePicking;  // none: always
     std::vector<int> m_lineStart;         // first line vertex of every edge in the line buffer
     std::vector<MeshRange> m_movedRanges;  // changed in the mesh, not yet on the card
     QVector3D m_meshLow, m_meshHigh;       // the box round the mesh on the card
@@ -474,6 +477,7 @@ private:
     int m_selectedFace = -1;
     std::vector<int> m_moreFaces;  // the faces selected before it, with Shift or Ctrl
     std::vector<int> m_selectedEdges;
+    std::optional<QVector3D> m_selectedCorner;
 
     bool m_planesVisible = true;
     bool m_measuring = false;
