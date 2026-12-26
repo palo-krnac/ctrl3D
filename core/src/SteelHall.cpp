@@ -404,9 +404,9 @@ void findBarriers(const SteelHall& h, HallCheck& c) {
         double out, in, blockOut, blockIn;
     };
     const double middle = col->b / 2.0 + 8.0 - post->h / 2.0, gable = col->b / 2.0 + 8.0 + rail;
-    const Line ends = {gable + skin, post->h / 2.0 - middle, std::max(middle + along(c.postFooting, true), along(c.columnFooting, false)), std::max({along(c.postFooting, true) - middle, along(c.columnFooting, false), along(c.innerFooting, false), strip - gable})};
-    const auto wallOf = [&](double deep, const std::optional<Footing>& under) { return Line{deep / 2.0 + rail + skin, -deep / 2.0, std::max(deep / 2.0 + rail, along(under, true)), std::max(strip - deep / 2.0 - rail, along(under, true))}; };
-    const Line wall = wallOf(col->h, c.columnFooting);
+    const Line ends = {gable + skin, post->h / 2.0 - middle, middle + along(c.postFooting, true), std::max(along(c.postFooting, true) - middle, strip - gable)};
+    const auto wallOf = [&](double deep) { return Line{deep / 2.0 + rail + skin, -deep / 2.0, deep / 2.0 + rail, strip - deep / 2.0 - rail}; };
+    const Line wall = wallOf(col->h);
     constexpr double kFree = 350.0, kClear = 50.0;      // mm behind a tube at least; between two blocks
     const auto off = [&](const Line& l, bool outside, double block, double tube) {
         return std::max((outside ? l.out : l.in) + kFree + tube / 2.0, (outside ? l.blockOut : l.blockIn) + block / 2.0 + kClear);
@@ -438,8 +438,11 @@ void findBarriers(const SteelHall& h, HallCheck& c) {
     };
     const double beside = 100.0 + tube / 2.0;
     const std::vector<GableLine> lines = gableLines(h, c);
-    const auto gate = [&](const HallOpening& o, double axis, const Line& own) {
+    const auto gate = [&](const HallOpening& o, double axis, Line own, const std::optional<Footing>& under) {
         if (o.kind != OpeningKind::Gate) return;
+        // Beside a column's block, before it.
+        if (o.side != HallSide::Start && o.side != HallSide::End && under && (h.frame.bayAt(o.cell) - o.width) / 2.0 - beside - block / 2.0 - kClear < along(under, false))
+            own.blockOut = std::max(own.blockOut, along(under, true)), own.blockIn = std::max(own.blockIn, along(under, true));
         for (const bool outside : {true, false})
             for (const double way : {-1.0, 1.0}) {
                 if (o.side == HallSide::Start || o.side == HallSide::End) {
@@ -452,10 +455,10 @@ void findBarriers(const SteelHall& h, HallCheck& c) {
                 }
             }
     };
-    for (const HallOpening& o : c.openings) gate(o, o.side == HallSide::Right ? width : 0.0, o.side == HallSide::Start || o.side == HallSide::End ? ends : wall);
+    for (const HallOpening& o : c.openings) gate(o, o.side == HallSide::Right ? width : 0.0, o.side == HallSide::Start || o.side == HallSide::End ? ends : wall, c.columnFooting);
     if (c.annexGate) {
         const auto own = rolledDimensions(h.annex.columnKind, h.annex.columnSize);
-        gate(*c.annexGate, h.annex.where == 1 ? -h.annex.width : width + h.annex.width, own ? wallOf(own->h, c.annex->footing) : wall);
+        gate(*c.annexGate, h.annex.where == 1 ? -h.annex.width : width + h.annex.width, own ? wallOf(own->h) : wall, c.annex->footing);
     }
     for (const GableLine& line : lines)
         if (line.post >= 0)

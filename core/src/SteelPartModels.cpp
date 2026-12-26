@@ -19,6 +19,7 @@ namespace {
 #define FIELD(text) QT_TRANSLATE_NOOP("Joint", text)
 
 const char* const kNames[] = {
+    FIELD("%1 joist at the stairs"), FIELD("Plate for the stairs"), FIELD("Fixing anchor %1"),
     FIELD("Holder plate"),
     FIELD("Tube joint %1"), FIELD("Truss %1"), FIELD("Crane runway %1"), FIELD("Beam on a wall %1"), FIELD("Stairs %1"), FIELD("Platform %1"),
     FIELD("%1 chord"), FIELD("%1 brace %2"), FIELD("%1 top chord"), FIELD("%1 bottom chord"), FIELD("%1 diagonal %2"), FIELD("%1 post %2"), FIELD("Stringer"), FIELD("Toe board"), FIELD("%1 runway girder"), FIELD("%1 column with bracket"),
