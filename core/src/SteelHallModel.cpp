@@ -1487,9 +1487,8 @@ void openingLeaves(JointModel& model, const std::vector<OpeningPlace>& all, doub
             rectangle(body, 0.0, 0.0, w, high - low);
             extrude(leaf.part, std::move(body), thick, q.kind == OpeningKind::Window ? "Glazing" : "Gate leaf");
             Appearance look;
-            look.material = "steel";
-            look.color = q.kind == OpeningKind::Window ? 0xFF9CC4DE : q.kind == OpeningKind::Gate ? 0xFF35506B : 0xFF7A8794;
-            if (q.kind == OpeningKind::Window) look.opacity = 45;
+            look.material = q.kind == OpeningKind::Window ? "insulating-glass" : "steel";
+            if (q.kind != OpeningKind::Window) look.color = q.kind == OpeningKind::Gate ? 0xFF35506B : 0xFF7A8794;
             leaf.part.setAppearance(look);
             made.push_back(std::move(leaf));
             known = std::prev(made.end());
@@ -2825,7 +2824,8 @@ std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) 
             JointPart light = clad.kind == 0 ? sheetPart(lightName, cover, std::max(lights.length, 100.0)) : panelPart(lightName, cover, std::max(lights.length, 100.0), clad.roof, true, "Roof light");
             {
                 Appearance look;
-                look.color = 0xFFDDEBF2, look.opacity = 45;
+                if (clad.kind == 0) look.material = "polycarbonate";
+                else look.color = 0xFFDDEBF2, look.opacity = 45;
                 light.part.setAppearance(look);
             }
             const Transform stand = half.right ? turnedOver * half.at : half.at;

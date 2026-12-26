@@ -110,7 +110,7 @@ struct Hit {
 struct Look {
     V light;             // of the model (and, in the studio, of everything)
     V through;           // how much of the backdrop comes through, darker where the floor has a shadow
-    bool reached = false, onModel = false;
+    bool reached = false, onModel = false, glass = false;
     Hit seen;            // the first surface that is not looked through
     V place;             // where that is
 };
@@ -167,6 +167,7 @@ struct PathTracer::Impl {
     // Smoothing uses them to tell one surface from the next.
     std::vector<float> seenNormal, seenPlace, seenColour;
     std::vector<float> seenTimes;
+    std::vector<std::uint8_t> glassy;  // glass was met there
     // Without a wall: how much of the backdrop comes through, the shadow on the floor in it. How
     // often it was reached, and the model met.
     std::vector<float> through, reached, onModel;
@@ -710,7 +711,7 @@ struct PathTracer::Impl {
             const V out = direction * -1.0f;
             const V lifted = at + hit.geometric * (size * 2e-4f), beyond = at - hit.geometric * (size * 2e-4f);
             if (hit.clear) {
-                if (look != nullptr && depth == 0) look->onModel = true;
+                if (look != nullptr && depth == 0) look->onModel = look->glass = true;
                 if (++clear > 24) break;
                 if (!hit.entering) carried = carried * tinted(hit.shade.colour, hit.distance);
                 const float c = std::clamp(dot(hit.normal, out), 0.0f, 1.0f), eta = hit.entering ? 1.0f / kBends : kBends;
@@ -841,8 +842,9 @@ struct PathTracer::Impl {
                     // Evenly spread over the passes, from another start for every pixel.
                     static const float steps[kChoices] = {0.61803399f, 0.41421356f, 0.73205081f, 0.23606798f};
                     float choices[kChoices];
+                    Random start((static_cast<std::uint64_t>(pixel) + 1) * 0x9E3779B97F4A7C15ULL ^ 0xD1B54A32D192ED03ULL);
                     for (int k = 0; k < kChoices; ++k) {
-                        choices[k] = std::fmod(static_cast<float>(((pixel + 1) * 2654435761ULL >> (3 * k)) % 65521ULL) / 65521.0f + static_cast<float>(number % 4096) * steps[k], 1.0f);
+                        choices[k] = std::fmod(start.real() + static_cast<float>(number % 4096) * steps[k], 1.0f);
                     }
                     const V light = follow(origin, direction, random, &look, choices);
                     if (catching) {
@@ -853,6 +855,7 @@ struct PathTracer::Impl {
                     sum[pixel * 3] += light.x;
                     sum[pixel * 3 + 1] += light.y;
                     sum[pixel * 3 + 2] += light.z;
+                    if (look.glass) glassy[pixel] = 1;
                     if (look.seen.found) {
                         seenTimes[pixel] += 1.0f;
                         const V parts[3] = {look.seen.normal, look.place, catching && look.seen.floor ? V{1.0f, 1.0f, 1.0f} : look.seen.shade.colour};
@@ -991,6 +994,7 @@ PathTracer::PathTracer(const geom::Mesh& mesh, const Surface& body, const Camera
     d.seenPlace = d.sum;
     d.seenColour = d.sum;
     d.seenTimes.assign(d.sum.size() / 3, 0.0f);
+    d.glassy.assign(d.sum.size() / 3, 0);
     if (d.catching) {
         d.through = d.sum;
         d.reached.assign(d.sum.size() / 3, 0.0f);
@@ -1219,6 +1223,32 @@ std::vector<std::uint32_t> PathTracer::smoothImage() const {
     }
     // Lights are compared as the eye does: the brighter, the less a difference counts.
     const auto seenAs = [](const V& c) { return V{c.x / (1.0f + c.x), c.y / (1.0f + c.y), c.z / (1.0f + c.z)}; };
+
+    // After the first few passes some pixels of glass have only what it mirrors: what the others
+    // round them see through it stands in.
+    if (passes < 24) {
+        const std::vector<Seen> before = seen;
+        for (int row = 1; row + 1 < height; ++row) {
+            for (int column = 1; column + 1 < width; ++column) {
+                const std::size_t i = static_cast<std::size_t>(row) * width + column;
+                if (d.glassy[i] == 0 || before[i].surface) continue;
+                int count = 0;
+                std::size_t like = i;
+                Both all;
+                for (int dy = -1; dy <= 1; ++dy) {
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        const std::size_t j = i + static_cast<std::size_t>(dy * width + dx);
+                        if (!before[j].surface || d.glassy[j] == 0) continue;
+                        all.light = all.light + light[j].light, all.through = all.through + light[j].through;
+                        ++count, like = j;
+                    }
+                }
+                if (count < 4) continue;
+                seen[i] = before[like];
+                light[i] = {all.light * (1.0f / static_cast<float>(count)), all.through * (1.0f / static_cast<float>(count))};
+            }
+        }
+    }
 
     // A pixel that one rare bright path made far brighter than everything
     // round it on the same surface (or one that stayed far darker) would
