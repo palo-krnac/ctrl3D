@@ -1,117 +1,113 @@
-# Špecifikácia 001: Motion - pohony, simulácia, riadenie
+# Specification 001: Motion - drives, simulation, control
 
-**Stav:** návrh · **Vetva:** `motion` · **Princípy:** `.specify/memory/constitution.md`
+**State:** mostly done, see `tasks.md` · **Principles:** `.specify/memory/constitution.md`
 
-## Cieľ
-ctrl3D má vedieť navrhnúť, prepočítať a odsimulovať celý pohyb stroja alebo linky: od motora cez spojky,
-prevody a vedenia po pracovnú os, s výpočtom všetkých veličín (otáčky, momenty, sily, ťahy, výkony,
-životnosti), s pohybom v 3D, videom, snímačmi, PLC logikou, G-kódom a robotmi. Schéma pohonu sa kreslí
-ako jednopólová kinematická schéma so značkami.
+## Goal
+ctrl3D can design, calculate and simulate the whole motion of a machine or a line: from the motor through
+couplings, gears and guides to the working axis, with all quantities (speeds, torques, forces, tensions, powers,
+life), with motion in 3D, video, sensors, PLC logic, G-code and robots. The drive is drawn as a single-line
+kinematic diagram with symbols.
 
-## Používatelia a scenáre
-1. **Navíjačka:** konštruktér zloží motor, spojku, planétovú prevodovku a navíjačku. Zadá rýchlosť pásu a
-   ťah; program vypočíta otáčky, moment a výkon na každej osi v čase od prázdnej dutinky po plný kotúč a
-   povie, či motor a prevodovka vyhovujú.
-2. **Portál podľa G-kódu:** používateľ nakreslí portál z lineárnych vedení a guľôčkových skrutiek z
-   Toolboxu, priradí osi X, Y, Z, načíta G-kód a pustí simuláciu: portál sa hýbe, nástroj kreslí dráhu,
-   pri osiach sú sily a momenty, výsledok je video.
-3. **Virtuálne uvedenie do prevádzky:** linka so snímačmi a pohonmi sa pripojí na PLC program (vnútorný
-   runtime ctrl32, CODESYS, SIMATIC PLCSIM Advanced, skutočné PLC). Program riadi simuláciu, snímače mu
-   vracajú stavy.
-4. **Robotická bunka:** robot KUKA, ABB alebo Fanuc vezme diel z dopravníka a položí ho do stroja. Dráha sa
-   naučí v 3D, skontroluje dosah, singularity, kolízie a čas cyklu a vyexportuje do jazyka robota.
+## Users and scenarios
+1. **Winder:** a designer puts together a motor, coupling, planetary gearbox and winder and gives the web speed
+   and tension. The program works out speed, torque and power on every axis in time, from an empty core to a full
+   roll, and says whether motor and gearbox are enough.
+2. **Gantry run by G-code:** a user builds a gantry from the library's linear guides and ball screws, assigns the
+   axes X, Y, Z, loads G-code and starts the simulation: the gantry moves, the tool draws its path, the axes show
+   forces and torques, and the result is a video.
+3. **Virtual commissioning:** a line with sensors and drives is connected to a PLC program (the ctrl32 runtime,
+   CODESYS, SIMATIC PLCSIM Advanced, a real PLC). The program drives the simulation, the sensors answer it.
+4. **Robot cell:** a KUKA, ABB or FANUC robot takes a part off a conveyor and puts it into a machine. The path is
+   taught in 3D, checked for reach, singularities, collisions and cycle time, and exported in the robot's language.
 
-## Požiadavky
+## Requirements
 
-### R1 Toolbox: lineárne vedenia a skrutky
-- R1.1 Profilové koľajnice s guľôčkovými vozíkmi, veľkosti 15, 20, 25, 30, 35, 45; vozík prírubový alebo
-  úzky, štandardný alebo dlhý; koľajnica narezaná na dĺžku s roztečou dier a koncovou vzdialenosťou.
-- R1.2 Guľôčkové skrutky 12 až 40 mm so stúpaním 4 až 20 mm, s obrobenými koncami a prírubovou maticou
-  (DIN 69051); ložiskové jednotky pevná (BK) a voľná (BF).
-- R1.3 Výpočet životnosti vedenia podľa ISO 14728-1 (L = (C/P)³ · 50 km pre guľôčky), statická bezpečnosť,
-  rozdelenie zaťaženia na vozíky; pri skrutke životnosť podľa ISO 3408-5 (L = (Ca/Fm)³ · 10⁶ otáčok),
-  kritické otáčky a vzper, moment na pohon.
-- R1.4 Zostavenie lineárnej osi jedným príkazom: dve koľajnice, vozíky, skrutka s maticou, ložiskové
-  jednotky, stôl; s výpočtom a väzbami pre simuláciu.
-- R1.5 Guľaté vedenia, kladkové vedenia (V-slot), trapézové skrutky, pastorok s hrebeňom.
+### R1 Library: linear guides and screws
+- R1.1 Profile rails with ball carriages, sizes 15, 20, 25, 30, 35, 45; flanged or narrow, standard or long; the
+  rail cut to length with its hole pitch and end distance.
+- R1.2 Ball screws 12 to 40 mm with 4 to 20 mm lead, machined ends and a flanged nut (DIN 69051); fixed (BK) and
+  floating (BF) support units.
+- R1.3 Life of a guide to ISO 14728-1 (L = (C/P)³ · 50 km for balls), static safety, sharing of the load between
+  carriages; of a screw to ISO 3408-5 (L = (Ca/Fm)³ · 10⁶ revolutions), critical speed, buckling, driving torque.
+- R1.4 A linear axis in one command: two rails, carriages, screw with nut, support units, table; with the
+  calculation and the connections for the simulation.
+- R1.5 Round guides, roller guides (V-slot), trapezoidal screws, rack and pinion.
 
-### R2 Motion prvky a os
-- R2.1 Rotačná os (n, φ, ω, α, M, P, J) a lineárna os (s, v, a, F, P, m). Prvok má jednu alebo viac osí.
-- R2.2 Prvky: motor (asynchrónny, servo, krokový, DC; charakteristika M(n)), spojky (pevná, pružná, zubová,
-  lamelová, preklzová), prevodovky (čelná, planétová, šneková, kužeľová, remeň, reťaz), premena pohybu
-  (guľôčková skrutka, pastorok s hrebeňom, lineárny remeň, vačka), záťaž, brzda, navíjačka a odvíjačka,
-  valce (vodiaci, ťahový), kĺby robota.
-- R2.3 Každý prvok má parametre z katalógu (napr. planétová prevodovka: i, η, T2N, T2B, T2NOT, n1N, n1max,
-  J1, tuhosť, vôľa, F2R, F2A) a vypočítané hodnoty na každej osi.
+### R2 Motion elements and axes
+- R2.1 A rotary axis (n, φ, ω, α, M, P, J) and a linear axis (s, v, a, F, P, m). An element has one axis or more.
+- R2.2 Elements: motor (asynchronous, servo, stepper, DC; characteristic M(n)), couplings (rigid, elastic, gear,
+  disc, slip), gearboxes (spur, planetary, worm, bevel, belt, chain), conversion of motion (ball screw, rack and
+  pinion, linear belt, cam), load, brake, winder and unwinder, rollers (guide, pull), robot joints.
+- R2.3 Every element has catalogue parameters (a planetary gearbox: i, η, T2N, T2B, T2NOT, n1N, n1max, J1,
+  stiffness, backlash, F2R, F2A) and calculated values on every axis.
 
-### R3 Motion schéma
-- R3.1 Jednopólová kinematická schéma so značkami podľa ISO 3952-1: hriadeľ hrubá čiara, motor kruh s M,
-  spojky, ložiská, prevody, skrutka, navíjačka, brzda, kĺby. Pod značkou označenie (IEC 81346: -M, -G, -C,
-  -W) a hlavná hodnota; pri hriadeľoch otáčky a moment.
-- R3.2 Schéma sa generuje zo zostavy aj kreslí ručne; prvok v schéme je naviazaný na komponent v 3D.
+### R3 Motion diagram
+- R3.1 A single-line kinematic diagram with symbols to ISO 3952-1: the shaft a thick line, the motor a circle with
+  M, couplings, bearings, gears, screw, winder, brake, joints. Under a symbol its designation (IEC 81346: -M, -G,
+  -C, -W) and main value; at shafts speed and torque.
+- R3.2 The diagram is generated from the assembly and can be drawn by hand; an element is tied to a component in 3D.
 
-### R4 Výpočty
-- R4.1 Ustálený stav: otáčky dopredu od motora, záťaž späť k motoru, straty.
-- R4.2 Dimenzovanie: pohybový profil (lichobežník, S-krivka), zotrvačnosť prepočítaná na motor (J/i²),
-  špičkový a RMS moment, kontrola motora a prevodovky, pomer zotrvačností.
-- R4.3 Simulácia v čase (pevný krok, voliteľne pružnosť a vôle); navíjačka s D(t), ťahom a taperom.
-- R4.4 Grafy pri osiach, synchronizované s animáciou.
+### R4 Calculations
+- R4.1 Steady state: speeds forward from the motor, loads back to it, losses.
+- R4.2 Sizing: motion profile (trapezoid, S-curve), inertia at the motor (J/i²), peak and RMS torque, check of
+  motor and gearbox, ratio of inertias.
+- R4.3 Simulation in time (fixed step, optionally with elasticity and backlash); a winder with D(t), tension, taper.
+- R4.4 Graphs at the axes, in step with the animation.
 
-### R5 Snímače
-- R5.1 Koncové, indukčné, kapacitné, optické, magnetické na valcoch, enkodéry, snímač priemeru a ťahu, v
-  Toolboxe s detekčnou zónou, spínacou vzdialenosťou, hysteréziou a oneskorením.
-- R5.2 V simulácii zopnú podľa geometrie; dorazy, referenčný bod, softvérové limity osi.
+### R5 Sensors
+- R5.1 Limit, inductive, capacitive, optical and magnetic cylinder sensors, encoders, diameter and tension sensors
+  in the library, with a detection zone, switching distance, hysteresis and delay.
+- R5.2 They switch by the geometry in the simulation; end stops, reference point, software limits of an axis.
 
-### R6 PLC a signály
-- R6.1 Zbernica signálov: tabuľka (názov, typ, smer, adresy pre každý cieľ), generovaná z modelu;
-  import a export (tabuľka TIA Portal, PLCopen XML, projekt ctrl32, plan32).
-- R6.2 Virtuálny pohon pre každú os (riadiace a stavové slovo, žiadaná a skutočná poloha a rýchlosť podľa
-  CiA 402 / PROFIdrive).
-- R6.3 Vnútorný runtime ctrl32 (IEC 61131-3, PLCopen MC_ bloky), synchronizovaný čas.
-- R6.4 Adaptéry: OPC UA, Modbus TCP, CODESYS, SIMATIC PLCSIM Advanced (synchronizovaný), skutočné S7 a
-  hardvér ctrl32.
-- R6.5 Tabuľka stavov, časový priebeh signálov, vynútenie, simulácia porúch.
+### R6 PLC and signals
+- R6.1 Signal bus: a table (name, type, direction, addresses for each target) generated from the model; import and
+  export (TIA Portal table, PLCopen XML, ctrl32 project, plan32).
+- R6.2 A virtual drive for every axis (control and status word, setpoint and actual position and speed to CiA 402 /
+  PROFIdrive).
+- R6.3 The ctrl32 runtime (IEC 61131-3, PLCopen MC_ blocks), with synchronised time.
+- R6.4 Adapters: OPC UA, Modbus TCP, CODESYS, SIMATIC PLCSIM Advanced (synchronised), a real S7 and ctrl32 hardware.
+- R6.5 A table of states, signals over time, forcing, simulation of faults.
 
-### R7 3D animácia a video
-- R7.1 Všetko, čo je naviazané na os, sa hýbe: hriadele, kolesá v zábere, satelity, vozíky, kotúč rastie,
-  pás beží.
-- R7.2 Časová os, krokovanie, zrýchlenie; kolízie počas pohybu s miestom a časom.
-- R7.3 Export videa MP4 (rozlíšenie, fps, kamera pevná alebo po dráhe, hodnoty v obraze).
+### R7 3D animation and video
+- R7.1 Everything tied to an axis moves: shafts, gears in mesh, planets, carriages; the roll grows, the web runs.
+- R7.2 Timeline, stepping, speeding up; collisions during motion with place and time.
+- R7.3 MP4 video (resolution, fps, a fixed camera or one on a path, values in the picture).
 
-### R8 G-kód
-- R8.1 Interpreter ISO 6983 / RS-274 (G0-G3, G17-G19, G20/G21, G90/G91, G54-G59, F, S, M3/M5, T, G4),
-  dialekty LinuxCNC/Fanuc a Marlin; samostatná knižnica.
-- R8.2 Plánovač trajektórie s obmedzením rýchlosti, zrýchlenia a ryvu na os a výhľadom dopredu.
-- R8.3 Dráha nástroja v 3D, krokovanie po riadkoch, kolízie, prekročenie zdvihu, sily a momenty na osiach;
-  neskôr úber materiálu.
+### R8 G-code
+- R8.1 An ISO 6983 / RS-274 interpreter (G0-G3, G17-G19, G20/G21, G90/G91, G54-G59, F, S, M3/M5, T, G4), dialects
+  LinuxCNC/Fanuc and Marlin; a library of its own.
+- R8.2 A trajectory planner with limits of speed, acceleration and jerk for each axis and look-ahead.
+- R8.3 The toolpath in 3D, stepping by lines, collisions, overtravel, forces and torques on the axes; removal of
+  material later.
 
-### R9 Roboty
-- R9.1 Robot v Toolboxe (DH parametre, import URDF + STEP článkov), limity kĺbov, hmotnosti.
-- R9.2 Priama a inverzná kinematika (6-osé, SCARA, delta, kartézske), konfigurácie, singularity, dosah.
-- R9.3 Jog po kĺboch a v súradniciach sveta, nástroja, obrobku; TCP nástroja, užívateľské súradnice.
-- R9.4 Ciele, dráhy po hrane a ploche, MoveJ, MoveL, MoveC so zaoblením; čas cyklu, kolízie, momenty
-  v kĺboch, chápadlo cez signály.
-- R9.5 Postprocesory: KUKA KRL (.src/.dat), ABB RAPID (.mod), Fanuc TP (.ls). Referenčné roboty
-  KUKA KR 6 R900, ABB IRB 1200, Fanuc LR Mate 200iD.
+### R9 Robots
+- R9.1 Robots in the library (DH parameters, import of URDF and STEP links), joint limits, masses.
+- R9.2 Forward and inverse kinematics (6-axis, SCARA, delta, Cartesian), configurations, singularities, reach.
+- R9.3 Jogging by joints and in the coordinates of the world, tool and workpiece; TCP, user frames.
+- R9.4 Targets, paths on edges and faces, MoveJ, MoveL, MoveC with blending; cycle time, collisions, joint torques,
+  gripper through signals.
+- R9.5 Post-processors: KUKA KRL (.src/.dat), ABB RAPID (.mod), FANUC TP (.ls). Reference robots KUKA KR 6 R900,
+  ABB IRB 1200, FANUC LR Mate 200iD.
 
-### R10 Ozubenia
-- R10.1 Čelné (priame, šikmé), vnútorné, hrebeň, kužeľové, šnek a šnekové koleso, planétová sada.
-- R10.2 Presná evolventa (ISO 53, ISO 21771), korekcia, vôľa; STEP a DXF na výrobu.
-- R10.3 Výpočet dvojice (osová vzdialenosť, súčiniteľ záberu, podrezanie, ISO 6336 ohyb a dotyk,
-  ISO 1328), pri planétovej sade montovateľnosť; výkres s tabuľkou ozubenia (ISO 1340).
+### R10 Gears
+- R10.1 Spur, helical, internal, rack, bevel, worm and worm wheel, planetary set.
+- R10.2 Exact involute (ISO 53, ISO 21771), profile shift, backlash; STEP and DXF for production.
+- R10.3 Calculation of the pair (centre distance, contact ratio, undercut, ISO 6336 bending and contact, ISO 1328),
+  assembly condition of a planetary set; a drawing with the gear table (ISO 1340).
 
-### R11 Modely výrobcov v Toolboxe
-- R11.1 Balík `.ctrl3dlib` (zip): model v plnom rozlíšení (XBF s farbami a názvami), JSON s väzbou na
-  generovaný diel (typ, veľkosť, porty, vlastnosti), náhľad, voliteľne pôvodný STEP.
-- R11.2 V inštalátore generované diely a najpoužívanejšie modely; ostatné z webového katalógu pri vložení,
-  do cache, s verziou; bez siete generovaný diel. Pri modeloch, ktoré licencia nedovoľuje šíriť, len odkaz.
+### R11 Makers' models in the library
+- R11.1 A `.ctrl3dlib` package (zip): the model in full resolution (XBF with colours and names), a JSON that ties it
+  to the generated part (type, size, ports, properties), a preview, optionally the original STEP.
+- R11.2 The installer has the generated parts and the most used models; others come from a web catalogue when
+  inserted, into a cache, with a version; without a network the generated part. Models whose licence does not allow
+  passing on are only linked.
 
-## Mimo rozsahu (zatiaľ)
-Pevnostné výpočty MKP celých konštrukcií, hydraulická dynamika v čase, bezpečnostné PLC (safety).
+## Out of scope (for now)
+Finite element analysis of whole structures, hydraulic dynamics in time, safety PLC.
 
-## Kritériá prijatia
-- Príklad navíjačky vypočíta hodnoty zhodné s ručným výpočtom (test).
-- Portál z Toolboxu prejde G-kód, výsledkom je video a správa o zaťažení osí.
-- PLC program v ctrl32 runtime zreferuje os na koncový snímač v simulácii.
-- Robot KUKA, ABB a Fanuc prejde rovnakú dráhu; výstupné programy sú syntakticky platné.
-- Každý krok má testy v oboch buildoch, úplné preklady a obrázky v PR.
+## Acceptance
+- The winder example gives values equal to a hand calculation (test).
+- A gantry from the library runs G-code; the result is a video and a report on the loads of the axes.
+- A PLC program in the ctrl32 runtime homes an axis on a limit switch in the simulation.
+- KUKA, ABB and FANUC robots run the same path; the programs written are syntactically valid.
+- Every step has tests in both builds, complete translations and pictures in its PR.
