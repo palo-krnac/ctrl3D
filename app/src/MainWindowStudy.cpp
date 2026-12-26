@@ -118,7 +118,7 @@ void MainWindow::motionStudy() {
                 return bad;
             }
         }
-        return m != nullptr ? st::timeline(study, *m) : st::posesTimeline(m_document.joints(), m_document.poses(), study.fps);
+        return m != nullptr ? st::timeline(study, *m) : st::posesTimeline(m_document.joints(), m_document.poses(), study.fps, &m_document.components());
     };
     form->addRow(tr("Moved by:"), source);
     const auto number = [&](double low, double high, int decimals, double value, const QString& suffix = QString()) {

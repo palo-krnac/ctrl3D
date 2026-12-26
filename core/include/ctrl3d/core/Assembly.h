@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -144,6 +145,8 @@ struct Joint {
     JointId driver = 0;
     double ratio = 1.0;
     double offset = 0.0;
+    // The fastest it may move, degrees or millimetres a second; 0: not said.
+    double speed = 0.0;
 
     bool operator==(const Joint&) const = default;
 };
@@ -185,30 +188,122 @@ double reachPoint(std::vector<Joint>& joints, const std::vector<Component>& comp
 // How many joints carry a component: the length of the chain above it.
 std::size_t jointChainLength(const std::vector<Joint>& joints, ComponentId tip);
 
+// How much of a target reachFrame is to meet: the place alone; the place with the tool's Z axis
+// pointing the target's way, free to turn about it (a drill, a torch); or the whole frame.
+enum class ReachHold { Place, Axis, Frame };
+struct ReachOptions {
+    ReachHold hold = ReachHold::Frame;
+    double tolerance = 0.01;       // mm
+    double angleTolerance = 0.01;  // degrees
+    int rounds = 120;
+    // Tries again from other stands of the arm when the way from here ends short of the target.
+    // Off to follow a hand or a path: the arm then never jumps to another stand.
+    bool elsewhere = true;
+};
+struct ReachResult {
+    double distance = 0.0;  // left to the target, mm
+    double angle = 0.0;     // left to its direction, degrees (0 when only the place counts)
+    bool reached = false;
+};
+// Inverse kinematics with the tool's direction: changes the free joints that carry 'tip' (the
+// drivers of driven ones too) so that the frame 'tool' of that component comes to 'target' in the
+// assembly. Damped least squares within the joints' limits, from the values they have.
+ReachResult reachFrame(std::vector<Joint>& joints, const std::vector<Component>& components, ComponentId tip,
+                       const Transform& tool, const Transform& target, const ReachOptions& options = {});
+
+// The same, going there in a straight line and turning evenly on the way: the arm keeps its stand
+// (elbow, wrist), so a pose saved there can be reached in a line. Where the line cannot be followed
+// it stops, and what is left to the target is returned.
+ReachResult reachStraight(std::vector<Joint>& joints, const std::vector<Component>& components, ComponentId tip,
+                          const Transform& tool, const Transform& target);
+
+// Where a frame of a component stands in the assembly for these joints. Only the chain that carries
+// it is worked out, whatever the size of the assembly.
+Transform carriedFrame(const std::vector<Joint>& joints, const std::vector<Component>& components, ComponentId tip,
+                       const Transform& tool = Transform{});
+
+// The point an arm works with, kept in the assembly's properties: a frame of the component at its
+// end (its Z the way the tool points).
+struct ToolPoint {
+    ComponentId tip = 0;
+    Transform frame;
+    bool operator==(const ToolPoint&) const = default;
+};
+constexpr const char* kToolPointProperty = "Tool point";
+std::string toolPointText(const ToolPoint& tool);
+// The one kept, when its component is there and a joint carries it; otherwise the end of the longest
+// chain of joints (tip 0 when no joint moves anything).
+ToolPoint toolPointOf(const std::map<std::string, std::string>& properties, const std::vector<Component>& components,
+                      const std::vector<Joint>& joints);
+
 using PoseId = std::uint64_t;
 
 // A pose: the values of the joints at one moment, kept by name. Poses in a
 // row are a motion: the assembly goes from each to the next in 'seconds'
-// (the time to reach this pose from the one before it).
+// (the time to reach this pose from the one before it), and stands in it for
+// 'hold' seconds.
 struct Pose {
+    // How it is arrived in: stopping gently, running through without a stop, or at an even speed all
+    // the way from the pose before.
+    enum class Arrive { Stop, Through, Even };
     PoseId id = 0;
     std::string name;
     double seconds = 1.0;
+    // A joint a pose leaves out has no key there: it runs on between the poses that name it.
     std::vector<std::pair<JointId, double>> values;
+    double hold = 0.0;
+    Arrive arrive = Arrive::Stop;
+    // The way here: every joint by itself, or the frame 'tool' of component 'tip' in a straight line,
+    // turning evenly.
+    bool straight = false;
+    ComponentId tip = 0;
+    Transform tool;
 
     bool operator==(const Pose&) const = default;
 };
+const char* toString(Pose::Arrive arrive);
+bool arriveFromString(const std::string& text, Pose::Arrive& arrive);
 
 // How long the motion through the poses takes: the first pose is at time 0.
 double motionSeconds(const std::vector<Pose>& poses);
+// When each pose is reached.
+std::vector<double> poseTimes(const std::vector<Pose>& poses);
 
-// The joints as they stand 'time' seconds into the motion: between two poses
-// every joint goes from one value to the other, starting and ending gently. A joint a pose does
-// not mention keeps the value it has; values stay within the joint's limits.
-std::vector<Joint> jointsAt(const std::vector<Joint>& joints, const std::vector<Pose>& poses, double time);
+// The joints as they stand 'time' seconds into the motion; values stay within the joints' limits and
+// driven joints follow. Straight ways need the components (without them the joints go by themselves).
+std::vector<Joint> jointsAt(const std::vector<Joint>& joints, const std::vector<Pose>& poses, double time,
+                            const std::vector<Component>* components = nullptr);
 
 // The joints with the values of one pose.
 std::vector<Joint> jointsInPose(const std::vector<Joint>& joints, const Pose& pose);
+
+// The motion looked over: how fast each joint gets and when, against its speed; and the poses the
+// straight way to which the arm cannot follow, with how far off it gets.
+struct MotionReport {
+    struct Peak {
+        JointId joint = 0;
+        double speed = 0.0, time = 0.0;  // the fastest, degrees or mm a second, and when
+        bool over = false;
+    };
+    struct Stray {
+        PoseId pose = 0;
+        double time = 0.0, distance = 0.0, angle = 0.0;
+    };
+    double seconds = 0.0;
+    std::vector<Peak> peaks;  // of the free joints and the driven ones, in order
+    std::vector<Stray> strays;
+};
+MotionReport checkMotion(const std::vector<Joint>& joints, const std::vector<Pose>& poses, const std::vector<Component>& components);
+// The poses with the times that take each way as fast as the joints' speeds allow. A way on which no
+// joint with a speed moves keeps its time.
+std::vector<Pose> fitPoseTimes(const std::vector<Joint>& joints, std::vector<Pose> poses, const std::vector<Component>& components);
+// Moves a pose to another moment: the way to it takes longer or shorter, and with 'keepNext' the way
+// from it makes up for it, so what follows stays where it is.
+void movePose(std::vector<Pose>& poses, PoseId id, double time, bool keepNext);
+// Puts a pose with the joints as the motion has them at 'time' in between, without changing how
+// long the motion takes; past the end it is added there. Returns its place in the row.
+std::size_t insertPose(std::vector<Pose>& poses, const std::vector<Joint>& joints, double time,
+                       const std::vector<Component>* components = nullptr);
 
 // What kind of file a component path names, by its extension.
 // Mesh: triangles only (an STL file: a robot's link, a scanned part), shown and checked for collisions

@@ -1212,6 +1212,9 @@ std::string toJson(const Document& document) {
             item["value"] = joint.value;
             item["low"] = joint.low;
             item["high"] = joint.high;
+            if (joint.speed > 0.0) {
+                item["speed"] = joint.speed;
+            }
             if (joint.driver != 0) {
                 item["driver"] = joint.driver;
                 item["ratio"] = joint.ratio;
@@ -1228,7 +1231,21 @@ std::string toJson(const Document& document) {
             for (const auto& [id, value] : pose.values) {
                 values.push_back({{"joint", id}, {"value", value}});
             }
-            poses.push_back({{"id", pose.id}, {"name", pose.name}, {"seconds", pose.seconds}, {"values", std::move(values)}});
+            json item = {{"id", pose.id}, {"name", pose.name}, {"seconds", pose.seconds}, {"values", std::move(values)}};
+            if (pose.hold > 0.0) {
+                item["hold"] = pose.hold;
+            }
+            if (pose.arrive != core::Pose::Arrive::Stop) {
+                item["arrive"] = core::toString(pose.arrive);
+            }
+            if (pose.straight) {
+                item["straight"] = true;
+            }
+            if (pose.tip != 0) {
+                item["tip"] = pose.tip;
+                item["tool"] = pose.tool.m;
+            }
+            poses.push_back(std::move(item));
         }
         if (!poses.empty()) {
             root["poses"] = std::move(poses);
@@ -1407,6 +1424,7 @@ bool fromJson(const std::string& text, Document& document, std::string& error) {
                 joint.value = item.value("value", 0.0);
                 joint.low = item.value("low", -180.0);
                 joint.high = item.value("high", 180.0);
+                joint.speed = item.value("speed", 0.0);
                 joint.driver = item.value("driver", core::JointId{0});
                 joint.ratio = item.value("ratio", 1.0);
                 joint.offset = item.value("offset", 0.0);
@@ -1421,6 +1439,15 @@ bool fromJson(const std::string& text, Document& document, std::string& error) {
                 pose.id = item.at("id").get<core::PoseId>();
                 pose.name = item.value("name", std::string());
                 pose.seconds = item.value("seconds", 1.0);
+                pose.hold = item.value("hold", 0.0);
+                if (!core::arriveFromString(item.value("arrive", std::string("stop")), pose.arrive)) {
+                    pose.arrive = core::Pose::Arrive::Stop;
+                }
+                pose.straight = item.value("straight", false);
+                pose.tip = item.value("tip", core::ComponentId{0});
+                if (item.contains("tool")) {
+                    pose.tool.m = item.at("tool").get<std::array<double, 12>>();
+                }
                 for (const json& value : item.value("values", json::array())) {
                     pose.values.emplace_back(value.at("joint").get<core::JointId>(), value.at("value").get<double>());
                 }

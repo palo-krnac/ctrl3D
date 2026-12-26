@@ -90,8 +90,9 @@ struct Timeline {
 
 // The frames of a study driven by its drive train ('model'), every 1/fps seconds.
 Timeline timeline(const Study& study, const motion::Model& model);
-// The frames of the motion through the poses.
-Timeline posesTimeline(const std::vector<Joint>& joints, const std::vector<Pose>& poses, double fps);
+// The frames of the motion through the poses. The components are needed for the straight ways.
+Timeline posesTimeline(const std::vector<Joint>& joints, const std::vector<Pose>& poses, double fps,
+                       const std::vector<Component>* components = nullptr);
 // The joints at a frame: the bound ones set (within their limits), the ones they drive following.
 std::vector<Joint> jointsAt(const std::vector<Joint>& joints, const Frame& frame);
 // The components at a frame: the joints' set, the carried parts on their holders.

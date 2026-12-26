@@ -100,6 +100,10 @@
     <file alias="joint-prismatic.svg">icons/joint-prismatic.svg</file>
     <file alias="player-play.svg">icons/player-play.svg</file>
     <file alias="keyframe.svg">icons/keyframe.svg</file>
+    <file alias="timeline.svg">icons/timeline.svg</file>
+    <file alias="move-tool.svg">icons/move-tool.svg</file>
+    <file alias="keep-direction.svg">icons/keep-direction.svg</file>
+    <file alias="clock-bolt.svg">icons/clock-bolt.svg</file>
     <file alias="collision.svg">icons/collision.svg</file>
     <file alias="collision-stop.svg">icons/collision-stop.svg</file>
     <file alias="keyframes-play.svg">icons/keyframes-play.svg</file>

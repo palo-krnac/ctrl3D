@@ -69,6 +69,8 @@ Versions are numbered MAJOR.MINOR.PATCH. Before 1.0, MINOR means new functions a
 - Platforms, stairs and ladders to EN ISO 14122, and layout drawings of the plant.
 
 ### Motion
+- Timeline of the motion through the poses: poses dragged in time, values of joints changed by the mouse, standing in a pose, running through without a stop, even speed, and times fitted to the speeds of the joints.
+- Move Tool: the end of an arm brought to a place and a direction, typed, in steps or square onto a clicked face, also in a straight line. Arms dragged by the mouse can keep their direction.
 - Revolute and prismatic joints, coupled by ratios; arms dragged by their end; poses and motion between them; collisions while moving, with a stop.
 - Drives from motor to load: steady state, sizing in time, winders, diagrams with ISO 3952-1 symbols.
 - Motion studies with video, growing rolls, running belts and states of sensors.

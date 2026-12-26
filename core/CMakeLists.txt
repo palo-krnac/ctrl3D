@@ -3,6 +3,8 @@ add_library(ctrl3d_core STATIC
   src/Drawing.cpp
   src/Nesting.cpp
   src/Assembly.cpp
+  src/PoseMotion.cpp
+  src/Reach.cpp
   src/MateSolver.cpp
   src/History.cpp
   src/Material.cpp

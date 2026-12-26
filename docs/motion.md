@@ -10,9 +10,43 @@ A joint says how one component moves against another: a **Revolute Joint** turns
 
 **Coupled joints.** **Driven by** ties a joint to another one with a **ratio**: gears (minus the teeth of the driving wheel over those of the driven one), a screw and nut (pitch / 360, mm per degree), or a rack and pinion (360 / pitch circumference). Every joint keeps its limits.
 
-**Poses.** **Save Pose** remembers the joints. Poses in order make a motion, which **Play Motion** runs with smooth starts and stops. Names, times and order can be changed.
+**Poses.** **Save Pose** remembers the joints. Poses in order make a motion, which **Play Motion** runs. In Parameters each pose has its name, the time to reach it, how long the assembly stands in it, and how it arrives:
+
+- **stops gently**, the usual way;
+- **runs through** without stopping, and without overshooting any value;
+- at an **even speed** all the way from the pose before.
+
+With **Tool in a straight line** the tool goes to the pose in a line, turning evenly, instead of each joint going by itself.
 
 **Collisions.** While joints move, components that hit something turn red. **Stop at Collision** stops a joint moved by hand just before it touches. Pairs joined by a joint or a gear ratio do not count.
+
+## Timeline
+
+**Timeline** opens the motion under the view: a row with the poses, and a row for every free joint with its value over time.
+
+| To | Do |
+| --- | --- |
+| See a moment | drag the marker on the ruler; the arm stays where you leave it |
+| Move a pose in time | drag it; the next one stays in time. With Shift all that follows goes along |
+| Stand longer in a pose | drag the end of its bar, or **Stand Here for...** in its menu |
+| Change a joint's value | drag its key up or down (Ctrl for fine steps), or double-click and type it |
+| Add a pose | move the joints and press **Add Pose**, or double-click in the timeline |
+| Leave a joint out of a pose | **Take ... out of This Pose** in the menu of its key: the joint runs on between the poses that have it |
+| Zoom, shift | wheel, middle button |
+
+A joint can have a speed it may not exceed (**Fastest** in its parameters; robots from the library bring theirs). Where the motion goes faster, its curve is red. **Fit Times to Speeds** gives every way the shortest time the speeds allow. A straight way the arm cannot follow is red, and its tooltip says how far off it gets. **Check Collisions** marks the moments something is hit.
+
+## Move Tool
+
+**Move Tool** brings the end of an arm to a place and a direction; the program finds the joints.
+
+1. Choose the moved part and pick the tool point on it: a face (the tool points out of it), a round edge or a corner. It is kept with the assembly.
+2. Type where it is to go, use − and + in steps along the axes of the assembly or of the tool, or press **Onto a Clicked Face** and click: the tool comes square to the face at the distance given.
+3. **Save Pose** adds the pose to the motion, with **In a straight line** reached in a line.
+
+Angles are A about Z, B about Y and C about X. The direction can be held whole, only along the tool's axis (a drill, a torch), or left free. When the arm does not get there, the window says how much is missing and which joints are at their end. Going in a straight line the arm keeps its stand, so it does not turn its wrist over on the way.
+
+**Keep Direction** makes an arm dragged by the mouse keep the direction of the part you drag.
 
 ## Drives
 
@@ -43,6 +77,6 @@ The machine becomes a server for a real PLC: the PLC reads sensors and drives, w
 
 **G-code** runs a CNC program on the machine in the assembly: LinuxCNC / ISO 6983, Fanuc or Marlin, planned with the speed, acceleration and jerk of the axes, played or stepped line by line with its toolpath. It reports overtravel, axis forces and collisions.
 
-Over MCP: `add_joint`, `set_joints`, `remove_joint`, `reach`, `collisions`, `save_pose`, `go_to_pose`, `remove_pose`, `motion`, `motion_sizing`, `motion_schematic`, `motion_study`, `motion_video`, `sensors`, `sensor_axis`, `signal_bus`, `virtual_drive`, `commissioning`, `gcode`.
+Over MCP: `add_joint`, `set_joints`, `remove_joint`, `reach`, `collisions`, `save_pose`, `go_to_pose`, `set_pose`, `remove_pose`, `check_motion`, `motion`, `motion_sizing`, `motion_schematic`, `motion_study`, `motion_video`, `sensors`, `sensor_axis`, `signal_bus`, `virtual_drive`, `commissioning`, `gcode`.
 
-Limits: only revolute and prismatic joints; motion between poses has no timeline to edit; an arm can be sent to a point, not to a point with a given orientation (robots from the library can).
+Limits: only revolute and prismatic joints. Move Tool finds joint values, it does not plan a way around obstacles; for robots from the library the [robot program](robots.md) does.

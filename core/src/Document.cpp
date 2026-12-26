@@ -311,6 +311,7 @@ bool Document::setPoses(std::vector<Pose> poses) {
             pose.name = "Pose" + std::to_string(pose.id);
         }
         pose.seconds = std::max(pose.seconds, 0.0);
+        pose.hold = std::max(pose.hold, 0.0);
     }
     if (!(poses == m_poses)) {
         m_poses = std::move(poses);

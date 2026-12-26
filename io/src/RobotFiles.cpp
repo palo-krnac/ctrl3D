@@ -787,6 +787,7 @@ std::optional<RobotPlacement> placeRobot(const core::Document& assembly, const s
         j.name = name + " " + rj.name;
         j.low = rj.low;
         j.high = rj.high;
+        j.speed = rj.speed;
         if (rj.mimic >= 0 && rj.mimic < static_cast<int>(ids.size())) {
             j.driver = ids[static_cast<std::size_t>(rj.mimic)];
             j.ratio = rj.mimicRatio;
