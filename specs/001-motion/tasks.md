@@ -34,7 +34,7 @@
 - [x] Timeline, ties of axes to components, collisions during motion
 - [x] Export of MP4 / AVI / PNG
 - [x] The growing roll of a winder and a running belt in the picture; states of sensors during motion
-- [ ] Editing of the timeline between poses
+- [x] Editing of the timeline between poses; an arm led to a point with the direction of its tool
 
 ## 6. PLC (R6)
 - [x] Signal bus, table, import and export

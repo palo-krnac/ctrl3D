@@ -350,7 +350,13 @@ struct Server::Impl {
         for (const auto& [id, value] : pose.values) {
             values.push_back({{"joint", id}, {"value", value}});
         }
-        return {{"id", pose.id}, {"name", pose.name}, {"seconds", pose.seconds}, {"values", std::move(values)}};
+        json out = {{"id", pose.id}, {"name", pose.name}, {"seconds", pose.seconds}, {"values", std::move(values)},
+                    {"hold", pose.hold}, {"arrive", core::toString(pose.arrive)}, {"straight", pose.straight}};
+        if (pose.straight) {
+            out["component"] = pose.tip;
+            out["tool"] = pose.tool.m;
+        }
+        return out;
     }
 
     static json jointJson(const core::Joint& joint) {
@@ -364,6 +370,7 @@ struct Server::Impl {
                 {"value", joint.value},
                 {"low", joint.low},
                 {"high", joint.high},
+                {"speed", joint.speed},
                 {"driver", joint.driver},
                 {"ratio", joint.ratio},
                 {"offset", joint.offset},
@@ -636,7 +643,7 @@ struct Server::Impl {
             }
             throw ToolError("No robot program " + s.program + " in the assembly");
         }
-        if (s.drive.empty()) return core::study::posesTimeline(document.joints(), document.poses(), s.fps);
+        if (s.drive.empty()) return core::study::posesTimeline(document.joints(), document.poses(), s.fps, &document.components());
         for (const auto& m : io::motionModelsOf(document)) {
             if (m.name == s.drive) return core::study::timeline(s, m);
         }
@@ -3071,7 +3078,8 @@ struct Server::Impl {
         add("set_joints",
             "Moves joints: 'values' is a list of {id, value} (degrees or mm), all applied in one "
             "step, so a whole pose of an arm is one call; values past a joint's limits stop at "
-            "the limit. An entry may also give new 'low' and 'high', or couple the joint to "
+            "the limit. An entry may also give new 'low' and 'high', 'speed' (the fastest it may "
+            "move, degrees or mm a second, 0 not said), or couple the joint to "
             "another: 'driver' (a joint id, 0 to free it) and 'ratio' make it follow that joint, "
             "value = offset + ratio * driver's value, from where both stand now (gears: -z1/z2; "
             "screw: mm per degree; rack: degrees per mm). Setting the value of a driven joint "
@@ -3099,6 +3107,9 @@ struct Server::Impl {
                         }
                         if (entry.contains("high") && entry["high"].is_number()) {
                             joint.high = entry["high"].get<double>();
+                        }
+                        if (entry.contains("speed") && entry["speed"].is_number()) {
+                            joint.speed = std::max(entry["speed"].get<double>(), 0.0);
                         }
                         // A coupling: this joint follows 'driver' by 'ratio' from where both stand now.
                         if (entry.contains("driver") && entry["driver"].is_number_integer()) {
@@ -3161,60 +3172,264 @@ struct Server::Impl {
             "Inverse kinematics: moves the joints that carry the component 'component' (its own "
             "joint and those up the chain to the foot) so that its point 'point' (in the "
             "component's own coordinates, default its origin) comes to 'target' in the "
-            "assembly's coordinates, as near as limits and reach allow. Returns 'distance', what "
-            "is left (0 when reached), and the document with the new joint values. Undoable.",
+            "assembly's coordinates, as near as limits and reach allow. With 'orientation' the tool "
+            "is turned too: [a, b, c] in degrees, A about Z, B about Y, C about X; or 'keep' for the "
+            "direction it has now. With 'axis' only the tool's Z points that way, turned about it as "
+            "it comes (a drill, a torch). 'straight': true (with 'orientation') goes there in a straight line, the arm "
+            "keeping its stand, as a straight pose will. 'tool' [x, y, z, a, b, c] is the tool's frame on the "
+            "component instead of 'point'; without either, and with no 'component', the assembly's "
+            "tool point is used. 'remember': true keeps component and tool as that tool point. "
+            "Returns 'distance' and 'angle', what is left (0 when reached), where the tool is "
+            "('pose'), and the document with the new joint values. Undoable.",
             objectSchema({{"component", {{"type", "integer"}}},
                           {"point", {{"type", "array"}, {"items", {{"type", "number"}}}}},
-                          {"target", {{"type", "array"}, {"items", {{"type", "number"}}}}}},
-                         {"component", "target"}),
+                          {"tool", {{"type", "array"}, {"items", {{"type", "number"}}}}},
+                          {"target", {{"type", "array"}, {"items", {{"type", "number"}}}}},
+                          {"orientation", {{"description", "[a, b, c] in degrees, or 'keep'"}}},
+                          {"axis", {{"type", "array"}, {"items", {{"type", "number"}}}}},
+                          {"straight", {{"type", "boolean"}}},
+                          {"remember", {{"type", "boolean"}}}},
+                         {"target"}),
             [this](const json& args) {
-                const core::Component* tip =
-                    args.contains("component") && args["component"].is_number_integer()
-                        ? document.findComponent(args["component"].get<core::ComponentId>())
-                        : nullptr;
-                if (tip == nullptr) {
-                    throw ToolError("No component with the id given as 'component'");
+                namespace rb = core::robot;
+                core::ToolPoint tool = core::toolPointOf(document.properties(), document.components(), document.joints());
+                if (args.contains("component")) {
+                    const core::Component* tip = args["component"].is_number_integer()
+                                                     ? document.findComponent(args["component"].get<core::ComponentId>())
+                                                     : nullptr;
+                    if (tip == nullptr) {
+                        throw ToolError("No component with the id given as 'component'");
+                    }
+                    if (tip->id != tool.tip || args.contains("point") || args.contains("tool") || !args.contains("orientation")) {
+                        tool = {tip->id, {}};
+                    }
                 }
-                if (core::jointChainLength(document.joints(), tip->id) == 0) {
+                if (core::jointChainLength(document.joints(), tool.tip) == 0) {
                     throw ToolError("No joint moves that component");
                 }
-                if (!args.contains("target") || !args["target"].is_array() || args["target"].size() != 3) {
+                const auto numbers = [&](const char* key, std::size_t least) {
+                    std::vector<double> out;
+                    if (args.contains(key) && args[key].is_array()) {
+                        for (const json& v : args[key]) {
+                            if (v.is_number()) out.push_back(v.get<double>());
+                        }
+                    }
+                    if (args.contains(key) && out.size() < least) {
+                        throw ToolError(std::string("'") + key + "' is " + std::to_string(least) + " numbers");
+                    }
+                    return out;
+                };
+                const auto target = numbers("target", 3);
+                if (target.size() < 3) {
                     throw ToolError("'target' is three numbers");
                 }
-                std::array<double, 3> point = {0, 0, 0};
-                if (args.contains("point") && args["point"].is_array() && args["point"].size() == 3) {
-                    point = args["point"].get<std::array<double, 3>>();
+                if (const auto p = numbers("point", 3); p.size() >= 3) {
+                    tool.frame = core::Transform::translation(p[0], p[1], p[2]);
+                }
+                if (auto t = numbers("tool", 3); t.size() >= 3) {
+                    t.resize(6, 0.0);
+                    tool.frame = rb::fromRpy(t[0], t[1], t[2], t[5], t[4], t[3]);
                 }
                 std::vector<core::Joint> joints = document.joints();
-                const double left = core::reachPoint(joints, document.components(), tip->id, point,
-                                                     args["target"].get<std::array<double, 3>>(), 0.001, 300);
+                double left = 0.0, angle = 0.0;
+                bool reached = false;
+                if (args.contains("orientation") || args.contains("axis")) {
+                    core::Transform to = core::carriedFrame(joints, document.components(), tool.tip, tool.frame);
+                    core::ReachOptions options;
+                    if (args.contains("axis")) {
+                        const auto z = numbers("axis", 3);
+                        const double size = std::sqrt(z[0] * z[0] + z[1] * z[1] + z[2] * z[2]);
+                        if (size < 1e-12) {
+                            throw ToolError("'axis' is a direction");
+                        }
+                        options.hold = core::ReachHold::Axis;
+                        for (std::size_t k = 0; k < 3; ++k) to.m[2 + 4 * k] = z[k] / size;
+                    } else if (args["orientation"].is_array()) {
+                        const auto o = numbers("orientation", 3);
+                        to = rb::fromRpy(0, 0, 0, o[2], o[1], o[0]);
+                    } else if (args["orientation"] != "keep") {
+                        throw ToolError("'orientation' is [a, b, c] in degrees, or 'keep'");
+                    }
+                    for (std::size_t k = 0; k < 3; ++k) to.m[3 + 4 * k] = target[k];
+                    const auto r = args.value("straight", false) && options.hold == core::ReachHold::Frame
+                                       ? core::reachStraight(joints, document.components(), tool.tip, tool.frame, to)
+                                       : core::reachFrame(joints, document.components(), tool.tip, tool.frame, to, options);
+                    left = r.distance, angle = r.angle, reached = r.reached;
+                } else {
+                    left = core::reachPoint(joints, document.components(), tool.tip, {tool.frame.m[3], tool.frame.m[7], tool.frame.m[11]},
+                                            {target[0], target[1], target[2]}, 0.001, 300);
+                    reached = left <= 0.01;
+                }
                 history.execute(document, std::make_unique<core::SetJointsCommand>(std::move(joints), "Reach"));
-                return json{{"distance", left}, {"reached", left <= 0.01}, {"document", documentJson()}};
+                if (args.value("remember", false)) {
+                    auto properties = document.properties();
+                    properties[core::kToolPointProperty] = core::toolPointText(tool);
+                    history.execute(document, std::make_unique<core::SetRouteCommand>(document.components(), document.mates(), properties, "Tool point"));
+                }
+                const core::Transform at = core::carriedFrame(document.joints(), document.components(), tool.tip, tool.frame);
+                const auto turn = rb::toRpy(at);
+                return json{{"distance", left}, {"angle", angle}, {"reached", reached},
+                            {"pose", {at.m[3], at.m[7], at.m[11], turn[2], turn[1], turn[0]}}, {"document", documentJson()}};
             });
 
+        // What save_pose and set_pose take of a pose.
+        const auto fillPose = [this](core::Pose& pose, const json& args) {
+            if (args.contains("name") && args["name"].is_string()) {
+                pose.name = args["name"].get<std::string>();
+            }
+            if (args.contains("seconds") && args["seconds"].is_number()) {
+                pose.seconds = args["seconds"].get<double>();
+            }
+            if (args.contains("hold") && args["hold"].is_number()) {
+                pose.hold = args["hold"].get<double>();
+            }
+            if (args.contains("arrive") && (!args["arrive"].is_string() || !core::arriveFromString(args["arrive"].get<std::string>(), pose.arrive))) {
+                throw ToolError("'arrive' is stop, through or even");
+            }
+            if (args.contains("straight") && args["straight"].is_boolean()) {
+                pose.straight = args["straight"].get<bool>();
+                if (pose.straight) {
+                    const core::ToolPoint tool = core::toolPointOf(document.properties(), document.components(), document.joints());
+                    pose.tip = tool.tip;
+                    pose.tool = tool.frame;
+                }
+            }
+        };
+
         add("save_pose",
-            "Keeps where the joints stand now as a pose at the end of the motion. 'seconds' is "
-            "the time to reach it from the pose before (default 1). Poses in a row are a "
+            "Keeps where the joints stand now as a pose at the end of the motion, or at 'time' seconds into it "
+            "(the way there is parted, the motion takes as long as before). 'seconds' is "
+            "the time to reach it from the pose before (default 1), 'hold' how long it stands there, 'arrive' how it comes: "
+            "stop (gently), through (without stopping) or even (at one speed). 'straight': the assembly's tool point goes there in a "
+            "straight line, turning evenly, not each joint by itself (reach with 'remember' sets the tool point). Poses in a row are a "
             "motion the program plays; go_to_pose puts the joints into one. Undoable.",
-            objectSchema({{"name", {{"type", "string"}}}, {"seconds", {{"type", "number"}}}}),
-            [this](const json& args) {
+            objectSchema({{"name", {{"type", "string"}}}, {"seconds", {{"type", "number"}}}, {"hold", {{"type", "number"}}},
+                          {"arrive", {{"type", "string"}, {"enum", {"stop", "through", "even"}}}}, {"straight", {{"type", "boolean"}}},
+                          {"time", {{"type", "number"}}}}),
+            [this, fillPose](const json& args) {
                 if (document.joints().empty()) {
                     throw ToolError("There are no joints to keep a pose of");
                 }
-                core::Pose pose;
-                if (args.contains("name") && args["name"].is_string()) {
-                    pose.name = args["name"].get<std::string>();
-                }
-                if (args.contains("seconds") && args["seconds"].is_number()) {
-                    pose.seconds = args["seconds"].get<double>();
+                std::vector<core::Pose> poses = document.poses();
+                std::size_t at = poses.size();
+                if (args.contains("time") && args["time"].is_number()) {
+                    at = core::insertPose(poses, document.joints(), args["time"].get<double>(), &document.components());
+                    poses[at].values.clear();
+                } else {
+                    poses.emplace_back();
                 }
                 for (const core::Joint& joint : document.joints()) {
-                    pose.values.emplace_back(joint.id, joint.value);
+                    poses[at].values.emplace_back(joint.id, joint.value);
                 }
-                std::vector<core::Pose> poses = document.poses();
-                poses.push_back(std::move(pose));
+                fillPose(poses[at], args);
                 history.execute(document, std::make_unique<core::SetPosesCommand>(std::move(poses), "Save pose"));
-                return json{{"pose", poseJson(document.poses().back())}, {"document", documentJson()}};
+                return json{{"pose", poseJson(document.poses()[at])}, {"document", documentJson()}};
+            });
+
+        add("set_pose",
+            "Changes a saved pose ('id'): 'name', 'seconds', 'hold', 'arrive' and 'straight' as in save_pose; 'values' a list of "
+            "{joint, value} it is to have for these joints (null for a value takes the joint out: it runs on between the poses that "
+            "name it); 'take': true gives it the joints as they stand now; 'place' its place in the row (0 the first); 'at' moves it "
+            "to that moment of the motion, what follows staying in time. Undoable.",
+            objectSchema({{"id", {{"type", "integer"}}}, {"name", {{"type", "string"}}}, {"seconds", {{"type", "number"}}}, {"hold", {{"type", "number"}}},
+                          {"arrive", {{"type", "string"}, {"enum", {"stop", "through", "even"}}}}, {"straight", {{"type", "boolean"}}},
+                          {"values", {{"type", "array"}, {"items", {{"type", "object"}}}}}, {"take", {{"type", "boolean"}}},
+                          {"place", {{"type", "integer"}}}, {"at", {{"type", "number"}}}},
+                         {"id"}),
+            [this, fillPose](const json& args) {
+                std::vector<core::Pose> poses = document.poses();
+                const auto found = std::find_if(poses.begin(), poses.end(), [&](const core::Pose& pose) {
+                    return args.contains("id") && args["id"].is_number_integer() && pose.id == args["id"].get<core::PoseId>();
+                });
+                if (found == poses.end()) {
+                    throw ToolError("No pose with that id");
+                }
+                fillPose(*found, args);
+                if (args.value("take", false)) {
+                    found->values.clear();
+                    for (const core::Joint& joint : document.joints()) found->values.emplace_back(joint.id, joint.value);
+                }
+                if (args.contains("values") && args["values"].is_array()) {
+                    for (const json& entry : args["values"]) {
+                        if (!entry.is_object() || !entry.contains("joint") || !entry["joint"].is_number_integer() ||
+                            document.findJoint(entry["joint"].get<core::JointId>()) == nullptr) {
+                            throw ToolError("Each entry of 'values' needs the id of a joint as 'joint'");
+                        }
+                        const core::JointId id = entry["joint"].get<core::JointId>();
+                        std::erase_if(found->values, [id](const auto& v) { return v.first == id; });
+                        if (entry.contains("value") && entry["value"].is_number()) {
+                            found->values.emplace_back(id, entry["value"].get<double>());
+                        }
+                    }
+                }
+                const core::PoseId id = found->id;
+                if (args.contains("place") && args["place"].is_number_integer()) {
+                    core::Pose moved = *found;
+                    poses.erase(found);
+                    const auto place = std::clamp<std::ptrdiff_t>(args["place"].get<std::ptrdiff_t>(), 0, static_cast<std::ptrdiff_t>(poses.size()));
+                    poses.insert(poses.begin() + place, std::move(moved));
+                }
+                if (args.contains("at") && args["at"].is_number()) {
+                    core::movePose(poses, id, args["at"].get<double>(), true);
+                }
+                history.execute(document, std::make_unique<core::SetPosesCommand>(std::move(poses), "Change pose"));
+                return json{{"pose", poseJson(*document.findPose(id))}, {"document", documentJson()}};
+            });
+
+        add("check_motion",
+            "Looks over the motion through the poses: how long it takes and when each pose is reached, how fast each joint gets and when, "
+            "against its speed ('over': true when it is too fast), and the poses the straight way to which the arm cannot follow, with how "
+            "far off it gets ('strays'). 'fit': true first gives every way the shortest time the joints' speeds allow (undoable). "
+            "'collisions': true also lists the moments components run into each other.",
+            objectSchema({{"fit", {{"type", "boolean"}}}, {"collisions", {{"type", "boolean"}}}}),
+            [this](const json& args) {
+                if (document.poses().size() < 2) {
+                    throw ToolError("A motion needs at least two poses");
+                }
+                if (args.value("fit", false)) {
+                    if (std::none_of(document.joints().begin(), document.joints().end(), [](const core::Joint& j) { return j.speed > 0.0; })) {
+                        throw ToolError("No joint has a speed: set_joints with 'speed' gives one");
+                    }
+                    history.execute(document, std::make_unique<core::SetPosesCommand>(
+                                                  core::fitPoseTimes(document.joints(), document.poses(), document.components()), "Fit pose times"));
+                }
+                const core::MotionReport report = core::checkMotion(document.joints(), document.poses(), document.components());
+                const auto times = core::poseTimes(document.poses());
+                json poses = json::array(), joints = json::array(), strays = json::array();
+                for (std::size_t i = 0; i < times.size(); ++i) {
+                    const core::Pose& pose = document.poses()[i];
+                    poses.push_back({{"id", pose.id}, {"name", pose.name}, {"time", times[i]}, {"seconds", pose.seconds}, {"hold", pose.hold}});
+                }
+                for (const auto& peak : report.peaks) {
+                    const core::Joint* joint = document.findJoint(peak.joint);
+                    joints.push_back({{"joint", peak.joint}, {"name", joint->name}, {"peak", peak.speed}, {"time", peak.time}, {"speed", joint->speed}, {"over", peak.over}});
+                }
+                for (const auto& stray : report.strays) {
+                    strays.push_back({{"pose", stray.pose}, {"time", stray.time}, {"distance", stray.distance}, {"angle", stray.angle}});
+                }
+                json out{{"seconds", report.seconds}, {"poses", std::move(poses)}, {"joints", std::move(joints)}, {"strays", std::move(strays)}};
+                if (args.value("collisions", false)) {
+                    const geom::AssemblyResult built = assemblyBuilder.build(document);
+                    geom::CollisionChecker checker;
+                    std::vector<core::ComponentId> moving;
+                    for (const core::Joint& joint : document.joints()) moving.push_back(joint.moving);
+                    json hits = json::array();
+                    const int steps = std::clamp(static_cast<int>(std::ceil(report.seconds / 0.05)), 20, 600);
+                    for (int k = 0; k <= steps; ++k) {
+                        const double time = report.seconds * k / steps;
+                        std::vector<core::Component> now = document.components();
+                        core::applyJoints(now, core::jointsAt(document.joints(), document.poses(), time, &document.components()));
+                        for (const auto& pair : checker.check(built.mesh, built.parts, document.components(), now, moving, {})) {
+                            const bool fitted = std::any_of(document.joints().begin(), document.joints().end(), [&](const core::Joint& j) {
+                                return (j.base == pair.a && j.moving == pair.b) || (j.base == pair.b && j.moving == pair.a);
+                            });
+                            const bool known = std::any_of(hits.begin(), hits.end(), [&](const json& h) { return h["a"] == pair.a && h["b"] == pair.b; });
+                            if (!fitted && !known) hits.push_back({{"a", pair.a}, {"b", pair.b}, {"time", time}});
+                        }
+                    }
+                    out["collisions"] = std::move(hits);
+                }
+                return out;
             });
 
         add("go_to_pose",
@@ -3230,7 +3445,7 @@ struct Server::Impl {
                     }
                     joints = core::jointsInPose(document.joints(), *pose);
                 } else if (args.contains("time") && args["time"].is_number() && !document.poses().empty()) {
-                    joints = core::jointsAt(document.joints(), document.poses(), args["time"].get<double>());
+                    joints = core::jointsAt(document.joints(), document.poses(), args["time"].get<double>(), &document.components());
                 } else {
                     throw ToolError("Give the 'id' of a pose, or a 'time' when there are poses");
                 }

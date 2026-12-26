@@ -279,6 +279,66 @@ TEST_CASE("an agent can put an assembly together") {
     CHECK(call(server, "get_model")["components"] == 2);
 }
 
+TEST_CASE("an arm's tool goes to a place and a direction, its poses are set, checked and fitted to speeds") {
+    using Catch::Approx;
+    Server server;
+    call(server, "new_assembly", {{"name", "Arm"}});
+    const auto part = [&](double x) { return call(server, "add_component", {{"path", "/p/link.ctrl3d"}, {"position", {x, 0, 0}}})["id"]; };
+    const json foot = part(0), upper = part(0), lower = part(100), hand = part(200);
+    std::vector<json> joints;
+    const auto turn = [&](const json& base, const json& moving, double x) {
+        joints.push_back(call(server, "add_joint", {{"type", "Revolute"}, {"base", base}, {"moving", moving}, {"point", {x, 0, 0}}, {"direction", {0, 0, 1}}})["joint"]["id"]);
+    };
+    turn(foot, upper, 0);
+    turn(upper, lower, 100);
+    turn(lower, hand, 200);
+    // A plane arm of three links: the hand's end at a place, looking along Y.
+    json r = call(server, "reach", {{"component", hand}, {"tool", {50, 0, 0}}, {"target", {120, 90, 0}}, {"orientation", {90, 0, 0}}, {"remember", true}});
+    CHECK(r["reached"].get<bool>());
+    CHECK(r["pose"][0].get<double>() == Approx(120.0).margin(0.01));
+    CHECK(r["pose"][3].get<double>() == Approx(90.0).margin(0.01));
+    CHECK(r["document"]["components"][3]["placement"][3].get<double>() == Approx(120.0).margin(0.01));  // its origin 50 below the end
+    CHECK(r["document"]["components"][3]["placement"][7].get<double>() == Approx(40.0).margin(0.01));
+    json pose = call(server, "save_pose", {{"name", "A"}, {"hold", 0.5}})["pose"];
+    CHECK(pose["hold"] == 0.5);
+    // Without a component it is the tool point kept; straight there with its direction as it is.
+    r = call(server, "reach", {{"target", {60, 130, 0}}, {"orientation", "keep"}, {"straight", true}});
+    CHECK(r["reached"].get<bool>());
+    pose = call(server, "save_pose", {{"name", "B"}, {"seconds", 2}, {"straight", true}, {"arrive", "even"}})["pose"];
+    CHECK(pose["component"] == hand);
+    call(server, "go_to_pose", {{"time", 1.5}});  // half way along the line
+    r = call(server, "reach", {{"target", {90, 110, 0}}, {"orientation", "keep"}});
+    CHECK(r["reached"].get<bool>());
+    CHECK(r["pose"][3].get<double>() == Approx(90.0).margin(0.01));
+    callExpectingToolError(server, "reach", {{"target", {90, 110, 0}}, {"orientation", {90, 0}}});
+    callExpectingToolError(server, "reach", {{"target", {90, 110, 0}}, {"axis", {0, 0, 0}}});
+    callExpectingToolError(server, "save_pose", {{"arrive", "somehow"}});
+
+    json report = call(server, "check_motion");
+    CHECK(report["seconds"].get<double>() == Approx(2.5));
+    CHECK(report["strays"].empty());
+    CHECK(report["poses"][1]["time"].get<double>() == Approx(2.5));
+    callExpectingToolError(server, "check_motion", {{"fit", true}});  // no joint has a speed
+    json values = json::array();
+    for (const json& id : joints) values.push_back({{"id", id}, {"speed", 90}});
+    call(server, "set_joints", {{"values", values}});
+    report = call(server, "check_motion", {{"fit", true}});
+    double most = 0.0;
+    for (const json& j : report["joints"]) most = std::max(most, j["peak"].get<double>());
+    CHECK(most == Approx(90.0).epsilon(0.03));
+    CHECK(report["seconds"].get<double>() < 2.4);
+
+    // Poses changed: one put in between, a joint taken out, the row turned round.
+    pose = call(server, "save_pose", {{"time", 0.8}, {"name", "Between"}})["pose"];
+    json doc = call(server, "set_pose", {{"id", pose["id"]}, {"values", {{{"joint", joints[0]}, {"value", 12}}, {{"joint", joints[1]}, {"value", nullptr}}}}})["document"];
+    REQUIRE(doc["poses"].size() == 3);
+    CHECK(doc["poses"][1]["name"] == "Between");
+    CHECK(doc["poses"][1]["values"].size() == 2);
+    doc = call(server, "set_pose", {{"id", pose["id"]}, {"place", 0}})["document"];
+    CHECK(doc["poses"][0]["name"] == "Between");
+    callExpectingToolError(server, "set_pose", {{"id", 99}});
+}
+
 TEST_CASE("an agent can build an arm from joints and pose it") {
     Server server;
     call(server, "new_assembly", {{"name", "Arm"}});

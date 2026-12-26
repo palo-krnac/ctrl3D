@@ -216,7 +216,7 @@ Timeline timeline(const Study& study, const motion::Model& model) {
     return out;
 }
 
-Timeline posesTimeline(const std::vector<Joint>& joints, const std::vector<Pose>& poses, double fps) {
+Timeline posesTimeline(const std::vector<Joint>& joints, const std::vector<Pose>& poses, double fps, const std::vector<Component>* components) {
     Timeline out;
     fps = std::clamp(fps, 1.0, 240.0);
     if (poses.size() < 2) {
@@ -228,7 +228,7 @@ Timeline posesTimeline(const std::vector<Joint>& joints, const std::vector<Pose>
     for (int f = 0; f < count; ++f) {
         Frame frame;
         frame.t = std::min(out.duration, f / fps);
-        for (const Joint& joint : core::jointsAt(joints, poses, frame.t)) {
+        for (const Joint& joint : core::jointsAt(joints, poses, frame.t, components)) {
             if (joint.driver == 0) frame.values.push_back({joint.id, joint.value});  // the driven ones follow
         }
         out.frames.push_back(std::move(frame));

@@ -7,6 +7,8 @@
 #include <vector>
 
 #include <QPointer>
+#include <QElapsedTimer>
+#include <functional>
 #include <QMainWindow>
 #include <QVector3D>
 #include <QString>
@@ -53,6 +55,8 @@ class QTreeWidgetItem;
 //
 // Every change of the document goes through a command in m_history, so undo
 // and redo cover everything the user does.
+class MotionTimeline;
+class QToolButton;
 class MainWindow : public QMainWindow {
     Q_OBJECT
 
@@ -402,6 +406,20 @@ private:
     void savePose();
     void goToPose(ctrl3d::core::PoseId id);
     void playMotion();
+    // The timeline under the view (MainWindowTimeline.cpp).
+    QWidget* buildTimeline(QWidget* parent);
+    void showTimeline(bool on);
+    void refreshTimeline();
+    void timelineText();
+    void timelineTo(double time, bool stay);
+    bool changePoses(std::vector<ctrl3d::core::Pose> poses, const char* name);
+    void selectPose(ctrl3d::core::PoseId id);
+    void addPoseAt(double time, bool standing);
+    void fitTimes();
+    void checkMotionCollisions();
+    // The tool of an arm: brought to a place and a direction by the joints.
+    ctrl3d::core::ToolPoint toolPoint() const;
+    void moveTool();
     // A component held by a joint, dragged with the mouse: the joint follows the cursor.
     bool dragJoint(const QVector3D& offset);
     void stopJointPlay();
@@ -442,6 +460,18 @@ private:
     ctrl3d::core::JointId m_playedJoint = 0;
     QTimer* m_motionTimer = nullptr;
     double m_motionTime = -1.0;  // seconds into the motion being played; below 0 when none is
+    QElapsedTimer m_motionClock;
+    double m_motionFactor = 1.0;
+    bool m_motionLoop = false;
+    QWidget* m_timelinePanel = nullptr;
+    MotionTimeline* m_timeline = nullptr;
+    QLabel* m_timelineLabel = nullptr;
+    QToolButton* m_timelinePlay = nullptr;
+    QAction* m_timelineAction = nullptr;
+    bool m_timelineWanted = false;
+    QPointer<QDialog> m_toolWindow;
+    std::function<void()> m_toolPick;  // what a click on the model is for, while Move Tool waits for one
+    bool m_keepDirection = false;      // an arm dragged by its end keeps the direction of what is dragged
     ctrl3d::core::JointId m_draggedJoint = 0;
     double m_dragJointStart = 0.0;
     double m_dragJointTurn = 0.0;  // degrees turned since the drag began, counted through whole turns
@@ -459,6 +489,7 @@ private:
     // that the grabbed point follows the cursor.
     ctrl3d::core::ComponentId m_reachTip = 0;
     std::array<double, 3> m_reachLocal = {0, 0, 0};
+    ctrl3d::core::Transform m_reachStart;  // where the grabbed link stood, with the point as its origin
     std::vector<ctrl3d::core::Joint> m_reachJoints;
     double m_playStep = 0.0;
     QPointer<QDialog> m_rosWindow;  // the live link with ROS, while it is open

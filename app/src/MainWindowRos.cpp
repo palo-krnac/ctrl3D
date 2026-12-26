@@ -550,7 +550,7 @@ void MainWindow::rosLink() {
             }
         }
         if (study && drive) line = st::timeline(*study, *drive);
-        else line = st::posesTimeline(m_document.joints(), m_document.poses(), 10.0);
+        else line = st::posesTimeline(m_document.joints(), m_document.poses(), 10.0, &m_document.components());
         if (line.frames.empty()) {
             note(tr("No motion: make a motion study or keep poses first"));
             return;

@@ -36,6 +36,7 @@ add_executable(ctrl3d_tests
   test_sensor.cpp
   test_motion_time.cpp
   test_motion_study.cpp
+  test_pose_motion.cpp
   test_robot.cpp
   test_urdf.cpp
   test_robot_program.cpp

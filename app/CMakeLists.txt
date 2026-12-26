@@ -16,6 +16,8 @@ qt_add_executable(ctrl3d
   src/MainWindowSensors.cpp
   src/MainWindowSizing.cpp
   src/MainWindowStudy.cpp
+  src/MainWindowTimeline.cpp
+  src/MotionTimeline.cpp
   src/MainWindowRobot.cpp
   src/MainWindowRobotProgram.cpp
   src/MainWindowRos.cpp

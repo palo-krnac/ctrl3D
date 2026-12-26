@@ -891,7 +891,7 @@ TEST_CASE("poses in a row are a motion: joints go evenly from one to the next") 
     CHECK(now[1].value == Approx(100.0));
     now = jointsAt(assembly.joints(), assembly.poses(), 2.5);
     CHECK(now[0].value == Approx(60.0));
-    CHECK(now[1].value == Approx(50.0));  // towards the value the joint has, 0
+    CHECK(now[1].value == Approx(100.0));  // no key for it any more: it stays where it was
     now = jointsAt(assembly.joints(), assembly.poses(), 99.0);
     CHECK(now[0].value == Approx(30.0));
     CHECK(jointsAt(assembly.joints(), assembly.poses(), -1.0)[0].value == 0.0);
