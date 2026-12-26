@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "ReportWriter.h"
 #include "ctrl3d/core/SteelAccess.h"
 #include "ctrl3d/core/SteelBracing.h"
 #include "ctrl3d/core/SteelCrane.h"
@@ -22,6 +23,7 @@ void addPartStudies(std::vector<std::unique_ptr<SteelStudy>>& all);
 void addHallStudy(std::vector<std::unique_ptr<SteelStudy>>& all);                        // StudyHall.cpp
 std::vector<SteelField> portalFields(PortalFrame& frame, bool alone = true);                                // SteelStudies.cpp
 std::optional<JointReport> portalReport(const PortalFrame& frame, const Translate& translate);
+ReportSection platformQuake(const writing::Writer& tr, const PlatformCheck& check);
 std::optional<JointReport> purlinReport(const Purlin& purlin, const Translate& translate);   // StudyParts.cpp
 std::optional<JointReport> bracingReport(const HallBracing& bracing, const Translate& translate);
 void addPartNotes(std::vector<const char*>& notes);

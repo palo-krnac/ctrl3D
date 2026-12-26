@@ -18,6 +18,7 @@ struct HallMezzanine {
     SteelStairs steps;           // their rise is found
     HallMezzanine() { platform.width = 4000.0, steps.landing = 0.0; }
 };
+constexpr double kStairsPlate = 10.0;    // mm, on the last joist's flanges, what the stairs are bolted to
 struct MezzanineCheck {
     PlatformCheck platform;
     std::optional<StairsCheck> stairs;
@@ -31,6 +32,7 @@ struct MezzanineCheck {
     double under = 0.0, over = 0.0;     // mm, the headroom
     double end = 0.0;                   // mm, its floor's end from its last columns' axis, where the stairs come up
     double useEnd = 0.0;                // of the last joist, the stairs on it
+    double apart = 0.0, needed = 0.0;   // mm from the hall's columns; what both sway in an earthquake
     double steel = 0.0;                 // kg
     double worst = 0.0;
     std::string decides, refuses;

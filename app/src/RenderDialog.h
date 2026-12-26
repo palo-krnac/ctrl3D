@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QColor>
 #include <QDialog>
 
 #include <atomic>
@@ -16,6 +17,8 @@ class QComboBox;
 class QLabel;
 class QProgressBar;
 class QPushButton;
+class QSlider;
+class QToolButton;
 class QTimer;
 
 // The photorealistic picture of the model. It renders in the background,
@@ -36,6 +39,9 @@ private:
     void stop();
     void refresh();
     void save();
+    void changed();              // a light or the background: the picture is made anew in a moment
+    void keep() const;           // the choices, for the next time
+    ctrl3d::view::RenderOptions chosen() const;
 
     ctrl3d::geom::Mesh m_mesh;
     ctrl3d::view::Surface m_surface;
@@ -48,6 +54,13 @@ private:
     QCheckBox* m_floor = nullptr;
     QCheckBox* m_perspective = nullptr;
     QCheckBox* m_smooth = nullptr;
+    QComboBox* m_lighting = nullptr;
+    QSlider *m_brightness = nullptr, *m_turn = nullptr, *m_lampHeight = nullptr, *m_softness = nullptr;
+    QComboBox* m_backdrop = nullptr;
+    QToolButton* m_colour[2] = {};
+    QColor m_paint[2];
+    QTimer* m_again = nullptr;
+    bool m_clear = false;        // the picture on show has nothing behind the model
     QLabel* m_picture = nullptr;
     QProgressBar* m_progress = nullptr;
     QPushButton* m_render = nullptr;

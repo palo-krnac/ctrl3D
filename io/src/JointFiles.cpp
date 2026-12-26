@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <system_error>
 
+#include "ctrl3d/core/BuildingKind.h"
 #include "ctrl3d/io/DocumentFile.h"
 
 namespace ctrl3d::io {
@@ -18,7 +19,9 @@ std::string utf8Of(const fs::path& path) {
 
 }  // namespace
 
-std::string writeJointModel(const core::JointModel& model, const std::string& folder, std::string& error) {
+std::string writeJointModel(const core::JointModel& given, const std::string& folder, std::string& error) {
+    core::JointModel model = given;
+    core::markBuildingKinds(model);
     std::error_code code;
     fs::path home = pathOf(folder) / pathOf(model.name);
     for (int number = 2; fs::exists(home, code); ++number) home = pathOf(folder) / pathOf(model.name + " " + std::to_string(number));

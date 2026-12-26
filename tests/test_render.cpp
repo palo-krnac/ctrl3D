@@ -186,3 +186,94 @@ TEST_CASE("A see-through part lets the light and the eye through", "[render]") {
     }
     CHECK(sumB > sumA);
 }
+
+TEST_CASE("Glass lets the backdrop through and is no hole", "[render]") {
+    core::Appearance glass;
+    glass.material = "glass";
+    CHECK(view::surfaceOf(glass).clear);
+    CHECK((core::displayColor(glass) >> 24) < 0xFFu);   // shown see-through while modelling too
+    glass.color = 0xFF2060C0;                            // stained: still clear
+    CHECK(view::surfaceOf(glass).clear);
+    CHECK((core::displayColor(glass) & 0xFFFFFFu) == 0x2060C0u);
+    CHECK((core::displayColor(glass) >> 24) < 0xFFu);
+    core::Appearance painted;
+    painted.material = "steel", painted.color = 0xFF2060C0;
+    CHECK(view::surfaceOf(painted).metallic == 0.0f);    // a metal in a colour of its own is painted
+    const auto kernel = geom::createKernel();
+    if (!kernel->isExact()) return;
+    const geom::Mesh mesh = kernel->tessellate(kernel->makeBox(10.0, 60.0, 60.0));
+    view::RenderOptions options;
+    options.width = 64, options.height = 48, options.threads = 2, options.floor = false;
+    options.backdrop = view::Backdrop::Plain, options.backdropTop = 0xFF40A0E0u;
+    const view::Camera camera = view::isometricCamera(mesh, 64, 48);
+    const auto middle = [&](const view::Surface& surface) {
+        view::PathTracer tracer(mesh, surface, camera, options);
+        for (int i = 0; i < 32; ++i) tracer.renderPass();
+        const auto picture = tracer.smoothImage();
+        CHECK(picture[1 * 64 + 2] == 0xFF40A0E0u);       // the backdrop is just the colour asked for
+        return picture[24 * 64 + 32];
+    };
+    view::Surface clear = view::surfaceOf(glass);
+    clear.r = clear.g = clear.b = 0.98f;
+    const std::uint32_t through = middle(clear), solid = middle(view::Surface{0.5f, 0.5f, 0.5f});
+    CHECK(blue(through) - red(through) > 70);
+    CHECK(blue(solid) - red(solid) < 60);
+}
+
+TEST_CASE("Backdrops and lights of a render", "[render]") {
+    const auto kernel = geom::createKernel();
+    if (!kernel->isExact()) return;
+    const geom::Mesh mesh = kernel->tessellate(kernel->makeBox(100.0, 60.0, 40.0));
+    const view::Camera camera = view::isometricCamera(mesh, 96, 72);
+    view::RenderOptions options;
+    options.width = 96, options.height = 72, options.threads = 2;
+    const auto render = [&](const view::RenderOptions& with, int passes = 24) {
+        view::PathTracer tracer(mesh, {}, camera, with);
+        for (int i = 0; i < passes; ++i) tracer.renderPass();
+        return tracer.smoothImage();
+    };
+    const auto alpha = [](std::uint32_t p) { return static_cast<int>(p >> 24); };
+    options.backdrop = view::Backdrop::None;
+    const auto none = render(options);
+    CHECK(alpha(none[36 * 96 + 48]) == 255);             // the box
+    CHECK(alpha(none[2 * 96 + 2]) < 12);                 // nothing
+    int shade = 0;                                       // and a shadow, which is black and half there
+    for (const std::uint32_t p : none) shade += alpha(p) > 60 && alpha(p) < 250 && red(p) < 30;
+    CHECK(shade > 40);
+    options.floor = false;
+    CHECK(alpha(render(options, 2)[70 * 96 + 3]) == 0);
+    options.floor = true;
+    options.backdrop = view::Backdrop::Gradient, options.backdropTop = 0xFFFF0000u, options.backdropBottom = 0xFF0000FFu;
+    const auto two = render(options, 4);
+    CHECK(red(two[1 * 96 + 1]) > 240);
+    CHECK(blue(two[70 * 96 + 1]) > 200);
+    // The shadow goes round with the lamp.
+    options.backdrop = view::Backdrop::Plain, options.backdropTop = 0xFFFFFFFFu;
+    const auto side = [&](float turn) {
+        options.lampTurn = turn;
+        const auto picture = render(options);
+        long left = 0, right = 0;
+        for (int row = 0; row < 72; ++row)
+            for (int column = 0; column < 96; ++column) (column < 48 ? left : right) += 255 - red(picture[static_cast<std::size_t>(row * 96 + column)]);
+        return right - left;
+    };
+    CHECK(side(0.0f) > side(150.0f) + 1000);
+    options.lampTurn = 0.0f;
+    // Brighter is brighter, and every lighting makes a picture.
+    const auto level = [&] {
+        const auto picture = render(options, 8);
+        return green(picture[36 * 96 + 48]);
+    };
+    const int usual = level();
+    options.brightness = 2.5f;
+    CHECK(level() > usual + 15);
+    options.brightness = 1.0f;
+    for (const auto lighting : {view::Lighting::Daylight, view::Lighting::Overcast, view::Lighting::Dramatic}) {
+        options.lighting = lighting;
+        CHECK(level() > 10);
+    }
+    const std::string path = (std::filesystem::temp_directory_path() / "ctrl3d_render_clear.png").string();
+    REQUIRE(view::writePng(none, 96, 72, path, true));
+    CHECK(std::filesystem::file_size(path) > 96u * 72u * 4u);
+    std::filesystem::remove(path);
+}

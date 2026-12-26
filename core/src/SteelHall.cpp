@@ -391,6 +391,86 @@ std::vector<double> gableRows(const SteelHall& h, const HallCheck& c, int cell) 
     return rows;
 }
 
+namespace {
+// The bollards: outside and inside, at both jambs of each gate and before each post of a gable that none of
+// those keeps free already.
+void findBarriers(const SteelHall& h, HallCheck& c) {
+    const auto col = rolledDimensions(h.frame.columnKind, h.frame.columnSize), post = rolledDimensions(h.post.kind, h.post.size);
+    if (!col || !post) return;
+    const auto along = [](const std::optional<Footing>& f, bool length) { return !f ? 0.0 : (length ? f->length : f->width) / 2.0; };
+    const double rail = highOf(h.rail), skin = h.cladding.deep(false), strip = h.edge.on && h.floor.on ? h.edge.width : 0.0;
+    // Of a gable from its frame, of a wall from its columns' axis: what stands out, what stands in, the blocks both ways.
+    struct Line {
+        double out, in, blockOut, blockIn;
+    };
+    const double middle = col->b / 2.0 + 8.0 - post->h / 2.0, gable = col->b / 2.0 + 8.0 + rail;
+    const Line ends = {gable + skin, post->h / 2.0 - middle, middle + along(c.postFooting, true), std::max(along(c.postFooting, true) - middle, strip - gable)};
+    const auto wallOf = [&](double deep) { return Line{deep / 2.0 + rail + skin, -deep / 2.0, deep / 2.0 + rail, strip - deep / 2.0 - rail}; };
+    const Line wall = wallOf(col->h);
+    constexpr double kFree = 355.0, kClear = 55.0;      // mm behind a tube at least; between two blocks
+    const auto off = [&](const Line& l, bool outside, double block, double tube) {
+        return std::max((outside ? l.out : l.in) + kFree + tube / 2.0, (outside ? l.blockOut : l.blockIn) + block / 2.0 + kClear);
+    };
+    Barrier wanted;
+    wanted.vehicle = h.frame.vehicle, wanted.speed = h.barrierSpeed, wanted.depth = std::max(h.footingDepth, 800.0);
+    c.barrierAs = designBarrier(wanted, [&](double block, double tube) {
+        double least = 1e9;
+        for (const Line* l : {&ends, &wall})
+            for (const bool outside : {false, true}) least = std::min(least, off(*l, outside, block, tube) - tube / 2.0 - (outside ? l->out : l->in));
+        return least;
+    });
+    if (!c.barrierAs) return;
+    c.barrier = checkBarrier(*c.barrierAs);
+    const double tube = tubeSize(ToolboxKind::RoundTube, c.barrierAs->tube)->h, block = c.barrierAs->block, length = h.frame.hallLength(), width = h.frame.width();
+    // What no bollard inside may stand in, and where none is needed: under the floor in the hall.
+    const auto taken = [&](double x, double z) {
+        if (!c.mezzanine || !c.mezzanine->refuses.empty()) return false;
+        const MezzanineCheck& m = *c.mezzanine;
+        const SteelPlatform& p = h.mezzanine.platform;
+        const double own = (m.footing ? std::max(m.footing->length, m.footing->width) : 600.0) / 2.0 + block / 2.0 + kClear, in = h.mezzanine.where == 1 ? x : width - x;
+        return in > m.across - own && in < m.across + p.width + own && z < m.along + p.length + own + (m.stairs ? m.stairs->run : 0.0);
+    };
+    const auto add = [&](double x, double z, bool inside) {
+        x = 10.0 * std::round(x / 10.0), z = 10.0 * std::round(z / 10.0);      // as it is set out on the site
+        if (inside && taken(x, z)) return;
+        for (const BarrierPlace& each : c.barriers)
+            if (std::hypot(each.x - x, each.z - z) < 1000.0 + tube) return;     // nothing as wide as a vehicle passes between
+        c.barriers.push_back({x, z});
+    };
+    const double beside = 100.0 + tube / 2.0;
+    const std::vector<GableLine> lines = gableLines(h, c);
+    const auto gate = [&](const HallOpening& o, double axis, Line own, const std::optional<Footing>& under) {
+        if (o.kind != OpeningKind::Gate) return;
+        // Beside a column's block, before it.
+        if (o.side != HallSide::Start && o.side != HallSide::End && under && (h.frame.bayAt(o.cell) - o.width) / 2.0 - beside - block / 2.0 - kClear < along(under, false))
+            own.blockOut = std::max(own.blockOut, along(under, true)), own.blockIn = std::max(own.blockIn, along(under, true));
+        for (const bool outside : {true, false})
+            for (const double way : {-1.0, 1.0}) {
+                if (o.side == HallSide::Start || o.side == HallSide::End) {
+                    const std::size_t cell = static_cast<std::size_t>(o.cell);
+                    const double x = (lines[cell].x + lines[cell + 1].x) / 2.0 + way * (o.width / 2.0 + beside), d = off(own, outside, block, tube) * (outside ? 1.0 : -1.0);
+                    add(x, o.side == HallSide::End ? length + d : -d, !outside);
+                } else {
+                    const double z = (h.frame.frameAt(o.cell) + h.frame.frameAt(o.cell + 1)) / 2.0 + way * (o.width / 2.0 + beside), d = off(own, outside, block, tube) * (outside ? 1.0 : -1.0);
+                    add(o.side == HallSide::Right ? axis + d : axis - d, z, !outside);
+                }
+            }
+    };
+    for (const HallOpening& o : c.openings) gate(o, o.side == HallSide::Right ? width : 0.0, o.side == HallSide::Start || o.side == HallSide::End ? ends : wall, c.columnFooting);
+    if (c.annexGate) {
+        const auto own = rolledDimensions(h.annex.columnKind, h.annex.columnSize);
+        gate(*c.annexGate, h.annex.where == 1 ? -h.annex.width : width + h.annex.width, own ? wallOf(own->h) : wall, c.annex->footing);
+    }
+    for (const GableLine& line : lines)
+        if (line.post >= 0)
+            for (const bool outside : {true, false})
+                for (const bool back : {false, true}) {
+                    const double d = off(ends, outside, block, tube) * (outside ? 1.0 : -1.0);
+                    add(line.x, back ? -d : length + d, !outside);
+                }
+}
+}  // namespace
+
 std::optional<HallCheck> checkHall(const SteelHall& given) {
     HallCheck out;
     const auto col = rolledDimensions(given.frame.columnKind, given.frame.columnSize), raf = rolledDimensions(given.frame.rafterKind, given.frame.rafterSize);
@@ -447,6 +527,22 @@ std::optional<HallCheck> checkHall(const SteelHall& given) {
             decides(c->worst, "the gable's rails");
         }
     }
+    // --- The sag rods -------------------------------------------------------------------------------
+    const auto alongOf = [](const PurlinCheck& c) {
+        double q = 0.0;
+        for (const PurlinCase& each : c.cases) q = std::max(q, std::fabs(each.qy));
+        return q;
+    };
+    if (h.purlin.sagRods > 0) out.sagRoof = checkSag({h.purlin.sagRods, h.frame.longestBay(), h.purlin.pitch, static_cast<int>(out.frame.purlinsAt.size()), alongOf(out.purlin), !h.frame.mono});
+    if (h.rail.sagRods > 0) {
+        std::size_t rows = std::max(out.railsAt.size(), out.railsRight.size());
+        if (!out.posts.empty())
+            for (int cell = 0; cell + 1 < static_cast<int>(gableLines(h, out).size()); ++cell) rows = std::max(rows, gableRows(h, out, cell).size());
+        out.sagWall = checkSag({h.rail.sagRods, std::max(h.frame.longestBay(), out.posts.empty() ? 0.0 : out.gableSpan), h.railPitch, static_cast<int>(rows), alongOf(out.rail), false});
+    }
+    if (out.annex && out.annex->refuses.empty() && out.annex->sagRods > 0) out.sagAnnex = checkSag({out.annex->sagRods, h.frame.longestBay(), out.annex->pitch, out.annex->purlins, alongOf(out.annex->purlin), false});
+    for (const auto* each : {&out.sagRoof, &out.sagWall, &out.sagAnnex})
+        if (*each) decides((*each)->worst, "the sag rods");
     // --- The fly braces -----------------------------------------------------------------------------
     if (out.frame.refuses.empty()) {
         const auto one = checkFlyBrace(flyOf(h, raf->h, most(out.frame.flyForce))), two = checkFlyBrace(flyOf(h, col->h, most(out.frame.holdForce)));
@@ -625,6 +721,11 @@ std::optional<HallCheck> checkHall(const SteelHall& given) {
         out.steel += out.mezzanine->steel;
         decides(out.mezzanine->worst, out.mezzanine->refuses.empty() ? out.mezzanine->decides : out.mezzanine->refuses);
     }
+    // --- Bollards where a vehicle may come ---------------------------------------------------------------
+    if (h.barriers && h.foundations && h.frame.vehicle > 0 && out.openingRefuses.empty()) {
+        findBarriers(h, out);
+        decides(out.barrier ? out.barrier->worst : 99.0, "no bollard stops this vehicle at that speed: a slower one");
+    }
     // --- A fire ------------------------------------------------------------------------------------------
     if (h.fire.minutes > 0 && out.frame.refuses.empty()) {
         const FireMaterial* material = fireMaterial(h.fire.protection);
@@ -729,6 +830,7 @@ std::optional<SteelHall> designHall(const SteelHall& given) {
         while (h.bracing.panels % (2 * step) != 0) ++h.bracing.panels;
     }
     if (h.mezzanine.where > 0) {
+        h.mezzanine.platform.quake = h.frame.quake;
         const auto found = designMezzanine(h.mezzanine);
         if (!found) return std::nullopt;
         h.mezzanine = *found;
@@ -801,8 +903,9 @@ std::optional<SteelHall> designHall(const SteelHall& given) {
         if (!post) return std::nullopt;
         h.post = *post;
     }
-    // The channels round the openings: the lightest that do, near the rails' height.
-    {
+    // The channels round the openings: the lightest that do, near the rails' height. Where none is
+    // strong enough the rails are to be deeper, and with them the channels.
+    for (int pass = 0; pass < 12; ++pass) {
         const auto wall = rolledDimensions(h.rail.kind, h.rail.size);
         const auto tube = tubeSize(h.rail.kind, h.rail.size);
         const double high = wall ? wall->h : tube ? tube->h : 160.0;
@@ -857,6 +960,19 @@ std::optional<SteelHall> designHall(const SteelHall& given) {
             while (next != rails.end() && next->first <= now) ++next;
             if (next != rails.end()) h.rail.size = next->second;
         }
+        const auto c = checkHall(h);
+        double jambs = 0.0;
+        if (c)
+            for (const OpeningCheck& each : openingsIn(*c)) jambs = std::max({jambs, each.jamb.worst, each.useSag, each.header.worst, each.useBolt});
+        if (jambs <= 1.0) break;
+        const double now = highOf(h.rail);
+        const auto deeper = std::find_if(rails.begin(), rails.end(), [&](const auto& each) {
+            Purlin one = h.rail;
+            one.size = each.second;
+            return highOf(one) > now + 1.0 && each.first >= toolboxSection(h.rail.kind, h.rail.size)->mass;
+        });
+        if (deeper == rails.end()) break;
+        h.rail.size = deeper->second;
     }
     // The purlins with the braces' pull as well.
     std::vector<std::pair<double, std::string>> sizes;

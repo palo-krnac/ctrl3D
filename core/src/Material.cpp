@@ -27,6 +27,11 @@ std::vector<Material>& library() {
         {"mineral-wool", "Minerálna vlna", 100.0, 0xFFD8C27A},
         {"elastomer", "Izolácia z kaučuku (elastomér)", 60.0, 0xFF1F2124},
         {"pu-foam", "Polyuretánová pena (PUR)", 50.0, 0xFFE4DBB2},
+        // Clear ones: their colour's alpha is how they are shown, the render follows the light through them.
+        {"glass", "Sklo", 2500.0, 0x60D3E8E1},
+        {"insulating-glass", "Izolačné sklo (4-16-4)", 850.0, 0x60CFE3EA},
+        {"acrylic", "Plexisklo (PMMA)", 1190.0, 0x50EEF3F6},
+        {"polycarbonate", "Polykarbonát (PC)", 1200.0, 0x58E6EDF2},
     };
     return library;
 }
@@ -49,10 +54,22 @@ const Material* findMaterial(const std::string& id) {
     return nullptr;
 }
 
+std::uint8_t materialNumber(const std::string& id) {
+    const std::vector<Material>& all = materialLibrary();
+    for (std::size_t i = 0; i < all.size() && i < 255; ++i) {
+        if (all[i].id == id) return static_cast<std::uint8_t>(i + 1);
+    }
+    return 0;
+}
+
+bool isClear(const std::string& id) { return id == "glass" || id == "insulating-glass" || id == "acrylic" || id == "polycarbonate"; }
+
 std::uint32_t displayColor(const Appearance& appearance) {
     std::uint32_t color = 0;
     if (appearance.color != 0) {
         color = appearance.color | 0xFF000000u;
+        // Coloured glass stays clear.
+        if (const Material* material = findMaterial(appearance.material); isClear(appearance.material)) color = (color & 0xFFFFFFu) | (material->color & 0xFF000000u);
     } else {
         const Material* material = findMaterial(appearance.material);
         color = material != nullptr ? material->color : 0;

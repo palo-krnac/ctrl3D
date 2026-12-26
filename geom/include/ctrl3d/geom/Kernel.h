@@ -25,6 +25,9 @@ struct Mesh {
     // Colour per face id as 0xFFRRGGBB, or 0 for the default look. May be
     // shorter than the number of faces. Filled from imported STEP colours.
     std::vector<std::uint32_t> faceColor;
+    // What each face is made of, for the photorealistic render: 1 + its place in
+    // core::materialLibrary(), 0 not said. May be shorter than the number of faces.
+    std::vector<std::uint8_t> faceMaterial;
     // One polyline (x, y, z triples) per edge of the shape; the index is the
     // edge id used by fillet and chamfer. A polyline may be empty.
     std::vector<std::vector<float>> edges;
@@ -111,6 +114,28 @@ struct ProjectedView {
 
 // The single interface to the geometry kernel. Nothing outside this layer
 // includes kernel headers, so the kernel can be replaced here alone.
+// What goes into a STEP file of an assembly.
+struct StepTree {
+    struct Part {
+        std::string name;
+        Shape shape;
+        std::uint32_t colour = 0;              // 0xFFRRGGBB; 0: none
+        std::map<int, std::uint32_t> faces{};  // with a colour of their own, by tessellate()'s numbers
+    };
+    struct Piece {                             // one part or sub-assembly in its place
+        std::string name;
+        core::Transform placement;
+        int part = -1, assembly = -1;          // one of them
+        std::uint32_t colour = 0;              // its own here
+    };
+    struct Assembly {
+        std::string name;
+        std::vector<Piece> pieces;
+    };
+    std::vector<Part> parts;
+    std::vector<Assembly> assemblies;          // the first is the whole
+};
+
 class Kernel {
 public:
     virtual ~Kernel() = default;
@@ -410,6 +435,9 @@ public:
                             const std::map<int, std::uint32_t>& /*faces*/) {
         return exportStep(shape, path);
     }
+    // An assembly with its structure: every part once, placed wherever it stands, sub-assemblies as
+    // such, all with their names and colours. False when it cannot be written so.
+    virtual bool exportStep(const StepTree& /*tree*/, const std::string& /*path*/) { return false; }
     // Reads a STEP file (UTF-8 path). Null shape when it cannot be read.
     virtual Shape importStep(const std::string& path) = 0;
     // Reads a B-rep file (.brep, .brp), the kernel's own exchange format;

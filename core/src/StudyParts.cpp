@@ -736,6 +736,8 @@ public:
         check(out, tr("Handrail's give at the post"), c->postMove, 30.0, "mm", c->usePostMove, "EN ISO 14122-3");
         only(out, tr("Post's two M12 bolts"), c->usePostBolt, "EN 1993-1-8 Tab. 3.4");
         only(out, tr("Handrail between the posts"), c->useRail, "6.2.5");
+        only(out, tr("Anchors at the foot of each stringer") + ", 2\xC3\x97 " + c->fixing + " 5.8 / " + num(c->embedded, 0) + " mm", c->useFoot, "EN 1992-4 7.2");
+        only(out, tr("Bolts at the top of each stringer") + ", 2\xC3\x97 " + c->fixing + " 8.8", c->useTop, "EN 1993-1-8 Tab. 3.4");
         const bool kept = std::all_of(c->rules.begin(), c->rules.end(), [](const auto& r) { return r.kept; });
         only(out, tr("Rules for safe steps"), kept ? 0.0 : 1.01, s.publicUse ? "" : "EN ISO 14122-3");
         finish(out, tr, translate, c->worst, c->notes, kEurocode3);
@@ -775,6 +777,12 @@ public:
             .number("load", FIELD("Load on the floor"), p.load, "kN/m²", 0.5, 50, 2)
             .number("point", FIELD("One load on a joist"), p.point, "kN", 0, 200, 2)
             .number("limit", FIELD("Deflection: span divided by"), p.limit, "", 100, 1000, 0)
+            .group(FIELD("Earthquake"))
+            .number("quake", FIELD("Ground acceleration agR (0: none)"), p.quake.ground, "g", 0, 0.6, 3).when([this] { return p.braced; })
+            .choice("quake_ground", FIELD("Ground type"), p.quake.soil, {{"A", FIELD("A: rock")}, {"B", FIELD("B: very dense sand, gravel, stiff clay")}, {"C", FIELD("C: dense sand, gravel, stiff clay, deep")}, {"D", FIELD("D: loose sand, soft clay")}, {"E", FIELD("E: a soft layer 5 to 20 m on rock")}}).when([this] { return p.braced && p.quake.ground > 0.0; })
+            .choice("quake_spectrum", FIELD("Spectrum"), p.quake.spectrum, {{"1", FIELD("type 1")}, {"2", FIELD("type 2, weak near earthquakes")}}).when([this] { return p.braced && p.quake.ground > 0.0; })
+            .choice("quake_importance", FIELD("Importance class"), p.quake.importance, {{"1", FIELD("I: farm buildings")}, {"2", FIELD("II: ordinary buildings")}, {"3", FIELD("III: schools, halls for many people")}, {"4", FIELD("IV: hospitals, fire stations")}}).when([this] { return p.braced && p.quake.ground > 0.0; })
+            .number("quake_load", FIELD("Share of its load that is there in an earthquake"), p.quakeLoad, "", 0, 1, 2).when([this] { return p.braced && p.quake.ground > 0.0; })
             .take();
     }
     bool canDesign() const override { return true; }
@@ -803,6 +811,10 @@ public:
         const auto fin = [&](const FinPlateJoint& j) { return std::to_string(j.bolts) + "\xC3\x97 " + j.size + " " + j.boltClass + ", t " + given(j.tp); };
         work.lines.push_back({tr("Fin plates found: joist / main beam"), "", fin(c->joistFin) + " / " + fin(c->mainFin), "", "EN 1993-1-8"});
         out.sections.push_back(std::move(work));
+        if (c->quakeWeight > 0.0) {
+            out.sections.push_back(platformQuake(tr, *c));
+            check(out, tr("Sway in an earthquake"), c->quakeDrift, 0.0075 * p.height, "mm", c->useQuakeDrift, "EN 1998-1 4.4.3.2");
+        }
         check(out, tr("Joists") + ": " + tr("lateral-torsional buckling"), c->joistMoment, c->joist.MbRd, "kN·m", c->joist.useLTB, "6.3.2");
         check(out, tr("Joists") + ": " + tr("Shear"), c->joistShear, c->joist.VplRd, "kN", c->joist.useShear, "6.2.6");
         check(out, tr("Joists") + ": " + tr("Deflection"), c->joistSag, p.width / p.limit, "mm", c->useJoistSag, "EN 1990 A1.4.3");
@@ -829,6 +841,14 @@ std::optional<JointReport> bracingReport(const HallBracing& bracing, const Trans
     BracingStudy study;
     study.b = bracing;
     return study.report(translate);
+}
+ReportSection platformQuake(const Writer& tr, const PlatformCheck& c) {
+    ReportSection s{tr("Floor on columns in an earthquake"), {}};
+    s.lines.push_back({tr("Weight that is shaken"), "W", num(c.quakeWeight), "kN", "EN 1998-1 3.2.4"});
+    s.lines.push_back({tr("Period along it / across it"), "T1", num(c.periodSide, 2) + " / " + num(c.periodEnd, 2), "s", "EN 1998-1 4.3.3.2.2"});
+    s.lines.push_back({tr("Force on one side / on one end, with its twist"), "Fb", num(c.quakeSide) + " / " + num(c.quakeEnd), "kN", "EN 1998-1 4.3.3.2"});
+    s.lines.push_back({tr("On a column / what the crosses add or take"), "", num(c.quakeColumn) + " / " + num(c.quakeMore), "kN", "EN 1998-1 4.3.3.5"});
+    return s;
 }
 std::optional<JointReport> purlinReport(const Purlin& purlin, const Translate& translate) {
     PurlinStudy study(purlin.rail);

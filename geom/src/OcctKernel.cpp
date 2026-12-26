@@ -127,6 +127,7 @@
 #include <STEPCAFControl_Reader.hxx>
 #include <STEPCAFControl_Writer.hxx>
 #include <TDF_Label.hxx>
+#include <TDataStd_Name.hxx>
 #include <TDF_LabelSequence.hxx>
 #include <TDocStd_Document.hxx>
 #include <XCAFApp_Application.hxx>
@@ -137,6 +138,9 @@
 #endif
 
 #include <algorithm>
+#include <iterator>
+#include <fstream>
+#include <filesystem>
 #include <cstdio>
 #include <cstdlib>
 #include <cmath>
@@ -4800,7 +4804,143 @@ public:
 #endif
     }
 
+    bool exportStep(const StepTree& tree, const std::string& path) override {
+#ifdef CTRL3D_HAVE_XCAF
+        if (tree.assemblies.empty() || tree.assemblies.front().pieces.empty()) {
+            return false;
+        }
+        try {
+            quiet();
+            Handle(TDocStd_Document) document;
+            XCAFApp_Application::GetApplication()->NewDocument("MDTV-XCAF", document);
+            const Handle(XCAFDoc_ShapeTool) shapes = XCAFDoc_DocumentTool::ShapeTool(document->Main());
+            const Handle(XCAFDoc_ColorTool) tool = XCAFDoc_DocumentTool::ColorTool(document->Main());
+            const auto colourOf = [](std::uint32_t argb) {
+                return Quantity_Color(((argb >> 16) & 0xFF) / 255.0, ((argb >> 8) & 0xFF) / 255.0, (argb & 0xFF) / 255.0, Quantity_TOC_sRGB);
+            };
+            const auto call = [](const TDF_Label& label, const std::string& name) {
+                TDataStd_Name::Set(label, TCollection_ExtendedString(name.c_str(), Standard_True));
+            };
+            std::vector<TDF_Label> parts, wholes;
+            const auto put = [&](const StepTree::Part& part, const TopoDS_Shape& shape) {
+                const TDF_Label label = shapes->AddShape(shape, Standard_False);
+                call(label, part.name);
+                if (part.colour != 0) {
+                    tool->SetColor(label, colourOf(part.colour), XCAFDoc_ColorSurf);
+                }
+                TopTools_IndexedMapOfShape faces;
+                if (!part.faces.empty()) {
+                    TopExp::MapShapes(shape, TopAbs_FACE, faces);
+                }
+                for (const auto& [face, colour] : part.faces) {
+                    TDF_Label one;
+                    if (face >= 0 && face < faces.Extent() && shapes->AddSubShape(label, faces.FindKey(face + 1), one) && !one.IsNull()) {
+                        tool->SetColor(one, colourOf(colour), XCAFDoc_ColorSurf);
+                    }
+                }
+                return label;
+            };
+            for (const StepTree::Part& part : tree.parts) {
+                parts.push_back(put(part, unwrap(part.shape)));
+            }
+            for (const StepTree::Assembly& each : tree.assemblies) {
+                wholes.push_back(shapes->NewShape());
+                call(wholes.back(), each.name);
+            }
+            // The innermost first, so that each is whole when it is placed.
+            for (std::size_t i = tree.assemblies.size(); i-- > 0;) {
+                for (const StepTree::Piece& piece : tree.assemblies[i].pieces) {
+                    const std::array<double, 12>& m = piece.placement.m;
+                    gp_Trsf trsf;
+                    trsf.SetValues(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11]);
+                    TDF_Label what = piece.part >= 0 ? parts[static_cast<std::size_t>(piece.part)] : wholes[static_cast<std::size_t>(piece.assembly)];
+                    TDF_Label placed;
+                    if (trsf.ScaleFactor() < 0.0) {
+                        // A mirrored one cannot be placed: it is a part of its own.
+                        if (piece.part < 0) {
+                            return false;
+                        }
+                        const StepTree::Part& part = tree.parts[static_cast<std::size_t>(piece.part)];
+                        BRepBuilderAPI_Transform mover(unwrap(part.shape), trsf, Standard_True);
+                        placed = shapes->AddComponent(wholes[i], put(part, mover.Shape()), TopLoc_Location());
+                    } else {
+                        trsf.SetScaleFactor(1.0);  // a hair off it by the rounding in the file
+                        placed = shapes->AddComponent(wholes[i], what, TopLoc_Location(trsf));
+                    }
+                    if (placed.IsNull()) {
+                        return false;
+                    }
+                    call(placed, piece.name);
+                    if (piece.colour != 0) {
+                        tool->SetColor(placed, colourOf(piece.colour), XCAFDoc_ColorSurf);
+                    }
+                }
+            }
+            shapes->UpdateAssemblies();
+            STEPCAFControl_Writer writer;
+            writer.SetNameMode(Standard_True);
+            writer.SetColorMode(Standard_True);
+            if (!writer.Transfer(document, STEPControl_AsIs) || writer.Write(path.c_str()) != IFSelect_RetDone) {
+                return false;
+            }
+            return plainStep(path);
+        } catch (const Standard_Failure&) {
+            return false;
+        }
+#else
+        (void)tree;
+        (void)path;
+        return false;
+#endif
+    }
+
 private:
+#ifdef CTRL3D_HAVE_XCAF
+    // The names beyond ASCII as ISO 10303-21 writes them (\X2\....\X0\); the writer leaves them as they are.
+    static bool plainStep(const std::string& path) {
+        const std::filesystem::path file(std::u8string(path.begin(), path.end()));
+        std::ifstream in(file, std::ios::binary);
+        const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        in.close();
+        if (std::none_of(text.begin(), text.end(), [](char c) { return static_cast<unsigned char>(c) > 126; })) {
+            return !text.empty();
+        }
+        std::string plain;
+        plain.reserve(text.size() + text.size() / 16);
+        bool wide = false;
+        for (std::size_t i = 0; i < text.size();) {
+            const auto c = static_cast<unsigned char>(text[i]);
+            const std::size_t more = c < 0x80 ? 0 : c < 0xE0 ? 1 : c < 0xF0 ? 2 : 3;
+            if (more == 0) {
+                if (wide) {
+                    plain += "\\X0\\";
+                    wide = false;
+                }
+                plain += text[i++];
+                continue;
+            }
+            std::uint32_t code = c & (0x3Fu >> more);
+            for (std::size_t k = 1; k <= more && i + k < text.size(); ++k) {
+                code = (code << 6) | (static_cast<unsigned char>(text[i + k]) & 0x3Fu);
+            }
+            i += more + 1;
+            if (!wide) {
+                plain += "\\X2\\";
+                wide = true;
+            }
+            char hex[16];
+            if (code > 0xFFFF) {
+                std::snprintf(hex, sizeof(hex), "%04X%04X", 0xD800u + ((code - 0x10000u) >> 10), 0xDC00u + (code & 0x3FFu));
+            } else {
+                std::snprintf(hex, sizeof(hex), "%04X", static_cast<unsigned>(code));
+            }
+            plain += hex;
+        }
+        std::ofstream out(file, std::ios::binary | std::ios::trunc);
+        out << plain;
+        return static_cast<bool>(out);
+    }
+#endif
     std::map<std::string, Shape> m_imports;
 };
 

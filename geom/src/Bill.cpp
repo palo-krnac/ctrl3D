@@ -51,7 +51,7 @@ std::string boughtAs(const core::JointPart& part) {
     for (const core::Feature& each : part.part.features()) {
         const std::string& n = each.name;
         if (n == "Anchor rod") return "anchors";
-        if (n == "Head" || n == "Nut" || n == "Washer") return "fasteners";
+        if (n == "Head" || n == "Nut" || n == "Washer" || n == "Threaded rod" || n == "Taper washer") return "fasteners";
         if (n == "Grating" || n == "Bearing bars") return "gratings";
         if (n == "Kerb") return "roof_windows";
         if (begins(name, "Roof light")) return "roof_lights";
