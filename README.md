@@ -339,9 +339,13 @@ Výkresy sa dajú ovládať aj cez MCP (`new_drawing`, `add_drawing_view`, `add_
 - Vzhľad plôch sa berie z materiálu dielu (karta Materiály): kovy sa lesknú a zrkadlia, plasty sú matnejšie, guma a drevo matné. Farba dielu alebo komponentu ostáva.
 - **Uložiť PNG** uloží obrázok.
 
-Scéna je fotoštúdio s tromi svetlami, ktoré sa stavajú podľa smeru pohľadu: hlavné zhora zboku, slabšie doplnkové z druhej strany a zadné na obrys.
+- **Vyhladiť zrno** odstráni zrno prvých prechodov, takže obrázok je čistý už po niekoľkých desiatkach vzoriek.
+- **Svetlá**: fotoštúdio s tromi svetlami postavenými podľa smeru pohľadu, denné svetlo so slnkom, zamračená obloha alebo jedna lampa zboku. K tomu jas, smer, výška hlavného svetla a mäkkosť tieňov.
+- **Pozadie**: štúdio, jedna farba, prechod dvoch farieb, obloha so zemou alebo žiadne. Pri farbe ostane na podlahe len tieň; bez pozadia je PNG priehľadné a tieň v ňom ostane.
+- **Sklo**, izolačné sklo, plexisklo a polykarbonát sú medzi materiálmi: svetlo cez ne prechádza, láme sa a odráža, hrubšie sklo má silnejší odtieň. V modelovacom okne sú priehľadné.
+- V zostave má každý komponent lesk svojho materiálu. Kov s vlastnou farbou sa berie ako natretý.
 
-Obmedzenia: počíta procesor (všetky jadrá), nie grafická karta, takže veľké obrázky vo vysokej kvalite trvajú minúty. Svetlá a pozadie sa zatiaľ nedajú meniť, nie je odšumovanie, sklo ani textúry. V zostave majú všetky komponenty rovnaký lesk, líšia sa len farbou.
+Obmedzenia: počíta procesor (všetky jadrá), nie grafická karta, takže veľké obrázky vo vysokej kvalite trvajú minúty. Nie sú textúry ani matné sklo a svetlo sústredené sklom (svetelné škvrny) sa nekreslí.
 
 ## Knižnica normalizovaných dielov (Toolbox)
 
@@ -558,7 +562,8 @@ claude mcp add ctrl3d -- <cesta>/ctrl3d-cli mcp
 | `export_stl` | Export telesa do binárneho STL (mm) pre 3D tlač |
 | `base_flange`, `edge_flange`, `sketched_bend`, `flat_pattern`, `export_flat_pattern` | Plechy: základná príruba zo skice, stena s ohybom na hrane, ohyb platne podľa čiary alebo presadenie (`jog`), prelis (`form`), rozvin a jeho export do DXF |
 | `structural_member`, `cut_list` | Zvárance: profily pozdĺž čiar skice a rezací zoznam |
-| `render` | Fotorealistický obrázok telesa alebo zostavy do PNG |
+| `render` | Fotorealistický obrázok telesa alebo zostavy do PNG, s voľbou svetla a pozadia |
+| `export_ifc` | Model stavby IFC4 z dielu alebo zostavy |
 | `toolbox_list`, `toolbox_part` | Normalizované diely: zoznam druhov a rozmerov, vytvorenie dielu |
 | `piping_list`, `piping_part` | Potrubia: druhy (rúry, tvarovky, príruby, tesnenia, svorníky), polia s možnosťami podľa noriem (norma, typ, tlak, rozmer, stena, konce…), vytvorenie dielu, porty |
 | `route_fields`, `pipe_route`, `pipe_routes`, `remove_route`, `route_isometric`, `route_expansion`, `route_check`, `export_pcf`, `route_line_list`, `route_pid`, `nozzles`, `auto_route`, `pid_edits`, `nozzle_loads`, `route_test`, `route_weld_log`, `route_mto`, `auto_route_many`, `rack_fields`, `pipe_rack`, `pipe_racks`, `remove_rack` | Trasy potrubia v zostave: trieda potrubia, položenie trasy po bodoch (rúry, kolená, T-kusy, redukcie, príruby, prírubové spoje, armatúry, podpery, dná), kusovník, zoznam rezov, zvary, odstránenie, izometrický výkres, segmenty a zoznam zvarov (`spools`), P&ID, potrubné mosty |
@@ -657,7 +662,11 @@ Kontrola pracuje so sieťou trojuholníkov, ktorou je zostava zobrazená. Plochy
 
 **Uložiť pózu** (karta Pohyb) si zapamätá, kde kĺby práve stoja. Pózy sú v strome pod **Pózy** a za sebou tvoria pohyb: nastav kĺby, ulož pózu, pohni nimi, ulož ďalšiu. **Prehrať pohyb** prejde cez pózy od prvej po poslednú, medzi dvoma pózami sa každý kĺb plynulo rozbehne a plynulo dobehne; po skončení sa kĺby vrátia tam, kde boli. Po kliknutí na pózu sa v paneli Parametre dá zmeniť jej názov a čas na dosiahnutie z predošlej pózy, prejsť do nej (aj dvojklikom v strome), posunúť ju v poradí **Skôr** alebo **Neskôr**, alebo do nej prevziať terajšie hodnoty kĺbov; Delete ju zmaže. Cez MCP: `save_pose`, `go_to_pose` (póza alebo čas v pohybe), `remove_pose`.
 
-**Export zostavy do STEP** (Súbor > Exportovať STEP) zapíše všetky viditeľné komponenty ako telesá na svojich miestach do jedného súboru. Názvy komponentov a štruktúra podzostáv sa do STEP zatiaľ neprenášajú.
+**Export zostavy do STEP** (Súbor > Exportovať STEP) zapíše všetky viditeľné komponenty na ich miestach do jedného súboru aj s názvami, farbami a podzostavami. Každý diel je v súbore raz, preto je súbor zostavy s mnohými rovnakými dielmi malý. Komponenty zo súborov STL nie sú telesá, tie sa vynechajú a program to povie.
+
+**Export IFC** (Súbor > Exportovať IFC) zapíše diel alebo zostavu ako model stavby IFC4 (ISO 16739-1) pre programy projektantov a statikov. Diely hál a ostatných oceľových konštrukcií v ňom sú tým, čím sú: stĺpy, nosníky, väznice, stužidlá, plechy, skrutky, kotvy, základy, dosky, opláštenie, brány a okná. Prúty majú prierez s rozmermi, oceľ, os, dĺžku a hmotnosť. Ostatné diely idú ako všeobecné prvky s tvarom. Pri exporte sa zvolí oceľ pre diely, ktoré ju nemajú uvedenú, a či majú byť v súbore aj skrutky.
+
+Obmedzenia IFC: tvar dielov je sieť trojuholníkov, nie presné teleso; všetko je na jednom podlaží; zaťaženia a kĺby sa neprenášajú. Konštrukcie uložené staršou verziou programu nemajú údaj, čím ktorý diel je: treba ich vytvoriť nanovo, inak idú prúty ako všeobecné prúty a ostatné ako všeobecné prvky.
 
 ### Import z FreeCADu
 
