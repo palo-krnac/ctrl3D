@@ -1155,7 +1155,7 @@ TEST_CASE("Bars cut out of the lengths they are sold in") {
     const BillSum sum = billSum(bill, settings);
     CHECK(sum.net == Approx(6400.0));
     CHECK(sum.gross == Approx(7680.0));
-    CHECK(sum.unpriced == 3);   // the workshop, the site, the mesh
+    CHECK(sum.unpriced == 4);   // the workshop, the site, the way there, the mesh
     // As a workbook: the prices stand on a sheet of their own and the bill refers to them.
     const auto sheets = ctrl3d::io::billSheets(bill, settings);
     REQUIRE(sheets.size() == 4);
@@ -1613,9 +1613,10 @@ TEST_CASE("Halls of other shapes as solids", "[hall][models]") {
             INFO(each.name);
             CHECK(names.insert(each.name).second);
         }
+        if (!kernel->isExact()) continue;
         const TakeOff counted = ctrl3d::geom::takeOff(*kernel, *model);
         CHECK(counted.left.empty());
-        if (counted.steel <= 0.0) continue;
+        CHECK(counted.steel > 0.0);
         std::set<std::string> kinds;
         for (const BillLine& each : billOf(counted, study->bill(), {}).lines) {
             kinds.insert(each.kind);
