@@ -132,10 +132,12 @@ std::vector<GablePost> postsOf(const SteelHall& h, double& widest) {
     if (n < 2) return out;
     const auto col = rolledDimensions(f.columnKind, f.columnSize);
     const double cos = std::cos(f.slope * kPi / 180.0);
-    const double low = f.haunchDepth > 0.0 ? col->h / 2.0 + f.haunchLength * cos + 250.0 : 0.0, room = std::max(h.openings.gateWhere < 3 ? h.openings.gateWidth : 0.0, h.openings.doorWhere < 3 ? h.openings.doorWidth : 0.0),
-                 high = f.span / 2.0 - std::max((!f.mono && f.ridgeDepth > 0.0 ? f.ridgeLength * cos : 0.0) + 250.0, room > 0.0 ? room / 2.0 + 450.0 : 0.0);   // the gate stands between the two middle ones
+    const double haunch = f.haunchDepth > 0.0 ? col->h / 2.0 + f.haunchLength * cos + 250.0 : 0.0, room = std::max(h.openings.gateWhere < 3 ? h.openings.gateWidth : 0.0, h.openings.doorWhere < 3 ? h.openings.doorWidth : 0.0),
+                 ridgeRoom = f.span / 2.0 - ((!f.mono && f.ridgeDepth > 0.0 ? f.ridgeLength * cos : 0.0) + 250.0);
+    // The gate stands between the two middle ones, but none under the haunch for its sake: it is too wide then.
+    const double low = std::min(haunch, ridgeRoom), high = std::max(low, std::min(ridgeRoom, room > 0.0 ? f.span / 2.0 - room / 2.0 - 450.0 : ridgeRoom));
     std::vector<double> at = {0.0};
-    for (int i = 1; i <= n / 2; ++i) at.push_back(std::clamp(f.span * i / (n + 1.0), std::min(low, high), high));
+    for (int i = 1; i <= n / 2; ++i) at.push_back(std::clamp(f.span * i / (n + 1.0), low, high));
     if (f.mono)
         for (int i = n / 2; i > 0; --i) at.push_back(f.span - at[static_cast<std::size_t>(i)]);
     at.push_back(f.mono ? f.span : f.span - at.back());
@@ -321,13 +323,18 @@ double annexHeight(const SteelHall& h, const HallCheck& c) {
     const auto raf = rolledDimensions(h.annex.rafterKind, h.annex.rafterSize), col = rolledDimensions(h.frame.columnKind, h.frame.columnSize);
     const std::vector<double>& rails = h.annex.where == 1 ? c.railsAt : c.railsRight;
     const double tan = h.annex.tanOf(), off = (col->h / 2.0 + highOf(h.rail) / 2.0) * tan, room = raf->h * std::sqrt(1.0 + tan * tan) + highOf(h.rail) * tan + wideOf(h.rail) + 60.0;
-    double best = 0.0;
+    // High enough for the gate in its own wall, where a gap is.
+    const auto jamb = rolledDimensions(ToolboxKind::Channel, h.openings.jamb);
+    const double least = h.annex.closed && h.annex.gateWidth > 0.0 ? h.annex.gateHeight + (jamb ? jamb->b : 80.0) + wideOf(h.rail) / 2.0 + 20.0 + raf->h + 120.0 + h.annex.width * tan : 0.0;
+    const double edge = (h.annex.where == 1 ? h.frame.eaves : h.frame.rightEaves()) - 1000.0;
+    double best = 0.0, fits = 0.0;
     for (std::size_t i = 0; i + 1 < rails.size(); ++i) {
         if (rails[i + 1] - rails[i] < room) continue;
         const double at = (rails[i] + rails[i + 1]) / 2.0 + off;
         if (best == 0.0 || std::fabs(at - h.annex.height) < std::fabs(best - h.annex.height)) best = at;
+        if (at >= least && at <= edge && (fits == 0.0 || std::fabs(at - h.annex.height) < std::fabs(fits - h.annex.height))) fits = at;
     }
-    return best;
+    return fits > 0.0 ? fits : best;
 }
 // The frames with what hangs on them, until the lean-to lies between the rails.
 bool agreeWith(const SteelHall& given, HallCheck& out) {
@@ -608,7 +615,10 @@ std::optional<HallCheck> checkHall(const SteelHall& given) {
     out.steel += b.braced * (2.0 * b.aisles * b.panels * out.bracing.bars[0].length / 1000.0 * mass(b.roofKind, b.roofSize) + 2.0 * (b.aisles + 1) * b.tiers * out.bracing.bars[2].length / 1000.0 * mass(b.wallKind, b.wallSize) +
                              b.aisles * (b.panels + 1) * b.spacing / 1000.0 * mass(b.postKind, b.postSize));
     if (out.annex) out.steel += out.annex->steel;
-    if (out.annex && out.annex->footing && out.columnFooting && (out.annex->footing->length + out.columnFooting->length) / 2.0 > h.annex.width - 50.0) decides(99.0, "the lean-to's blocks run into the hall's: a wider one");
+    if (out.annex && out.annex->footing && out.columnFooting && (out.annex->footing->length + out.columnFooting->length) / 2.0 > h.annex.width - 50.0) {
+        out.annex->refuses = "the lean-to's blocks run into the hall's: a wider one", out.annex->worst = 99.0;
+        decides(99.0, out.annex->refuses);
+    }
     if (h.mezzanine.where > 0) {
         out.mezzanine = checkMezzanine(h, out);
         if (!out.mezzanine) return std::nullopt;
@@ -877,6 +887,32 @@ std::optional<SteelHall> designHall(const SteelHall& given) {
         const SideRoof was = h.frame.side;
         if (!annexed(c->annexAs.height)) return std::nullopt;
         h.frame.side = was;
+        c = checkHall(h);
+    }
+    // Or bar by bar: its sections move the height it lands at.
+    for (int i = 0; c && c->annex && c->annex->worst > 1.0 && c->annex->refuses.empty() && i < 12; ++i) {
+        const auto heavier = [](ToolboxKind kind, std::string& size) {
+            const double now = toolboxSection(kind, size)->mass;
+            std::string next;
+            double least = 1e9;
+            for (const std::string& each : toolboxSizes(kind))
+                if (const auto v = toolboxSection(kind, each); v && v->mass > now && v->mass < least) least = v->mass, next = each;
+            if (!next.empty()) size = next;
+            return !next.empty();
+        };
+        const AnnexCheck& k = *c->annex;
+        const bool rafter = std::max({k.pressed.worst, k.lifted.worst, k.useSag, k.useJoint, k.useHead}) > 1.0, column = std::max(k.column.worst, k.useBase) > 1.0;
+        if (!rafter && !column) break;
+        if ((rafter && !heavier(h.annex.rafterKind, h.annex.rafterSize)) || (column && !heavier(h.annex.columnKind, h.annex.columnSize))) break;
+        c = checkHall(h);
+    }
+    // The frames once more by all that hangs on them now.
+    for (int i = 0; c && c->frame.refuses.empty() && c->frame.worst > 1.0 && i < 3; ++i) {
+        const auto stronger = designPortal(c->together.frame);
+        if (!stronger) break;
+        PortalFrame& f = h.frame;
+        f.columnSize = stronger->columnSize, f.rafterSize = stronger->rafterSize, f.innerSize = stronger->innerSize;
+        f.haunchDepth = std::max(f.haunchDepth, stronger->haunchDepth), f.haunchLength = std::max(f.haunchLength, stronger->haunchLength);
         c = checkHall(h);
     }
     // The bracing and the fly braces by what the finished frames ask of them.

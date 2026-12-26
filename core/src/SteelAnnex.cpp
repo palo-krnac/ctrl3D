@@ -209,23 +209,26 @@ std::optional<AnnexCheck> checkAnnex(const SteelAnnex& a, const AnnexSite& site)
     // --- The studs of its end walls --------------------------------------------------------------------------------------
     if (a.closed) {
         const double by = a.width - hall->h / 2.0 - site.beyond - 80.0;       // the one by the hall's wall
-        const int spaces = std::max(1, static_cast<int>(std::ceil(by / (1.05 * f.longestBay()) - 1e-6)));
-        for (int i = 1; i <= spaces; ++i) c.studsAt.push_back(by * i / spaces);
+        const int first = std::max(1, static_cast<int>(std::ceil(by / (1.05 * f.longestBay()) - 1e-6)));
         c.useStuds = 99.0;
-        for (const std::string& size : toolboxSizes(ToolboxKind::IBeam)) {
-            GablePost p;
-            p.size = size, p.bolt = "M12", p.finWidth = 80.0, p.lever = 50.0;
-            const auto d = rolledDimensions(p.kind, size);
-            if (!d || d->h < 120.0) continue;
-            p.width = by / spaces, p.from = by / 2.0, p.length = a.own() + by * a.tanOf() - raf->h / 2.0 / cos;
-            p.hallLength = f.hallLength(), p.hallSpan = f.width(), p.height = f.top(), p.wind = f.wind, p.terrain = f.terrain;
-            p.insidePressure = f.insidePressure, p.insideSuction = f.insideSuction, p.cladding = site.wall, p.railPitch = site.railPitch;
-            const auto k = checkGablePost(p);
-            if (!k) continue;
-            // The post itself and its head; its foot is on two anchors M12 in the floor, 12 kN of shear each.
-            const double use = std::max({k->in.worst, k->out.worst, k->useSag, k->useBolts, k->useBearing, k->useFin, k->useWeld, k->V / 24.0});
-            if (use < c.useStuds) c.stud = p, c.studCheck = *k, c.useStuds = use;
-            if (use <= 1.0) break;
+        for (int spaces = first; spaces < first + 4 && c.useStuds > 1.0; ++spaces) {
+            c.studsAt.clear(), c.useStuds = 99.0;
+            for (int i = 1; i <= spaces; ++i) c.studsAt.push_back(by * i / spaces);
+            for (const std::string& size : toolboxSizes(ToolboxKind::IBeam)) {
+                GablePost p;
+                p.size = size, p.bolt = "M12", p.finWidth = 80.0, p.lever = 50.0;
+                const auto d = rolledDimensions(p.kind, size);
+                if (!d || d->h < 120.0) continue;
+                p.width = by / spaces, p.from = by / 2.0, p.length = a.own() + by * a.tanOf() - raf->h / 2.0 / cos;
+                p.hallLength = f.hallLength(), p.hallSpan = f.width(), p.height = f.top(), p.wind = f.wind, p.terrain = f.terrain;
+                p.insidePressure = f.insidePressure, p.insideSuction = f.insideSuction, p.cladding = site.wall, p.railPitch = site.railPitch;
+                const auto k = checkGablePost(p);
+                if (!k) continue;
+                // The post itself and its head; its foot is on two anchors M12 in the floor, 12 kN of shear each.
+                const double use = std::max({k->in.worst, k->out.worst, k->useSag, k->useBolts, k->useBearing, k->useFin, k->useWeld, k->V / 24.0});
+                if (use < c.useStuds) c.stud = p, c.studCheck = *k, c.useStuds = use;
+                if (use <= 1.0) break;
+            }
         }
         decides(c.useStuds, "the studs of the lean-to's end walls");
     }
