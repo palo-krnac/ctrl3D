@@ -5606,5 +5606,13 @@
  "Weight that is shaken": "Rezgő súly",
  "Period along it / across it": "Periódus hosszában / keresztben",
  "Force on one side / on one end, with its twist": "Erő egy hosszoldalra / egy végre, csavarással",
- "On a column / what the crosses add or take": "Egy oszlopra / amit a merevítés hozzáad vagy elvesz"
+ "On a column / what the crosses add or take": "Egy oszlopra / amit a merevítés hozzáad vagy elvesz",
+ "Export IFC…": "IFC exportálása…",
+ "Export IFC": "IFC exportálása",
+ "A building model for designers and structural engineers: bars with their profile, steel and axis, plates, foundations, sheets, gates": "Épületmodell tervezőknek és statikusoknak: rudak szelvénnyel, acéllal és tengellyel, lemezek, alapok, burkolat, kapuk",
+ "A drawing is no building model: open its part or assembly.": "A rajz nem épületmodell: nyissa meg az alkatrészét vagy összeállítását.",
+ "Steel where a part says none:": "Acél, ahol az alkatrész nem adja meg:",
+ "With bolts, nuts and washers": "Csavarokkal, anyákkal és alátétekkel",
+ "IFC building model (*.ifc)": "IFC-épületmodell (*.ifc)",
+ "%1 elements, %2 of them bars with a profile and an axis": "%1 elem, ebből %2 rúd szelvénnyel és tengellyel"
 }

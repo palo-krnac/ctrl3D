@@ -5606,5 +5606,13 @@
  "Weight that is shaken": "Ciężar drgający",
  "Period along it / across it": "Okres wzdłuż / w poprzek",
  "Force on one side / on one end, with its twist": "Siła na bok / na koniec, ze skręcaniem",
- "On a column / what the crosses add or take": "Na słup / co stężenia dodają lub odejmują"
+ "On a column / what the crosses add or take": "Na słup / co stężenia dodają lub odejmują",
+ "Export IFC…": "Eksportuj IFC…",
+ "Export IFC": "Eksport IFC",
+ "A building model for designers and structural engineers: bars with their profile, steel and axis, plates, foundations, sheets, gates": "Model budynku dla projektantów i konstruktorów: pręty z profilem, stalą i osią, blachy, fundamenty, obudowa, bramy",
+ "A drawing is no building model: open its part or assembly.": "Rysunek nie jest modelem budynku: otwórz jego część lub złożenie.",
+ "Steel where a part says none:": "Stal, gdy część jej nie podaje:",
+ "With bolts, nuts and washers": "Ze śrubami, nakrętkami i podkładkami",
+ "IFC building model (*.ifc)": "Model budynku IFC (*.ifc)",
+ "%1 elements, %2 of them bars with a profile and an axis": "%1 elementów, w tym %2 prętów z profilem i osią"
 }

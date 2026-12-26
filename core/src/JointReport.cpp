@@ -1,3 +1,4 @@
+#include "ctrl3d/core/BuildingKind.h"
 #include "ctrl3d/core/JointReport.h"
 
 #include <algorithm>
@@ -484,6 +485,7 @@ std::string jointNote(const std::string& note, const Translate& translate) {
 std::string jointName(const std::string& name, const Translate& translate) { return translate ? nameIn(name, translate) : name; }
 
 void nameJoint(JointModel& model, const Translate& translate) {
+    markBuildingKinds(model);        // by the English names
     if (!translate) return;
     for (JointModel& each : model.also) nameJoint(each, translate);
     model.name = nameIn(model.name, translate);

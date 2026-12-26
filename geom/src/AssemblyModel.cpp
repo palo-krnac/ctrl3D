@@ -9,6 +9,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <utility>
 
 #include "ctrl3d/core/Material.h"
@@ -405,6 +406,11 @@ void AssemblyBuilder::setMeshCache(std::string folder) {
     }
 }
 
+AssemblyBuilder::Piece AssemblyBuilder::piece(const std::string& path, const MeshQuality& quality) {
+    const Source& from = source(path, quality, 0);
+    return {&from.mesh, from.volume, from.massGrams, from.error};
+}
+
 const AssemblyBuilder::Source& AssemblyBuilder::source(const std::string& path,
                                                        const MeshQuality& quality, int depth) {
     const long long stamp = stampOf(path);
@@ -654,6 +660,102 @@ Shape AssemblyBuilder::solidsOf(const core::Document& assembly, int depth,
 
 Shape AssemblyBuilder::solids(const core::Document& assembly, std::vector<std::string>& errors) {
     return solidsOf(assembly, 0, &errors);
+}
+
+bool AssemblyBuilder::exportStep(const core::Document& assembly, const std::string& path, std::vector<std::string>& errors) {
+    StepTree tree;
+    std::map<std::string, int> parts, wholes;       // by file: each once
+    const auto say = [&](const std::string& what) {
+        if (std::find(errors.begin(), errors.end(), what) == errors.end()) {
+            errors.push_back(what);
+        }
+    };
+    const auto called = [](const core::Document* document, const std::string& file) {
+        if (document != nullptr && !document->name().empty()) {
+            return document->name();
+        }
+        const std::u8string stem = pathOf(file).stem().u8string();
+        return std::string(stem.begin(), stem.end());
+    };
+    const std::function<int(const core::Document&, const std::string&, int)> gather = [&](const core::Document& from, const std::string& name, int depth) {
+        // Its place first: the whole comes before what it is of.
+        const int own = static_cast<int>(tree.assemblies.size());
+        tree.assemblies.push_back({name, {}});
+        std::vector<StepTree::Piece> pieces;
+        for (const core::Component& component : from.components()) {
+            if (component.hidden) {
+                continue;
+            }
+            StepTree::Piece piece{component.name, component.placement, -1, -1, component.color};
+            const core::ComponentKind kind = core::componentKind(component.path);
+            if (kind == core::ComponentKind::Assembly) {
+                const auto known = wholes.find(component.path);
+                if (known != wholes.end()) {
+                    piece.assembly = known->second;
+                } else {
+                    core::Document nested;
+                    std::string error;
+                    if (depth >= kMaxDepth || !m_loader || !m_loader(component.path, nested, error)) {
+                        say(component.name + ": " + (error.empty() ? std::string("could not be read") : error));
+                        continue;
+                    }
+                    piece.assembly = gather(nested, called(&nested, component.path), depth + 1);
+                    wholes.emplace(component.path, piece.assembly);
+                }
+                if (piece.assembly < 0) {
+                    continue;
+                }
+            } else {
+                const auto known = parts.find(component.path);
+                if (known != parts.end()) {
+                    piece.part = known->second;
+                } else {
+                    const std::string problem = source(component.path, m_quality, depth).error;
+                    if (!problem.empty()) {
+                        say(problem);
+                    }
+                    StepTree::Part part;
+                    part.shape = shapeOf(component.path, depth);
+                    core::Document document;
+                    std::string error;
+                    if (kind == core::ComponentKind::Part && m_loader && m_loader(component.path, document, error)) {
+                        part.name = called(&document, component.path);
+                        part.colour = core::displayColor(document.appearance());
+                        part.faces = document.faceColors();
+                    } else {
+                        part.name = called(nullptr, component.path);
+                    }
+                    if (!part.shape.isNull()) {
+                        piece.part = static_cast<int>(tree.parts.size());
+                        tree.parts.push_back(std::move(part));
+                    }
+                    parts.emplace(component.path, piece.part);
+                }
+                if (piece.part < 0) {
+                    if (kind == core::ComponentKind::Mesh) {
+                        say(component.name + ": a mesh, no solid");
+                    }
+                    continue;
+                }
+            }
+            pieces.push_back(std::move(piece));
+        }
+        if (pieces.empty() && own > 0) {
+            return -1;
+        }
+        tree.assemblies[static_cast<std::size_t>(own)].pieces = std::move(pieces);
+        return own;
+    };
+    gather(assembly, called(&assembly, path), 0);
+    if (tree.assemblies.front().pieces.empty()) {
+        return false;
+    }
+    if (m_kernel.exportStep(tree, path)) {
+        return true;
+    }
+    // Without its structure rather than not at all.
+    const Shape all = solidsOf(assembly, 0, nullptr);
+    return !all.isNull() && m_kernel.exportStep(all, path);
 }
 
 namespace {

@@ -5606,5 +5606,13 @@
  "Weight that is shaken": "Kmitajúca tiaž",
  "Period along it / across it": "Perióda pozdĺž / naprieč",
  "Force on one side / on one end, with its twist": "Sila na jednu pozdĺžnu / čelnú stranu, s krútením",
- "On a column / what the crosses add or take": "Na stĺp / čo stužidlá pridajú alebo uberú"
+ "On a column / what the crosses add or take": "Na stĺp / čo stužidlá pridajú alebo uberú",
+ "Export IFC…": "Exportovať IFC…",
+ "Export IFC": "Export IFC",
+ "A building model for designers and structural engineers: bars with their profile, steel and axis, plates, foundations, sheets, gates": "Model stavby pre projektantov a statikov: prúty s profilom, oceľou a osou, plechy, základy, opláštenie, brány",
+ "A drawing is no building model: open its part or assembly.": "Výkres nie je model stavby: otvorte jeho diel alebo zostavu.",
+ "Steel where a part says none:": "Oceľ, kde ju diel neuvádza:",
+ "With bolts, nuts and washers": "So skrutkami, maticami a podložkami",
+ "IFC building model (*.ifc)": "Model stavby IFC (*.ifc)",
+ "%1 elements, %2 of them bars with a profile and an axis": "%1 prvkov, z toho %2 prútov s profilom a osou"
 }

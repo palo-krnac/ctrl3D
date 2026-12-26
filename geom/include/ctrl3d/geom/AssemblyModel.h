@@ -58,6 +58,9 @@ public:
     // side as one shape for export. Null when there is nothing to export or
     // the kernel is not exact; 'errors' receives what could not be read.
     Shape solids(const core::Document& assembly, std::vector<std::string>& errors);
+    // The visible components in a STEP file: every part once with its name, colour and places, the
+    // sub-assemblies as such. False when nothing could be written.
+    bool exportStep(const core::Document& assembly, const std::string& path, std::vector<std::string>& errors);
     // The same for a drawing: threads left out and noted (BuildOptions::cosmeticThreads), and the
     // parts a section does not cut (screws, pins, shafts: ISO 128-50) kept apart. No meshes.
     struct DrawingSolids {
@@ -70,6 +73,15 @@ public:
         std::map<core::ComponentId, Shape> components;
     };
     DrawingSolids drawingSolids(const core::Document& assembly, std::vector<std::string>& errors);
+    // One file by itself, in coordinates of its own; valid until the next call that reads files.
+    struct Piece {
+        const Mesh* mesh = nullptr;
+        double volume = 0.0, grams = 0.0;
+        std::string error;
+    };
+    Piece piece(const std::string& path, const MeshQuality& quality = {});
+    // The same of a part that is open, not read from a file.
+    Kernel& kernel() { return m_kernel; }
     // Forgets every loaded file, for a full reload.
     void clear();
     // A folder where the mesh of every part and solid file is kept between
