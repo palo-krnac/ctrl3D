@@ -8,7 +8,7 @@
 
 namespace ctrl3d::io {
 
-// Imports a FreeCAD document (.FCStd) as a ctrl3D assembly.
+// Imports a FreeCAD document (.FCStd) as a ctrl3CAD assembly.
 //
 // Every visible solid of the FreeCAD document becomes a component: its shape
 // is written as a B-rep file into a folder next to the assembly file
@@ -28,7 +28,7 @@ namespace ctrl3d::io {
 // 'error' set when the file cannot be read or holds no shapes.
 //
 // Feature history: with a 'check', the importer also rebuilds PartDesign
-// bodies as ctrl3D parts with their own feature tree (sketches, pads as
+// bodies as ctrl3CAD parts with their own feature tree (sketches, pads as
 // extrudes, pockets as cuts, fillets, chamfers). After every converted
 // feature, 'check' is asked whether the part so far builds into the same
 // solid as the shape FreeCAD stored for that feature; a feature is only kept
@@ -42,7 +42,7 @@ using SolidCheck = std::function<bool(const core::Document& part, const std::str
 
 struct FreeCadImportStats {
     int components = 0;
-    int partsWithHistory = 0;   // bodies that became ctrl3D parts
+    int partsWithHistory = 0;   // bodies that became ctrl3CAD parts
     int featuresConverted = 0;  // editable features in those parts
     int featuresAsSolid = 0;    // features folded into an imported solid
 };

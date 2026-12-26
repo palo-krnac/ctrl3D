@@ -47,7 +47,7 @@ double areaOf(const std::vector<NcPoint>& p) {
 }  // namespace
 
 std::string ncText(const NcPiece& p) {
-    std::string out = "ST\n** ctrl3D\n";
+    std::string out = "ST\n** ctrl3CAD\n";
     const auto line = [&](const std::string& text) { out += "  " + (text.empty() ? std::string("-") : text) + "\n"; };
     line(plain(p.order));
     line(plain(p.drawing));

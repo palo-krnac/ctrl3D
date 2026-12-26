@@ -1,9 +1,9 @@
-// ctrl3d-cli: headless ctrl3D.
+// ctrl3d-cli: headless ctrl3CAD.
 //
 //   ctrl3d-cli mcp        run the Model Context Protocol server on stdin/stdout
 //   ctrl3d-cli simplify-stl <in.stl> <out.stl> <triangles>   simplify a mesh, keeping its colours
 //   ctrl3d-cli urdf <file.urdf|.xacro> <robot folder> [name:=value...] [--packages <folder>]
-//                         a ROS description turned into a ctrl3D robot folder
+//                         a ROS description turned into a ctrl3CAD robot folder
 //   ctrl3d-cli --version  print the version
 
 #include <cstdlib>
@@ -25,7 +25,7 @@ void printUsage(std::ostream& out) {
         << "  ctrl3d-cli simplify-stl <in.stl> <out.stl> <triangles>\n"
         << "                        Simplify a mesh to about that many triangles, keeping its colours\n"
         << "  ctrl3d-cli urdf <file.urdf|.xacro> <robot folder> [name:=value...] [--packages <folder>] [--triangles <n>]\n"
-        << "                        Turn a ROS robot description into a ctrl3D robot (folder '-': print the URDF)\n"
+        << "                        Turn a ROS robot description into a ctrl3CAD robot (folder '-': print the URDF)\n"
         << "  ctrl3d-cli --version  Print the version\n";
 }
 

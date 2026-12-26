@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Translation tables of the ctrl3D window.
+"""Translation tables of the ctrl3CAD window.
 
 The window is written in English. Every other language is a JSON file in
 app/resources/i18n that maps each English text to its translation.

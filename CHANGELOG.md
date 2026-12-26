@@ -4,7 +4,8 @@ Versions are numbered MAJOR.MINOR.PATCH. Before 1.0, MINOR means new functions a
 
 ## Unreleased
 
-### Licence
+### Name and licence
+- The program is now called ctrl3CAD, before it was ctrl3D. Files (`.ctrl3d`, `.ctrl3dasm`, `.ctrl3ddrw`), settings, the library and the name of the executable stay as they were. OPC UA nodes are called `ctrl3CAD.<name>`.
 - The program is under the GNU LGPL 2.1 or later.
 
 ### Parts and the window

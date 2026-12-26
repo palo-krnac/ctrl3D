@@ -528,7 +528,7 @@ bool boolOf(const FcObject& object, const char* property, bool fallback = false)
     return value != nullptr ? isTrue(value->attribute("value")) : fallback;
 }
 
-// A FreeCAD sketch as a ctrl3D sketch, and how its pieces map across.
+// A FreeCAD sketch as a ctrl3CAD sketch, and how its pieces map across.
 struct ConvertedSketch {
     core::Sketch sketch;
     double normalSign = 1.0;  // +1 when FreeCAD's sketch normal is the plane's own
@@ -1418,7 +1418,7 @@ private:
         return list;
     }
 
-    // Rebuilds a PartDesign body as a ctrl3D part, feature by feature, each
+    // Rebuilds a PartDesign body as a ctrl3CAD part, feature by feature, each
     // one checked against the shape FreeCAD stored for it. Returns the path
     // of the part file, or empty when nothing of the history could be kept.
     std::string convertBody(FcDocument& doc, const FcObject& body) {

@@ -3,7 +3,7 @@
 **State:** mostly done, see `tasks.md` · **Principles:** `.specify/memory/constitution.md`
 
 ## Goal
-ctrl3D can design, calculate and simulate the whole motion of a machine or a line: from the motor through
+ctrl3CAD can design, calculate and simulate the whole motion of a machine or a line: from the motor through
 couplings, gears and guides to the working axis, with all quantities (speeds, torques, forces, tensions, powers,
 life), with motion in 3D, video, sensors, PLC logic, G-code and robots. The drive is drawn as a single-line
 kinematic diagram with symbols.

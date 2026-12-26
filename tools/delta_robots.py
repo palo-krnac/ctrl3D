@@ -1,4 +1,4 @@
-"""Delta (parallel) robots for the library, drawn by ctrl3D from their published sizes: three arms on
+"""Delta (parallel) robots for the library, drawn by ctrl3CAD from their published sizes: three arms on
 motors round the vertical, parallelogram rods to a level platform, a fourth axis turning the flange;
 hanging from a mounting plate, its base frame on the floor under it. The sizes are close to the makers' data sheets,
 not their CAD: check them before relying on them.
@@ -105,9 +105,9 @@ def make(robot, out):
     joints.append({"name": names[3], "urdf": "joint_4", "type": "revolute", "parent": 10, "child": 11, "xyz": [0.0, 0.0, -drop], "rpy": [180.0, 0.0, 0.0],
                    "axis": [0.0, 0.0, 1.0], "low": -360.0, "high": 360.0, "speed": 3000.0})
     data = {"id": rid, "maker": maker, "name": name, "payload": payload, "reach": diameter / 2.0,
-            "source": "drawn by ctrl3D from the maker's published working range and sizes",
-            "licence": "ctrl3D (GPL)",
-            "notice": "A delta robot drawn by ctrl3D: its sizes are close to the maker's data sheet, not its CAD; check them before relying on them.",
+            "source": "drawn by ctrl3CAD from the maker's published working range and sizes",
+            "licence": "ctrl3CAD (LGPL-2.1-or-later)",
+            "notice": "A delta robot drawn by ctrl3CAD: its sizes are close to the maker's data sheet, not its CAD; check them before relying on them.",
             "up": "z", "links": files, "joints": joints, "flange": {"link": 11, "xyz": [0, 0, 0], "rpy": [0, 0, 0]},
             "delta": {"baseRadius": R, "platformRadius": r, "upperArm": L, "lowerArm": l, "rodGap": gap, "height": round(H, 3), "flangeDrop": drop,
                       "fourth": True, "diameter": diameter, "stroke": stroke}}

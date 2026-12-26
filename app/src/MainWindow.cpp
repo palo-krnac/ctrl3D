@@ -2852,10 +2852,10 @@ void MainWindow::buildMenus() {
     tools->addAction(settings);
 
     QMenu* help = menuBar()->addMenu(tr("&Help"));
-    QAction* about = makeAction("about", QString(), tr("&About ctrl3D"));
+    QAction* about = makeAction("about", QString(), tr("&About ctrl3CAD"));
     connect(about, &QAction::triggered, this, [this] {
-        QMessageBox::about(this, tr("About ctrl3D"),
-                           tr("ctrl3D %1\n\nGeometry kernel: %2")
+        QMessageBox::about(this, tr("About ctrl3CAD"),
+                           tr("ctrl3CAD %1\n\nGeometry kernel: %2")
                                .arg(QApplication::applicationVersion(),
                                     QString::fromStdString(m_kernel->name())));
     });
@@ -4192,7 +4192,7 @@ void MainWindow::updateTitle() {
     const QString name = m_filePath.isEmpty() ? QString::fromStdString(m_document.name())
                                               : QFileInfo(m_filePath).fileName();
     const QString mark = m_document.modified() ? QStringLiteral(" *") : QString();
-    setWindowTitle(QStringLiteral("%1%2 - ctrl3D").arg(name, mark));
+    setWindowTitle(QStringLiteral("%1%2 - ctrl3CAD").arg(name, mark));
     if (m_tabs != nullptr && m_current < m_tabs->count()) {
         m_tabs->setTabText(m_current, name + mark);
         m_tabs->setTabToolTip(m_current, m_filePath);
@@ -5145,8 +5145,8 @@ bool MainWindow::openFile(const QString& path) {
 void MainWindow::openDocument() {
     const QStringList paths = QFileDialog::getOpenFileNames(
         this, tr("Open"), {},
-        tr("ctrl3D documents (*.ctrl3d *.ctrl3dasm *.ctrl3ddrw);;ctrl3D part (*.ctrl3d);;ctrl3D "
-           "assembly (*.ctrl3dasm);;ctrl3D drawing (*.ctrl3ddrw);;STEP (*.step *.stp *.STEP *.STP)"));
+        tr("ctrl3CAD documents (*.ctrl3d *.ctrl3dasm *.ctrl3ddrw);;ctrl3CAD part (*.ctrl3d);;ctrl3CAD "
+           "assembly (*.ctrl3dasm);;ctrl3CAD drawing (*.ctrl3ddrw);;STEP (*.step *.stp *.STEP *.STP)"));
     for (const QString& path : paths) {
         if (openFile(path)) {
             statusBar()->showMessage(tr("Opened: %1").arg(path), 5000);
@@ -5176,9 +5176,9 @@ bool MainWindow::saveDocumentAs() {
                                              : QStringLiteral(".ctrl3d");
     QString path = QFileDialog::getSaveFileName(
         this, tr("Save As"), m_filePath.isEmpty() ? QString::fromStdString(m_document.name()) + extension : m_filePath,
-        isDrawing()    ? tr("ctrl3D drawing (*.ctrl3ddrw)")
-        : isAssembly() ? tr("ctrl3D assembly (*.ctrl3dasm)")
-                       : tr("ctrl3D part (*.ctrl3d)"));
+        isDrawing()    ? tr("ctrl3CAD drawing (*.ctrl3ddrw)")
+        : isAssembly() ? tr("ctrl3CAD assembly (*.ctrl3dasm)")
+                       : tr("ctrl3CAD part (*.ctrl3d)"));
     if (path.isEmpty()) {
         return false;
     }
@@ -5217,7 +5217,7 @@ void MainWindow::importFreeCad() {
     QString target = QFileDialog::getSaveFileName(
         this, tr("Save Assembly As"),
         info.dir().filePath(info.completeBaseName() + QStringLiteral(".ctrl3dasm")),
-        tr("ctrl3D assembly (*.ctrl3dasm)"));
+        tr("ctrl3CAD assembly (*.ctrl3dasm)"));
     if (target.isEmpty()) {
         return;
     }
@@ -6422,7 +6422,7 @@ void MainWindow::insertComponents() {
     const QStringList paths = QFileDialog::getOpenFileNames(
         this, tr("Insert Component"), {},
         tr("Parts, assemblies and geometry (*.ctrl3d *.ctrl3dasm *.step *.stp *.brep "
-           "*.brp);;ctrl3D part (*.ctrl3d);;ctrl3D assembly (*.ctrl3dasm);;STEP (*.step "
+           "*.brp);;ctrl3CAD part (*.ctrl3d);;ctrl3CAD assembly (*.ctrl3dasm);;STEP (*.step "
            "*.stp);;B-rep (*.brep *.brp)"));
     insertComponentFiles(paths);
 }
@@ -6913,7 +6913,7 @@ MainWindow::StepChoice MainWindow::takeApartStep(const QString& path, QString& a
     const QFileInfo info(path);
     const QDir folder = isAssembly() && !m_filePath.isEmpty() ? QFileInfo(m_filePath).dir() : info.dir();
     QString target = QFileDialog::getSaveFileName(this, tr("Save Assembly As"), folder.filePath(info.completeBaseName() + QStringLiteral(".ctrl3dasm")),
-                                                  tr("ctrl3D assembly (*.ctrl3dasm)"));
+                                                  tr("ctrl3CAD assembly (*.ctrl3dasm)"));
     if (target.isEmpty()) {
         return StepChoice::Cancelled;
     }

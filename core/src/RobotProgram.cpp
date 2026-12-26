@@ -2073,10 +2073,10 @@ ControllerFiles krlProgram(const RobotModel& robot, const Program& p) {
         const auto rpy = toRpy(t);
         return "X " + fixed(t.m[3]) + ",Y " + fixed(t.m[7]) + ",Z " + fixed(t.m[11]) + ",A " + fixed(rpy[2]) + ",B " + fixed(rpy[1]) + ",C " + fixed(rpy[0]);
     };
-    src << "&ACCESS RVP\n&REL 1\nDEF " << name << "( )\n; Written by ctrl3D for " << robot.name << ". Check it in T1 at reduced speed first.\n"
+    src << "&ACCESS RVP\n&REL 1\nDEF " << name << "( )\n; Written by ctrl3CAD for " << robot.name << ". Check it in T1 at reduced speed first.\n"
         << ";FOLD INI\n  BAS (#INITMOV,0 )\n;ENDFOLD (INI)\n\n"
         << "$BASE = " << (p.base == Transform{} ? std::string("$NULLFRAME") : "{" + abc(p.base) + "}") << "\n$TOOL = {" << abc(p.tool) << "}\n$ACC.CP = " << fixed(p.linearAccel / 1000.0, 2) << "\nBAS (#ACC_PTP, " << fixed(p.accel, 0) << ")\n\n";
-    dat << "&ACCESS RVP\n&REL 1\nDEFDAT " << name << "\n; The points of " << name << " (ctrl3D)\n";
+    dat << "&ACCESS RVP\n&REL 1\nDEFDAT " << name << "\n; The points of " << name << " (ctrl3CAD)\n";
     for (const auto& pt : p.points) {
         const auto a = axesOf(robot, pt);
         dat << "DECL E6AXIS X" << identifier(pt.name, "P") << "={";
@@ -2158,7 +2158,7 @@ ControllerFiles rapidProgram(const RobotModel& robot, const Program& p, bool ent
         return "[" + fixed(q[0], 6) + "," + fixed(q[1], 6) + "," + fixed(q[2], 6) + "," + fixed(q[3], 6) + "]";
     };
     const auto xyz = [](const Transform& t) { return "[" + fixed(t.m[3]) + "," + fixed(t.m[7]) + "," + fixed(t.m[11]) + "]"; };
-    mod << "MODULE " << name << "\n    ! Written by ctrl3D for " << robot.name << ". Check it at reduced speed first.\n";
+    mod << "MODULE " << name << "\n    ! Written by ctrl3CAD for " << robot.name << ". Check it at reduced speed first.\n";
     mod << "    LOCAL PERS wobjdata wCtrl3D := [FALSE,TRUE,\"\",[" << xyz(p.base) << "," << quat(p.base) << "],[[0,0,0],[1,0,0,0]]];\n";
     mod << "    LOCAL PERS tooldata tCtrl3D := [TRUE," << "[" << xyz(p.tool) << "," << quat(p.tool) << "],[1,[0,0,1],[1,0,0,0],0,0,0]];\n";
     for (const auto& b : p.bases) mod << "    LOCAL PERS wobjdata w" << identifier(b.name, "W") << " := [FALSE,TRUE,\"\",[" << xyz(b.frame) << "," << quat(b.frame) << "],[[0,0,0],[1,0,0,0]]];\n";
@@ -2351,7 +2351,7 @@ ControllerFiles tpProgram(const RobotModel& robot, const Program& p, double j23)
         }
     }
     std::ostringstream ls;
-    ls << "/PROG  " << name << "\n/ATTR\nOWNER\t\t= MNEDITOR;\nCOMMENT\t\t= \"ctrl3D\";\nPROTECT\t\t= READ_WRITE;\nTCD:  STACK_SIZE\t= 0,\n"
+    ls << "/PROG  " << name << "\n/ATTR\nOWNER\t\t= MNEDITOR;\nCOMMENT\t\t= \"ctrl3CAD\";\nPROTECT\t\t= READ_WRITE;\nTCD:  STACK_SIZE\t= 0,\n"
        << "      TASK_PRIORITY\t= 50,\n      TIME_SLICE\t= 0,\n      BUSY_LAMP_OFF\t= 0,\n      ABORT_REQUEST\t= 0,\n      PAUSE_REQUEST\t= 0;\n"
        << "DEFAULT_GROUP\t= 1,*,*,*,*;\n/MN\n" << mn.str() << "/POS\n" << pos.str() << "/END\n";
     out.files.push_back({name + ".LS", ls.str()});
@@ -2426,7 +2426,7 @@ ControllerFiles urProgram(const RobotModel& robot, const Program& p) {
                fixed(r[2], 5) + "]";
     };
     std::ostringstream s;
-    s << "# Written by ctrl3D for " << robot.name << ". Run it slowly first (speed slider down).\ndef " << name << "():\n  set_tcp(" << tcp(p.tool) << ")\n";
+    s << "# Written by ctrl3CAD for " << robot.name << ". Run it slowly first (speed slider down).\ndef " << name << "():\n  set_tcp(" << tcp(p.tool) << ")\n";
     const double a = std::clamp(p.accel, 1.0, 100.0) / 100.0;
     const Transform* tcpNow = &p.tool;
     for (const auto& st : p.steps) {
@@ -2549,7 +2549,7 @@ ControllerFiles informProgram(const RobotModel& robot, const Program& p) {
         jbi << c(static_cast<int>(k)) << "=" << fixed(t.m[3]) << "," << fixed(t.m[7]) << "," << fixed(t.m[11]) << "," << fixed(r[0], 4) << "," << fixed(r[1], 4) << ","
             << fixed(r[2], 4) << "\n";
     }
-    jbi << "//INST\n///DATE 2026/01/01 00:00\n///COMM ctrl3D " << robot.name << "\n///ATTR SC,RW\n///GROUP1 RB1\nNOP\n" << inst.str() << "END\n";
+    jbi << "//INST\n///DATE 2026/01/01 00:00\n///COMM ctrl3CAD " << robot.name << "\n///ATTR SC,RW\n///GROUP1 RB1\nNOP\n" << inst.str() << "END\n";
     out.files.push_back({name + ".JBI", jbi.str()});
     out.notes.push_back("Every point in robot coordinates (base frame, tool 0: set the tool's TCP on the controller); RCONF 0 - check the arm's configuration.");
     out.notes.push_back("PL from the blend: 25 mm a step, up to PL=8.");
@@ -2563,7 +2563,7 @@ ControllerFiles val3Program(const RobotModel& robot, const Program& p) {
     std::vector<std::string> joints, points, descs;
     const auto pointName = [](const std::string& n) { return "p" + identifier(n, "P"); };
     const auto jointName = [](const std::string& n) { return "j" + identifier(n, "P"); };
-    code << "begin\n  // Written by ctrl3D for " << robot.name << ". Run it slowly first.\n";
+    code << "begin\n  // Written by ctrl3CAD for " << robot.name << ". Run it slowly first.\n";
     for (std::size_t i = 0; i < p.steps.size(); ++i) {
         const auto& st = p.steps[i];
         if (!st.comment.empty()) code << "  // " << st.comment << "\n";
@@ -2649,7 +2649,7 @@ ControllerFiles asProgram(const RobotModel& robot, const Program& p) {
     const std::string name = identifier(p.name, "P");
     std::vector<std::string> joints, trans;
     std::ostringstream prog;
-    prog << ".PROGRAM " << name << "()\n  ; Written by ctrl3D for " << robot.name << ". Run it slowly first.\n  BASE NULL\n  TOOL t_tool\n";
+    prog << ".PROGRAM " << name << "()\n  ; Written by ctrl3CAD for " << robot.name << ". Run it slowly first.\n  BASE NULL\n  TOOL t_tool\n";
     for (const auto& st : p.steps) {
         if (!st.comment.empty()) prog << "  ; " << st.comment << "\n";
         const std::string acc = st.blend > 0 ? "  ACCURACY " + fixed(st.blend, 0) + "\n" : "  ACCURACY 1 FINE\n";
@@ -2748,7 +2748,7 @@ ControllerFiles densoProgram(const RobotModel& robot, const Program& p) {
     ControllerFiles out;
     const std::string name = identifier(p.name, "P");
     std::ostringstream s;
-    s << "'!TITLE \"" << plainText(p.name, 30) << "\"\n' Written by ctrl3D for " << robot.name << ". Check it at low speed first.\nSub Main\n"
+    s << "'!TITLE \"" << plainText(p.name, 30) << "\"\n' Written by ctrl3CAD for " << robot.name << ". Check it at low speed first.\nSub Main\n"
       << "  TakeArm Keep = 0\n  Motor On\n  ChangeTool 1\n  ChangeWork 0\n";
     int tool = 1;
     for (std::size_t i = 0; i < p.steps.size(); ++i) {
@@ -2790,7 +2790,7 @@ ControllerFiles epsonProgram(const RobotModel& robot, const Program& p) {
     ControllerFiles out;
     const std::string name = identifier(p.name, "P");
     std::ostringstream s;
-    s << "' Written by ctrl3D for " << robot.name << ". Check it at low power first.\nFunction " << name << "\n  Motor On\n  Power High\n";
+    s << "' Written by ctrl3CAD for " << robot.name << ". Check it at low power first.\nFunction " << name << "\n  Motor On\n  Power High\n";
     s << "  TLSet 1, XY(" << rpyText(p.tool) << ")\n";
     for (std::size_t k = 0; k < p.tools.size(); ++k) s << "  TLSet " << k + 2 << ", XY(" << rpyText(p.tools[k].frame) << ")\n";
     s << "  Tool 1\n";
@@ -2833,7 +2833,7 @@ ControllerFiles comauProgram(const RobotModel& robot, const Program& p, bool ent
     ControllerFiles out;
     const std::string name = identifier(p.name, "P");
     std::ostringstream head, s;
-    head << "PROGRAM " << name << (entry ? "" : " NOHOLD") << "\n-- Written by ctrl3D for " << robot.name << ". Check it in T1 first.\n";
+    head << "PROGRAM " << name << (entry ? "" : " NOHOLD") << "\n-- Written by ctrl3CAD for " << robot.name << ". Check it in T1 first.\n";
     std::vector<std::string> called;
     for (const auto& st : p.steps) {
         if (st.type == StepType::Call && std::find(called.begin(), called.end(), st.text) == called.end()) called.push_back(st.text);
@@ -2882,7 +2882,7 @@ ControllerFiles nachiProgram(const RobotModel& robot, const Program& p) {
     ControllerFiles out;
     const std::string name = identifier(p.name, "P");
     std::ostringstream s;
-    s << "' " << name << ": written by ctrl3D for " << robot.name << ". Check it in teach mode first.\n";
+    s << "' " << name << ": written by ctrl3CAD for " << robot.name << ". Check it in teach mode first.\n";
     for (const ProgramStep& st : p.steps) {
         if (!st.comment.empty()) s << "' " << st.comment << "\n";
         const std::string tool = std::to_string(toolNumber(p, st.tool));
@@ -2923,7 +2923,7 @@ ControllerFiles melfaProgram(const RobotModel& robot, const Program& p) {
     ControllerFiles out;
     const std::string name = identifier(p.name, "P");
     std::ostringstream s, data;
-    s << "' Written by ctrl3D for " << robot.name << ". Check it at low override first.\nServo On\nTool (" << rpyText(p.tool) << ")\n";
+    s << "' Written by ctrl3CAD for " << robot.name << ". Check it at low override first.\nServo On\nTool (" << rpyText(p.tool) << ")\n";
     std::vector<std::string> joints, poses;
     const auto use = [](std::vector<std::string>& list, const std::string& n) {
         if (std::find(list.begin(), list.end(), n) == list.end()) list.push_back(n);
@@ -2971,7 +2971,7 @@ ControllerFiles doosanProgram(const RobotModel& robot, const Program& p) {
     ControllerFiles out;
     const std::string name = identifier(p.name, "P");
     std::ostringstream s;
-    s << "# Written by ctrl3D for " << robot.name << ". Check it in manual mode at low speed first.\n";
+    s << "# Written by ctrl3CAD for " << robot.name << ". Check it in manual mode at low speed first.\n";
     for (const ProgramStep& st : p.steps) {
         if (!st.comment.empty()) s << "# " << st.comment << "\n";
         const std::string r = st.blend > 0 ? ", radius=" + fixed(st.blend, 1) : std::string();
@@ -3012,7 +3012,7 @@ ControllerFiles gcodeProgram(const RobotModel& robot, const Program& p) {
     ControllerFiles out;
     const std::string name = identifier(p.name, "P");
     std::ostringstream s;
-    s << "; " << name << ": written by ctrl3D for " << robot.name << " - the tool's pose (X Y Z mm, A B C degrees about X Y Z) in the robot's base\n"
+    s << "; " << name << ": written by ctrl3CAD for " << robot.name << " - the tool's pose (X Y Z mm, A B C degrees about X Y Z) in the robot's base\n"
       << "G21 G90 G94\n";
     const auto line = [&](const char* g, const Transform& t, double feed) {
         const auto r = toRpy(t);

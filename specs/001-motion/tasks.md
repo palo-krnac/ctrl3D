@@ -117,7 +117,7 @@ Post-processors (besides KRL, RAPID, TP):
 More robots and exchange:
 - [x] ROS: import of URDF/xacro, export of a ROS 2 package, live link over rosbridge
 - [x] Universal Robots (9, under their terms for graphics), Yaskawa (12), Stäubli (12), Kawasaki (7, kinematics; shapes
-      drawn by ctrl3D, because Kawasaki's CAD data must not be passed on)
+      drawn by ctrl3CAD, because Kawasaki's CAD data must not be passed on)
 - [x] Delta robots (ABB IRB 360, FANUC M-1iA / M-3iA, KUKA KR DELTA, Yaskawa MPP3): analytical kinematics, arms and rods
       drawn by the place of the platform, pick and place from a conveyor
 

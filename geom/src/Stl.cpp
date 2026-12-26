@@ -81,7 +81,7 @@ bool writeStl(const Mesh& mesh, const std::string& path) {
         return false;
     }
     char header[80] = {};
-    std::strncpy(header, "ctrl3D binary STL, millimetres", sizeof(header) - 1);
+    std::strncpy(header, "ctrl3CAD binary STL, millimetres", sizeof(header) - 1);
     file.write(header, sizeof(header));
     char number[4];
     std::memcpy(number, &count, 4);

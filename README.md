@@ -1,4 +1,4 @@
-# ctrl3D
+# ctrl3CAD
 
 A free mechanical 3D CAD program for Windows, Linux and macOS: parts, assemblies, drawings, sheet metal, weldments and steel structures, piping, motion and robots in one program. It handles the way mechanical engineers are used to, runs on Qt 6 and Open CASCADE, and everything in it can also be driven by an AI agent or a script over MCP.
 
@@ -75,13 +75,13 @@ The program's own language is English: that is how the texts stand in the source
 
 The version is in `CMakeLists.txt` (`project(ctrl3D VERSION …)`) and in Help > About.
 
-To release: raise the version in `CMakeLists.txt`, add its section to `CHANGELOG.md`, merge to `main` and tag `main` as `vX.Y.Z`. CI builds the program from the tag, checks that tag and version agree, and publishes a GitHub release with the Windows installer, a portable package and the notes from the changelog. The installer (Inno Setup, `tools/installer/ctrl3D.iss`) is also built in every CI run and is among its artifacts.
+To release: raise the version in `CMakeLists.txt`, add its section to `CHANGELOG.md`, merge to `main` and tag `main` as `vX.Y.Z`. CI builds the program from the tag, checks that tag and version agree, and publishes a GitHub release with the Windows installer, a portable package and the notes from the changelog. Files, the executable and the installer keep the program's first name, ctrl3D, and so do the file extensions. The installer (Inno Setup, `tools/installer/ctrl3D.iss`) is also built in every CI run and is among its artifacts.
 
 ## Licence
 
 Copyright © 2026 Palo Krnáč
 
-ctrl3D is free software: you can redistribute it and modify it under the terms of the GNU Lesser General Public License as published by the Free Software Foundation, version 2.1 or (at your option) any later version. It comes without any warranty. The full text is in [LICENSE](LICENSE). The models, drawings and other files you make with the program are yours.
+ctrl3CAD is free software: you can redistribute it and modify it under the terms of the GNU Lesser General Public License as published by the Free Software Foundation, version 2.1 or (at your option) any later version. It comes without any warranty. The full text is in [LICENSE](LICENSE). The models, drawings and other files you make with the program are yours.
 
 Third-party parts:
 

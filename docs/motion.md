@@ -35,7 +35,7 @@ The **Signal Bus** lists all signals between machine and PLC, with addresses for
 
 The machine becomes a server for a real PLC: the PLC reads sensors and drives, writes control words and setpoints, and the axes in the assembly move in real time.
 
-- **Modbus TCP**, or **OPC UA** at `opc.tcp://…:4840` with nodes `ns=2;s=ctrl3D.<name>`: open or encrypted (Basic256Sha256, Aes128_Sha256_RsaOaep, Aes256_Sha256_RsaPss), with certificates, anonymous or with a user name.
+- **Modbus TCP**, or **OPC UA** at `opc.tcp://…:4840` with nodes `ns=2;s=ctrl3CAD.<name>`: open or encrypted (Basic256Sha256, Aes128_Sha256_RsaOaep, Aes256_Sha256_RsaPss), with certificates, anonymous or with a user name.
 - **Virtual Drive** behaves as a servo drive seen from the PLC: CiA 402 (CANopen, EtherCAT) or PROFIdrive, with state machine, modes and faults.
 - **ctrl32 PLC Project** makes a ctrl32 project that is the PLC of this machine, with every signal, a first program and a web screen.
 

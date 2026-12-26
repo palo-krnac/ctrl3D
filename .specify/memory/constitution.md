@@ -1,4 +1,4 @@
-# ctrl3D: principles of the project
+# ctrl3CAD: principles of the project
 
 They hold for every specification, plan and task in `specs/`. When something conflicts with them, they win.
 

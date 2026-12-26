@@ -260,7 +260,7 @@ std::optional<RsiState> rsiParse(const std::string& xml) {
 }
 
 std::string rsiReply(long long ipoc, const std::vector<double>& c, bool stop) {
-    std::string out = "<Sen Type=\"ImFree\"><EStr>ctrl3D</EStr><AKorr";
+    std::string out = "<Sen Type=\"ImFree\"><EStr>ctrl3CAD</EStr><AKorr";
     for (std::size_t k = 0; k < 6; ++k) out += " A" + std::to_string(k + 1) + "=\"" + fixed(k < c.size() ? c[k] : 0.0, 4) + "\"";
     out += " /><Stop>" + std::string(stop ? "1" : "0") + "</Stop><IPOC>" + std::to_string(ipoc) + "</IPOC></Sen>";
     return out;
@@ -377,7 +377,7 @@ std::optional<StreamStatus> streamParseStatus(const std::string& b) {
 std::string urServoScript(const std::vector<std::vector<double>>& points, double dt, const std::string& name) {
     std::ostringstream s;
     s << "def " << name << "():\n";
-    s << "  # Written by ctrl3D: " << points.size() << " points " << fixed(dt, 3) << " s apart, servoj. Try it slowly first.\n";
+    s << "  # Written by ctrl3CAD: " << points.size() << " points " << fixed(dt, 3) << " s apart, servoj. Try it slowly first.\n";
     s << "  path = [";
     for (std::size_t i = 0; i < points.size(); ++i) {
         s << (i ? ", " : "") << "[";

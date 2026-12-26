@@ -402,7 +402,7 @@ void MainWindow::showCutList() {
     });
     QString made;
     connect(parts, &QPushButton::clicked, &dialog, [&] {
-        QString path = QFileDialog::getSaveFileName(&dialog, tr("Make an Assembly"), suggested(QStringLiteral(".ctrl3dasm")), tr("ctrl3D assembly (*.ctrl3dasm)"));
+        QString path = QFileDialog::getSaveFileName(&dialog, tr("Make an Assembly"), suggested(QStringLiteral(".ctrl3dasm")), tr("ctrl3CAD assembly (*.ctrl3dasm)"));
         if (path.isEmpty()) return;
         path = ending(path, QStringLiteral(".ctrl3dasm"));
         if (!welded) welded = true, reweld();

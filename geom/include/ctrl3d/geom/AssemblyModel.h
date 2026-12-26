@@ -15,7 +15,7 @@
 
 namespace ctrl3d::geom {
 
-// Reads a ctrl3D part or assembly file into a document. Supplied by the
+// Reads a ctrl3CAD part or assembly file into a document. Supplied by the
 // caller so this layer does not depend on the file format.
 using DocumentLoader =
     std::function<bool(const std::string& path, core::Document& document, std::string& error)>;

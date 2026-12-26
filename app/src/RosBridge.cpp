@@ -1,4 +1,4 @@
-// ctrl3D's live link with ROS: a small WebSocket client and rosbridge's protocol.
+// ctrl3CAD's live link with ROS: a small WebSocket client and rosbridge's protocol.
 
 #include "RosBridge.h"
 

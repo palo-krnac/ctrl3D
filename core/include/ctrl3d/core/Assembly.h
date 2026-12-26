@@ -31,7 +31,7 @@ struct Transform {
 struct Component {
     ComponentId id = 0;
     std::string name;
-    // The file this component shows: a ctrl3D part (.ctrl3d), a ctrl3D
+    // The file this component shows: a ctrl3CAD part (.ctrl3d), a ctrl3CAD
     // assembly (.ctrl3dasm), plain geometry (.step, .stp, .brep, .brp) or a mesh (.stl).
     std::string path;
     Transform placement;

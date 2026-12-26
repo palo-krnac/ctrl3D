@@ -2748,7 +2748,7 @@ struct Server::Impl {
             "component placed where FreeCAD had it (App::Part, the Assembly workbench, Assembly3, "
             "Assembly4, A2plus, links to other files). Shapes are written next to "
             "'assembly_path' in a '.parts' folder. PartDesign bodies whose history can be rebuilt "
-            "exactly (pads, pockets, fillets, chamfers on axis-aligned sketches) become ctrl3D parts "
+            "exactly (pads, pockets, fillets, chamfers on axis-aligned sketches) become ctrl3CAD parts "
             "with a feature tree; the rest come in as solids. Joints are not imported. "
             "Replaces the open document; not undoable.",
             objectSchema({{"path", {{"type", "string"}, {"description", "The *.FCStd file"}}},
@@ -7457,7 +7457,7 @@ struct Server::Impl {
             "Writes the open assembly as a ROS 2 description package in 'folder': urdf/<name>.urdf (a link per component, its "
             "mesh in metres, a joint per joint - limits, couplings as mimic joints; a robot's joints keep their URDF names), "
             "meshes, package.xml, CMakeLists.txt, launch/display.launch.py (RViz with joint sliders) and "
-            "launch/ctrl3d_bridge.launch.py (rosbridge for ctrl3D's live link). Z is up in ROS. Returns the files and the joints.",
+            "launch/ctrl3d_bridge.launch.py (rosbridge for ctrl3CAD's live link). Z is up in ROS. Returns the files and the joints.",
             objectSchema({{"folder", {{"type", "string"}}}, {"name", {{"type", "string"}}}}, {"folder"}),
             [this](const json& args) {
                 if (document.type() != DocumentType::Assembly) throw ToolError("Only an assembly is written as a ROS package");
@@ -12173,7 +12173,7 @@ struct Server::Impl {
                 {"capabilities", {{"tools", {{"listChanged", false}}}}},
                 {"serverInfo", {{"name", "ctrl3d"}, {"version", CTRL3D_VERSION}}},
                 {"instructions",
-                 "ctrl3D is a mechanical CAD program. Lengths are in millimetres. Call "
+                 "ctrl3CAD is a mechanical CAD program. Lengths are in millimetres. Call "
                  "get_document first to see the feature tree. Edits are undoable."}};
     }
 };

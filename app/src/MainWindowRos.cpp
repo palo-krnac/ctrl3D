@@ -49,7 +49,7 @@ namespace {
 
 constexpr double kPi = 3.14159265358979323846;
 
-// The factor from ctrl3D's joint values (degrees, mm) to ROS's (radians, m).
+// The factor from ctrl3CAD's joint values (degrees, mm) to ROS's (radians, m).
 double toRos(const ctrl3d::core::Joint& j) { return j.type == ctrl3d::core::Joint::Type::Revolute ? kPi / 180.0 : 0.001; }
 
 }  // namespace
@@ -404,7 +404,7 @@ void MainWindow::rosLink() {
     connect(publish, &QGroupBox::toggled, dialog, [=](bool) { applyTopics(); });
     connect(followTopic, &QLineEdit::editingFinished, dialog, applyTopics);
     connect(publishTopic, &QLineEdit::editingFinished, dialog, applyTopics);
-    // ROS to ctrl3D: each JointState's positions on the joints of those names (a driven joint's
+    // ROS to ctrl3CAD: each JointState's positions on the joints of those names (a driven joint's
     // driver set so that it gets there).
     connect(bridge, &RosBridge::message, dialog, [=, this](const QString& topic, const QJsonObject& msg) {
         if (topic != link->followed) return;
@@ -442,7 +442,7 @@ void MainWindow::rosLink() {
                                                                            : tr("The controller stopped: error %1 %2").arg(code).arg(values.value(QStringLiteral("error_string")).toString()));
         }
     });
-    // ctrl3D to ROS: the joints where they are shown, 20 times a second.
+    // ctrl3CAD to ROS: the joints where they are shown, 20 times a second.
     connect(&link->publisher, &QTimer::timeout, dialog, [=] {
         if (!bridge->isOpen() || link->advertised.isEmpty()) return;
         const auto joints = shownJoints();

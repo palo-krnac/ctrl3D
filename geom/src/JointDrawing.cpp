@@ -892,7 +892,7 @@ std::vector<SheetPicture> jointReportPages(const core::JointReport& report, cons
         out.pages[i].items.push_back(foot);
         foot.points = {{Pages::kLeft, 11.0}};
         foot.align = 0;
-        foot.text = "ctrl3D";
+        foot.text = "ctrl3CAD";
         out.pages[i].items.push_back(std::move(foot));
     }
     return std::move(out.pages);

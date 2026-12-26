@@ -1569,7 +1569,7 @@ void MainWindow::addFlatView() {
     if (!source.endsWith(QStringLiteral(".ctrl3d"), Qt::CaseInsensitive)) {
         source.clear();
     }
-    source = QFileDialog::getOpenFileName(this, tr("Flat Pattern of a Part"), source, tr("ctrl3D parts (*.ctrl3d)"));
+    source = QFileDialog::getOpenFileName(this, tr("Flat Pattern of a Part"), source, tr("ctrl3CAD parts (*.ctrl3d)"));
     if (source.isEmpty()) {
         return;
     }
@@ -4229,7 +4229,7 @@ void MainWindow::exportDrawing(const QString& kind) {
     }
     if (kind == QLatin1String("dwg") && ctrl3d::geom::dwgConverter().empty()) {
         QMessageBox::information(this, tr("Export Drawing"),
-                                 tr("DWG is a closed format: ctrl3D writes it through a converter, and none was found.\n\n"
+                                 tr("DWG is a closed format: ctrl3CAD writes it through a converter, and none was found.\n\n"
                                     "Install the free ODA File Converter (opendesign.com) or LibreDWG (dxf2dwg), or choose "
                                     "the converter in Tools › Settings › Drawings. A DXF opens in every CAD program as it is."));
         return;

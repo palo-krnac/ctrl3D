@@ -6,7 +6,7 @@
 //   $(find), $(arg), $(env), and arguments with their defaults;
 // - package:// meshes (STL or COLLADA) are found in the ROS packages around the file, or in the
 //   folders given; box, cylinder and sphere shapes are made as meshes.
-// The result is ctrl3D's robot: a body per moving joint, fixed links merged into theirs, mm and
+// The result is ctrl3CAD's robot: a body per moving joint, fixed links merged into theirs, mm and
 // degrees, each joint keeping its URDF name (so ROS's /joint_states fit), and a coloured mesh per
 // body in its own frame.
 //

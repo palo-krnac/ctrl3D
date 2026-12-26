@@ -270,7 +270,7 @@ std::vector<ctrl3d::core::NestStock> NestDialog::stock() const {
 }
 
 void NestDialog::addFiles() {
-    const QStringList paths = QFileDialog::getOpenFileNames(this, tr("Parts to Nest"), QString(), tr("ctrl3D parts (*.ctrl3d)"));
+    const QStringList paths = QFileDialog::getOpenFileNames(this, tr("Parts to Nest"), QString(), tr("ctrl3CAD parts (*.ctrl3d)"));
     for (const QString& path : paths) {
         addPart(path);
     }
