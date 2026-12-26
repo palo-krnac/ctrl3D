@@ -33,6 +33,7 @@
 #include "ctrl3d/io/RobotFiles.h"
 #include "ctrl3d/io/SignalFiles.h"
 #include "ctrl3d/core/VirtualDrive.h"
+#include "ctrl3d/geom/IfcExport.h"
 #include "ctrl3d/geom/Commissioning.h"
 #include "ctrl3d/core/Piping.h"
 #include "ctrl3d/core/SteelJoint.h"
@@ -3113,8 +3114,8 @@ struct Server::Impl {
 
         add("export_step",
             "Writes the current body (rebuilt by get_model, extrude, cut, fillet, chamfer; or "
-            "made by make_box) to a STEP file. In an assembly, writes every visible component "
-            "as a solid in its place, in one file. Needs an exact kernel.",
+            "made by make_box) to a STEP file. In an assembly, writes every visible component in its place "
+            "with its name and colour, every part once, sub-assemblies as such. Needs an exact kernel.",
             objectSchema({{"path", {{"type", "string"}, {"description", "Output file path"}}}},
                          {"path"}),
             [this](const json& args) {
@@ -3128,12 +3129,8 @@ struct Server::Impl {
                 const std::string path = args["path"].get<std::string>();
                 if (document.type() == DocumentType::Assembly) {
                     std::vector<std::string> errors;
-                    const geom::Shape solids = assemblyBuilder.solids(document, errors);
-                    if (solids.isNull()) {
-                        throw ToolError("The assembly has no visible solids to export");
-                    }
-                    if (!kernel->exportStep(solids, path)) {
-                        throw ToolError("Writing the STEP file failed: " + path);
+                    if (!assemblyBuilder.exportStep(document, path, errors)) {
+                        throw ToolError("Writing the STEP file failed, or the assembly has no visible solids: " + path + (errors.empty() ? "" : " (" + errors.front() + ")"));
                     }
                     return json{{"path", path}, {"warnings", errors}};
                 }
@@ -3170,6 +3167,23 @@ struct Server::Impl {
                 std::string error;
                 if (geom::writeNc(job, folder, error).empty()) throw ToolError("Writing the NC files failed: " + error);
                 return ncJson(job, folder);
+            });
+
+        add("export_ifc",
+            "Writes the open part or assembly as a building model (IFC4, *.ifc) for building and structural programs: bars of a steel structure as beams, columns and members "
+            "with their profile, steel, axis, length and weight, plates, fasteners, foundations, slabs, sheets, gates and windows as what they are; anything else as a proxy with its shape. "
+            "'fasteners': false leaves the bolts, nuts and washers out. 'grade' of the steel where a part says none (S235). Answers how many elements it has, of how many kinds, how many of them are members, and what could not be read.",
+            objectSchema({{"path", {{"type", "string"}, {"description", "Output file path"}}}, {"fasteners", {{"type", "boolean"}}}, {"grade", {{"type", "string"}}}}, {"path"}),
+            [this](const json& args) {
+                if (!args.contains("path") || !args["path"].is_string() || args["path"].get<std::string>().empty()) throw ParamError("'path' must be a non-empty string");
+                if (document.type() == DocumentType::Drawing) throw ToolError("A drawing is no model: open its part or assembly");
+                geom::IfcOptions options;
+                options.fasteners = args.value("fasteners", true), options.grade = args.value("grade", std::string("S235"));
+                geom::IfcSummary told;
+                std::string error;
+                const std::string path = args["path"].get<std::string>();
+                if (!geom::exportIfc(assemblyBuilder, document, [](const std::string& from, Document& out, std::string& why) { return io::load(from, out, why); }, path, options, told, error)) throw ToolError("Writing the IFC file failed: " + error);
+                return json{{"path", path}, {"elements", told.elements}, {"kinds", told.kinds}, {"members", told.members}, {"missing", told.missing}};
             });
 
         add("export_stl",

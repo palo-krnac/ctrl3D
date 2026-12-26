@@ -2784,6 +2784,9 @@ void MainWindow::buildMenus() {
     QAction* stl = makeAction("export-stl", "file-export", tr("Export STL for 3D Printing…"));
     connect(stl, &QAction::triggered, this, &MainWindow::exportStl);
     file->addAction(stl);
+    QAction* ifc = makeAction("export-ifc", "building-factory-2", tr("Export IFC…"),
+                              tr("A building model for designers and structural engineers: bars with their profile, steel and axis, plates, foundations, sheets, gates"));
+    connect(ifc, &QAction::triggered, this, &MainWindow::exportIfc);
     QAction* nc = makeAction("export-nc", "file-code", tr("NC Files of Bars and Plates (DSTV)…"),
                              tr("A *.nc1 file of every bar and plate, with its holes, notches and slanted ends, "
                                 "for saw and drill lines and plate cutters, and a list of them"));
@@ -6833,11 +6836,10 @@ void MainWindow::exportStep() {
         return;
     }
     if (isAssembly()) {
-        // Every visible component as a solid in its place, in one file.
+        // Every visible component in its place, with its name and colour, sub-assemblies as such.
         std::vector<std::string> errors;
-        const ctrl3d::geom::Shape solids =
-            m_assemblyBuilder ? m_assemblyBuilder->solids(m_document, errors) : ctrl3d::geom::Shape();
-        if (solids.isNull()) {
+        const auto& all = m_document.components();
+        if (!m_assemblyBuilder || std::all_of(all.begin(), all.end(), [](const ctrl3d::core::Component& each) { return each.hidden; })) {
             statusBar()->showMessage(tr("Nothing to export: the assembly has no visible solids."), 5000);
             return;
         }
@@ -6846,7 +6848,9 @@ void MainWindow::exportStep() {
         if (file.isEmpty()) {
             return;
         }
-        const bool written = m_kernel->exportStep(solids, file.toStdString());
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        const bool written = m_assemblyBuilder->exportStep(m_document, file.toStdString(), errors);
+        QApplication::restoreOverrideCursor();
         statusBar()->showMessage(
             !written          ? tr("Export failed: %1").arg(file)
             : errors.empty()  ? tr("Saved: %1").arg(file)

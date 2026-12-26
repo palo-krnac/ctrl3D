@@ -5606,5 +5606,13 @@
  "Weight that is shaken": "Peso que oscila",
  "Period along it / across it": "Periodo a lo largo / a lo ancho",
  "Force on one side / on one end, with its twist": "Fuerza en un lado / en un extremo, con torsión",
- "On a column / what the crosses add or take": "En un pilar / lo que añaden o quitan las cruces"
+ "On a column / what the crosses add or take": "En un pilar / lo que añaden o quitan las cruces",
+ "Export IFC…": "Exportar IFC…",
+ "Export IFC": "Exportar IFC",
+ "A building model for designers and structural engineers: bars with their profile, steel and axis, plates, foundations, sheets, gates": "Modelo del edificio para proyectistas y calculistas: barras con su perfil, acero y eje, chapas, cimientos, cerramiento, portones",
+ "A drawing is no building model: open its part or assembly.": "Un plano no es un modelo de edificio: abra su pieza o ensamblaje.",
+ "Steel where a part says none:": "Acero donde la pieza no lo indica:",
+ "With bolts, nuts and washers": "Con tornillos, tuercas y arandelas",
+ "IFC building model (*.ifc)": "Modelo de edificio IFC (*.ifc)",
+ "%1 elements, %2 of them bars with a profile and an axis": "%1 elementos, %2 de ellos barras con perfil y eje"
 }

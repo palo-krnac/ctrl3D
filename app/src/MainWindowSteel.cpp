@@ -41,6 +41,7 @@
 
 #include "Theme.h"
 #include "ctrl3d/core/SteelStudy.h"
+#include "ctrl3d/geom/IfcExport.h"
 #include "ctrl3d/geom/DrawingExport.h"
 #include "ctrl3d/geom/JointDrawing.h"
 #include "ctrl3d/geom/NcExport.h"
@@ -472,6 +473,51 @@ void MainWindow::showNcResult(const geom::NcJob& job, const QString& folder, QWi
         box.setDetailedText(left.join(QLatin1Char('\n')));
     }
     box.exec();
+}
+
+void MainWindow::exportIfc() {
+    if (m_document.type() == core::DocumentType::Drawing) {
+        statusBar()->showMessage(tr("A drawing is no building model: open its part or assembly."), 6000);
+        return;
+    }
+    QDialog ask(this);
+    ask.setWindowTitle(tr("Export IFC"));
+    auto* form = new QFormLayout(&ask);
+    QSettings settings;
+    auto* grade = new QComboBox;
+    for (const core::SteelGrade& each : core::steelGrades()) grade->addItem(QString::fromStdString(each.name));
+    grade->setCurrentText(settings.value(QStringLiteral("nc/grade"), QStringLiteral("S235")).toString());
+    form->addRow(tr("Steel where a part says none:"), grade);
+    auto* bolts = new QCheckBox(tr("With bolts, nuts and washers"));
+    bolts->setChecked(settings.value(QStringLiteral("ifc/fasteners"), true).toBool());
+    form->addRow(bolts);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    connect(buttons, &QDialogButtonBox::accepted, &ask, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &ask, &QDialog::reject);
+    form->addRow(buttons);
+    if (ask.exec() != QDialog::Accepted) return;
+    const QString start = m_filePath.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) + QLatin1Char('/') + tr("Model") : QFileInfo(m_filePath).absolutePath() + QLatin1Char('/') + QFileInfo(m_filePath).completeBaseName();
+    QString path = QFileDialog::getSaveFileName(this, tr("Export IFC"), start + QStringLiteral(".ifc"), tr("IFC building model (*.ifc)"));
+    if (path.isEmpty()) return;
+    if (!path.endsWith(QStringLiteral(".ifc"), Qt::CaseInsensitive)) path += QStringLiteral(".ifc");
+    settings.setValue(QStringLiteral("nc/grade"), grade->currentText());
+    settings.setValue(QStringLiteral("ifc/fasteners"), bolts->isChecked());
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const geom::DocumentLoader load = [](const std::string& from, core::Document& out, std::string& why) { return ctrl3d::io::load(from, out, why); };
+    geom::IfcOptions options;
+    options.fasteners = bolts->isChecked(), options.grade = grade->currentText().toStdString();
+    geom::IfcSummary told;
+    std::string error;
+    geom::AssemblyBuilder alone(*m_kernel, load);     // of a part
+    const bool written = geom::exportIfc(m_assemblyBuilder ? *m_assemblyBuilder : alone, m_document, load, path.toStdString(), options, told, error);
+    QApplication::restoreOverrideCursor();
+    if (!written) {
+        QMessageBox::warning(this, tr("Export IFC"), tr("The file could not be saved:\n%1").arg(QString::fromStdString(error)));
+    } else if (!told.missing.empty()) {
+        QMessageBox::information(this, tr("Export IFC"), tr("Saved: %1 (some components are missing: %2)").arg(path, QString::fromStdString(told.missing.front())));
+    } else {
+        statusBar()->showMessage(tr("Saved: %1").arg(path) + QStringLiteral(" · ") + tr("%1 elements, %2 of them bars with a profile and an axis").arg(told.elements).arg(told.members), 10000);
+    }
 }
 
 void MainWindow::exportNc() {

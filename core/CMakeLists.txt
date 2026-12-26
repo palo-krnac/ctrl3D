@@ -32,6 +32,7 @@ add_library(ctrl3d_core STATIC
   src/TubeJoint.cpp
   src/SteelAnnex.cpp
   src/SteelSag.cpp
+  src/BuildingKind.cpp
   src/SteelBarrier.cpp
     src/SteelMezzanine.cpp
   src/SteelCladding.cpp
