@@ -480,7 +480,7 @@ TEST_CASE("Gates, doors and windows in the walls", "[hall]") {
         CHECK(jointNote(found->openingRefuses, [](const char* text) { return "#" + std::string(text); })[0] == '#');
     };
     refused([](SteelHall& x) { x.openings.gateHeight = 9000.0; });
-    refused([](SteelHall& x) { x.openings.gateWidth = 5800.0; });
+    refused([](SteelHall& x) { x.openings.gateWidth = 14000.0; });
     refused([](SteelHall& x) { x.openings.windowSill = 300.0; });
     refused([](SteelHall& x) { x.openings.jamb = "no"; });
     refused([](SteelHall& x) { x.gablePosts = 0; });
@@ -1540,6 +1540,8 @@ TEST_CASE("A lean-to along a hall", "[hall]") {
     CHECK(checkHall(h)->annex->refuses.find("runs into the hall's") != std::string::npos);
     h.annex.height = 3000.0, h.annex.width = 12000.0;
     CHECK(checkHall(h)->annex->refuses.find("too low") != std::string::npos);
+    h.annex.height = 4000.0, h.annex.width = 1700.0;
+    CHECK(checkHall(h)->annex->refuses.find("run into the hall's") != std::string::npos);
     // An earthquake shakes it with the hall.
     h = SteelHall{};
     h.frame.quake.ground = 0.1;
@@ -1570,11 +1572,11 @@ TEST_CASE("A mezzanine in a hall", "[hall]") {
     CHECK(k.steps.rise == Approx(3000.0));
     CHECK(k.useEnd > c->mezzanine->platform.joistMoment / 2.0 / k.platform.joist.MbRd);
     // What has no place is said.
-    h.mezzanine.platform.height = 4500.0;
+    h.mezzanine.platform.height = 4900.0;
     CHECK(checkHall(h)->mezzanine->refuses.find("rafters") != std::string::npos);
     h.mezzanine.platform.height = 3000.0, h.mezzanine.platform.length = 34000.0, h.mezzanine.platform.bays = 6;
     CHECK(checkHall(h)->mezzanine->refuses.find("longer than the hall") != std::string::npos);
-    h.mezzanine.platform.length = 6000.0, h.mezzanine.platform.bays = 1, h.mezzanine.platform.width = 1700.0;
+    h.mezzanine.platform.length = 6000.0, h.mezzanine.platform.bays = 1, h.mezzanine.platform.width = 1100.0;
     CHECK(checkHall(h)->mezzanine->refuses.find("too narrow") != std::string::npos);
 }
 
@@ -1604,7 +1606,7 @@ TEST_CASE("Halls of other shapes as solids", "[hall][models]") {
         const auto model = study->model(&error);
         INFO(error);
         REQUIRE(model);
-        checkHallModel(*model);
+        checkHallModel(*model, values.front().first == "mono");   // one of them on paper as well
         // The same name is the same piece, once.
         std::set<std::string> names;
         for (const JointPart& each : model->parts) {
@@ -1615,7 +1617,10 @@ TEST_CASE("Halls of other shapes as solids", "[hall][models]") {
         CHECK(counted.left.empty());
         if (counted.steel <= 0.0) continue;
         std::set<std::string> kinds;
-        for (const BillLine& each : billOf(counted, study->bill(), {}).lines) kinds.insert(each.kind);
+        for (const BillLine& each : billOf(counted, study->bill(), {}).lines) {
+            kinds.insert(each.kind);
+            CHECK(ctrl3d::core::bareName(each.name) == each.name);   // the lean-to's anchors with the hall's
+        }
         for (const char* each : {"excavation", "backfill", "formwork", "gravel", "membrane", "concrete", "gutters", "gates"}) {
             INFO(each);
             CHECK(kinds.count(each) == 1);

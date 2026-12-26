@@ -14,6 +14,15 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 - **Soklový pás** pod okrajmi podlahovej dosky, od pätky k pätke do nezámrznej hĺbky: výstuž a šmyk na koleso vozíka vo vrátach, strmene, zakotvenie do pätiek. Vo výkrese základov je jeho poloha a každá dĺžka má výkres výstuže.
 - **Sila od stužidiel pozdĺž haly** ide až do základov: kotvy pri oboch hranách pätky, preklopenie a posunutie pätky v oboch smeroch naraz a podlaha, ktorá päty drží (bok pätky, sieť cez škáry, trenie dosky proti vetru na štíty).
 - **Výkaz a cena** (tlačidlo v okne Oceľové konštrukcie; MCP `bill`, `prices`): oceľ, skrutky, plechy, žľaby, brány, betón, výstuž, nátery a práca spočítané z modelu, s vlastnými jednotkovými cenami, menou a DPH. Tyče majú **rezný plán** z dĺžok, v ktorých sa predávajú, s najmenším odpadom. Uloží sa ako zošit Excelu so vzorcami: zmena ceny v liste jednotkových cien prepočíta celý výkaz. Bez zadaných cien program ukáže len množstvá.
+- **Tvary haly**: sedlová alebo **pultová strecha**, viac **lodí** vedľa seba s vnútornými stĺpmi a medzistrešným žľabom, **polia rôznej dĺžky** (dĺžky sa zapíšu za sebou). Rám, základy, podlaha, žľaby, opláštenie aj výkres sa im prispôsobia.
+- **Prístavok alebo prístrešok** pozdĺž steny haly: krokvy zavesené na stĺpoch haly, vlastné stĺpy, väznice, stužidlá, základy, pri uzavretej aj steny s bránou. Počíta sa s nafúkaným a zosunutým snehom z vyššej strechy (EN 1991-1-3 5.3.6) a hala nesie, čo na ňu prístavok prenesie.
+- **Vstavané poschodie so schodmi** v hale: stropnice, prievlaky, stĺpy s pätkami, stužidlá, zábradlie a schody. Program postaví jeho základy mimo základov haly a stráži podchodnú výšku pod ním aj nad ním.
+- **Ďalšie zaťaženia haly**: sneh pri vyššej susednej budove, zemetrasenie (EN 1998-1, trieda DCL), teplota a náraz vozidla do stĺpa.
+- **Tenkostenné väznice a paždíky Z a C** (EN 1993-1-3): účinný prierez pri vydutí, pridržanie plechom a vybočenie voľnej pásnice, s ťahadlami medzi väznicami.
+- **Sendvičové panely** PIR alebo z minerálnej vlny na streche aj stenách a **presvetlenie** strechy: pásy alebo strešné okná s vlastným rámom.
+- Výkaz haly má aj **zemné práce, debnenie a dopravu** vrátane základov prístavku a vstavaného poschodia.
+- Štítové stĺpiky sa rozostúpia podľa šírky brány, ale nikdy nie pod nábeh priečle: príliš širokú bránu program odmietne.
+- Schody bez podesty majú posledný stupeň kratší, takže nezasahujú do stropu, ku ktorému vedú. Návrh plošiny už nevyberie stropnicu vyššiu ako prievlak.
 - **Požiarna odolnosť ocele** haly podľa EN 1993-1-2 (R 15 až R 120): teplota nechránenej aj chránenej ocele pri krivke ISO 834, kritická teplota každého druhu prúta so vzperom, klopením a skrutkami, súčiniteľ prierezu a hrúbka obkladu alebo nástreku. Pri nátere vypíše údaje, podľa ktorých sa hrúbka vyberie z tabuľky výrobcu.
 - Výkresy výstuže s množstvom ohnutých prútov sa kreslia rýchlejšie, pri hustých strmeňoch až štvornásobne.
 - **Žľaby a zvody** haly podľa EN 12056-3: program vyberie polkruhový žľab a priemer aj počet zvodov podľa dažďa a plochy strechy. V modeli sú háky, čelá, kotlíky, kolená, objímky a výtok.

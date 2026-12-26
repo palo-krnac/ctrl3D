@@ -57,7 +57,7 @@ const char* const kNotes[] = {
     FIELD("the studs of the lean-to's end walls stand on the floor with two anchors M12 each"),
     FIELD("the lean-to's roof runs into the hall's: a lower one"), FIELD("the lean-to's roof comes too low over its own columns: a higher or a flatter one"), FIELD("the lean-to's rafters do not fit between two of the wall's rails: rails further apart"),
     FIELD("an opening reaches into the lean-to's roof"),
-    FIELD("the mezzanine is too wide for the hall beside its columns' blocks"), FIELD("the crane runs into the mezzanine: a lower one or none"), FIELD("the mezzanine leaves less than 2100 mm under its beams: a higher one"),
+    FIELD("the lean-to's blocks run into the hall's: a wider one"), FIELD("the mezzanine is too wide for the hall beside its columns' blocks"), FIELD("the crane runs into the mezzanine: a lower one or none"), FIELD("the mezzanine leaves less than 2100 mm under its beams: a higher one"),
     FIELD("the mezzanine leaves less than 2100 mm under the hall's rafters: a lower one"), FIELD("the mezzanine is too narrow for its stairs between two columns"), FIELD("the mezzanine's stairs run into the bracing of its end: a wider one"), FIELD("the mezzanine with its stairs is longer than the hall"),
     FIELD("where a block is narrower than the frost strip's bars reach they run through it and lap with the next strip's"),
     FIELD("none of the bolts and plates tried carries one of the frame's joints"),
@@ -1391,8 +1391,8 @@ JointModel foundationPlan(const JointModel& hall, const FloorGround& g, const st
         std::sort(x.begin(), x.end(), [](const Vec3d& a, const Vec3d& b) { return a[0] < b[0]; });
         plan.dimensions.push_back({false, x, 0, false});
         plan.dimensions.push_back({true, z, 0, false});
-        out.views = {plan};
-        detail("Mezzanine - Foundation", {g.mezzanineAcross[0], 0, g.mezzanineAlong[0]});
+        out.views.front() = plan;
+        detail("Mezzanine - Foundation under the columns", {g.mezzanineAcross[0], 0, g.mezzanineAlong[0]});
     }
     if (g.annex != 0.0) detail("Lean-to - Foundation under the columns", {g.annex, 0, g.frames[1]});
     if (!g.posts.empty()) detail("Foundation under the gable posts", {g.posts.front(), 0, length + postsOff});
@@ -1435,7 +1435,7 @@ JointModel claddingPlan(const JointModel& hall, std::size_t from, std::size_t to
                         for (const double up : {0.0, made.params.at("depth")}) {
                             const Vec3d at1 = place.apply(drawn.frame->point(line.a, up));
                             points.push_back(at1);
-                            if (each.name.rfind("Corner flashing", 0) == 0) corners.push_back(at1);
+                            if (bareName(each.name).rfind("Corner flashing", 0) == 0) corners.push_back(at1);
                             for (std::size_t k = 0; k < 3; ++k) low[k] = std::min(low[k], at1[k]), high[k] = std::max(high[k], at1[k]);
                         }
             first = false;
@@ -2499,6 +2499,8 @@ std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) 
         if (h.foundations && !k.footing) return refuse<JointModel>(error, "no block of a sensible size carries a foundation: a deeper one, ties in the floor or better ground");
         const auto prefixed = [](std::vector<JointPart> parts, const char* of) {
             for (JointPart& each : parts)
+                if (each.name == "Foundation") each.name = "Foundation under the columns";
+            for (JointPart& each : parts)
                 if (each.name.rfind("Hex ", 0) != 0 && each.name.rfind("Washer ", 0) != 0) each.name = of + each.name, each.part.setName(each.name);
             return parts;
         };
@@ -2823,6 +2825,16 @@ std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) 
     }
     JointView front = seen("front"), side = seen("right");
     frameDimensions(front, f, *w, length);
+    if (lean) {
+        // Its columns' axis, its roof's axis over them and at the hall's.
+        const bool left = h.annex.where == 1;
+        const double x = ground.annex, by = left ? 0.0 : width, own = c->annexAs.own();
+        front.dimensions.push_back({false, {{std::min(x, by), 0, length}, {std::max(x, by), 0, length}}, 0, true});
+        front.dimensions.push_back({true, {{x, 0, length}, {x, own, length}}, left ? 3 : w->high ? 2 : 0, left});
+        front.dimensions.push_back({true, {{x, 0, length}, {by, c->annexAs.height, length}}, left ? 4 : w->high ? 3 : 1, left});
+        front.axes.push_back({Vec3d{x, 0, length}, Vec3d{x, own, length}});
+        front.axes.push_back({Vec3d{x, own, length}, Vec3d{by, c->annexAs.height, length}});
+    }
     side.dimensions.push_back({false, {{width, 0, 0}, {width, 0, length}}, 1, true});
     std::vector<Vec3d> axes;
     for (const double z : frameAt) axes.push_back({width, 0, z});
@@ -2869,7 +2881,15 @@ std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) 
         steel.parts.assign(model.parts.begin(), model.parts.begin() + static_cast<std::ptrdiff_t>(steelParts));
         std::erase_if(steel.parts, [](const JointPart& p) { return p.places.empty(); });
         model.drawnAs = steel.name;
-        if (h.sheets) model.also.push_back(claddingPlan(model, steelParts, cladParts, f, placed));
+        if (h.sheets) {
+            // Behind a closed lean-to the wall's own openings are not seen; its gate is.
+            std::vector<OpeningPlace> outside = placed;
+            if (beside && h.annex.closed) {
+                std::erase_if(outside, [&](const OpeningPlace& o) { return o.opening.side == (h.annex.where == 1 ? HallSide::Left : HallSide::Right); });
+                outside.insert(outside.end(), beside->placed.begin(), beside->placed.end());
+            }
+            model.also.push_back(claddingPlan(model, steelParts, cladParts, f, outside));
+        }
         model.also.push_back(std::move(steel));
     }
     return model;

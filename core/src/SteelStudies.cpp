@@ -389,7 +389,7 @@ public:
                 for (const FrameUse& u : m->uses)
                     out.checks.push_back({tr(m->name.c_str()) + ": " + tr(u.name.c_str()) + " (" + named(u.combination) + "; " + metres(u.at) + " m)", u.resistance > 0.0 ? num(u.acting) : "", u.resistance > 0.0 ? num(u.resistance) : "", u.resistance > 0.0 ? u.unit : "", std::min(u.use, 99.0), u.clause});
             out.checks.push_back({tr("Sway at the eaves") + " (" + named(c->swayCombination) + ")", num(c->sway), num(f.eaves / f.swayLimit), "mm", c->useSway, "EN 1990 A1.4.3"});
-            out.checks.push_back({tr(f.mono ? "Sag of the rafter" : "Sag of the ridge") + " (" + named(c->sagCombination) + ")", num(std::fabs(c->sag)), num(f.span / f.sagLimit), "mm", c->useSag, "EN 1990 A1.4.3"});
+            out.checks.push_back({(f.mono ? tr("Sag of the rafter") : tr("Sag of the ridge")) + " (" + named(c->sagCombination) + ")", num(std::fabs(c->sag)), num(f.span / f.sagLimit), "mm", c->useSag, "EN 1990 A1.4.3"});
             if (f.quake.ground > 0.0) out.checks.push_back({tr("Sway in an earthquake"), num(c->quakeDrift), num(0.0075 * f.eaves), "mm", c->useQuakeDrift, "EN 1998-1 4.4.3.2"});
             out.checks.push_back({tr("Corner"), "", "", "", joints.useCorner, "EN 1993-1-8"});
             if (joints.high) out.checks.push_back({tr("Corner at the high eaves"), "", "", "", joints.useHigh, "EN 1993-1-8"});

@@ -128,7 +128,7 @@ core::TakeOff takeOff(Kernel& kernel, const core::JointModel& model, const std::
         else if (kind == "flashings" || kind == "gutters") each = size[2] / 1000.0;
         else if (kind == "downpipes") each = (said.size() > 1 ? said.back() : size[2]) / 1000.0;
         else if (kind == "gates" || kind == "doors" || kind == "windows" || kind == "roof_windows") each = said.size() > 1 ? said[0] * said[1] / 1e6 : size[1] * size[2] / 1e6;
-        if (kind == "fasteners" || kind == "anchors") which = part.name;
+        if (kind == "fasteners" || kind == "anchors") which = core::bareName(part.name);
         if (kind == "panels") {   // "Roof panel PIR 100 x 9240": which panel it is, not how long
             for (const char* core : {" PIR ", " MW "})
                 if (const std::size_t at = part.name.find(core); at != std::string::npos && !said.empty()) which = core + 1 + std::to_string(std::lround(said[0]));
