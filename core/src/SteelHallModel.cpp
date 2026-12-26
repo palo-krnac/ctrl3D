@@ -451,7 +451,7 @@ FlyShape flyShape(const FlyBrace& b, const RolledDimensions& m, const Purlin& p)
     out.e1 = std::ceil(2.0 * bolt->d0 / 5.0) * 5.0;
     if (isBacked(p.kind)) out.off = -0.3 * rolledDimensions(p.kind, p.size)->b;
     const auto cold = coldDimensions(p.kind, p.size);
-    if (cold) out.web = cold->t, out.off = (p.kind == ToolboxKind::ZPurlin ? cold->t / 2.0 : 0.0) - b.plate / 2.0;
+    if (cold) out.web = cold->t, out.off = (p.kind == ToolboxKind::ZPurlin ? cold->t / 2.0 : 0.0) - b.plate / 2.0 + 0.02;   // a hair off the web: they touch, no more
     const double reach = (out.e1 + std::max(out.g, leg - out.g)) * r;
     out.along = {r, r};
     out.low = {std::max(0.35 * m.b, m.tw / 2.0 + reach + 12.0), -m.h + m.tf + reach + 6.0};

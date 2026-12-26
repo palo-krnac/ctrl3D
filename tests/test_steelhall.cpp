@@ -1632,3 +1632,112 @@ TEST_CASE("Halls of other shapes as solids", "[hall][models]") {
         CHECK(kinds.count("gratings") == (values.front().first == "eaves" ? 1u : 0u));
     }
 }
+
+TEST_CASE("Sag rods of purlins and rails", "[steel][hall]") {
+    // Five rails 6 m long with one rod in the middle: each gives 1.1 x 0.4 x 3 m; two flats up to the frames share it.
+    const SagCheck wall = checkSag({1, 6000.0, 1500.0, 5, 0.4, false});
+    CHECK(wall.row == Approx(1.32));
+    CHECK(wall.force == Approx(6.6));
+    REQUIRE(wall.ties);
+    CHECK(wall.tie == Approx(3.3 * std::hypot(1500.0, 3000.0 - kTieFirst) / 1500.0));
+    CHECK(wall.rod == "M12");
+    CHECK(wall.rodRd == Approx(0.9 * 400.0 * 84.3 / 1.25 / 1000.0));
+    CHECK(wall.worst < 1.0);
+    // Over a ridge nothing but rods; heavier ones for more snow, and too much of it is said.
+    const SagCheck roof = checkSag({1, 6000.0, 1500.0, 8, 1.5, true});
+    CHECK_FALSE(roof.ties);
+    CHECK(roof.rod == "M16");
+    CHECK(checkSag({1, 8000.0, 1500.0, 20, 3.0, true}).worst > 1.0);
+    CHECK(checkSag({0, 6000.0, 1500.0, 8, 1.5, true}).worst == 0.0);
+
+    SteelHall h;
+    h.frame.span = 12000.0, h.frame.bays = 2, h.purlin.sagRods = 2, h.rail.rail = true, h.rail.size = "180", h.rail.sagRods = 1;
+    h.openings.doorWidth = 0.0, h.openings.gateWidth = 3000.0;
+    const auto count = [&](const JointModel& model, const std::string& what) {
+        std::size_t all = 0;
+        for (const JointPart& each : model.parts)
+            if (each.name.find(what) != std::string::npos) all += each.places.size();
+        return all;
+    };
+    const auto c = checkHall(h);
+    REQUIRE(c);
+    REQUIRE(c->sagRoof);
+    REQUIRE(c->sagWall);
+    CHECK_FALSE(c->sagAnnex);
+    std::string error;
+    const auto model = hallModel(h, &error);
+    INFO(error);
+    REQUIRE(model);
+    // Tapered washers at both ends of each rod over the ridge; two flats and one bracket under them for a rod in a wall.
+    CHECK(count(*model, "Taper washer") == 2 * 2 * 2);
+    CHECK(count(*model, "bracket of a tie") == 2 * count(*model, "bracket of the sag rods"));
+    CHECK(count(*model, "Spacer tube") == count(*model, "bracket of the sag rods"));
+    CHECK(count(*model, "Tie ") == count(*model, "bracket of a tie"));
+    // None where they are not asked for.
+    h.purlin.sagRods = h.rail.sagRods = 0;
+    const auto plain = hallModel(h, &error);
+    REQUIRE(plain);
+    CHECK(count(*plain, "Threaded rod") == 0);
+}
+
+TEST_CASE("Bollards before a hall's posts and gates", "[steel][hall]") {
+    // A forklift FL3 with its load at 5 km/h; a tube 168.3 x 5 bends at 0.78 m over its block.
+    Barrier b;
+    b.vehicle = 3, b.tube = "168.3 x 5", b.block = 800.0, b.depth = 1200.0, b.gap = 400.0;
+    const auto one = checkBarrier(b);
+    REQUIRE(one);
+    CHECK(one->energy == Approx(0.5 * 6.9 * std::pow(5.0 / 3.6, 2.0)));
+    CHECK(one->tubeForce == Approx((std::pow(168.3, 3.0) - std::pow(158.3, 3.0)) / 6.0 * 235.0 / 1e6 / 0.78).epsilon(0.005));
+    CHECK(one->way == Approx(187.5));
+    CHECK(one->takes == Approx(std::min(one->tubeForce, one->groundForce) * 0.1875));
+    // Twice as fast brings four times as much.
+    b.speed = 10.0;
+    CHECK(checkBarrier(b)->energy == Approx(4.0 * one->energy));
+    b.vehicle = 0;
+    CHECK_FALSE(checkBarrier(b));
+
+    SteelHall h;
+    h.rail.rail = true, h.rail.size = "180", h.frame.vehicle = 7;
+    const auto c = checkHall(h);
+    REQUIRE(c);
+    REQUIRE(c->barrier);
+    CHECK(c->barrier->worst <= 1.0);
+    CHECK(c->barriers.size() >= 6);
+    // They stand clear of each other, of the frames' columns and out of the gate's way.
+    for (std::size_t i = 0; i < c->barriers.size(); ++i)
+        for (std::size_t k = i + 1; k < c->barriers.size(); ++k) CHECK(std::hypot(c->barriers[i].x - c->barriers[k].x, c->barriers[i].z - c->barriers[k].z) > c->barrierAs->block);
+    h.barriers = false;
+    CHECK(checkHall(h)->barriers.empty());
+    h.barriers = true, h.frame.vehicle = 9, h.barrierSpeed = 30.0;
+    CHECK(checkHall(h)->worst >= 99.0);
+}
+
+TEST_CASE("A platform in an earthquake and its stairs' fixings", "[steel][hall]") {
+    SteelPlatform p;
+    p.joist = "160", p.main = "240", p.column = "120", p.bays = 2;
+    const auto calm = checkPlatform(p);
+    REQUIRE(calm);
+    CHECK(calm->quakeWeight == 0.0);
+    p.quake.ground = 0.2, p.quake.soil = 2;
+    const auto c = checkPlatform(p);
+    REQUIRE(c);
+    const QuakeSpectrum s = quakeSpectrum(p.quake);
+    CHECK(c->quakeSide == Approx(1.3 * s.design(c->periodSide) * c->quakeWeight / 2.0));
+    CHECK(c->quakeWeight > (p.floor + 0.8 * p.load) * 18.0);
+    CHECK(c->quakeMore >= std::max(c->quakeSide * c->braceTall / 3000.0, c->quakeEnd * c->braceTall / 3000.0));
+    p.quake.ground = 0.4;
+    CHECK(checkPlatform(p)->quakeSide == Approx(2.0 * c->quakeSide).epsilon(0.01));
+
+    SteelStairs stairs;
+    stairs.landing = 0.0;
+    const auto steps = checkStairs(stairs);
+    REQUIRE(steps);
+    CHECK(steps->useFoot > 0.0);
+    CHECK(steps->useTop > 0.0);
+    CHECK(steps->topPull == Approx(steps->reaction * 45.0 / 50.0));
+    const auto head = stairsHead(stairs, *steps);
+    REQUIRE(head);
+    CHECK(head->low - head->high == Approx(50.0));
+    CHECK(head->bolt > head->inner);
+    CHECK(head->bolt < head->outer);
+}
