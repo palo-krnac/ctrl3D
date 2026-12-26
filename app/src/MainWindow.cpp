@@ -275,6 +275,8 @@ MainWindow::MainWindow(QWidget* parent)
         }
     });
     connect(m_viewport, &Viewport::entitySelected, this, &MainWindow::updateConfirm);
+    // In an assembly a click means a component, unless a mate or a joint asks for something to hold on to.
+    m_viewport->setEdgePicking([this] { return !isAssembly() || m_pendingMate.active || (m_pendingJoint.active && !m_pendingJoint.axis); });
     connect(m_viewport, &Viewport::modelDragged, this, &MainWindow::dragComponent);
     connect(m_viewport, &Viewport::modelDragFinished, this, &MainWindow::finishComponentDrag);
     connect(m_viewport, &Viewport::selectionChanged, this, [this] {
@@ -3579,7 +3581,6 @@ void MainWindow::rebuildModel(bool fit) {
         m_motionTime = -1.0;
         m_assemblyVolume = built.volume;
         m_assemblyMass = built.massGrams;
-        m_viewport->setEdgePicking(false);
         m_viewport->setMesh(std::move(built.mesh), fit);
         // What the joints carry may stand in something as the document has it.
         checkCollisions(m_document.components(), m_document.components());
@@ -3593,7 +3594,6 @@ void MainWindow::rebuildModel(bool fit) {
     m_assemblyParts.clear();
     m_collisionShown.clear();
     m_viewport->setMarkColor(QColor());
-    m_viewport->setEdgePicking(true);
     // The body after every feature is kept, so that a change builds only
     // from the feature it touched.
     const ctrl3d::geom::BuildResult built = ctrl3d::geom::buildModel(*m_kernel, m_document, 0, &m_buildCache);
@@ -5545,10 +5545,13 @@ void MainWindow::pickForJoint() {
         return;
     }
     if (!m_pendingJoint.axis) {
-        const std::optional<MateAnchor> anchor = anchorOfSelectedFace();
+        std::optional<MateAnchor> anchor = anchorOfSelection();
+        if (anchor && anchor->kind == MateAnchor::Kind::Point) {
+            anchor.reset();              // a corner has no direction
+        }
         const bool turns = m_pendingJoint.type == Joint::Type::Revolute;
         if (!anchor) {
-            statusBar()->showMessage(tr("A joint needs a flat or a round face."), 7000);
+            statusBar()->showMessage(tr("A joint needs a flat or a round face, or an edge."), 7000);
             return;
         }
         m_pendingJoint.axis = anchor;
@@ -5999,9 +6002,13 @@ std::optional<ctrl3d::core::MateAnchor> MainWindow::anchorOfSelectedFace() {
     if (face < 0 || face >= static_cast<int>(m_faceComponent.size())) {
         return std::nullopt;
     }
-    std::optional<ctrl3d::core::MateAnchor> anchor = ctrl3d::geom::faceAnchor(m_viewport->mesh(), face);
-    const ctrl3d::core::Component* component =
-        m_document.findComponent(m_faceComponent[static_cast<std::size_t>(face)]);
+    return anchorOn(ctrl3d::geom::faceAnchor(m_viewport->mesh(), face), m_faceComponent[static_cast<std::size_t>(face)]);
+}
+
+// From where it is in the view to the coordinates of the component it belongs to.
+std::optional<ctrl3d::core::MateAnchor> MainWindow::anchorOn(std::optional<ctrl3d::core::MateAnchor> anchor,
+                                                             ctrl3d::core::ComponentId id) const {
+    const ctrl3d::core::Component* component = m_document.findComponent(id);
     if (!anchor || component == nullptr) {
         return std::nullopt;
     }
@@ -6015,6 +6022,35 @@ std::optional<ctrl3d::core::MateAnchor> MainWindow::anchorOfSelectedFace() {
     anchor->point = point;
     anchor->direction = {end[0] - point[0], end[1] - point[1], end[2] - point[2]};
     return anchor;
+}
+
+std::optional<ctrl3d::core::MateAnchor> MainWindow::anchorOfSelection() {
+    if (m_viewport->selectedEdges().empty()) {
+        return anchorOfSelectedFace();
+    }
+    const int edge = m_viewport->selectedEdges().back();
+    const ctrl3d::geom::Mesh& mesh = m_viewport->mesh();
+    for (const ctrl3d::geom::AssemblyPart& part : m_assemblyParts) {
+        const std::size_t at = static_cast<std::size_t>(edge);
+        if (at < part.firstEdge || at >= part.firstEdge + part.edges || part.triangles == 0) {
+            continue;
+        }
+        // The component on top: of a part in a sub-assembly it is the sub-assembly.
+        const std::size_t face = mesh.triangleFace[part.firstTriangle];
+        if (face >= m_faceComponent.size()) {
+            return std::nullopt;
+        }
+        std::optional<ctrl3d::core::MateAnchor> anchor;
+        if (const std::optional<QVector3D> corner = m_viewport->selectedCorner()) {
+            anchor.emplace();
+            anchor->kind = ctrl3d::core::MateAnchor::Kind::Point;
+            anchor->point = {corner->x(), corner->y(), corner->z()};
+        } else {
+            anchor = ctrl3d::geom::edgeAnchor(mesh, edge);
+        }
+        return anchorOn(anchor, m_faceComponent[face]);
+    }
+    return std::nullopt;
 }
 
 void MainWindow::startMate(ctrl3d::core::Mate::Type type) {
@@ -6031,8 +6067,8 @@ void MainWindow::startMate(ctrl3d::core::Mate::Type type) {
     m_pendingMate = {};
     m_pendingMate.active = true;
     m_pendingMate.type = type;
-    // A face that is already selected is the first one.
-    if (m_viewport->hasSelectedFace()) {
+    // What is already selected is the first one.
+    if (m_viewport->hasSelectedFace() || !m_viewport->selectedEdges().empty()) {
         pickForMate();
         if (!m_pendingMate.active || m_pendingMate.first) {
             return;
@@ -6047,45 +6083,49 @@ void MainWindow::startMate(ctrl3d::core::Mate::Type type) {
         return;
     }
     statusBar()->showMessage(type == ctrl3d::core::Mate::Type::Concentric
-                                 ? tr("Concentric: click a round face of the first component.")
-                                 : turning ? tr("Click a flat or round face of the first "
-                                                "component.")
-                                           : tr("Click a flat face of the first component."));
+                                 ? tr("Concentric: click a round face or a round edge of the first component.")
+                                 : turning ? tr("Click a face or an edge of the first component.")
+                                           : tr("Click a face, an edge or a corner of the first component."));
 }
 
 void MainWindow::pickForMate() {
     using ctrl3d::core::Mate;
     using ctrl3d::core::MateAnchor;
-    const std::optional<MateAnchor> anchor = anchorOfSelectedFace();
-    const bool round = m_pendingMate.type == Mate::Type::Concentric;
-    // Mates that only turn take the normal of a flat face or the axis of a round one.
-    const bool turning = m_pendingMate.type == Mate::Type::Parallel ||
-                         m_pendingMate.type == Mate::Type::Perpendicular ||
-                         m_pendingMate.type == Mate::Type::Angle;
-    const bool touching = m_pendingMate.type == Mate::Type::Tangent;
-    if (!anchor && (turning || touching)) {
-        statusBar()->showMessage(tr("This mate needs a flat or a round face."), 6000);
+    std::optional<MateAnchor> anchor = anchorOfSelection();
+    // Mates that place: a round edge is its centre, a round face its axis. Mates that only turn
+    // measure a line against a face as one sees it.
+    const Mate::Type type = m_pendingMate.type;
+    const bool placing = type == Mate::Type::Coincident || type == Mate::Type::Distance;
+    if (anchor && anchor->kind == MateAnchor::Kind::Axis && type != Mate::Type::Concentric && type != Mate::Type::Tangent) {
+        const bool edge = !m_viewport->selectedEdges().empty();
+        anchor->kind = placing && edge ? MateAnchor::Kind::Point : MateAnchor::Kind::Line;
+    }
+    if (!anchor) {
+        if (m_viewport->hasSelectedFace() || !m_viewport->selectedEdges().empty()) {
+            statusBar()->showMessage(tr("A mate can hold on to a flat or a round face, a straight or a round edge or a corner."), 7000);
+        }
         return;
     }
-    if (touching && m_pendingMate.first && anchor->kind != MateAnchor::Kind::Axis &&
-        m_pendingMate.first->kind != MateAnchor::Kind::Axis) {
-        statusBar()->showMessage(tr("Tangent needs at least one round face. Two flat faces are "
-                                    "mated with Coincident."), 7000);
-        return;
-    }
-    if (!turning && !touching && (!anchor || (anchor->kind == MateAnchor::Kind::Axis) != round)) {
-        statusBar()->showMessage(round ? tr("Concentric needs a round face (a hole or a pin).")
-                                       : tr("This mate needs a flat face."),
-                                 6000);
+    // What will not do whatever comes second, or with what was clicked first.
+    MateAnchor any = *anchor;
+    any.kind = type == Mate::Type::Concentric || type == Mate::Type::Tangent ? MateAnchor::Kind::Axis : MateAnchor::Kind::Line;
+    any.radius = 1.0;
+    if (ctrl3d::core::mateProblem(type, m_pendingMate.first ? *m_pendingMate.first : any, *anchor) != nullptr) {
+        statusBar()->showMessage(type == Mate::Type::Concentric ? tr("Concentric needs a round face or edge (a hole or a pin), or an axis and a corner.")
+                                 : type == Mate::Type::Tangent
+                                     ? tr("Tangent needs at least one round face. Two flat faces are "
+                                          "mated with Coincident.")
+                                     : tr("This mate needs a face or an edge: a corner has no direction."),
+                                 7000);
         return;
     }
     if (!m_pendingMate.first) {
         m_pendingMate.first = anchor;
-        statusBar()->showMessage(tr("Now click a face of the second component."));
+        statusBar()->showMessage(tr("Now click the second component where they should meet."));
         return;
     }
     if (anchor->component == m_pendingMate.first->component) {
-        statusBar()->showMessage(tr("The second face must be on another component."), 6000);
+        statusBar()->showMessage(tr("The second one must be on another component."), 6000);
         return;
     }
     Mate mate;
@@ -6094,14 +6134,14 @@ void MainWindow::pickForMate() {
     mate.b = *anchor;
     if (mate.type == Mate::Type::Distance) {
         bool accepted = false;
-        mate.distance = askLength(this, tr("Distance"), tr("Distance of the faces (mm):"),
+        mate.distance = askLength(this, tr("Distance"), tr("Distance (mm):"),
                                                 10.0, 0.0, 1000000.0, &accepted);
         if (!accepted) {
             m_pendingMate = {};
             return;
         }
     }
-    if (mate.type == Mate::Type::Coincident) {
+    if (mate.type == Mate::Type::Coincident && mate.a.kind == MateAnchor::Kind::Plane && mate.b.kind == MateAnchor::Kind::Plane) {
         // Faces can sit on each other or a gap apart: zero keeps them together.
         bool accepted = false;
         mate.distance = askLength(this, tr("Coincident"), tr("Gap between the faces (mm, 0 = touching):"),
@@ -6719,9 +6759,10 @@ void MainWindow::componentProperties() {
                 change([value](ctrl3d::core::Mate& each) { each.angle = value; });
             });
         }
-        if (mate->type == ctrl3d::core::Mate::Type::Coincident ||
-            mate->type == ctrl3d::core::Mate::Type::Distance) {
-            auto* aligned = new QCheckBox(tr("Flip (faces look the same way)"), parent);
+        const bool flatA = mate->a.kind == ctrl3d::core::MateAnchor::Kind::Plane, flatB = mate->b.kind == ctrl3d::core::MateAnchor::Kind::Plane;
+        const bool apart = mate->type == ctrl3d::core::Mate::Type::Distance;
+        if ((apart || mate->type == ctrl3d::core::Mate::Type::Coincident) && ((flatA && flatB) || (apart && (flatA || flatB)))) {
+            auto* aligned = new QCheckBox(flatA && flatB ? tr("Flip (faces look the same way)") : tr("On the other side of the face"), parent);
             aligned->setChecked(mate->aligned);
             m_properties->addRow(aligned);
             connect(aligned, &QCheckBox::toggled, this, [change](bool on) {

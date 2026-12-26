@@ -45,16 +45,17 @@ struct Component {
 using MateId = std::uint64_t;
 
 // What a mate holds on to on a component: a flat face (a point on it and its
-// outward normal) or the axis of a round face (a point on it and its
-// direction). Kept in the component's own coordinates, so it stays valid
+// outward normal), the axis of a round face (a point on it and its
+// direction), a line (a straight edge, or an axis taken as a line) or a point
+// (a corner, the centre of a round edge). Kept in the component's own coordinates, so it stays valid
 // when the component moves.
 struct MateAnchor {
-    enum class Kind { Plane, Axis };
+    enum class Kind { Plane, Axis, Line, Point };
     ComponentId component = 0;
     Kind kind = Kind::Plane;
     std::array<double, 3> point = {0, 0, 0};
     std::array<double, 3> direction = {0, 0, 1};
-    // Axis only: the radius of the round face, for a tangent mate. 0 when
+    // Axis and Line: the radius of the round face, for a tangent mate. 0 when
     // it is not known (files from before tangent mates).
     double radius = 0.0;
 
@@ -65,11 +66,17 @@ struct MateAnchor {
 //   Coincident: two flat faces lie in one plane, facing each other
 //               (or the same way when 'aligned').
 //   Distance:   as Coincident, 'distance' millimetres apart.
-//   Concentric: two round faces share their axis.
+//               With a line or a point on either side: a point lies in the face, on
+//               the line or on the other point, a line in the face or on the other
+//               line; Distance keeps them that far apart (from a face on the side its
+//               normal looks to, or behind it when 'aligned').
+//   Concentric: two round faces share their axis; a point lies on it.
 //   Parallel, Perpendicular, Angle: only the directions count (normals of
 //               flat faces, axes of round ones): parallel, square to each
 //               other, or 'angle' degrees apart. The components stay free
-//               to slide.
+//               to slide. A line against a flat face is measured as one sees
+//               it: parallel when it runs along the face. An Axis there
+//               (files from before lines) counts by the normal of the face.
 //   Tangent:    a round face touches a flat one (its axis runs along the
 //               face, one radius above it) or another round one (the axes
 //               are parallel and the radii apart; with 'aligned' one sits
@@ -91,7 +98,12 @@ struct Mate {
 
 // The name of a mate type as it is written to files, and back.
 const char* toString(Mate::Type type);
+const char* toString(MateAnchor::Kind kind);
+bool anchorKindFromString(const std::string& text, MateAnchor::Kind& kind);
 bool mateTypeFromString(const std::string& text, Mate::Type& type);
+
+// Whether the mate can hold on to these two things; a sentence when it cannot.
+const char* mateProblem(Mate::Type type, const MateAnchor& a, const MateAnchor& b);
 
 // Moves the components that are not fixed so that every mate holds, moving
 // them as little as possible. 'held' (0 for none) is a component that should

@@ -48,6 +48,58 @@ World place(const MateAnchor& anchor, const Transform& placement) {
     return {placement.apply(anchor.point), unit(rotate(placement, anchor.direction))};
 }
 
+using Kind = MateAnchor::Kind;
+
+bool isRun(Kind kind) { return kind == Kind::Axis || kind == Kind::Line; }
+
+// A mate that only turns, by the directions it is about: a line against a
+// face is parallel to it when it is square to the normal.
+struct Turning {
+    Mate::Type type;
+    double angle;
+};
+Turning turningOf(const Mate& mate) {
+    const bool mixed = (mate.a.kind == Kind::Line && mate.b.kind == Kind::Plane) ||
+                       (mate.b.kind == Kind::Line && mate.a.kind == Kind::Plane);
+    if (mixed) {
+        switch (mate.type) {
+            case Mate::Type::Parallel: return {Mate::Type::Perpendicular, 90.0};
+            case Mate::Type::Perpendicular: return {Mate::Type::Parallel, 0.0};
+            case Mate::Type::Angle: return {Mate::Type::Angle, 90.0 - mate.angle};
+            default: break;
+        }
+    }
+    return {mate.type, mate.type == Mate::Type::Angle ? mate.angle : 90.0};
+}
+
+// Whether a Coincident or Distance mate is one of two flat faces.
+bool twoFaces(const Mate& mate) { return mate.a.kind == Kind::Plane && mate.b.kind == Kind::Plane; }
+
+// What parts a point or a line from the other point or line: the shortest way
+// from a's to b's, zero when they meet. Lines are taken as parallel.
+Vec3 parting(const Mate& mate, const World& a, const World& b) {
+    Vec3 offset = sub(b.point, a.point);
+    const World* along = isRun(mate.a.kind) ? &a : isRun(mate.b.kind) ? &b : nullptr;
+    if (along != nullptr) {
+        const double by = dot(offset, along->direction);
+        for (std::size_t k = 0; k < 3; ++k) {
+            offset[k] -= by * along->direction[k];
+        }
+    }
+    return offset;
+}
+
+// Two numbers that are zero when b runs along a, either way round.
+void parallel(const Vec3& a, const Vec3& b, double reach, std::vector<double>& out) {
+    Vec3 side = cross(a, {1, 0, 0});
+    if (dot(side, side) < 0.1) {
+        side = cross(a, {0, 1, 0});
+    }
+    side = unit(side);
+    out.push_back(dot(b, side) * reach);
+    out.push_back(dot(b, cross(a, side)) * reach);
+}
+
 // How far the mates are from holding, as a list of numbers that are all
 // zero when they hold. Lengths in millimetres; directions scaled by 'reach'
 // so that a misalignment counts like the gap it opens across the assembly.
@@ -65,7 +117,33 @@ void residuals(const std::vector<Mate>& mates, const std::map<ComponentId, Trans
         }
         const World a = place(mate.a, pa->second);
         const World b = place(mate.b, pb->second);
-        if (mate.type == Mate::Type::Concentric) {
+        const Turning turning = turningOf(mate);
+        const bool placing = mate.type == Mate::Type::Coincident || mate.type == Mate::Type::Distance;
+        if (placing && !twoFaces(mate)) {
+            const double gap = mate.type == Mate::Type::Distance ? mate.distance : 0.0;
+            if (mate.a.kind == Kind::Plane || mate.b.kind == Kind::Plane) {
+                const bool flatA = mate.a.kind == Kind::Plane;
+                const World& flat = flatA ? a : b;
+                const World& other = flatA ? b : a;
+                if (isRun(flatA ? mate.b.kind : mate.a.kind)) {
+                    out.push_back(dot(other.direction, flat.direction) * reach);
+                }
+                out.push_back(dot(sub(other.point, flat.point), flat.direction) - (mate.aligned ? -gap : gap));
+                continue;
+            }
+            if (isRun(mate.a.kind) && isRun(mate.b.kind)) {
+                parallel(a.direction, b.direction, reach, out);
+            }
+            const Vec3 apart = parting(mate, a, b);
+            if (gap > 0.0) {
+                out.push_back(std::sqrt(dot(apart, apart)) - gap);
+            } else {
+                out.insert(out.end(), apart.begin(), apart.end());
+            }
+        } else if (mate.type == Mate::Type::Concentric && (mate.a.kind == Kind::Point || mate.b.kind == Kind::Point)) {
+            const Vec3 apart = parting(mate, a, b);
+            out.insert(out.end(), apart.begin(), apart.end());
+        } else if (mate.type == Mate::Type::Concentric) {
             const Vec3 turn = cross(a.direction, b.direction);
             const Vec3 offset = sub(b.point, a.point);
             const double along = dot(offset, a.direction);
@@ -76,8 +154,8 @@ void residuals(const std::vector<Mate>& mates, const std::map<ComponentId, Trans
                 out.push_back(offset[k] - along * a.direction[k]);
             }
         } else if (mate.type == Mate::Type::Tangent) {
-            const bool roundA = mate.a.kind == MateAnchor::Kind::Axis;
-            const bool roundB = mate.b.kind == MateAnchor::Kind::Axis;
+            const bool roundA = isRun(mate.a.kind);
+            const bool roundB = isRun(mate.b.kind);
             if (roundA != roundB) {
                 // A round face on a flat one: its axis runs along the face,
                 // one radius out from it.
@@ -105,23 +183,15 @@ void residuals(const std::vector<Mate>& mates, const std::map<ComponentId, Trans
                                                   : mate.a.radius + mate.b.radius;
                 out.push_back(std::sqrt(dot(across, across)) - apart);
             }
-        } else if (mate.type == Mate::Type::Perpendicular || mate.type == Mate::Type::Angle) {
+        } else if (turning.type == Mate::Type::Perpendicular || turning.type == Mate::Type::Angle) {
             // The cosine of the angle between the two directions.
-            const double degrees = mate.type == Mate::Type::Angle ? mate.angle : 90.0;
-            const double wanted = std::cos(degrees * 3.14159265358979323846 / 180.0);
+            const double wanted = std::cos(turning.angle * 3.14159265358979323846 / 180.0);
             out.push_back((dot(a.direction, b.direction) - wanted) * reach);
         } else {
             // The normals are parallel: b's has no part across a's. Which way
             // round they are is settled before the solver starts.
-            Vec3 side = cross(a.direction, {1, 0, 0});
-            if (dot(side, side) < 0.1) {
-                side = cross(a.direction, {0, 1, 0});
-            }
-            side = unit(side);
-            const Vec3 other = cross(a.direction, side);
-            out.push_back(dot(b.direction, side) * reach);
-            out.push_back(dot(b.direction, other) * reach);
-            if (mate.type != Mate::Type::Parallel) {
+            parallel(a.direction, b.direction, reach, out);
+            if (placing) {
                 const double gap = mate.type == Mate::Type::Distance ? mate.distance : 0.0;
                 out.push_back(dot(sub(b.point, a.point), a.direction) - gap);
             }
@@ -169,6 +239,25 @@ bool solveLinear(std::vector<double>& a, std::vector<double>& r, std::size_t n) 
 }
 
 }  // namespace
+
+const char* mateProblem(Mate::Type type, const MateAnchor& a, const MateAnchor& b) {
+    const bool point = a.kind == Kind::Point || b.kind == Kind::Point;
+    const bool flat = a.kind == Kind::Plane || b.kind == Kind::Plane;
+    switch (type) {
+        case Mate::Type::Coincident:
+        case Mate::Type::Distance: return nullptr;
+        case Mate::Type::Concentric:
+            if (flat) return "Concentric needs round faces or edges, a flat face has no axis";
+            return a.kind == Kind::Point && b.kind == Kind::Point ? "Concentric needs an axis on at least one side" : nullptr;
+        case Mate::Type::Tangent:
+            if (point) return "Tangent needs faces, not a point";
+            return (isRun(a.kind) && a.radius > 0.0) || (isRun(b.kind) && b.radius > 0.0) ? nullptr : "Tangent needs at least one round face";
+        case Mate::Type::Parallel:
+        case Mate::Type::Perpendicular:
+        case Mate::Type::Angle: return point ? "a point has no direction" : nullptr;
+    }
+    return nullptr;
+}
 
 bool solveMates(std::vector<Component>& components, const std::vector<Mate>& mates,
                 ComponentId held, std::string* error) {
@@ -229,8 +318,10 @@ bool solveMates(std::vector<Component>& components, const std::vector<Mate>& mat
         return std::find(free.begin(), free.end(), id) != free.end();
     };
     for (const Mate& mate : mates) {
-        if (mate.suppressed || mate.type == Mate::Type::Concentric ||
-            mate.type == Mate::Type::Parallel || mate.type == Mate::Type::Tangent) {
+        const Mate::Type turning = turningOf(mate).type;
+        const bool placing = mate.type == Mate::Type::Coincident || mate.type == Mate::Type::Distance;
+        if (mate.suppressed || turning == Mate::Type::Concentric ||
+            turning == Mate::Type::Parallel || turning == Mate::Type::Tangent) {
             continue;  // either way round will do
         }
         const auto pa = placements.find(mate.a.component);
@@ -240,7 +331,37 @@ bool solveMates(std::vector<Component>& components, const std::vector<Mate>& mat
         }
         const World a = place(mate.a, pa->second);
         const World b = place(mate.b, pb->second);
-        if (mate.type == Mate::Type::Perpendicular || mate.type == Mate::Type::Angle) {
+        // The one to be moved first: b if it may move (and is not the held one), else a.
+        const bool moveB = isFree(mate.b.component) &&
+                           (mate.b.component != held || !isFree(mate.a.component));
+        if (placing && !twoFaces(mate) && mate.a.kind != Kind::Plane && mate.b.kind != Kind::Plane) {
+            // Where they meet exactly the solver cannot tell which way to
+            // part them: part them a little first.
+            const Vec3 apart = parting(mate, a, b);
+            if (mate.type == Mate::Type::Distance && dot(apart, apart) < 1e-12) {
+                const ComponentId moved = moveB ? mate.b.component : mate.a.component;
+                Vec3 way = {1, 0, 0};
+                if (isRun(mate.a.kind) || isRun(mate.b.kind)) {
+                    const Vec3& run = isRun(mate.a.kind) ? a.direction : b.direction;
+                    way = cross(run, {1, 0, 0});
+                    if (dot(way, way) < 0.1) {
+                        way = cross(run, {0, 1, 0});
+                    }
+                    way = unit(way);
+                }
+                if (isFree(moved)) {
+                    const double by = 1e-3 * reach * (moveB ? 1.0 : -1.0);
+                    const double x[6] = {way[0] * by, way[1] * by, way[2] * by, 0, 0, 0};
+                    placements[moved] = nudged(placements[moved], x);
+                }
+            }
+            continue;
+        }
+        const bool square = placing && !twoFaces(mate);  // a line in a face: square to its normal
+        if (square && !isRun(mate.a.kind) && !isRun(mate.b.kind)) {
+            continue;                                    // a point has no way to look
+        }
+        if (square || turning == Mate::Type::Perpendicular || turning == Mate::Type::Angle) {
             // With the directions exactly in line the solver cannot tell
             // which way to tip them apart: tip one a little first.
             if (std::abs(dot(a.direction, b.direction)) < 0.9999) {
@@ -301,7 +422,26 @@ bool solveMates(std::vector<Component>& components, const std::vector<Mate>& mat
             }
         }
     }
+    // First with shifts alone: a component that need not turn is not tilted on its way. Only when
+    // that does not do it may everything turn too.
+    const std::map<ComponentId, Transform> origin = placements;
+    const std::vector<double> whole = weight;
+    for (std::size_t i = 0; i < free.size(); ++i) {
+        for (std::size_t k = 0; k < 6; ++k) {
+            weight[i * 6 + k] = k < 3 && free[i] != held ? 1.0 : 0.0;
+        }
+    }
+    bool shifting = true;
+    const auto turnToo = [&] {
+        shifting = false;
+        weight = whole;
+        placements = origin;
+        residuals(mates, placements, reach, r);
+    };
     for (int iteration = 0; iteration < 200; ++iteration) {
+        if (shifting && iteration == 25) {
+            turnToo();
+        }
         const std::size_t rows = r.size();
         // The Jacobian by small nudges of each free component.
         std::vector<double> jacobian(rows * unknowns, 0.0);
@@ -340,6 +480,10 @@ bool solveMates(std::vector<Component>& components, const std::vector<Mate>& mat
             rhs[a] = -r[a];
         }
         if (!solveLinear(normal, rhs, rows)) {
+            if (shifting) {
+                turnToo();
+                continue;
+            }
             return fail("the mates could not be solved");
         }
         std::vector<double> step(unknowns, 0.0);
@@ -377,6 +521,10 @@ bool solveMates(std::vector<Component>& components, const std::vector<Mate>& mat
                 break;
             }
             scale *= 0.5;
+        }
+        if (!improved && shifting) {
+            turnToo();
+            continue;
         }
         if (!improved) {
             placements = start;
