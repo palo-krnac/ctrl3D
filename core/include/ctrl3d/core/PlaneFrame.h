@@ -25,6 +25,7 @@ struct FrameBar {
 struct FrameLoad {
     std::vector<std::array<double, 2>> bars;    // per bar {qx, qy}, N/mm
     std::vector<std::array<double, 3>> nodes;   // per node {Fx, Fy, M}, M counter-clockwise
+    std::vector<double> heat;                   // per bar: how much longer it wants to be, of its length (empty: none)
     void add(const FrameLoad& other, double factor);
 };
 // At a bar's end: N + compression, V, M. Looking from a to b, M is + when it pulls the right side.

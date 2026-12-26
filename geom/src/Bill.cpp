@@ -46,16 +46,20 @@ double soldPlate(double thickness) {
 
 // What a bought thing is priced as; empty: a bar or a plate of steel.
 std::string boughtAs(const core::JointPart& part) {
-    if (part.part.appearance().material == "concrete") return begins(part.name, "Grout") ? "grout" : "concrete";
+    const std::string name = core::bareName(part.name);
+    if (part.part.appearance().material == "concrete") return begins(name, "Grout") ? "grout" : "concrete";
     for (const core::Feature& each : part.part.features()) {
         const std::string& n = each.name;
         if (n == "Anchor rod") return "anchors";
         if (n == "Head" || n == "Nut" || n == "Washer") return "fasteners";
         if (n == "Grating" || n == "Bearing bars") return "gratings";
-        if (n == "Trapezoidal sheet") return part.name.find("sheet") != std::string::npos ? "sheets" : "flashings";
-        if (n == "Gutter") return begins(part.name, "Gutter with") || (part.name.size() > 7 && part.name[7] >= '0' && part.name[7] <= '9') ? "gutters" : "gutter_parts";
-        if (n == "Downpipe") return begins(part.name, "Downpipe") ? "downpipes" : "gutter_parts";
-        if (n == "Gate leaf" || n == "Glazing") return begins(part.name, "Gate") ? "gates" : begins(part.name, "Door") ? "doors" : "windows";
+        if (n == "Kerb") return "roof_windows";
+        if (begins(name, "Roof light")) return "roof_lights";
+        if (n == "Sandwich panel") return "panels";
+        if (n == "Trapezoidal sheet") return name.find("sheet") != std::string::npos ? "sheets" : "flashings";
+        if (n == "Gutter") return begins(name, "Gutter with") || (name.size() > 7 && name[7] >= '0' && name[7] <= '9') ? "gutters" : "gutter_parts";
+        if (n == "Downpipe") return begins(name, "Downpipe") ? "downpipes" : "gutter_parts";
+        if (n == "Gate leaf" || n == "Glazing") return begins(name, "Gate") ? "gates" : begins(name, "Door") ? "doors" : "windows";
     }
     return {};
 }
@@ -77,9 +81,9 @@ core::TakeOff takeOff(Kernel& kernel, const core::JointModel& model, const std::
     for (const core::NcPiece& p : job.pieces) {
         const double each = core::ncWeight(p), all = each * p.quantity;
         const std::string name = p.profile + " " + p.grade;
-        const bool plate = p.code == "B", hollow = p.code == "M" || p.code == "RO";
+        const bool plate = p.code == "B", cold = p.code == "C" || p.code == "SO", hollow = p.code == "M" || p.code == "RO";
         out.steel += all;
-        out.pieces.push_back({p.name + " - " + name + (plate ? "" : " x " + std::to_string(std::lround(p.length))), plate ? "plates" : hollow ? "hollow" : "profiles", p.quantity, each});
+        out.pieces.push_back({p.name + " - " + name + (plate ? "" : " x " + std::to_string(std::lround(p.length))), plate ? "plates" : cold ? "cold" : hollow ? "hollow" : "profiles", p.quantity, each});
         if (plate) {
             const double bought = soldPlate(p.web);
             char size[32];
@@ -89,9 +93,10 @@ core::TakeOff takeOff(Kernel& kernel, const core::JointModel& model, const std::
             continue;
         }
         core::TakeOff::Profile& of = profiles[name];
-        of.name = name, of.mass = p.mass, of.hollow = hollow, of.net += all;
+        of.name = name, of.mass = p.mass, of.hollow = hollow, of.cold = cold, of.net += all;
         of.needs.push_back({p.name, p.length, p.quantity});
-        out.surface += p.surface * p.length / 1000.0 * p.quantity;
+        if (cold) out.cold += all;
+        else out.surface += p.surface * p.length / 1000.0 * p.quantity;
     }
     for (const TubeTemplate& t : job.tubes) {
         const std::string name = t.profile + " " + t.grade;
@@ -119,11 +124,16 @@ core::TakeOff takeOff(Kernel& kernel, const core::JointModel& model, const std::
         const std::vector<double> said = numbersOf(part.name);
         if (kind == "concrete" || kind == "grout") each = volume / 1e9;
         else if (kind == "fasteners" || kind == "anchors") each = volume * 7.85e-6;
-        else if (kind == "sheets" || kind == "gratings") each = size[1] * size[2] / 1e6;      // as they cover: openings are cut out of whole ones
+        else if (kind == "sheets" || kind == "panels" || kind == "roof_lights" || kind == "gratings") each = size[1] * size[2] / 1e6;      // as they cover: openings are cut out of whole ones
         else if (kind == "flashings" || kind == "gutters") each = size[2] / 1000.0;
         else if (kind == "downpipes") each = (said.size() > 1 ? said.back() : size[2]) / 1000.0;
-        else if (kind == "gates" || kind == "doors" || kind == "windows") each = said.size() > 1 ? said[0] * said[1] / 1e6 : size[1] * size[2] / 1e6;
-        if (kind == "fasteners" || kind == "anchors") which = part.name;
+        else if (kind == "gates" || kind == "doors" || kind == "windows" || kind == "roof_windows") each = said.size() > 1 ? said[0] * said[1] / 1e6 : size[1] * size[2] / 1e6;
+        if (kind == "fasteners" || kind == "anchors") which = core::bareName(part.name);
+        if (kind == "panels") {   // "Roof panel PIR 100 x 9240": which panel it is, not how long
+            for (const char* core : {" PIR ", " MW "})
+                if (const std::size_t at = part.name.find(core); at != std::string::npos && !said.empty()) which = core + 1 + std::to_string(std::lround(said[0]));
+            if (which.empty()) which = "";
+        }
         out.pieces.push_back({part.name, kind, count, each});
         add(out.others, kind, which, each * count);
     }

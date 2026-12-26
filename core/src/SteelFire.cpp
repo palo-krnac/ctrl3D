@@ -1,5 +1,7 @@
 #include "ctrl3d/core/SteelFire.h"
 
+#include "ctrl3d/core/SteelCold.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -38,6 +40,7 @@ int fireClass(const FireMember& m, double fy, double area, double axial) {
         const double most = psi > -1.0 ? 42.0 * eps / (0.67 + 0.33 * psi) : 124.0 * eps;
         return (d->h - 2.0 * d->tf - 2.0 * d->r) / d->tw > most ? 4 : 1;
     }
+    if (isColdFormed(m.kind)) return 4;
     if (const auto t = tubeSize(m.kind, m.size)) {
         if (t->round) return t->h / t->t > 90.0 * eps * eps ? 4 : 1;
         return (std::max(t->h, t->b) - 3.0 * t->t) / t->t > 42.0 * eps && axial > 0.0 ? 4 : 1;
@@ -85,7 +88,7 @@ std::optional<FireShape> fireShape(ToolboxKind kind, const std::string& size) {
     else s.box = s.factor;
     s.box = std::min(s.box, s.factor);
     // Under the standard fire a box's surface sees it, an I section 0.9 of that.
-    s.shadow = isI(kind) ? 0.9 * s.box / s.factor : isChannel(kind) || isAngle(kind) ? s.box / s.factor : 1.0;
+    s.shadow = isI(kind) ? 0.9 * s.box / s.factor : isChannel(kind) || isAngle(kind) || isColdFormed(kind) ? s.box / s.factor : 1.0;
     return s;
 }
 

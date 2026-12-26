@@ -564,6 +564,12 @@ std::optional<JointModel> stairsModel(const SteelStairs& s, std::string* error) 
     const bool boltedTreads = channel && farthest - nearest >= 36.0;
     std::vector<Point2> treadHoles, landingHoles;                 // {z, y} from the nosing's edge
     if (boltedTreads) treadHoles = {{nearest, -down}, {farthest, -down}};
+    // Without a landing the last one ends at the floor's edge: it does not reach under a next one.
+    const double lastDeep = landing ? deep : g - 1.0;
+    std::vector<Point2> lastHoles = treadHoles;
+    if (!landing)
+        for (Point2& each : lastHoles) each.x = std::min(each.x, lastDeep - 30.0);
+    const auto holesOf = [&](int i) -> const std::vector<Point2>& { return i + 1 == c->steps ? lastHoles : treadHoles; };
     const int panels = landing ? std::max(1, static_cast<int>(std::ceil((s.landing - foot) / 1000.0 - 1e-9))) : 0;
     const double panel = landing ? (s.landing - foot) / panels : 0.0;
     if (boltedTreads && landing) landingHoles = {{60.0, -down}, {panel - 60.0, -down}};
@@ -577,7 +583,7 @@ std::optional<JointModel> stairsModel(const SteelStairs& s, std::string* error) 
         for (int i = 0; i < count; ++i) {
             const double at1 = 60.0 + (whole - 120.0) * i / (count - 1);
             // Clear of the mitre.
-            if (at1 <= flight) flightPosts.push_back(landing ? std::min(at1, flight - 130.0) : at1);
+            if (at1 <= flight) flightPosts.push_back(std::min(at1, flight - (landing ? 130.0 : 55.0 + std::max(h - 80.0, 50.0) / 2.0 * sin + h / 2.0 * sin / cos)));
             else landingPosts.push_back(std::max(at1 - flight, 130.0));
         }
     }
@@ -622,7 +628,7 @@ std::optional<JointModel> stairsModel(const SteelStairs& s, std::string* error) 
         if (boltedTreads) {
             Sketch holes = at({side > 0.0 ? half + d->tw : -half, 0, 0}, {0, 1, 0}, {0, 0, 1});
             for (int i = 1; i < c->steps; ++i)
-                for (const Point2& each : treadHoles) holes.circles.push_back({{i * r + each.y, (i - 1) * g + each.x}, 7.0});
+                for (const Point2& each : holesOf(i)) holes.circles.push_back({{i * r + each.y, (i - 1) * g + each.x}, 7.0});
             feature(one.part, FeatureType::Cut, std::move(holes), d->tw, "Bolt holes");
             if (landing) {
                 Sketch more = at({side > 0.0 ? half + d->tw : -half, 0, 0}, {0, 1, 0}, {0, 0, 1});
@@ -666,12 +672,14 @@ std::optional<JointModel> stairsModel(const SteelStairs& s, std::string* error) 
             for (const Point2& each : holes) bolts.add({side * (half + d->tw), y + each.y, z + each.x}, {side, 0, 0}, d->tw + 5.0);
     };
     JointPart tread = gratingPart("Tread " + text(std::round(s.width)) + " x " + text(std::round(deep)), s.width, deep, s.barHeight, s.barThick, s.barPitch, 5.0, plateHigh, treadHoles, 230.0);
+    JointPart shorter = gratingPart("Tread " + text(std::round(s.width)) + " x " + text(std::round(lastDeep)), s.width, lastDeep, s.barHeight, s.barThick, s.barPitch, 5.0, plateHigh, lastHoles, 230.0);
     for (int i = 1; i < c->steps; ++i) {
-        tread.places.push_back(Transform::translation(-half, i * r, (i - 1) * g));
-        if (boltedTreads) fix(i * r, (i - 1) * g, treadHoles);
+        (!landing && i + 1 == c->steps ? shorter : tread).places.push_back(Transform::translation(-half, i * r, (i - 1) * g));
+        if (boltedTreads) fix(i * r, (i - 1) * g, holesOf(i));
     }
-    forWorkshop(tread, "top", s.grade);
+    forWorkshop(tread, "top", s.grade), forWorkshop(shorter, "top", s.grade);
     put(model, {tread}, {Transform{}});
+    if (!shorter.places.empty()) put(model, {shorter}, {Transform{}});
     if (landing) {
         JointPart floor = gratingPart("Landing grating " + text(std::round(s.width)) + " x " + text(std::round(panel - 2.0)), s.width, panel - 2.0, s.barHeight, s.barThick, s.barPitch, 5.0, plateHigh, landingHoles, 230.0);
         for (int i = 0; i < panels; ++i) {
@@ -719,6 +727,7 @@ std::optional<JointModel> platformModel(const SteelPlatform& p, std::string* err
     base.anchor = "M16", base.ea = 45.0, base.tp = 20.0, base.af = 5.0, base.aw = 4.0, base.hef = 150.0;
     base.lp = std::ceil((col->h + 180.0) / 10.0) * 10.0, base.bp = std::ceil((col->b + 80.0) / 10.0) * 10.0, base.wa = std::ceil(col->b / 20.0) * 10.0 + 20.0;
     base.axial = c->columnForce + c->braceMore;
+    if (p.foot) base = *p.foot;
     const double onPlate = base.grout + base.tp;
     const auto feet = columnBaseModel(base, 0.0, error);
     if (!feet) return std::nullopt;
@@ -769,7 +778,7 @@ std::optional<JointModel> platformModel(const SteelPlatform& p, std::string* err
     for (std::size_t i = 1; i < joistEnd->parts.size(); ++i)
         if (joistEnd->parts[i].name.find(" girder") == std::string::npos) joistFixings.push_back(joistEnd->parts[i]);
     // By the columns they stand beside them, clear of the main beams' own fins.
-    const double beside = col->h / 2.0 + mainFin.z + mainFin.e2 + js->b / 2.0 + 25.0;
+    const double beside = platformBeside(p, *c);
     std::vector<double> xs;
     for (int i = 0; i < p.bays; ++i)
         for (int k = 0; k < c->joists; ++k) xs.push_back(i * bay + std::clamp(k * c->pitch, beside, bay - beside));

@@ -53,12 +53,16 @@ BracingBar pulledBar(const HallBracing& b, const std::string& name, bool isRoof,
     return out;
 }
 
-std::optional<BracingCheck> checkBracing(const HallBracing& b) {
+namespace {
+
+// With the wind on the gables, or with the earthquake along the hall instead.
+std::optional<BracingCheck> bracedFor(const HallBracing& b, bool quake) {
     const auto roof = toolboxSection(b.roofKind, b.roofSize), wall = toolboxSection(b.wallKind, b.wallSize), post = toolboxSection(b.postKind, b.postSize);
     if (!roof || !wall || !post || findSteelGrade(b.grade) == nullptr || b.span < 2000.0 || b.eaves < 1000.0 || b.slope < 0.0 || b.slope > 45.0 || b.spacing < 1000.0 || b.bays < 1 ||
         b.braced < 1 || b.braced > b.bays || b.panels < 2 || b.panels % 2 != 0 || b.panels > 40 || b.tiers < 1 || b.tiers > 6 || b.rafterHeight <= 0.0) return std::nullopt;
     BracingCheck c;
-    const double slope = b.slope * kPi / 180.0, height = b.eaves + b.span / 2.0 * std::tan(slope), length = b.bays * b.spacing;
+    const double slope = b.slope * kPi / 180.0, height = b.eaves + (b.mono ? b.span : b.span / 2.0) * std::tan(slope), length = b.length > 0.0 ? b.length : b.bays * b.spacing;
+    const double wallHigh = b.mono ? height : b.eaves;
     const double along = b.span / std::cos(slope);  // the rafters rolled out flat
     c.pressure = windPressure(b.wind, b.terrain, height);
     // Table 7.1 with the wind along the hall: d is its length.
@@ -74,13 +78,13 @@ std::optional<BracingCheck> checkBracing(const HallBracing& b) {
     const double pitch = along / b.panels;
     // On each post the wind of its strip of the gable, from half its height up.
     std::vector<double> onPost(static_cast<std::size_t>(posts), 0.0);
-    double total = 0.0;
+    double total = 0.0, right = 0.0;    // of it what goes to the right wall
     for (int i = 0; i < posts; ++i) {
-        const double x = b.span * i / b.panels, tall = b.eaves + std::min(x, b.span - x) * std::tan(slope);
+        const double x = b.span * i / b.panels, tall = b.eaves + (b.mono ? x : std::min(x, b.span - x)) * std::tan(slope);
         const double wide = b.span / b.panels * (i == 0 || i == b.panels ? 0.5 : 1.0);
         const double rub = c.rubbing / b.braced * (i == 0 || i == b.panels ? 0.5 : 1.0) / b.panels;
-        onPost[static_cast<std::size_t>(i)] = b.gammaQ * (c.gable * wide * tall / 2.0 / 1e6 / b.braced + rub);
-        total += onPost[static_cast<std::size_t>(i)];
+        onPost[static_cast<std::size_t>(i)] = quake ? b.quake / b.aisles / b.braced * (i == 0 || i == b.panels ? 0.5 : 1.0) / b.panels : b.gammaQ * (c.gable * wide * tall / 2.0 / 1e6 / b.braced + rub);
+        total += onPost[static_cast<std::size_t>(i)], right += onPost[static_cast<std::size_t>(i)] * i / b.panels;
     }
     c.windLoad = total / (along / 1000.0);
 
@@ -127,7 +131,7 @@ std::optional<BracingCheck> checkBracing(const HallBracing& b) {
         if (settled) break;
         if (sag > along / 20.0) return std::nullopt;  // it does not steady anything
     }
-    c.reaction = (c.windLoad + c.steady) * along / 2000.0;
+    c.reaction = std::max(right, total - right) + c.steady * along / 2000.0;
     double diagonal = 0.0, pushed = 0.0;
     for (std::size_t i = 0; i < truss.bars.size(); ++i) {
         const FrameBar& each = truss.bars[i];
@@ -136,6 +140,7 @@ std::optional<BracingCheck> checkBracing(const HallBracing& b) {
         c.plan.push_back({p.x, p.y, q.x, q.y, force});
         if (std::fabs(p.x - q.x) < 1.0) pushed = std::max(pushed, -force);
         else if (std::fabs(p.y - q.y) > 1.0) diagonal = std::max(diagonal, force);
+        else c.chord = std::max(c.chord, std::fabs(force));
     }
 
     const SteelGrade* grade = findSteelGrade(b.grade);
@@ -161,26 +166,86 @@ std::optional<BracingCheck> checkBracing(const HallBracing& b) {
 
     // --- The wall ----------------------------------------------------------------------------
     // The columns lean by φ (5.3.2): their loads push on the bracing of their wall.
-    const double alphaH = std::clamp(2.0 / std::sqrt(b.eaves / 1000.0), 2.0 / 3.0, 1.0), columns = b.bays + 1.0;
+    const double alphaH = std::clamp(2.0 / std::sqrt(wallHigh / 1000.0), 2.0 / 3.0, 1.0), columns = b.bays + 1.0;
     const double phi = alphaH * std::sqrt(0.5 * (1.0 + 1.0 / columns)) / 200.0;
     c.sway = phi * b.columnAxial * columns / b.braced;
-    c.wallForce = c.reaction + c.sway + b.gammaCrane * b.crane / b.braced;
-    const double tall = b.eaves / b.tiers, wallLength = std::hypot(tall, b.spacing), wallDiagonal = c.wallForce * wallLength / b.spacing;
+    c.outerForce = c.reaction + c.sway + (quake ? 0.0 : b.gammaCrane * b.crane / b.braced);
+    // Between two aisles the girders of both come down.
+    if (b.aisles > 1) c.innerForce = 2.0 * c.reaction + phi * b.innerAxial * columns / b.braced;
+    const double tall = wallHigh / b.tiers, wallLength = std::hypot(tall, b.spacing);
+    // Each tier's shear by its diagonal's stretch.
+    const double k = kE * wall->area * std::pow(b.spacing / wallLength, 2.0) / wallLength / 1000.0;  // kN/mm of a tier
+    if (b.heat > 0.0) {
+        // Between two braced bays the bars want to be longer or shorter: what the bolts' holes do not give the walls' crosses are bent by.
+        c.stretch = kSteelStretch * b.heat * b.spacing;
+        if (b.braced > 1 && !quake) {
+            const double left = std::max(0.0, c.stretch - b.slack) * (b.bays - b.braced) / (b.braced - 1.0);
+            c.heatForce = left * k / b.tiers / 2.0;
+            c.outerForce += b.gammaQ * 0.6 * c.heatForce;
+            if (b.aisles > 1) c.innerForce += b.gammaQ * 0.6 * c.heatForce;
+        }
+    }
+    c.wallForce = std::max(c.outerForce, c.innerForce);
+    const double wallDiagonal = c.wallForce * wallLength / b.spacing;
     pulled("Wall diagonal", false, wallLength, wallDiagonal);
     if (!pressed("Eaves strut", c.wallForce)) return std::nullopt;
-    c.columnMore = c.wallForce * b.eaves / b.spacing;
-    // Each tier's shear by its diagonal's stretch, by the characteristic forces.
-    const double k = kE * wall->area * std::pow(b.spacing / wallLength, 2.0) / wallLength / 1000.0;  // kN/mm of a tier
+    c.columnMore = c.outerForce * wallHigh / b.spacing, c.innerMore = c.innerForce * b.eaves / b.spacing;
     c.drift = c.wallForce / b.gammaQ / k * b.tiers;
-    c.useDrift = c.drift / (b.eaves / b.swayLimit);
+    if (quake) c.drift *= b.gammaQ * b.quakeSway;   // ν q (4.4.3.2)
+    c.useDrift = c.drift / (quake ? 0.0075 * wallHigh : wallHigh / b.swayLimit);
     decides(c.useDrift, "the wall's sway");
     const double slender = wallLength / (2.0 * std::max(wall->iv, 1.0));
     if (slender > 300.0) c.notes.push_back("the wall's diagonal is slender: it rattles and sags unless drawn tight");
     if (std::atan2(tall, b.spacing) * 180.0 / kPi > 60.0) c.notes.push_back("the wall's diagonals stand steeper than 60°: more tiers");
     c.notes.push_back("the diagonals work in tension alone; of each cross the pressed one is left out");
     c.notes.push_back("the full wind stands beside the rafters' and columns' largest forces: on the safe side");
+    if (b.aisles > 1) c.notes.push_back("in the braced bays crosses stand between the aisles too: no passage there");
     if (b.braced == 1) c.notes.push_back("one braced bay: the purlins and rails take the wind of the far gable to it");
     if (!b.counted) c.notes.push_back("the columns of the braced bay and their anchors have this much more to carry, up and down");
+    return c;
+}
+
+}  // namespace
+
+std::vector<int> bracedBays(const HallBracing& b) {
+    std::vector<int> out;
+    for (int i = 0; i < b.braced; ++i) out.push_back((i % 2 == 0) != b.turned ? i / 2 : b.bays - 1 - i / 2);
+    return out;
+}
+
+std::optional<BracingCheck> checkBracing(const HallBracing& b) {
+    std::optional<BracingCheck> c;
+    std::vector<double> bays = {b.spacing};
+    if (b.shortest > 0.0 && b.shortest < b.spacing - 1.0) bays.push_back(b.shortest);
+    for (const double bay : bays)
+        for (const bool quake : {false, true}) {
+            if (quake && b.quake <= 0.0) continue;
+            HallBracing one = b;
+            one.spacing = bay;
+            if (one.length <= 0.0) one.length = b.bays * b.spacing;
+            const auto k = bracedFor(one, quake);
+            if (!k) return std::nullopt;
+            if (!c) {
+                c = k;
+                continue;
+            }
+            // Each bar as the worst of all asks for it.
+            for (std::size_t i = 0; i < c->bars.size(); ++i)
+                if (std::fabs(k->bars[i].force) > std::fabs(c->bars[i].force)) {
+                    const double longer = std::max(c->bars[i].length, k->bars[i].length);
+                    c->bars[i] = k->bars[i], c->bars[i].length = longer;
+                }
+            if (k->worst > c->worst) c->worst = k->worst, c->decides = k->decides;
+            const auto most = [](double& a, double v) { a = std::max(a, v); };
+            if (quake) {
+                most(c->quakeWall, k->wallForce), most(c->quakeColumn, k->columnMore), most(c->quakeInner, k->innerMore), most(c->quakeChord, k->chord);
+                if (k->useDrift > c->useQuakeDrift) c->quakeDrift = k->drift, c->useQuakeDrift = k->useDrift;
+                continue;
+            }
+            most(c->wallForce, k->wallForce), most(c->outerForce, k->outerForce), most(c->innerForce, k->innerForce);
+            most(c->columnMore, k->columnMore), most(c->innerMore, k->innerMore), most(c->chord, k->chord), most(c->heatForce, k->heatForce);
+            if (k->useDrift > c->useDrift) c->drift = k->drift, c->useDrift = k->useDrift;
+        }
     return c;
 }
 

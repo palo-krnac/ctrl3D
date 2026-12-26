@@ -59,6 +59,8 @@ enum class ToolboxKind {
     StepperMotor,      // NEMA 17, 23, 34
     ServoMotor,        // AC servo motor with a square flange of 40, 60 or 80 mm
     PlanetaryGearbox,  // in line, round output flange, frames 40 to 120
+    ZPurlin,           // cold-formed Z with lips, galvanized: purlins
+    CPurlin,           // cold-formed C with lips
 };
 
 enum class ToolboxGroup { Screws, Nuts, Washers, Pins, Rings, Bearings, Units, Profiles, Motors, Gearboxes };
@@ -111,6 +113,12 @@ struct RolledDimensions {
     double h = 0.0, b = 0.0, tw = 0.0, tf = 0.0, r = 0.0;
 };
 std::optional<RolledDimensions> rolledDimensions(ToolboxKind kind, const std::string& size);
+// Of a cold-formed purlin: height, one flange's width, lip, sheet and the bends' inside radius, mm. As a
+// rolled section it is given with its sheet as web and flange, a Z as wide as both its flanges.
+struct ColdDimensions {
+    double h = 0.0, b = 0.0, c = 0.0, t = 0.0, r = 0.0;
+};
+std::optional<ColdDimensions> coldDimensions(ToolboxKind kind, const std::string& size);
 
 // A steel grade of EN 10025 / EN 10210 / EN 10219 for EN 1993-1-1: yield and ultimate strength,
 // N/mm², up to 40 mm thick (fy40) and from 40 to 80 mm (fy80).

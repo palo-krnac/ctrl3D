@@ -16,7 +16,7 @@
 namespace ctrl3d::core {
 
 struct SteelField {
-    enum class Kind { Number, Whole, Flag, Choice, Profile, Text };
+    enum class Kind { Number, Whole, Flag, Choice, Profile, Text, Numbers };
     Kind kind = Kind::Number;
     std::string id;                  // for tools: "span"
     const char* label = "";          // English
@@ -28,6 +28,7 @@ struct SteelField {
     double* number = nullptr;
     int* whole = nullptr;            // a Choice's: which of the choices
     bool* flag = nullptr;
+    std::vector<double>* numbers = nullptr;   // as many as wanted: "6000 3x4500"
     std::string* text = nullptr;     // a Text's: one of the options; a Profile's size
     ToolboxKind* profile = nullptr;
     std::vector<std::pair<std::string, const char*>> choices;  // id, English label

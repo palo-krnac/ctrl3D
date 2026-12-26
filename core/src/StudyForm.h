@@ -47,6 +47,11 @@ public:
         f.text = &at, f.options = std::move(options);
         return add(std::move(f));
     }
+    Form& numbers(const char* id, const char* label, std::vector<double>& at, const char* unit, double low, double high) {
+        SteelField f = field(SteelField::Kind::Numbers, id, label);
+        f.numbers = &at, f.unit = unit, f.low = low, f.high = high;
+        return add(std::move(f));
+    }
     Form& grade(const char* id, std::string& at) {
         std::vector<std::string> all;
         for (const SteelGrade& each : steelGrades()) all.push_back(each.name);
@@ -94,6 +99,10 @@ inline void giveFields(JointReport& out, const Writer& tr, const std::vector<Ste
             case SteelField::Kind::Choice:  value = tr(f.choices[static_cast<std::size_t>(*f.whole)].second); break;
             case SteelField::Kind::Profile: value = nameOf(*f.profile, *f.text); break;
             case SteelField::Kind::Text:    value = *f.text; break;
+            case SteelField::Kind::Numbers:
+                if (f.numbers->empty()) continue;
+                value = fieldText(f);
+                break;
         }
         out.sections.back().lines.push_back({tr(f.label), "", value, f.unit, ""});
     }

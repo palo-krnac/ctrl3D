@@ -335,6 +335,10 @@ double findFin(FinPlateJoint& j, double depth) {
 
 }  // namespace
 
+double platformBeside(const SteelPlatform& p, const PlatformCheck& c) {
+    return rolledDimensions(p.columnKind, p.column)->h / 2.0 + c.mainFin.z + c.mainFin.e2 + rolledDimensions(p.joistKind, p.joist)->b / 2.0 + 25.0;
+}
+
 std::optional<PlatformCheck> checkPlatform(const SteelPlatform& p) {
     const auto joist = toolboxSection(p.joistKind, p.joist), main = toolboxSection(p.mainKind, p.main), column = toolboxSection(p.columnKind, p.column);
     const auto jd = rolledDimensions(p.joistKind, p.joist), md = rolledDimensions(p.mainKind, p.main);
@@ -430,8 +434,11 @@ std::optional<SteelPlatform> designPlatform(const SteelPlatform& given) {
             ++j;
             continue;
         }
-        if (std::max({c->joist.worst, c->useJoistSag, c->useJoistFin}) > 1.0) ++i;
-        if (std::max({c->main.worst, c->useMainSag, c->useMainFin}) > 1.0) ++j;
+        // A joist's fin on a main beam no deeper than it is finds no room there: a deeper main beam, not a joist.
+        const bool deeper = rolledDimensions(p.joistKind, p.joist)->h > rolledDimensions(p.mainKind, p.main)->h - 1.0;
+        const bool joist = std::max(c->joist.worst, c->useJoistSag) > 1.0;
+        if (joist || (c->useJoistFin > 1.0 && !deeper)) ++i;
+        if (std::max({c->main.worst, c->useMainSag, c->useMainFin}) > 1.0 || (c->useJoistFin > 1.0 && deeper && !joist)) ++j;
         if (c->column.worst > 1.0) ++k;
         if (p.braced && std::max({c->sideBrace.use, c->sideBrace.useJoint, c->endBrace.use, c->endBrace.useJoint}) > 1.0) ++l;
     }

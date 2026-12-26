@@ -15,6 +15,13 @@
 
 namespace ctrl3d::core {
 
+// A part of a hall's lean-to or of the floor in it without that before its name: "Lean-to - IPE 200 rafter".
+inline std::string bareName(const std::string& name) {
+    for (const char* const of : {"Lean-to - ", "Mezzanine - ", "Stairs - "})
+        if (name.rfind(of, 0) == 0) return name.substr(std::string(of).size());
+    return name;
+}
+
 struct JointPart {
     std::string name;               // also a file name
     Document part;

@@ -275,6 +275,19 @@ const std::vector<Section>& sections(ToolboxKind kind) {
     }
 }
 
+// Cold-formed Z and C: the general run of heights and sheets; a maker's own differ by a few millimetres.
+struct Cold { std::string name; ColdDimensions d; };
+const std::vector<Cold>& colds() {
+    static const std::vector<Cold> all = [] {
+        std::vector<Cold> out;
+        for (const auto& [h, b, c, sheets] : std::vector<std::tuple<double, double, double, std::vector<double>>>{{100, 50, 15, {1.5, 2.0}}, {120, 50, 18, {1.5, 2.0}}, {150, 60, 20, {1.5, 2.0, 2.5}},
+                 {175, 65, 20, {1.5, 2.0, 2.5}}, {200, 70, 20, {1.5, 2.0, 2.5, 3.0}}, {225, 75, 20, {2.0, 2.5, 3.0}}, {250, 75, 25, {2.0, 2.5, 3.0}}, {300, 85, 25, {2.0, 2.5, 3.0}}, {350, 90, 30, {2.5, 3.0}}})
+            for (const double t : sheets) out.push_back({number(h) + " x " + number(t), {h, b, c, t, 3.0}});
+        return out;
+    }();
+    return all;
+}
+
 // Hollow sections: outside sizes and wall; for a round tube, b is unused.
 struct Hollow { double h, b, t; };
 const std::vector<Hollow>& hollows(ToolboxKind kind) {
@@ -812,6 +825,8 @@ const std::vector<ToolboxEntry>& toolboxKinds() {
         {ToolboxKind::IBeamN, "i_beam_n", "I-beam IPN", false, G::Profiles, true},
         {ToolboxKind::Channel, "channel", "Channel UPE", false, G::Profiles, true},
         {ToolboxKind::ChannelN, "channel_n", "Channel UPN", false, G::Profiles, true},
+        {ToolboxKind::ZPurlin, "z_purlin", "Purlin Z, cold-formed", false, G::Profiles, true},
+        {ToolboxKind::CPurlin, "c_purlin", "Purlin C, cold-formed", false, G::Profiles, true},
         {ToolboxKind::EqualAngle, "equal_angle", "Equal angle L", false, G::Profiles, true},
         {ToolboxKind::UnequalAngle, "unequal_angle", "Unequal angle L", false, G::Profiles, true},
         {ToolboxKind::SquareTube, "square_tube", "Square hollow section", false, G::Profiles, true},
@@ -953,6 +968,10 @@ std::vector<std::string> toolboxSizes(ToolboxKind kind) {
             for (const Section& each : sections(kind)) {
                 sizes.push_back(each.name);
             }
+            break;
+        case ToolboxKind::ZPurlin:
+        case ToolboxKind::CPurlin:
+            for (const Cold& each : colds()) sizes.push_back(each.name);
             break;
         case ToolboxKind::SquareTube:
         case ToolboxKind::RectTube:
@@ -1115,6 +1134,8 @@ std::string toolboxDesignation(Standard standard, ToolboxKind kind, const std::s
         case ToolboxKind::FlatBar:            return "FL " + size;
         case ToolboxKind::Channel:            return "UPE " + size;
         case ToolboxKind::ChannelN:           return "UPN " + size;
+        case ToolboxKind::ZPurlin:            return "Z " + size;
+        case ToolboxKind::CPurlin:            return "C " + size;
         case ToolboxKind::EqualAngle:
         case ToolboxKind::UnequalAngle:       return "L " + size;
         case ToolboxKind::SquareTube:
@@ -1491,6 +1512,23 @@ std::optional<Document> toolboxPart(Standard standard, ToolboxKind kind, const s
             addSketch(part, std::move(outline));
             break;
         }
+        case ToolboxKind::ZPurlin:
+        case ToolboxKind::CPurlin: {
+            const auto d = coldDimensions(kind, size);
+            const double h = d->h / 2.0, b = d->b, c = d->c, t = d->t, in = d->r, out = in + t;
+            Sketch outline = on(SketchPlane::Front);
+            if (kind == ToolboxKind::CPurlin) {
+                rounded(outline, {{0, -h}, {b, -h}, {b, -h + c}, {b - t, -h + c}, {b - t, -h + t}, {t, -h + t}, {t, h - t}, {b - t, h - t}, {b - t, h - c}, {b, h - c}, {b, h}, {0, h}},
+                        {out, out, 0, 0, in, in, in, in, 0, 0, out, out});
+            } else {
+                // The web on the line, the lower flange to the right, the upper one to the left.
+                const double w = t / 2.0, e = b - w;
+                rounded(outline, {{-w, -h}, {e, -h}, {e, -h + c}, {e - t, -h + c}, {e - t, -h + t}, {w, -h + t}, {w, h}, {-e, h}, {-e, h - c}, {-e + t, h - c}, {-e + t, h - t}, {-w, h - t}},
+                        {out, out, 0, 0, in, in, out, out, 0, 0, in, in});
+            }
+            addSketch(part, std::move(outline));
+            break;
+        }
         case ToolboxKind::EqualAngle:
         case ToolboxKind::UnequalAngle: {
             const auto& table = sections(kind);
@@ -1783,13 +1821,21 @@ std::optional<SectionValues> workedOutSection(ToolboxKind kind, const std::strin
                         kind == ToolboxKind::WideBeamM || kind == ToolboxKind::IBeamN || kind == ToolboxKind::Channel ||
                         kind == ToolboxKind::ChannelN ||
                         kind == ToolboxKind::EqualAngle || kind == ToolboxKind::UnequalAngle;
-    if (!hollow && !rolled) return std::nullopt;
+    const bool cold = kind == ToolboxKind::ZPurlin || kind == ToolboxKind::CPurlin;
+    if (!hollow && !rolled && !cold) return std::nullopt;
+    if (cold && !coldDimensions(kind, size)) return std::nullopt;
     const auto part = toolboxPart(Standard::Iso, kind, size, 0.0);
     if (!part || part->features().empty() || !part->features().back().sketch) return std::nullopt;
     const std::vector<Profile> profiles = findProfiles(*part->features().back().sketch);
     if (profiles.empty()) return std::nullopt;
     // The hollow sections lie with their height along X.
     SectionValues v = sectionValues(profiles.front(), boxed || kind == ToolboxKind::FlatBar);  // the height along X
+    if (cold) {
+        const ColdDimensions d = *coldDimensions(kind, size);
+        v.It = v.area * d.t * d.t / 3.0;
+        v.Avz = d.h * d.t;
+        return v;
+    }
     if (rolled) {
         const auto& table = sections(kind);
         const auto row = std::find_if(table.begin(), table.end(), [&](const Section& each) { return size == each.name; });
@@ -1859,7 +1905,15 @@ std::optional<SectionValues> toolboxSection(ToolboxKind kind, const std::string&
     return at->second;
 }
 
+std::optional<ColdDimensions> coldDimensions(ToolboxKind kind, const std::string& size) {
+    if (kind != ToolboxKind::ZPurlin && kind != ToolboxKind::CPurlin) return std::nullopt;
+    for (const Cold& each : colds())
+        if (each.name == size) return each.d;
+    return std::nullopt;
+}
+
 std::optional<RolledDimensions> rolledDimensions(ToolboxKind kind, const std::string& size) {
+    if (const auto d = coldDimensions(kind, size)) return RolledDimensions{d->h, kind == ToolboxKind::ZPurlin ? 2.0 * d->b - d->t : d->b, d->t, d->t, d->r};
     const auto& table = sections(kind);
     const auto row = std::find_if(table.begin(), table.end(), [&](const Section& each) { return size == each.name; });
     if (row == table.end()) return std::nullopt;
@@ -1885,7 +1939,7 @@ std::optional<MemberCheck> checkMember(ToolboxKind kind, const std::string& size
                                        const MemberLoads& loads) {
     const auto v = toolboxSection(kind, size);
     const SteelGrade* grade = findSteelGrade(gradeName);
-    if (!v || grade == nullptr) return std::nullopt;
+    if (!v || grade == nullptr || kind == ToolboxKind::ZPurlin || kind == ToolboxKind::CPurlin) return std::nullopt;   // those by SteelCold.h
     MemberCheck c;
     const bool iShape = kind == ToolboxKind::IBeam || kind == ToolboxKind::WideBeamA || kind == ToolboxKind::WideBeamB ||
                         kind == ToolboxKind::WideBeamM || kind == ToolboxKind::IBeamN;

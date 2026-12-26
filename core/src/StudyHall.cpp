@@ -15,10 +15,15 @@ namespace {
 #define FIELD(text) QT_TRANSLATE_NOOP("Joint", text)
 
 const std::vector<ToolboxKind>& purlinKinds() {
-    static const std::vector<ToolboxKind> all = {ToolboxKind::IBeam, ToolboxKind::WideBeamA, ToolboxKind::Channel, ToolboxKind::ChannelN, ToolboxKind::SquareTube, ToolboxKind::RectTube, ToolboxKind::HotSquareTube, ToolboxKind::HotRectTube};
+    static const std::vector<ToolboxKind> all = {ToolboxKind::IBeam, ToolboxKind::ZPurlin, ToolboxKind::CPurlin, ToolboxKind::WideBeamA, ToolboxKind::Channel, ToolboxKind::ChannelN, ToolboxKind::SquareTube, ToolboxKind::RectTube, ToolboxKind::HotSquareTube, ToolboxKind::HotRectTube};
     return all;
 }
 
+std::vector<std::string> railSizes() {
+    std::vector<std::string> all = toolboxSizes(ToolboxKind::CPurlin);
+    all.insert(all.begin(), "");
+    return all;
+}
 std::vector<std::pair<std::string, const char*>> places() {
     return {{"0", FIELD("the front gable")}, {"1", FIELD("the back gable")}, {"2", FIELD("both gables")}, {"3", FIELD("the left wall")}, {"4", FIELD("the right wall")}, {"5", FIELD("both walls")}};
 }
@@ -86,7 +91,32 @@ public:
             .number("window_sill", FIELD("Windows' sill over the floor"), h.openings.windowSill, "mm", 300, 12000, 0).when([this] { return h.openings.windowWidth > 0.0; })
             .choice("window_where", FIELD("Windows in every free bay of"), h.openings.windowWhere, {{"0", FIELD("the left wall")}, {"1", FIELD("the right wall")}, {"2", FIELD("both walls")}}).when([this] { return h.openings.windowWidth > 0.0; })
             .text("jamb", FIELD("Channels round the openings, UPE"), h.openings.jamb, toolboxSizes(ToolboxKind::Channel))
+            .text("opening_rail", FIELD("Rails where jambs end, of thicker sheet"), h.openings.rail, railSizes()).when([this] { return isColdFormed(h.rail.kind); })
             .number("leaf", FIELD("A gate, door or window with its frame"), h.openings.leaf, "kN/m²", 0, 3, 2)
+            .group(FIELD("Lean-to"))
+            .choice("annex", FIELD("A lean-to or canopy"), h.annex.where, {{"0", FIELD("none")}, {"left", FIELD("along the left wall")}, {"right", FIELD("along the right wall")}})
+            .flag("annex_closed", FIELD("With walls of its own (else open)"), h.annex.closed).when([this] { return h.annex.where > 0; })
+            .number("annex_width", FIELD("Lean-to's width, from axis to axis"), h.annex.width, "mm", 1500, 20000, 0).when([this] { return h.annex.where > 0; })
+            .number("annex_height", FIELD("Its roof at the hall's columns, about"), h.annex.height, "mm", 2000, 20000, 0).when([this] { return h.annex.where > 0; })
+            .number("annex_slope", FIELD("Its roof's slope, away from the hall"), h.annex.slope, "°", 2, 30, 1).when([this] { return h.annex.where > 0; })
+            .profile("annex_rafter", FIELD("Lean-to's rafters"), h.annex.rafterKind, h.annex.rafterSize, beamKinds()).when([this] { return h.annex.where > 0; })
+            .profile("annex_column", FIELD("Lean-to's columns"), h.annex.columnKind, h.annex.columnSize, beamKinds()).when([this] { return h.annex.where > 0; })
+            .number("annex_gate_width", FIELD("Gate in its long wall, width (0: none)"), h.annex.gateWidth, "mm", 0, 12000, 0).when([this] { return h.annex.where > 0 && h.annex.closed; })
+            .number("annex_gate_height", FIELD("Gate in its long wall, height"), h.annex.gateHeight, "mm", 500, 12000, 0).when([this] { return h.annex.where > 0 && h.annex.closed && h.annex.gateWidth > 0.0; })
+            .whole("annex_gate_bay", FIELD("Gate's bay of the lean-to, from the front"), h.annex.gateBay, 1, 60).when([this] { return h.annex.where > 0 && h.annex.closed && h.annex.gateWidth > 0.0; })
+            .group(FIELD("Mezzanine"))
+            .choice("mezzanine", FIELD("A floor in the hall, from the back gable"), h.mezzanine.where, {{"0", FIELD("none")}, {"left", FIELD("along the left wall")}, {"right", FIELD("along the right wall")}})
+            .number("mezzanine_length", FIELD("Mezzanine's length, along the hall"), h.mezzanine.platform.length, "mm", 1500, 60000, 0).when([this] { return h.mezzanine.where > 0; })
+            .number("mezzanine_width", FIELD("Mezzanine's width, across the hall"), h.mezzanine.platform.width, "mm", 1500, 12000, 0).when([this] { return h.mezzanine.where > 0; })
+            .number("mezzanine_height", FIELD("Its floor over the hall's floor"), h.mezzanine.platform.height, "mm", 2000, 12000, 0).when([this] { return h.mezzanine.where > 0; })
+            .whole("mezzanine_bays", FIELD("Bays of its main beams"), h.mezzanine.platform.bays, 1, 20).when([this] { return h.mezzanine.where > 0; })
+            .number("mezzanine_load", FIELD("Load on the mezzanine"), h.mezzanine.platform.load, "kN/m²", 0.5, 30, 2).when([this] { return h.mezzanine.where > 0; })
+            .profile("mezzanine_joist", FIELD("Mezzanine's joists"), h.mezzanine.platform.joistKind, h.mezzanine.platform.joist, beamKinds()).when([this] { return h.mezzanine.where > 0; })
+            .profile("mezzanine_main", FIELD("Mezzanine's main beams"), h.mezzanine.platform.mainKind, h.mezzanine.platform.main, beamKinds()).when([this] { return h.mezzanine.where > 0; })
+            .profile("mezzanine_column", FIELD("Mezzanine's columns"), h.mezzanine.platform.columnKind, h.mezzanine.platform.column, beamKinds()).when([this] { return h.mezzanine.where > 0; })
+            .text("mezzanine_brace", FIELD("Mezzanine's bracing, angles"), h.mezzanine.platform.brace, toolboxSizes(ToolboxKind::EqualAngle)).when([this] { return h.mezzanine.where > 0; })
+            .flag("mezzanine_stairs", FIELD("Stairs up to it"), h.mezzanine.stairs).when([this] { return h.mezzanine.where > 0; })
+            .number("mezzanine_stairs_width", FIELD("Stairs' width between the stringers"), h.mezzanine.steps.width, "mm", 500, 3000, 0).when([this] { return h.mezzanine.where > 0 && h.mezzanine.stairs; })
             .group(FIELD("Foundations"))
             .flag("foundations", FIELD("Concrete blocks under the columns and posts"), h.foundations)
             .number("soil", FIELD("What the ground takes, design"), h.soil, "kN/m²", 20, 2000, 0).when([this] { return h.foundations; })
@@ -97,8 +127,15 @@ public:
             .number("floor_thickness", FIELD("Floor's thickness"), h.floor.thickness, "mm", 100, 600, 0).when([this] { return h.floor.on; })
             .choice("truck", FIELD("Forklift that drives on it"), h.floor.truck, {{"0", FIELD("none")}, {"1", "FL1 (10 kN)"}, {"2", "FL2 (15 kN)"}, {"3", "FL3 (25 kN)"}, {"4", "FL4 (40 kN)"}, {"5", "FL5 (60 kN)"}, {"6", "FL6 (80 kN)"}}).when([this] { return h.floor.on; })
             .number("bedding", FIELD("Bedding under the floor, modulus of reaction"), h.floor.ground, "MN/m³", 5, 500, 0).when([this] { return h.floor.on; })
+            .number("gravel", FIELD("Gravel under the floor"), h.gravel, "mm", 0, 1000, 0).when([this] { return h.floor.on; })
             .flag("strip", FIELD("Frost strip under its edges, from block to block"), h.edge.on).when([this] { return h.floor.on && h.foundations; })
             .number("strip_width", FIELD("Frost strip's width"), h.edge.width, "mm", 200, 1000, 0).when([this] { return h.floor.on && h.foundations && h.edge.on; })
+            .group(FIELD("Sheets and daylight"))
+            .choice("cladding_kind", FIELD("Clad with"), h.cladding.kind, {{"sheets", FIELD("trapezoidal sheets")}, {"pir", FIELD("sandwich panels, PIR")}, {"wool", FIELD("sandwich panels, mineral wool")}})
+            .number("roof_panel", FIELD("Roof panels' thickness"), h.cladding.roof, "mm", 40, 240, 0).when([this] { return h.cladding.kind > 0; })
+            .number("wall_panel", FIELD("Wall panels' thickness"), h.cladding.wall, "mm", 40, 240, 0).when([this] { return h.cladding.kind > 0; })
+            .choice("roof_lights", FIELD("Daylight through the roof"), h.cladding.lights, {{"0", FIELD("none")}, {"strips", FIELD("strips of clear sheets")}, {"windows", FIELD("roof windows on kerbs")}})
+            .number("light_share", FIELD("Of the floor's area"), h.cladding.share, "%", 0.5, 20, 1).when([this] { return h.cladding.lights > 0; })
             .group(FIELD("Rain"))
             .flag("gutters", FIELD("Gutters along both eaves with downpipes"), h.gutters)
             .number("rain", FIELD("Rain the gutters take"), h.rain, "l/(s·m²)", 0.005, 0.2, 3).when([this] { return h.gutters; })
@@ -110,7 +147,7 @@ public:
             .flag("fire_all", FIELD("The purlins and rails too"), h.fireAll).when([this] { return fireChoice > 0; })
             .group(FIELD("Model"))
             .flag("fasteners", FIELD("With the bolts of purlins, rails and bracing"), h.fasteners)
-            .flag("sheets", FIELD("With the trapezoidal sheets of roof and walls"), h.sheets)
+            .flag("sheets", FIELD("With the sheets or panels of roof and walls"), h.sheets)
             .take();
         for (SteelField& each : more) all.push_back(std::move(each));
         return all;
@@ -129,7 +166,43 @@ public:
         if (!c) return out;
         const SteelHall& whole = c->together;
         // The slab's mesh both ways with a sixth more for its laps.
-        if (c->floor) out.push_back({"mesh", "", c->floor->given * 2.0 * 1e-6 * 7850.0 * 1.15 * whole.frame.span * whole.frame.bays * whole.frame.spacing / 1e6});
+        if (c->floor) out.push_back({"mesh", "", c->floor->given * 2.0 * 1e-6 * 7850.0 * 1.15 * whole.frame.width() * whole.frame.hallLength() / 1e6});
+        // The earth: upright pits with 300 mm to work in, the ground level with the floor.
+        const double plan = whole.frame.width() * whole.frame.hallLength() / 1e6, postsAll = c->posts.empty() ? 0.0 : (whole.frame.mono ? 2.0 : 4.0 * whole.frame.aisles) * static_cast<double>(c->posts.size()), bed = c->floor ? (whole.floor.thickness + whole.gravel) / 1000.0 : 0.0;
+        double dug = plan * bed, back = 0.0, form = 0.0;
+        const auto pit = [&](const std::optional<Footing>& f, int many) {
+            if (!f) return;
+            const double l = f->length / 1000.0, w = f->width / 1000.0, deep = (f->depth + f->base.grout) / 1000.0, open = std::max(0.0, deep - bed);
+            dug += many * (l + 0.6) * (w + 0.6) * open, back += many * ((l + 0.6) * (w + 0.6) - l * w) * open;
+            form += many * 2.0 * (l + w) * f->depth / 1000.0;
+        };
+        pit(c->columnFooting, 2 * (whole.frame.bays + 1));
+        pit(c->innerFooting, (whole.frame.aisles - 1) * (whole.frame.bays + 1));
+        pit(c->postFooting, static_cast<int>(postsAll));
+        if (c->edge && c->columnFooting) {
+            const double blocks = 2.0 * (whole.frame.bays + 1) * c->columnFooting->width + 4.0 * c->columnFooting->length / 2.0 + (c->postFooting ? postsAll * c->postFooting->width : 0.0) + (c->innerFooting ? 2.0 * (whole.frame.aisles - 1) * c->innerFooting->length : 0.0);
+            const double run = std::max(0.0, (2.0 * (whole.frame.hallLength() + whole.frame.width()) - blocks) / 1000.0), high = c->edge->height / 1000.0, open = std::max(0.0, high - whole.gravel / 1000.0);
+            dug += run * (whole.edge.width / 1000.0 + 0.6) * open, back += run * 0.6 * open, form += run * 2.0 * high;
+        }
+        if (c->mezzanine && c->mezzanine->refuses.empty()) pit(c->mezzanine->footing, 2 * (whole.mezzanine.platform.bays + 1));
+        double plans = plan;
+        if (c->annex && c->annex->refuses.empty()) {
+            if (whole.foundations) pit(c->annex->footing, whole.frame.bays + 1);
+            if (whole.annex.closed && c->floor) {
+                const double more = whole.annex.width * whole.frame.hallLength() / 1e6;
+                plans += more, dug += more * bed;
+                out.front().quantity *= plans / plan;
+                if (c->edge && c->annex->footing) {
+                    const double run = std::max(0.0, (whole.frame.hallLength() + 2.0 * whole.annex.width - (whole.frame.bays + 1) * c->annex->footing->width - c->annex->footing->length - c->columnFooting->length) / 1000.0), high = c->edge->height / 1000.0, open = std::max(0.0, high - whole.gravel / 1000.0);
+                    dug += run * (whole.edge.width / 1000.0 + 0.6) * open, back += run * 0.6 * open, form += run * 2.0 * high;
+                }
+            }
+        }
+        if (dug > 0.0) out.push_back({"excavation", "", dug});
+        if (back > 0.0) out.push_back({"backfill", "", back});
+        if (form > 0.0) out.push_back({"formwork", "", form});
+        if (c->floor && whole.gravel > 0.0) out.push_back({"gravel", "", plans * whole.gravel / 1000.0});
+        if (c->floor) out.push_back({"membrane", "", plans * 1.1, plans});
         if (c->fireArea > 0.0) {
             static const char* const by[] = {"", FIELD("a paint that foams up"), FIELD("gypsum boards round it"), FIELD("silicate boards round it"), FIELD("sprayed mineral wool")};
             out.push_back({"fire", by[static_cast<int>(whole.fire.protection)], c->fireArea});
@@ -142,8 +215,8 @@ public:
         const Writer tr(translate);
         const SteelHall& whole = c->together;
         const PortalFrame& f = whole.frame;
-        const double length = f.bays * f.spacing;
-        JointReport out = start(tr, tr("Hall") + " " + num(f.span / 1000.0, 1) + " x " + num(length / 1000.0, 1) + " m, " + tr("eaves") + " " + num(f.eaves / 1000.0, 1) + " m");
+        const double length = f.hallLength();
+        JointReport out = start(tr, tr("Hall") + " " + num(f.width() / 1000.0, 1) + " x " + num(length / 1000.0, 1) + " m, " + tr("eaves") + " " + num(f.eaves / 1000.0, 1) + " m");
         out.title = tr("Calculation of a structure");
         out.standard = "EN 1993-1-1";
         giveFields(out, tr, fields());
@@ -152,8 +225,14 @@ public:
         found.lines.push_back({tr("Columns / rafters"), "", nameOf(f.columnKind, f.columnSize) + " / " + nameOf(f.rafterKind, f.rafterSize), "", ""});
         found.lines.push_back({tr("Purlins on each slope / between them"), "", std::to_string(c->frame.purlinsAt.size()) + "\xC3\x97 " + nameOf(whole.purlin.kind, whole.purlin.size) + " / " + num(whole.purlin.pitch, 0) + " mm", "", ""});
         found.lines.push_back({tr("Rails on each wall / between them"), "", std::to_string(c->railsAt.size()) + "\xC3\x97 " + nameOf(whole.rail.kind, whole.rail.size) + " / " + num(c->railsAt.size() > 1 ? c->railsAt[1] - c->railsAt[0] : 0.0, 0) + " mm", "", ""});
+        if (f.aisles > 1) found.lines.push_back({tr("Aisles / columns between them"), "", std::to_string(f.aisles) + " / " + nameOf(f.innerKind, f.innerSize), "", ""});
+        if (!f.lengths.empty()) {
+            std::string all;
+            for (const double each : f.lengths) all += (all.empty() ? "" : " + ") + num(each / 1000.0, each == std::floor(each / 100.0) * 100.0 ? 1 : 2);
+            found.lines.push_back({tr("Bays from the front"), "", all, "m", ""});
+        }
         found.lines.push_back({tr("Weight of the bars"), "", num(c->steel / 1000.0, 2), "t", ""});
-        found.lines.push_back({tr("on the ground plan"), "", num(c->steel / (f.span * length / 1e6)), "kg/m²", ""});
+        found.lines.push_back({tr("on the ground plan"), "", num(c->steel / (f.width() * length / 1e6)), "kg/m²", ""});
         found.lines.push_back({tr("What the bracing adds: a column / a rafter, characteristic"), "", num(f.bracedColumn) + " / " + num(f.bracedRafter), "kN", "EN 1993-1-1 5.3.3"});
         out.sections.push_back(std::move(found));
         // Each part's own calculation, without what is given above.
@@ -192,7 +271,7 @@ public:
             const GablePostCheck& g = c->post;
             const GablePost& longest = c->posts.back();
             ReportSection gable{tr("Gable posts"), {}};
-            gable.lines.push_back({tr("Posts in each gable / the widest between them"), "", std::to_string(2 * c->posts.size()) + "\xC3\x97 " + nameOf(whole.post.kind, whole.post.size) + " / " + num(c->gableSpan, 0) + " mm", "", ""});
+            gable.lines.push_back({tr("Posts in each gable / the widest between them"), "", std::to_string((f.mono ? 1 : 2 * f.aisles) * static_cast<int>(c->posts.size())) + "\xC3\x97 " + nameOf(whole.post.kind, whole.post.size) + " / " + num(c->gableSpan, 0) + " mm", "", ""});
             gable.lines.push_back({tr("The longest one, its foot to the rafter"), "L", num(longest.length, 0), "mm", ""});
             gable.lines.push_back({tr("Wind's coefficients pressing in / pulling out, with the inside"), "cp,net", num(g.cpIn, 2) + " / " + num(g.cpOut, 2), "", "EN 1991-1-4 Tab. 7.1"});
             gable.lines.push_back({tr("On the post, design: pressing in / pulling out"), "", num(g.wIn, 2) + " / " + num(g.wOut, 2), "kN/m", ""});
@@ -254,6 +333,84 @@ public:
             out.checks.push_back({name + tr("the rail that takes the jambs"), num(k.railMoment), num(k.railRd), "kN·m", k.useRail, "6.3.2"});
             out.checks.push_back({name + tr("a bolt M12 at a jamb's end"), num(k.boltForce), num(k.boltRd), "kN", k.useBolt, "EN 1993-1-8 Tab. 3.4"});
         }
+        if (c->annex) {
+            const AnnexCheck& k = *c->annex;
+            const SteelAnnex& a = c->annexAs;
+            const char* const title = a.closed ? "Lean-to" : "Canopy";
+            const std::string name = tr(title) + std::string(": ");
+            if (!k.refuses.empty()) {
+                out.notes.insert(out.notes.begin(), capital(jointNote(k.refuses, translate)));
+                out.checks.push_back({tr(title), "", "", "", 99.0, ""});
+            } else {
+                ReportSection s{tr(title), {}};
+                s.lines.push_back({tr("Width / its roof at the hall and over its own columns"), "", num(a.width, 0) + " / " + num(a.height, 0) + " / " + num(a.own(), 0), "mm", ""});
+                s.lines.push_back({tr("Rafters / columns / purlins"), "", nameOf(a.rafterKind, a.rafterSize) + " / " + nameOf(a.columnKind, a.columnSize) + " / " + std::to_string(k.purlins) + "\xC3\x97 " + num(k.pitch, 0) + " mm", "", ""});
+                if (k.sagRods > whole.purlin.sagRods) s.lines.push_back({tr("Sag rods in each span"), "", std::to_string(k.sagRods), "", ""});
+                s.lines.push_back({tr("Snow drifted against the hall: by its wall / its length / at its end"), "\xCE\xBC", num(k.drift.at(0.0), 2) + " / " + num(k.drift.length / 1000.0, 1) + " m / " + num(k.drift.at(a.width), 2), "", "EN 1991-1-3 5.3.6"});
+                s.lines.push_back({tr("Wind on its roof, net: down / up"), "cp,net", num(k.down, 2) + " / " + num(k.up, 2), "", a.closed ? "EN 1991-1-4 7.2.4" : "EN 1991-1-4 Tab. 7.6"});
+                s.lines.push_back({tr("A rafter, design: moment / shear / lifted"), "", num(k.M) + " kN\xC2\xB7m / " + num(k.V) + " kN / " + num(k.lift) + " kN", "", ""});
+                s.lines.push_back({tr("A column, design: axial force / moment"), "", num(k.N) + " kN / " + num(k.bent) + " kN\xC2\xB7m", "", ""});
+                s.lines.push_back({tr("On the hall's columns: permanent / snow / pushing / pulling, characteristic"), "", num(k.onHall.dead) + " / " + num(k.onHall.snow) + " / " + num(k.onHall.push) + " / " + num(k.onHall.pull), "kN", ""});
+                s.lines.push_back({tr("Plate on the hall's column"), "", num(k.joint.bp, 0) + " x " + num(k.joint.tp, 0) + ", 4\xC3\x97 " + k.joint.size + " " + k.joint.boltClass, "mm", ""});
+                s.lines.push_back({tr("Head of its columns / anchors"), "", "4\xC3\x97 " + k.headBolt + " 8.8 / 4\xC3\x97 " + k.base.anchor + " " + k.base.anchorClass, "", ""});
+                s.lines.push_back({tr("Wind and leaning along it, on one braced bay, design"), "", num(k.along), "kN", ""});
+                if (a.closed) s.lines.push_back({tr("Studs of its end walls"), "", std::to_string(k.studsAt.size()) + "\xC3\x97 " + nameOf(k.stud.kind, k.stud.size), "", ""});
+                out.sections.push_back(std::move(s));
+                const auto say = [&](const char* text, const std::string& acting, const std::string& most, const char* unit, double use, const char* clause) { out.checks.push_back({name + tr(text), acting, most, unit, use, clause}); };
+                say("purlins with the drifted snow", "", "", "", k.purlin.worst, "6.2.9, 6.3.3");
+                say("rafters under snow and wind", num(k.M), num(k.pressed.MbRd), "kN\xC2\xB7m", k.pressed.worst, "6.3.3");
+                say("rafters lifted by the wind", "", "", "", k.lifted.worst, "6.3.3");
+                if (c->flyAnnex) say("fly braces of its rafters", num(c->flyAnnex->force), num(c->flyAnnex->NbRd), "kN", c->flyAnnex->worst, "6.3.5.2");
+                say("sag of its rafters", num(k.sag), num(k.sag / std::max(k.useSag, 1e-9)), "mm", k.useSag, "EN 1990 A1.4.3");
+                say("columns", num(k.N), "", "", k.column.worst, "6.3.3");
+                say("the plate on the hall's column", "", "", "", k.useJoint, "EN 1993-1-8");
+                say("the bolts of its columns' heads", "", "", "", k.useHead, "EN 1993-1-8 Tab. 3.4");
+                say("crosses of its roof and wall", num(std::max(k.roofBar.force, k.wallBar.force)), "", "", std::max({k.roofBar.use, k.roofBar.useJoint, k.wallBar.use, k.wallBar.useJoint}), "6.2.3, EN 1993-1-8");
+                say("the bases of its columns", "", "", "", k.useBase, "EN 1993-1-8 6.2");
+                say("the hall's columns across the gap in the wall's crosses", "", "", "", c->useGap, "6.2.5");
+                if (a.closed) say("studs of its end walls", "", "", "", k.useStuds, "6.3.3");
+                if (c->annexGateCheck) say("its gate's frame", "", "", "", c->annexGateCheck->worst, "6.3.3");
+                if (c->annexDrain) say("its gutter", "", "", "", c->annexDrain->worst, "EN 12056-3");
+                out.notes.push_back(capital(tr("the hall's frames carry half of the lean-to's roof and hold it upright across: their forces above have that in them")));
+                if (a.closed) out.notes.push_back(capital(tr("the studs of the lean-to's end walls stand on the floor with two anchors M12 each")));
+            }
+        }
+        if (c->mezzanine) {
+            const MezzanineCheck& k = *c->mezzanine;
+            const std::string name = tr("Mezzanine") + std::string(": ");
+            if (!k.refuses.empty()) {
+                out.notes.insert(out.notes.begin(), capital(jointNote(k.refuses, translate)));
+                out.checks.push_back({tr("Mezzanine"), "", "", "", 99.0, ""});
+            } else {
+                const SteelPlatform& p = whole.mezzanine.platform;
+                ReportSection s{tr("Mezzanine"), {}};
+                s.lines.push_back({tr("Length / width / its floor over the hall's"), "", num(p.length, 0) + " / " + num(p.width, 0) + " / " + num(p.height, 0), "mm", ""});
+                s.lines.push_back({tr("Its first columns from the wall's columns / from the back frame"), "", num(k.across, 0) + " / " + num(k.along, 0), "mm", ""});
+                s.lines.push_back({tr("Joists / main beams / columns"), "", nameOf(p.joistKind, p.joist) + " / " + nameOf(p.mainKind, p.main) + " / " + nameOf(p.columnKind, p.column), "", ""});
+                s.lines.push_back({tr("Load on the floor"), "qk", num(p.load, 2), "kN/m\xC2\xB2", "EN 1991-1-1 6.3"});
+                s.lines.push_back({tr("Joist: moment / shear"), "", num(k.platform.joistMoment) + " kN\xC2\xB7m / " + num(k.platform.joistShear) + " kN", "", ""});
+                s.lines.push_back({tr("Main beam: moment / shear"), "", num(k.platform.mainMoment) + " kN\xC2\xB7m / " + num(k.platform.mainShear) + " kN", "", ""});
+                s.lines.push_back({tr("Column's axial force"), "NEd", num(k.platform.columnForce + k.platform.braceMore), "kN", ""});
+                s.lines.push_back({tr("Anchors of its columns"), "", "4\xC3\x97 " + k.base.anchor + " " + k.base.anchorClass, "", ""});
+                if (k.stairs) s.lines.push_back({tr("Stairs: steps / riser / going / width"), "", std::to_string(k.stairs->steps) + " / " + num(k.stairs->riser, 0) + " / " + num(k.stairs->going, 0) + " / " + num(k.steps.width, 0), "mm", "EN ISO 14122-3"});
+                out.sections.push_back(std::move(s));
+                const auto say = [&](const char* text, const std::string& acting, const std::string& most, const char* unit, double use, const char* clause) { out.checks.push_back({name + tr(text), acting, most, unit, use, clause}); };
+                say("joists", num(k.platform.joistMoment), num(k.platform.joist.MbRd), "kN\xC2\xB7m", k.platform.joist.worst, "6.3.2");
+                say("sag of the joists", num(k.platform.joistSag), num(p.width / p.limit), "mm", k.platform.useJoistSag, "EN 1990 A1.4.3");
+                say("main beams", num(k.platform.mainMoment), num(k.platform.main.MbRd), "kN\xC2\xB7m", k.platform.main.worst, "6.3.2");
+                say("sag of the main beams", num(k.platform.mainSag), num(p.length / p.bays / p.limit), "mm", k.platform.useMainSag, "EN 1990 A1.4.3");
+                say("its columns", "", "", "", k.platform.column.worst, "6.3.3");
+                say("fin plates of joists and main beams", "", "", "", std::max(k.platform.useJoistFin, k.platform.useMainFin), "EN 1993-1-8");
+                say("its crosses", "", "", "", std::max({k.platform.sideBrace.use, k.platform.sideBrace.useJoint, k.platform.endBrace.use, k.platform.endBrace.useJoint}), "6.2.3, EN 1993-1-8");
+                say("the bases of its columns", "", "", "", k.useBase, "EN 1993-1-8 6.2");
+                say("headroom under it", num(k.under, 0), "\xE2\x89\xA5 2100", "mm", 2100.0 / std::max(k.under, 1.0), "EN ISO 14122-2");
+                say("headroom on it, under the rafters", num(k.over, 0), "\xE2\x89\xA5 2100", "mm", 2100.0 / std::max(k.over, 1.0), "EN ISO 14122-2");
+                if (k.stairs) say("its stairs", "", "", "", k.stairs->worst, "EN ISO 14122-3"), say("the joist with the stairs on it", "", "", "", k.useEnd, "6.3.2");
+                for (const std::string& note : k.platform.notes)
+                    if (note.find("grating") == std::string::npos) out.notes.push_back(capital(tr("Mezzanine")) + ": " + jointNote(note, translate));
+                out.notes.push_back(capital(tr("the mezzanine stands by itself on blocks of its own, clear of the hall's; what is said here of an earthquake is without it")));
+            }
+        }
         if (!c->openingRefuses.empty()) out.notes.insert(out.notes.begin(), capital(jointNote(c->openingRefuses, translate)));
         const auto block = [&](const char* what, const std::optional<Footing>& f1, const FootingCheck& k) {
             const std::string name = tr(what);
@@ -278,7 +435,10 @@ public:
         };
         if (whole.foundations && c->joints.useBase < 99.0) {
             block("Foundation under the columns", c->columnFooting, c->columnBlock);
+            if (c->innerFooting || f.aisles > 1) block("Foundation between two aisles", c->innerFooting, c->innerBlock);
             if (!c->posts.empty()) block("Foundation under the gable posts", c->postFooting, c->postBlock);
+            if (c->mezzanine && c->mezzanine->refuses.empty()) block("Foundation under the mezzanine's columns", c->mezzanine->footing, c->mezzanine->block);
+            if (c->annex && c->annex->refuses.empty()) block("Foundation under the lean-to's columns", c->annex->footing, c->annex->block);
             out.notes.push_back(capital(tr("the ground's resistance is as given: a survey of the site has to confirm it")));
             if (whole.tied && !whole.floor.on) out.notes.push_back(capital(tr("the columns' thrust goes into ties in the floor or into its slab: they are to be drawn with the floor")));
         }
@@ -351,7 +511,10 @@ public:
         };
         if (c->joints.useBase < 99.0) {
             bars("Bars of a block under a column: how many, cut length, mass", c->columnFooting, c->columnBlock, 2 * (f.bays + 1));
-            bars("Bars of a block under a gable's post: how many, cut length, mass", c->postFooting, c->postBlock, 4 * static_cast<int>(c->posts.size()));
+            bars("Bars of a block under a gable's post: how many, cut length, mass", c->postFooting, c->postBlock, (f.mono ? 2 : 4 * f.aisles) * static_cast<int>(c->posts.size()));
+            bars("Bars of a block between two aisles: how many, cut length, mass", c->innerFooting, c->innerBlock, (f.aisles - 1) * (f.bays + 1));
+            if (c->mezzanine) bars("Bars of a block under a mezzanine's column: how many, cut length, mass", c->mezzanine->footing, c->mezzanine->block, 2 * (whole.mezzanine.platform.bays + 1));
+            if (c->annex) bars("Bars of a block under a lean-to's column: how many, cut length, mass", c->annex->footing, c->annex->block, f.bays + 1);
         }
         if (whole.gutters) {
             const std::string name = tr("Gutters") + std::string(": ");
@@ -367,6 +530,39 @@ public:
             } else {
                 out.checks.push_back({tr("Gutters"), "", "", "", 99.0, "EN 12056-3"});
             }
+            if (f.aisles > 1 && !c->valley) out.checks.push_back({tr("Gutters between the aisles"), "", "", "", 99.0, "EN 12056-3"});
+            if (c->valley) {
+                const ValleyDrainCheck& k = *c->valley;
+                const std::string own = tr("Gutters between the aisles") + std::string(": ");
+                ReportSection s{tr("Gutters between the aisles"), {}};
+                s.lines.push_back({tr("Box gutter, wide / its downpipes along each"), "", num(500.0, 0) + " mm / " + std::to_string(k.at.size()) + "\xC3\x97 \xC3\x98" + std::to_string(k.pipe) + " mm", "", "EN 12056-3 5.2"});
+                s.lines.push_back({tr("The water's longest way to an outlet"), "", num(k.run, 1), "m", ""});
+                out.sections.push_back(std::move(s));
+                out.checks.push_back({own + tr("what runs in the gutter"), num(k.gutterFlow, 2), num(k.gutterRd, 2), "l/s", k.gutterFlow / k.gutterRd, "EN 12056-3 5.1"});
+                out.checks.push_back({own + tr("what runs in a downpipe"), num(k.pipeFlow, 2), num(k.pipeRd, 2), "l/s", k.pipeFlow / k.pipeRd, "EN 12056-3 6.1"});
+            }
+        }
+        if (c->roofPanel && c->wallPanel) {
+            ReportSection s{tr("Sandwich panels"), {}};
+            const auto one = [&](const char* what, const PanelCheck& k, double thick, double pitch) {
+                s.lines.push_back({tr(what), "", std::string(whole.cladding.core()) + " " + num(thick, 0) + " mm / " + num(pitch, 0) + " mm / " + num(k.weight, 3) + " kN/m²", "", ""});
+                const std::string name = tr("Sandwich panels") + std::string(", ") + tr(what) + ": ";
+                out.checks.push_back({name + tr("the thin face wrinkles"), num(k.stress, 1), num(k.wrinkles, 1), "N/mm²", k.useStress, "EN 14509 E.4.2"});
+                out.checks.push_back({name + tr("the core in shear"), num(k.shear, 3), num(k.shearRd, 3), "N/mm²", k.useShear, "EN 14509 E.4.3"});
+                out.checks.push_back({name + tr("deflection"), num(k.sag, 1), num(k.sag / k.useSag, 1), "mm", k.useSag, "EN 14509 E.5.4"});
+            };
+            one(FIELD("Roof: panel / purlins apart / weight"), *c->roofPanel, whole.cladding.roof, whole.purlin.pitch);
+            one(FIELD("Walls: panel / rails apart / weight"), *c->wallPanel, whole.cladding.wall, whole.railPitch);
+            out.checks.push_back({tr("Sandwich panels") + std::string(": ") + tr("their weight against the cladding as given"), "", "", "", c->usePanelWeight, "EN 1991-1-1"});
+            out.sections.push_back(std::move(s));
+            out.notes.push_back(capital(tr("the panels are checked with values common for their kind, as spans of one: the maker's tables for the panel bought decide, for heat and suction by its screws too")));
+        }
+        if (c->lights.each > 0) {
+            ReportSection s{tr("Daylight through the roof"), {}};
+            s.lines.push_back({tr("On each slope / one of them"), "", std::to_string(c->lights.each) + "\xC3\x97 / " + num(c->lights.width, 0) + " x " + num(c->lights.length, 0) + " mm", "", ""});
+            s.lines.push_back({tr("All of them / of the floor's area"), "", num(c->lights.area) + " m² / " + num(c->lights.share) + " %", "", ""});
+            out.sections.push_back(std::move(s));
+            out.notes.push_back(capital(tr("the roof lights are to be safe to fall on (EN 1873, EN 1013) or fenced, and do not hold the purlins")));
         }
         if (!c->fire.empty()) {
             const std::string name = tr("Fire resistance") + std::string(" R ") + std::to_string(whole.fire.minutes);
@@ -384,9 +580,8 @@ public:
             }
             if (c->fireArea > 0.0) s.lines.push_back({tr("Steel to protect"), "", num(c->fireArea, 0), "m²", ""});
             out.sections.push_back(std::move(s));
-            for (std::string& note : out.notes)   // what the frame alone leaves out
-                if (note == capital(tr("not in it: drifts against a higher building, earthquake, temperature, vehicles running into the columns, fire"))) note = capital(tr("not in it: drifts against a higher building, earthquake, temperature, vehicles running into the columns"));
-            out.notes.push_back(capital(tr("in a fire snow or wind counts with ψ1 0.2 (sites under 1000 m); plates, cleats and fly braces are protected as the bars they belong to")));
+            std::erase(out.notes, capital(tr("not in it: a fire")));
+            out.notes.push_back(capital(tr("in a fire snow counts with its ψ1 (EN 1990 Table A1.1); plates, cleats and fly braces are protected as the bars they belong to")));
             if (whole.fire.protection == FireProtection::Paint) out.notes.push_back(capital(tr("the paint and its thickness are chosen by its approval for the section factors and critical temperatures above")));
             if (!whole.fireAll) out.notes.push_back(capital(tr("the purlins and rails are left out of the fire: something else has to hold the frames sideways then")));
         }
@@ -398,7 +593,12 @@ public:
     }
 };
 
-[[maybe_unused]] const char* const kParts[] = {FIELD("Columns"), FIELD("Rafters"), FIELD("Gable posts"), FIELD("Roof diagonals"), FIELD("Wall diagonals"), FIELD("Posts and eaves struts"), FIELD("Bars of a block under a column: how many, cut length, mass"), FIELD("Bars of a block under a gable's post: how many, cut length, mass"), FIELD("Gate"), FIELD("Door"), FIELD("Windows"), FIELD("Pull in a tie of the floor, design"), FIELD("Level force, design"), FIELD("Frame"), FIELD("Purlins"), FIELD("Wall rails"), FIELD("Bracing"), FIELD("pressed in, bending with the axial force and buckling"), FIELD("pulled out, its inside flange free"), FIELD("deflection"),
+[[maybe_unused]] const char* const kParts[] = {FIELD("Canopy"), FIELD("purlins with the drifted snow"), FIELD("rafters under snow and wind"), FIELD("rafters lifted by the wind"), FIELD("sag of its rafters"), FIELD("fly braces of its rafters"), FIELD("columns"), FIELD("the plate on the hall's column"),
+    FIELD("the bolts of its columns' heads"), FIELD("crosses of its roof and wall"), FIELD("the bases of its columns"), FIELD("the hall's columns across the gap in the wall's crosses"), FIELD("studs of its end walls"), FIELD("its gate's frame"), FIELD("its gutter"),
+    FIELD("joists"), FIELD("sag of the joists"), FIELD("main beams"), FIELD("sag of the main beams"), FIELD("its columns"), FIELD("fin plates of joists and main beams"), FIELD("its crosses"), FIELD("headroom under it"), FIELD("headroom on it, under the rafters"),
+    FIELD("its stairs"), FIELD("the joist with the stairs on it"), FIELD("Foundation under the lean-to's columns"), FIELD("Foundation under the mezzanine's columns"), FIELD("Bars of a block between two aisles: how many, cut length, mass"),
+    FIELD("Bars of a block under a lean-to's column: how many, cut length, mass"), FIELD("Bars of a block under a mezzanine's column: how many, cut length, mass"),
+    FIELD("Lean-to's rafters"), FIELD("Lean-to's columns"), FIELD("Mezzanine's joists"), FIELD("Mezzanine's main beams"), FIELD("Mezzanine's columns"), FIELD("Columns"), FIELD("Rafters"), FIELD("Gable posts"), FIELD("Roof diagonals"), FIELD("Wall diagonals"), FIELD("Posts and eaves struts"), FIELD("Bars of a block under a column: how many, cut length, mass"), FIELD("Bars of a block under a gable's post: how many, cut length, mass"), FIELD("Gate"), FIELD("Door"), FIELD("Windows"), FIELD("Pull in a tie of the floor, design"), FIELD("Level force, design"), FIELD("Frame"), FIELD("Purlins"), FIELD("Wall rails"), FIELD("Bracing"), FIELD("pressed in, bending with the axial force and buckling"), FIELD("pulled out, its inside flange free"), FIELD("deflection"),
     FIELD("a bolt of the head, shear"), FIELD("a bolt of the head, bearing in the slot"), FIELD("the fin in bending"), FIELD("the fin's welds"), FIELD("the foot"), FIELD("Fly braces of the rafters"), FIELD("Fly braces of the columns")};
 
 }  // namespace
