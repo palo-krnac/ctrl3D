@@ -31,6 +31,8 @@ add_library(ctrl3d_core STATIC
   src/SteelBracing.cpp
   src/TubeJoint.cpp
   src/SteelAnnex.cpp
+  src/SteelSag.cpp
+  src/SteelBarrier.cpp
     src/SteelMezzanine.cpp
   src/SteelCladding.cpp
   src/SteelCold.cpp
