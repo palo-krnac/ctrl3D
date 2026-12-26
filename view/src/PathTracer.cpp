@@ -41,6 +41,8 @@ struct Triangle {
     V n0, n1, n2;  // at the corners, for a smooth look on round faces
     V colour;      // linear
     float opacity = 1.0f;  // less lets rays through (insulation, covers)
+    float metallic = 0.0f, roughness = 0.4f;
+    bool clear = false;    // glass
 };
 
 // What meeting a ray needs of a triangle, packed close together: the
@@ -84,6 +86,7 @@ struct Lamp {
     V direction;
     float cosEdge = 0.95f;
     V colour;
+    float pick = 1.0f;  // how often a sample goes its way, of 1
 };
 
 struct Shade {
@@ -99,13 +102,52 @@ struct Hit {
     Shade shade;
     float opacity = 1.0f;
     bool found = false;
+    bool floor = false;
+    bool clear = false, entering = false;  // glass, met from outside
 };
+
+// What one look through a pixel saw.
+struct Look {
+    V light;             // of the model (and, in the studio, of everything)
+    V through;           // how much of the backdrop comes through, darker where the floor has a shadow
+    bool reached = false, onModel = false, glass = false;
+    Hit seen;            // the first surface that is not looked through
+    V place;             // where that is
+};
+
+constexpr float kBends = 1.5f;             // glass's index of refraction
+constexpr int kChoices = 4;
+constexpr float kTintDepth = 25.0f;        // mm of glass that have its full tint
+
+// How much of the light a clear surface mirrors: 'c' the cosine to its normal, 'eta' from what to what.
+float mirrored(float c, float eta) {
+    const float under = 1.0f - eta * eta * (1.0f - c * c);
+    if (under <= 0.0f) return 1.0f;
+    const float t = std::sqrt(under);
+    const float across = (eta * c - t) / (eta * c + t), along = (c - t * eta) / (c + t * eta);
+    return 0.5f * (across * across + along * along);
+}
+V tinted(const V& colour, float distance) {
+    const float share = distance / kTintDepth;
+    return {std::pow(std::max(colour.x, 1e-3f), share), std::pow(std::max(colour.y, 1e-3f), share), std::pow(std::max(colour.z, 1e-3f), share)};
+}
+// How bright something is on screen with this share of its light.
+V onScreen(const V& share) {
+    const auto shown = [](float x) { return std::pow(std::clamp(x, 0.0f, 1.0f), 1.0f / 2.2f); };
+    return {shown(share.x), shown(share.y), shown(share.z)};
+}
+V mix(const V& a, const V& b, float t) { return a * (1.0f - t) + b * t; }
+V screenColour(std::uint32_t c) {
+    return {static_cast<float>((c >> 16) & 0xFF) / 255.0f, static_cast<float>((c >> 8) & 0xFF) / 255.0f, static_cast<float>(c & 0xFF) / 255.0f};
+}
 
 }  // namespace
 
 struct PathTracer::Impl {
     std::vector<Triangle> triangles;
     bool seeThrough = false;  // some triangle lets light through
+    bool catching = false;    // the floor shows nothing but the shadow on it
+    V openFloor{1.0f, 1.0f, 1.0f};  // the light on it without a model
     std::vector<Corner> corners;  // of the triangles, in the same order
     std::vector<Node> nodes;
     Shade body;
@@ -124,6 +166,11 @@ struct PathTracer::Impl {
     // the light: which way the surface looks, where it is and its colour.
     // Smoothing uses them to tell one surface from the next.
     std::vector<float> seenNormal, seenPlace, seenColour;
+    std::vector<float> seenTimes;
+    std::vector<std::uint8_t> glassy;  // glass was met there
+    // Without a wall: how much of the backdrop comes through, the shadow on the floor in it. How
+    // often it was reached, and the model met.
+    std::vector<float> through, reached, onModel;
     std::atomic<int> done{0};
     std::atomic<bool> cancelled{false};
 
@@ -442,9 +489,12 @@ struct PathTracer::Impl {
             }
             hit.normal = normal;
             hit.geometric = geometric;
-            hit.shade = body;
             hit.shade.colour = triangle->colour;
+            hit.shade.metallic = triangle->metallic;
+            hit.shade.roughness = triangle->roughness;
             hit.opacity = triangle->opacity;
+            hit.clear = triangle->clear;
+            hit.entering = dot(triangle->ng, direction) < 0.0f;
         }
         if (options.floor) {
             const float falling = dot(direction, up);
@@ -457,35 +507,68 @@ struct PathTracer::Impl {
                     hit.geometric = up;
                     hit.shade = floorShade;
                     hit.opacity = 1.0f;
+                    hit.floor = true;
+                    hit.clear = false;
                 }
             }
         }
         return hit;
     }
 
-    // Whether the light from 'direction' is stopped on its way: a see-through surface lets it on
-    // as often as it lets light through, so its shadow is as light as it is clear.
-    bool blocked(V origin, const V& direction, Random& random) const {
+    // How much of the light from 'direction' comes through: a see-through surface lets it on as
+    // often as it lets light through, so its shadow is as light as it is clear; glass takes its
+    // tint and what it mirrors.
+    V reaching(V origin, const V& direction, Random& random) const {
         if (!seeThrough) {
             float distance = std::numeric_limits<float>::max();
-            return meetModel(origin, direction, distance, nullptr, nullptr, nullptr, true);
+            return meetModel(origin, direction, distance, nullptr, nullptr, nullptr, true) ? V{} : V{1.0f, 1.0f, 1.0f};
         }
-        for (int layer = 0; layer < 16; ++layer) {
+        V left{1.0f, 1.0f, 1.0f};
+        for (int layer = 0; layer < 32; ++layer) {
             float distance = std::numeric_limits<float>::max();
             const Triangle* triangle = nullptr;
             float u = 0.0f, v = 0.0f;
-            if (!meetModel(origin, direction, distance, &triangle, &u, &v, false)) return false;
-            if (triangle == nullptr || triangle->opacity >= 1.0f || random.real() < triangle->opacity) return true;
+            if (!meetModel(origin, direction, distance, &triangle, &u, &v, false)) return left;
+            if (triangle->clear) {
+                const float c = dot(triangle->ng, direction);
+                if (c > 0.0f) left = left * tinted(triangle->colour, distance);
+                left = left * (1.0f - mirrored(std::abs(c), 1.0f / kBends));
+            } else if (triangle->opacity >= 1.0f || random.real() < triangle->opacity) {
+                return {};
+            }
             origin = origin + direction * (distance + size * 2e-4f);
         }
-        return true;
+        return {};
     }
 
     // --- light --------------------------------------------------------
 
-    // The even light of the room.
+    // The sky, as on screen; under the horizon the ground, paler with distance.
+    V sky(const V& direction) const {
+        const float high = dot(direction, up);
+        const V pale{0.80f, 0.88f, 0.95f};
+        if (high >= 0.0f) return mix(pale, {0.30f, 0.52f, 0.82f}, std::sqrt(high));
+        return mix(pale, {0.70f, 0.70f, 0.67f}, 1.0f - std::exp(high * 9.0f));
+    }
+
+    // The even light of the room, or of the sky.
     V room(const V& direction) const {
         const float high = std::clamp(dot(direction, up) * 0.5f + 0.5f, 0.0f, 1.0f);
+        switch (options.lighting) {
+            case Lighting::Daylight: {
+                if (high < 0.5f) return V{0.17f, 0.17f, 0.16f};
+                return mix({0.62f, 0.70f, 0.78f}, {0.22f, 0.36f, 0.62f}, std::sqrt(high * 2.0f - 1.0f)) * 0.75f;
+            }
+            case Lighting::Overcast: {
+                const float level = 0.22f + 0.62f * high;
+                return {level, level, level * 1.02f};
+            }
+            case Lighting::Dramatic: {
+                const float level = 0.04f + 0.10f * high;
+                return {level, level, level * 1.05f};
+            }
+            case Lighting::Studio: break;
+        }
         const float level = 0.08f + 0.30f * high;
         return {level, level, level * 1.03f};
     }
@@ -505,17 +588,19 @@ struct PathTracer::Impl {
     // The chance, per solid angle, that a lamp sample points this way.
     float lampChance(const V& direction) const {
         float chance = 0.0f;
+        if (lamps.empty()) return chance;
         for (const Lamp& lamp : lamps) {
             if (dot(direction, lamp.direction) > lamp.cosEdge) {
-                chance += 1.0f / (2.0f * kPi * (1.0f - lamp.cosEdge));
+                chance += lamp.pick / (2.0f * kPi * (1.0f - lamp.cosEdge));
             }
         }
-        return chance / static_cast<float>(lamps.size());
+        return chance;
     }
 
     V towardsLamp(Random& random) const {
-        const Lamp& lamp = lamps[std::min<std::size_t>(static_cast<std::size_t>(random.real() * lamps.size()),
-                                                       lamps.size() - 1)];
+        std::size_t which = 0;
+        for (float left = random.real(); which + 1 < lamps.size() && left >= lamps[which].pick; ++which) left -= lamps[which].pick;
+        const Lamp& lamp = lamps[which];
         const float c = 1.0f - random.real() * (1.0f - lamp.cosEdge);
         const float s = std::sqrt(std::max(0.0f, 1.0f - c * c));
         const float turn = 2.0f * kPi * random.real();
@@ -572,46 +657,112 @@ struct PathTracer::Impl {
 
     // --- one path -----------------------------------------------------
 
-    V follow(V origin, V direction, Random& random, Hit* first = nullptr) const {
+    // The light on the floor at 'at' as the shadow catcher sees it, and with the model away.
+    void catchFloor(const V& at, Random& random, V& caught, V& open) const {
+        const V lifted = at + up * (size * 2e-4f);
+        caught = open = {};
+        if (!lamps.empty()) {
+            const V in = towardsLamp(random);
+            const float c = dot(up, in), chance = lampChance(in);
+            if (c > 0.0f && chance > 0.0f) {
+                const V sent = lampLight(in) * (c / (kPi * chance));
+                open = open + sent;
+                caught = caught + sent * reaching(lifted, in, random);
+            }
+        }
+        V s, t;
+        basis(up, s, t);
+        const float u = random.real(), turn = 2.0f * kPi * random.real(), r = std::sqrt(u);
+        const V in = unit(s * (r * std::cos(turn)) + t * (r * std::sin(turn)) + up * std::sqrt(std::max(0.0f, 1.0f - u)));
+        const V even = room(in);
+        open = open + even;
+        float distance = std::numeric_limits<float>::max();
+        caught = caught + (meetModel(lifted, in, distance, nullptr, nullptr, nullptr, true) ? follow(lifted, in, random) : even);
+    }
+
+    // The light that comes against 'direction'. With 'look' it is the eye's own ray, and what it
+    // sees is told; else one on its way from surface to surface. The 'choices' (kChoices) decide at
+    // the first glass faces whether the ray is mirrored: spread evenly over the passes, it clears up soon.
+    V follow(V origin, V direction, Random& random, Look* look = nullptr, const float* choices = nullptr) const {
         V light;
         V carried{1.0f, 1.0f, 1.0f};
         float lastChance = 0.0f;
-        for (int depth = 0; depth < 8; ++depth) {
+        bool straight = look != nullptr;   // still what the eye sees through glass and gaps
+        enum class Lamps { Whole, Shared, Hidden } lampsAre = look != nullptr ? Lamps::Whole : Lamps::Shared;
+        bool turned = false;   // mirrored by glass where it could have gone through
+        int clear = 0;
+        for (int depth = 0; depth < 8;) {
             const Hit hit = meet(origin, direction);
-            if (depth == 0 && first != nullptr) {
-                *first = hit;
-            }
             if (!hit.found) {
-                if (depth == 0) {
-                    light = light + V{0.92f, 0.92f, 0.93f};  // the backdrop
+                if (straight) {
+                    if (catching) look->through = look->through + carried, look->reached = true;
+                    else light = light + carried * V{0.92f, 0.92f, 0.93f};  // the backdrop
                 } else {
                     // The lamps were also sampled directly: share the credit.
                     const float direct = lampChance(direction);
-                    const float share = lastChance * lastChance /
-                                        std::max(lastChance * lastChance + direct * direct, 1e-20f);
+                    const float share = lampsAre == Lamps::Whole    ? 1.0f
+                                        : lampsAre == Lamps::Hidden ? 0.0f
+                                                                    : lastChance * lastChance / std::max(lastChance * lastChance + direct * direct, 1e-20f);
                     light = light + carried * (room(direction) + lampLight(direction) * share);
                 }
                 break;
             }
             const V at = origin + direction * hit.distance;
             const V out = direction * -1.0f;
-            const V lifted = at + hit.geometric * (size * 2e-4f);
-            // A see-through surface lets the ray on as often as it lets light through.
-            if (hit.opacity < 1.0f && random.real() > hit.opacity) {
-                origin = at - hit.geometric * (size * 2e-4f);
+            const V lifted = at + hit.geometric * (size * 2e-4f), beyond = at - hit.geometric * (size * 2e-4f);
+            if (hit.clear) {
+                if (look != nullptr && depth == 0) look->onModel = look->glass = true;
+                if (++clear > 24) break;
+                if (!hit.entering) carried = carried * tinted(hit.shade.colour, hit.distance);
+                const float c = std::clamp(dot(hit.normal, out), 0.0f, 1.0f), eta = hit.entering ? 1.0f / kBends : kBends;
+                const float back = mirrored(c, eta);
+                const float pick = choices != nullptr && clear <= kChoices ? choices[clear - 1] : random.real();
+                if (pick < back) {
+                    turned = turned || back < 1.0f;
+                    direction = unit(direction + hit.normal * (2.0f * c));
+                    if (dot(direction, hit.geometric) <= 0.0f) break;
+                    origin = lifted;
+                    if (hit.entering) straight = false;
+                    if (lampsAre == Lamps::Shared) lampsAre = Lamps::Hidden;  // a lamp's glint off glass is left out
+                } else {
+                    direction = unit(direction * eta + hit.normal * (eta * c - std::sqrt(std::max(0.0f, 1.0f - eta * eta * (1.0f - c * c)))));
+                    origin = beyond;
+                }
                 continue;
             }
+            // A see-through surface lets the ray on as often as it lets light through.
+            if (hit.opacity < 1.0f && random.real() > hit.opacity) {
+                if (++clear > 24) break;
+                origin = beyond;
+                continue;
+            }
+            if (look != nullptr && depth == 0) look->onModel = look->onModel || !hit.floor;
+            if (straight && !turned) {
+                look->seen = hit, look->place = at;
+            }
+            if (straight && hit.floor && catching) {
+                V caught, open;
+                catchFloor(at, random, caught, open);
+                // What the model takes of the light there: nothing, and without grain, where it takes none.
+                const V lost = open - caught;
+                look->reached = true;
+                look->through = look->through + carried * V{1.0f - lost.x / openFloor.x, 1.0f - lost.y / openFloor.y, 1.0f - lost.z / openFloor.z};
+                break;
+            }
+            straight = false;
+            ++depth;
 
             // Straight to a lamp.
             if (!lamps.empty()) {
                 const V in = towardsLamp(random);
-                if (dot(hit.normal, in) > 0.0f && dot(hit.geometric, in) > 0.0f && !blocked(lifted, in, random)) {
+                if (dot(hit.normal, in) > 0.0f && dot(hit.geometric, in) > 0.0f) {
+                    const V comes = reaching(lifted, in, random);
                     float mine = 0.0f;
                     const V sent = answer(hit.shade, hit.normal, out, in, mine);
                     const float direct = lampChance(in);
-                    if (direct > 0.0f) {
+                    if (direct > 0.0f && comes.x + comes.y + comes.z > 0.0f) {
                         const float share = direct * direct / (direct * direct + mine * mine);
-                        light = light + carried * sent * lampLight(in) * (dot(hit.normal, in) * share / direct);
+                        light = light + carried * comes * sent * lampLight(in) * (dot(hit.normal, in) * share / direct);
                     }
                 }
             }
@@ -625,7 +776,8 @@ struct PathTracer::Impl {
             }
             carried = carried * sent * (dot(hit.normal, in) / chance);
             lastChance = chance;
-            if (depth >= 2) {
+            lampsAre = Lamps::Shared;
+            if (depth >= 3) {
                 const float keep = std::min(0.95f, std::max(carried.x, std::max(carried.y, carried.z)));
                 if (keep <= 0.0f || random.real() > keep) {
                     break;
@@ -686,14 +838,27 @@ struct PathTracer::Impl {
                     V origin, direction;
                     eyeRay(static_cast<float>(column) + random.real(), static_cast<float>(row) + random.real(),
                            origin, direction);
-                    Hit first;
-                    const V light = follow(origin, direction, random, &first);
+                    Look look;
+                    // Evenly spread over the passes, from another start for every pixel.
+                    static const float steps[kChoices] = {0.61803399f, 0.41421356f, 0.73205081f, 0.23606798f};
+                    float choices[kChoices];
+                    Random start((static_cast<std::uint64_t>(pixel) + 1) * 0x9E3779B97F4A7C15ULL ^ 0xD1B54A32D192ED03ULL);
+                    for (int k = 0; k < kChoices; ++k) {
+                        choices[k] = std::fmod(start.real() + static_cast<float>(number % 4096) * steps[k], 1.0f);
+                    }
+                    const V light = follow(origin, direction, random, &look, choices);
+                    if (catching) {
+                        through[pixel * 3] += look.through.x, through[pixel * 3 + 1] += look.through.y, through[pixel * 3 + 2] += look.through.z;
+                        reached[pixel] += look.reached ? 1.0f : 0.0f;
+                        onModel[pixel] += look.onModel ? 1.0f : 0.0f;
+                    }
                     sum[pixel * 3] += light.x;
                     sum[pixel * 3 + 1] += light.y;
                     sum[pixel * 3 + 2] += light.z;
-                    if (first.found) {
-                        const V place = origin + direction * first.distance;
-                        const V parts[3] = {first.normal, place, first.shade.colour};
+                    if (look.glass) glassy[pixel] = 1;
+                    if (look.seen.found) {
+                        seenTimes[pixel] += 1.0f;
+                        const V parts[3] = {look.seen.normal, look.place, catching && look.seen.floor ? V{1.0f, 1.0f, 1.0f} : look.seen.shade.colour};
                         float* into[3] = {&seenNormal[pixel * 3], &seenPlace[pixel * 3], &seenColour[pixel * 3]};
                         for (int k = 0; k < 3; ++k) {
                             into[k][0] += parts[k].x;
@@ -718,11 +883,74 @@ struct PathTracer::Impl {
         done.store(number + 1);
         return true;
     }
+
+    // --- the picture ---------------------------------------------------
+
+    static float tone(float x) {
+        // A film-like curve: bright lights roll off instead of clipping.
+        x = std::max(x, 0.0f);
+        const float mapped = (x * (2.51f * x + 0.03f)) / (x * (2.43f * x + 0.59f) + 0.14f);
+        return std::pow(std::clamp(mapped, 0.0f, 1.0f), 1.0f / 2.2f);
+    }
+    // The light that shows as this.
+    static float lightOf(float shown) {
+        const float y = std::pow(std::clamp(shown, 0.0f, 1.0f), 2.2f);
+        const float a = 2.51f - 2.43f * y, b = 0.03f - 0.59f * y, c = -0.14f * y;
+        return (-b + std::sqrt(std::max(0.0f, b * b - 4.0f * a * c))) / (2.0f * a);
+    }
+    static std::uint32_t packed(const V& c, float alpha = 1.0f) {
+        const auto byte = [](float x) { return static_cast<std::uint32_t>(std::clamp(x, 0.0f, 1.0f) * 255.0f + 0.5f); };
+        return (byte(alpha) << 24) | (byte(c.x) << 16) | (byte(c.y) << 8) | byte(c.z);
+    }
+    // The backdrop behind a pixel, as on screen.
+    V behind(int column, int row) const {
+        const float down = (static_cast<float>(row) + 0.5f) / static_cast<float>(options.height);
+        switch (options.backdrop) {
+            case Backdrop::Plain: return screenColour(options.backdropTop);
+            case Backdrop::Gradient: return mix(screenColour(options.backdropTop), screenColour(options.backdropBottom), down * down * (3.0f - 2.0f * down));
+            case Backdrop::Sky: {
+                V origin, direction;
+                eyeRay(static_cast<float>(column) + 0.5f, static_cast<float>(row) + 0.5f, origin, direction);
+                // Without a lens every ray looks the same way: the sky as if there were one.
+                if (!options.perspective) direction = unit(direction + toWorld({0.0f, 1.0f, 0.0f}) * ((0.5f - down) * 0.5f));
+                return sky(direction);
+            }
+            default: return {};
+        }
+    }
+    // 'light' of the model and what 'comes' through of the backdrop, means over the passes.
+    // 'part' of the passes reached it; 'like' is the pixel whose share of the model it has: itself,
+    // or one beside it.
+    std::uint32_t finished(std::size_t i, std::size_t like, const V& light, const V& comes, float part) const {
+        const float bright = options.brightness;
+        if (!catching) return packed({tone(light.x * bright), tone(light.y * bright), tone(light.z * bright)});
+        const float scale = 1.0f / static_cast<float>(std::max(done.load(), 1));
+        const float model = onModel[like] * scale;
+        V shown;
+        if (model > 0.0f) shown = V{tone(light.x * bright / model), tone(light.y * bright / model), tone(light.z * bright / model)} * model;
+        // What comes through is a part of the pixel (an outline) times a share of the light (a
+        // shadow, a tint): the first as it is, the second as bright as it is on screen.
+        const V share = part > 0.0f ? onScreen(comes * (1.0f / part)) * part : V{};
+        if (options.backdrop == Backdrop::None) {
+            const float alpha = std::clamp(1.0f - (share.x + share.y + share.z) / 3.0f, 0.0f, 1.0f);
+            return alpha <= 0.0f ? 0u : packed(shown * (1.0f / alpha), alpha);
+        }
+        const int column = static_cast<int>(i % static_cast<std::size_t>(options.width)), row = static_cast<int>(i / static_cast<std::size_t>(options.width));
+        const V back = behind(column, row);
+        if (model > 0.999f && part > 0.0f) {
+            // Seen through glass: what that mirrors is added as light, not as brightness on screen.
+            const V clear = onScreen(comes * (1.0f / part));
+            const auto both = [&](float own, float b, float c) { return tone(own * bright + part * lightOf(b * c)); };
+            return packed({both(light.x, back.x, clear.x), both(light.y, back.y, clear.y), both(light.z, back.z, clear.z)});
+        }
+        return packed(shown + back * share);
+    }
 };
 
 Surface surfaceOf(const core::Appearance& appearance) {
     Surface surface;
     const std::uint32_t colour = core::displayColor(appearance);
+    if (core::isClear(appearance.material)) surface.clear = appearance.opacity >= 100;
     if (colour != 0) {
         surface.r = static_cast<float>((colour >> 16) & 0xFF) / 255.0f;
         surface.g = static_cast<float>((colour >> 8) & 0xFF) / 255.0f;
@@ -744,6 +972,11 @@ Surface surfaceOf(const core::Appearance& appearance) {
         if (appearance.material == look.id) {
             surface.metallic = look.metallic;
             surface.roughness = look.roughness;
+            // A metal in a colour of its own is painted.
+            const core::Material* material = core::findMaterial(appearance.material);
+            if (look.metallic > 0.0f && appearance.color != 0 && material != nullptr && ((appearance.color ^ material->color) & 0xFFFFFFu) != 0) {
+                surface.metallic = 0.0f, surface.roughness = 0.35f;
+            }
         }
     }
     return surface;
@@ -761,12 +994,29 @@ PathTracer::PathTracer(const geom::Mesh& mesh, const Surface& body, const Camera
     d.body.colour = {toLinear(body.r), toLinear(body.g), toLinear(body.b)};
     d.body.metallic = body.metallic;
     d.body.roughness = body.roughness;
+    d.catching = options.backdrop != Backdrop::Studio;
+    d.options.brightness = std::clamp(options.brightness, 0.01f, 100.0f);
     d.floorShade.colour = {0.72f, 0.72f, 0.73f};
+    if (d.catching && options.backdrop != Backdrop::None) {
+        // What the model mirrors of the floor has the backdrop's colour.
+        const V seen = options.backdrop == Backdrop::Sky ? V{0.70f, 0.70f, 0.67f} : screenColour(options.backdrop == Backdrop::Plain ? options.backdropTop : options.backdropBottom);
+        d.floorShade.colour = {toLinear(seen.x) * 0.9f, toLinear(seen.y) * 0.9f, toLinear(seen.z) * 0.9f};
+    }
     d.floorShade.roughness = 0.55f;
     d.sum.assign(static_cast<std::size_t>(d.options.width) * d.options.height * 3, 0.0f);
     d.seenNormal = d.sum;
     d.seenPlace = d.sum;
     d.seenColour = d.sum;
+    d.seenTimes.assign(d.sum.size() / 3, 0.0f);
+    d.glassy.assign(d.sum.size() / 3, 0);
+    if (d.catching) {
+        d.through = d.sum;
+        d.reached.assign(d.sum.size() / 3, 0.0f);
+        d.onModel = d.reached;
+    }
+    // Each material once.
+    std::vector<Surface> made;
+    for (const core::Material& material : core::materialLibrary()) made.push_back(surfaceOf({material.id, 0}));
 
     const std::size_t points = mesh.positions.size() / 3;
     const auto point = [&](std::uint32_t index) {
@@ -823,27 +1073,35 @@ PathTracer::PathTracer(const geom::Mesh& mesh, const Surface& body, const Camera
         t.n1 = rounded[1];
         t.n2 = rounded[2];
         t.colour = d.body.colour;
+        t.metallic = d.body.metallic, t.roughness = d.body.roughness, t.clear = body.clear;
         const std::size_t triangle = i / 3;
         if (triangle < mesh.triangleFace.size()) {
             const std::uint32_t face = mesh.triangleFace[triangle];
+            if (face < mesh.faceMaterial.size() && mesh.faceMaterial[face] != 0 && mesh.faceMaterial[face] <= made.size()) {
+                core::Appearance as{core::materialLibrary()[mesh.faceMaterial[face] - 1u].id, face < mesh.faceColor.size() ? mesh.faceColor[face] : 0};
+                const Surface own = as.color == 0 ? made[mesh.faceMaterial[face] - 1u] : surfaceOf(as);
+                t.metallic = own.metallic, t.roughness = own.roughness, t.clear = own.clear;
+            }
             if (face < mesh.faceColor.size() && mesh.faceColor[face] != 0) {
                 const std::uint32_t colour = mesh.faceColor[face];
                 t.colour = {toLinear(static_cast<float>((colour >> 16) & 0xFF) / 255.0f),
                             toLinear(static_cast<float>((colour >> 8) & 0xFF) / 255.0f),
                             toLinear(static_cast<float>(colour & 0xFF) / 255.0f)};
                 const std::uint32_t alpha = colour >> 24;
-                if (alpha != 0 && alpha < 0xFF) {
+                if (!t.clear && alpha != 0 && alpha < 0xFF) {
                     t.opacity = static_cast<float>(alpha) / 255.0f;
                     d.seeThrough = true;
                 }
             }
         }
+        d.seeThrough = d.seeThrough || t.clear;
         d.triangles.push_back(t);
     }
     if (!d.triangles.empty()) {
         d.size = std::max(length(high - low), 1e-6f);
         d.centre = (low + high) * 0.5f;
-        d.floorHeight = lowest;
+        // A hair under what stands on it: light leaves a clear part's underside before it meets the floor.
+        d.floorHeight = d.seeThrough ? lowest - d.size * 6e-4f : lowest;
         d.middle = camera.toView({d.centre.x, d.centre.y, d.centre.z}).z;
         d.buildTree();
         d.corners.reserve(d.triangles.size());
@@ -865,11 +1123,55 @@ PathTracer::PathTracer(const geom::Mesh& mesh, const Surface& body, const Camera
     }
     forward = unit(forward);
     const V side = unit(cross(d.up, forward));
-    d.lamps = {
-        {unit(d.up * 0.70f + forward * 0.30f + side * -0.65f), std::cos(0.13f), V{62.0f, 60.0f, 56.0f}},
-        {unit(d.up * 0.35f + forward * 0.55f + side * 0.80f), std::cos(0.60f), V{0.8f, 0.85f, 0.95f}},
-        {unit(d.up * 0.45f + forward * -0.85f + side * 0.30f), std::cos(0.35f), V{3.0f, 3.0f, 3.1f}},
-    };
+    switch (options.lighting) {
+        case Lighting::Studio:
+            d.lamps = {
+                {unit(d.up * 0.70f + forward * 0.30f + side * -0.65f), std::cos(0.13f), V{62.0f, 60.0f, 56.0f}},
+                {unit(d.up * 0.35f + forward * 0.55f + side * 0.80f), std::cos(0.60f), V{0.8f, 0.85f, 0.95f}},
+                {unit(d.up * 0.45f + forward * -0.85f + side * 0.30f), std::cos(0.35f), V{3.0f, 3.0f, 3.1f}},
+            };
+            break;
+        case Lighting::Daylight: d.lamps = {{unit(d.up * 0.80f + forward * 0.35f + side * -0.75f), std::cos(0.045f), V{560.0f, 520.0f, 450.0f}}}; break;
+        case Lighting::Overcast: d.lamps = {{d.up, std::cos(0.95f), V{0.45f, 0.45f, 0.46f}}}; break;
+        case Lighting::Dramatic: d.lamps = {{unit(d.up * 0.45f + forward * 0.10f + side * -0.95f), std::cos(0.12f), V{120.0f, 114.0f, 104.0f}}}; break;
+    }
+    // As asked for: turned about the model, the main one higher or lower, larger or smaller with
+    // as much light.
+    const float turn = options.lampTurn * kPi / 180.0f;
+    for (std::size_t i = 0; i < d.lamps.size(); ++i) {
+        Lamp& lamp = d.lamps[i];
+        if (i == 0 && options.lampHeight > 0.0f && options.lighting != Lighting::Overcast) {
+            const V level = lamp.direction - d.up * dot(lamp.direction, d.up);
+            const float high = std::clamp(options.lampHeight, 1.0f, 90.0f) * kPi / 180.0f;
+            lamp.direction = unit(unit(level) * std::cos(high) + d.up * std::sin(high));
+        }
+        if (turn != 0.0f) {
+            const V v = lamp.direction;
+            lamp.direction = unit(v * std::cos(turn) + cross(d.up, v) * std::sin(turn) + d.up * (dot(d.up, v) * (1.0f - std::cos(turn))));
+        }
+        if (i == 0 && options.softness != 1.0f && options.lighting != Lighting::Overcast) {
+            const float angle = std::clamp(std::acos(lamp.cosEdge) * std::max(options.softness, 0.0f), 0.01f, 1.2f), edge = std::cos(angle);
+            lamp.colour = lamp.colour * ((1.0f - lamp.cosEdge) / (1.0f - edge));
+            lamp.cosEdge = edge;
+        }
+    }
+    // The strong ones are asked more often, none hardly ever.
+    float all = 0.0f;
+    for (Lamp& lamp : d.lamps) all += lamp.pick = (lamp.colour.x + lamp.colour.y + lamp.colour.z) * (1.0f - lamp.cosEdge) * std::max(dot(lamp.direction, d.up), 0.2f);
+    for (Lamp& lamp : d.lamps) lamp.pick = 0.85f * lamp.pick / all + 0.15f / static_cast<float>(d.lamps.size());
+    if (d.catching && options.floor) {
+        // What the floor has without a model: seen through glass its shadow is measured by it.
+        Impl empty;
+        empty.options = d.options, empty.up = d.up, empty.lamps = d.lamps, empty.size = d.size;
+        Random random(7);
+        V total;
+        for (int k = 0; k < 4096; ++k) {
+            V caught, open;
+            empty.catchFloor({}, random, caught, open);
+            total = total + open;
+        }
+        d.openFloor = total * (1.0f / 4096.0f);
+    }
 }
 
 PathTracer::~PathTracer() = default;
@@ -890,16 +1192,8 @@ std::vector<std::uint32_t> PathTracer::image() const {
     const std::size_t pixels = static_cast<std::size_t>(d.options.width) * d.options.height;
     std::vector<std::uint32_t> picture(pixels, 0xFF000000u);
     const float scale = 1.0f / static_cast<float>(std::max(d.done.load(), 1));
-    const auto tone = [&](float sum) {
-        // A film-like curve: bright lights roll off instead of clipping.
-        const float x = std::max(sum * scale, 0.0f);
-        const float mapped = (x * (2.51f * x + 0.03f)) / (x * (2.43f * x + 0.59f) + 0.14f);
-        const float shown = std::pow(std::clamp(mapped, 0.0f, 1.0f), 1.0f / 2.2f);
-        return static_cast<std::uint32_t>(shown * 255.0f + 0.5f);
-    };
     for (std::size_t i = 0; i < pixels; ++i) {
-        picture[i] = 0xFF000000u | (tone(d.sum[i * 3]) << 16) | (tone(d.sum[i * 3 + 1]) << 8) |
-                     tone(d.sum[i * 3 + 2]);
+        picture[i] = d.finished(i, i, V{d.sum[i * 3], d.sum[i * 3 + 1], d.sum[i * 3 + 2]} * scale, d.catching ? V{d.through[i * 3], d.through[i * 3 + 1], d.through[i * 3 + 2]} * scale : V{}, d.catching ? d.reached[i] * scale : 0.0f);
     }
     return picture;
 }
@@ -911,29 +1205,66 @@ std::vector<std::uint32_t> PathTracer::smoothImage() const {
     const int passes = std::max(d.done.load(), 1);
     const float scale = 1.0f / static_cast<float>(passes);
 
-    // Per pixel: the light with the surface colour taken out (so that a
-    // coloured face is not smeared into its neighbour), and what was seen.
+    // Per pixel: the light with most of the surface colour taken out (so that a coloured face is
+    // not smeared into its neighbour), what comes through of the backdrop, and what was seen.
     struct Seen {
         V normal, place, colour;
         bool surface = false;
     };
+    struct Both {
+        V light, through;
+        float part = 0.0f;   // of the passes that reached the backdrop
+    };
     std::vector<Seen> seen(pixels);
-    std::vector<V> light(pixels), next(pixels);
+    std::vector<Both> light(pixels), next(pixels);
+    std::vector<std::size_t> like(pixels);
     for (std::size_t i = 0; i < pixels; ++i) {
+        like[i] = i;
         Seen& s = seen[i];
         const V n = {d.seenNormal[i * 3], d.seenNormal[i * 3 + 1], d.seenNormal[i * 3 + 2]};
-        const float length = std::sqrt(dot(n, n));
-        // Mostly backdrop behind this pixel: it is left alone.
+        const float length = std::sqrt(dot(n, n)), times = d.seenTimes[i];
+        // Mostly backdrop behind this pixel: it is left alone. So is an outline against the
+        // bare floor, which has some of both.
         s.surface = length > 0.5f * static_cast<float>(passes);
+        if (d.catching && d.onModel[i] > 0.0f && d.onModel[i] < static_cast<float>(passes)) s.surface = false;
         s.colour = {1.0f, 1.0f, 1.0f};
         if (s.surface) {
             s.normal = n * (1.0f / length);
-            s.place = V{d.seenPlace[i * 3], d.seenPlace[i * 3 + 1], d.seenPlace[i * 3 + 2]} * scale;
-            const V c = V{d.seenColour[i * 3], d.seenColour[i * 3 + 1], d.seenColour[i * 3 + 2]} * scale;
-            s.colour = {std::max(c.x, 0.02f), std::max(c.y, 0.02f), std::max(c.z, 0.02f)};
+            s.place = V{d.seenPlace[i * 3], d.seenPlace[i * 3 + 1], d.seenPlace[i * 3 + 2]} * (1.0f / times);
+            const V c = V{d.seenColour[i * 3], d.seenColour[i * 3 + 1], d.seenColour[i * 3 + 2]} * (1.0f / times);
+            // The white shine on a deep colour would grow out of all measure without a bottom.
+            s.colour = {std::max(c.x, 0.12f), std::max(c.y, 0.12f), std::max(c.z, 0.12f)};
         }
-        light[i] = {d.sum[i * 3] * scale / s.colour.x, d.sum[i * 3 + 1] * scale / s.colour.y,
-                    d.sum[i * 3 + 2] * scale / s.colour.z};
+        light[i].light = {d.sum[i * 3] * scale / s.colour.x, d.sum[i * 3 + 1] * scale / s.colour.y, d.sum[i * 3 + 2] * scale / s.colour.z};
+        if (d.catching) light[i].through = V{d.through[i * 3], d.through[i * 3 + 1], d.through[i * 3 + 2]} * scale, light[i].part = d.reached[i] * scale;
+    }
+    // Lights are compared as the eye does: the brighter, the less a difference counts.
+    const auto seenAs = [](const V& c) { return V{c.x / (1.0f + c.x), c.y / (1.0f + c.y), c.z / (1.0f + c.z)}; };
+
+    // After the first few passes some pixels of glass have only what it mirrors: what the others
+    // round them see through it stands in.
+    if (passes < 24) {
+        const std::vector<Seen> before = seen;
+        for (int row = 1; row + 1 < height; ++row) {
+            for (int column = 1; column + 1 < width; ++column) {
+                const std::size_t i = static_cast<std::size_t>(row) * width + column;
+                if (d.glassy[i] == 0 || before[i].surface) continue;
+                int count = 0;
+                std::size_t other = i;
+                Both all;
+                for (int dy = -1; dy <= 1; ++dy) {
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        const std::size_t j = i + static_cast<std::size_t>(dy * width + dx);
+                        if (!before[j].surface || d.glassy[j] == 0) continue;
+                        all.light = all.light + light[j].light, all.through = all.through + light[j].through, all.part += light[j].part;
+                        ++count, other = j;
+                    }
+                }
+                if (count < 4) continue;
+                seen[i] = before[other], like[i] = other;
+                light[i] = {all.light * (1.0f / static_cast<float>(count)), all.through * (1.0f / static_cast<float>(count)), all.part / static_cast<float>(count)};
+            }
+        }
     }
 
     // A pixel that one rare bright path made far brighter than everything
@@ -943,11 +1274,11 @@ std::vector<std::uint32_t> PathTracer::smoothImage() const {
     for (int row = 0; row < height; ++row) {
         for (int column = 0; column < width; ++column) {
             const std::size_t i = static_cast<std::size_t>(row) * width + column;
+            next[i] = light[i];
             if (!seen[i].surface) {
-                next[i] = light[i];
                 continue;
             }
-            V around;
+            Both around;
             int count = 0;
             for (int dy = -1; dy <= 1; ++dy) {
                 for (int dx = -1; dx <= 1; ++dx) {
@@ -957,19 +1288,20 @@ std::vector<std::uint32_t> PathTracer::smoothImage() const {
                     }
                     const std::size_t j = static_cast<std::size_t>(y) * width + x;
                     if (seen[j].surface && dot(seen[i].normal, seen[j].normal) > 0.9f) {
-                        around = around + light[j];
+                        around.light = around.light + light[j].light;
+                        around.through = around.through + light[j].through;
                         ++count;
                     }
                 }
             }
-            next[i] = light[i];
             if (count >= 3) {
-                const V mean = around * (1.0f / static_cast<float>(count));
-                const float own = light[i].x + light[i].y + light[i].z, theirs = mean.x + mean.y + mean.z;
                 const float allowed = 1.0f + 12.0f / std::sqrt(static_cast<float>(passes));
-                if (own > theirs * allowed + 0.02f || own * allowed < theirs - 0.02f) {
-                    next[i] = mean;
-                }
+                const auto calmed = [&](const V& own, const V& all) {
+                    const V mean = all * (1.0f / static_cast<float>(count));
+                    const float mine = own.x + own.y + own.z, theirs = mean.x + mean.y + mean.z;
+                    return mine > theirs * allowed + 0.02f || mine * allowed < theirs - 0.02f ? mean : own;
+                };
+                next[i] = {calmed(light[i].light, around.light), calmed(light[i].through, around.through), light[i].part};
             }
         }
     }
@@ -979,12 +1311,12 @@ std::vector<std::uint32_t> PathTracer::smoothImage() const {
     // same few neighbours. How different two lights may be and still be
     // averaged shrinks with the number of passes: grain falls with their
     // square root, and so does the need to smooth.
-    float tolerance = 3.0f / std::sqrt(static_cast<float>(passes));
+    float tolerance = 1.6f / std::sqrt(static_cast<float>(passes));
     const float flat = d.size * 2e-3f;
     const float kernel[5] = {1.0f / 16.0f, 1.0f / 4.0f, 3.0f / 8.0f, 1.0f / 4.0f, 1.0f / 16.0f};
     const unsigned cores = d.options.threads != 0 ? d.options.threads
                                                   : std::max(1u, std::thread::hardware_concurrency());
-    for (int round = 0; round < 5 && tolerance > 0.02f; ++round) {
+    for (int round = 0; round < 5 && tolerance > 0.01f; ++round) {
         const int step = 1 << round;
         std::atomic<int> nextRow{0};
         const auto work = [&] {
@@ -1000,7 +1332,8 @@ std::vector<std::uint32_t> PathTracer::smoothImage() const {
                         next[i] = light[i];
                         continue;
                     }
-                    V total;
+                    const V own = seenAs(light[i].light);
+                    Both total;
                     float weights = 0.0f;
                     for (int dy = -2; dy <= 2; ++dy) {
                         const int y = row + dy * step;
@@ -1017,19 +1350,22 @@ std::vector<std::uint32_t> PathTracer::smoothImage() const {
                             if (!there.surface) {
                                 continue;
                             }
-                            // The same way round, and in the plane of this surface.
+                            // The same way round, in the plane of this surface and of its colour.
                             const float alike = std::max(0.0f, dot(here.normal, there.normal));
                             const float turned = alike * alike;
                             const float off = std::abs(dot(here.normal, there.place - here.place)) / flat;
-                            const V apart = light[j] - light[i];
-                            const float differs = dot(apart, apart) / (tolerance * tolerance);
+                            const V paint = there.colour - here.colour;
+                            const V apart = seenAs(light[j].light) - own, clearer = light[j].through - light[i].through;
+                            const float differs = (dot(apart, apart) + dot(clearer, clearer)) / (tolerance * tolerance) + dot(paint, paint) * 400.0f;
                             const float weight = kernel[dy + 2] * kernel[dx + 2] * turned * turned * turned * turned *
                                                  std::exp(-off - differs);
-                            total = total + light[j] * weight;
+                            total.light = total.light + light[j].light * weight;
+                            total.through = total.through + light[j].through * weight;
+                            total.part += light[j].part * weight;
                             weights += weight;
                         }
                     }
-                    next[i] = weights > 0.0f ? total * (1.0f / weights) : light[i];
+                    next[i] = weights > 0.0f ? Both{total.light * (1.0f / weights), total.through * (1.0f / weights), total.part / weights} : light[i];
                 }
             }
         };
@@ -1046,16 +1382,8 @@ std::vector<std::uint32_t> PathTracer::smoothImage() const {
     }
 
     std::vector<std::uint32_t> picture(pixels, 0xFF000000u);
-    const auto tone = [](float x) {
-        x = std::max(x, 0.0f);
-        const float mapped = (x * (2.51f * x + 0.03f)) / (x * (2.43f * x + 0.59f) + 0.14f);
-        const float shown = std::pow(std::clamp(mapped, 0.0f, 1.0f), 1.0f / 2.2f);
-        return static_cast<std::uint32_t>(shown * 255.0f + 0.5f);
-    };
     for (std::size_t i = 0; i < pixels; ++i) {
-        const V c = seen[i].colour;
-        picture[i] = 0xFF000000u | (tone(light[i].x * c.x) << 16) | (tone(light[i].y * c.y) << 8) |
-                     tone(light[i].z * c.z);
+        picture[i] = d.finished(i, like[i], light[i].light * seen[i].colour, light[i].through, light[i].part);
     }
     return picture;
 }
@@ -1135,7 +1463,7 @@ void chunk(std::vector<std::uint8_t>& out, const char* type, const std::vector<s
 
 }  // namespace
 
-bool writePng(const std::vector<std::uint32_t>& pixels, int width, int height, const std::string& path) {
+bool writePng(const std::vector<std::uint32_t>& pixels, int width, int height, const std::string& path, bool clear) {
     if (width <= 0 || height <= 0 || pixels.size() < static_cast<std::size_t>(width) * height) {
         return false;
     }
@@ -1149,6 +1477,7 @@ bool writePng(const std::vector<std::uint32_t>& pixels, int width, int height, c
             raw.push_back(static_cast<std::uint8_t>(pixel >> 16));
             raw.push_back(static_cast<std::uint8_t>(pixel >> 8));
             raw.push_back(static_cast<std::uint8_t>(pixel));
+            if (clear) raw.push_back(static_cast<std::uint8_t>(pixel >> 24));
         }
     }
     // A zlib stream of stored blocks.
@@ -1174,7 +1503,7 @@ bool writePng(const std::vector<std::uint32_t>& pixels, int width, int height, c
     std::vector<std::uint8_t> header;
     put32(header, static_cast<std::uint32_t>(width));
     put32(header, static_cast<std::uint32_t>(height));
-    header.insert(header.end(), {8, 2, 0, 0, 0});  // 8 bits, RGB
+    header.insert(header.end(), {8, static_cast<std::uint8_t>(clear ? 6 : 2), 0, 0, 0});  // 8 bits, RGB (and how much is there)
     chunk(file, "IHDR", header);
     chunk(file, "IDAT", packed);
     chunk(file, "IEND", {});

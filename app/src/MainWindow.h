@@ -169,6 +169,7 @@ private:
     void exportStep();
     void exportStl();
     void exportNc();
+    void exportIfc();
     void showNcResult(const ctrl3d::geom::NcJob& job, const QString& folder, QWidget* over);
     void exportFlatPattern();
     void showRender();

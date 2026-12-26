@@ -36,6 +36,10 @@ struct Appearance {
     bool operator==(const Appearance&) const = default;
 };
 
+// 1 + a material's place in the library; 0 for one that is not in it.
+std::uint8_t materialNumber(const std::string& id);
+// Whether light goes through it, glass and its like.
+bool isClear(const std::string& id);
 // The colour a part is drawn in: the user's colour, else the material's,
 // else 0 for the default grey.
 std::uint32_t displayColor(const Appearance& appearance);

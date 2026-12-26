@@ -21,6 +21,23 @@ struct Surface {
     float r = 0.62f, g = 0.65f, b = 0.69f;  // colour, as on screen (sRGB), 0..1
     float metallic = 0.0f;                  // 1 for bare metal
     float roughness = 0.4f;                 // 0 mirror, 1 matt
+    bool clear = false;                     // glass: light goes through and is bent; the colour is its tint
+};
+
+// What lights the model.
+enum class Lighting {
+    Studio,     // a key lamp from above, a weaker one from the other side, one from behind
+    Daylight,   // the sun in a blue sky
+    Overcast,   // an even light from the whole sky, hardly a shadow
+    Dramatic,   // one lamp from the side, the rest dark
+};
+// What lies behind the model.
+enum class Backdrop {
+    Studio,     // the light wall and the grey floor of a photo studio
+    Plain,      // one colour, with nothing but the shadow on it
+    Gradient,   // from one colour at the top to another at the bottom
+    Sky,        // the sky over the horizon, open ground under it
+    None,       // nothing: the picture is see-through there but for the shadow
 };
 
 // The look of a part: the colour it is shown in, and metal, plastic, rubber
@@ -37,6 +54,13 @@ struct RenderOptions {
     // A floor under the model that catches its shadow.
     bool floor = true;
     std::array<float, 3> up = {0.0f, 1.0f, 0.0f};  // which way is up for the floor and the lights
+    Lighting lighting = Lighting::Studio;
+    float brightness = 1.0f;     // of all the light
+    float lampTurn = 0.0f;       // of the lamps or the sun about the model, degrees
+    float lampHeight = 0.0f;     // of the main lamp or the sun over the floor, degrees; 0: as the lighting has it
+    float softness = 1.0f;       // how large the main lamp looks, 1 as it is: a larger one has softer shadows
+    Backdrop backdrop = Backdrop::Studio;
+    std::uint32_t backdropTop = 0xFFFFFFFFu, backdropBottom = 0xFFC9D2DAu;  // 0xFFRRGGBB, as on screen; Plain: the first
     unsigned threads = 0;                          // 0: as many as the computer has
     std::uint32_t seed = 1;
 };
@@ -62,7 +86,8 @@ public:
 
     int width() const;
     int height() const;
-    // The picture so far as 0xFFRRGGBB, row by row from the top.
+    // The picture so far as 0xFFRRGGBB, row by row from the top. With Backdrop::None the first
+    // byte says how much is there (0 nothing, 255 all of it).
     std::vector<std::uint32_t> image() const;
     // The same with the grain of the first passes smoothed away: light is
     // averaged between neighbouring pixels that lie on the same surface
@@ -84,8 +109,9 @@ private:
 // it into a picture of the given size.
 Camera isometricCamera(const geom::Mesh& mesh, int width, int height);
 
-// Writes 0xFFRRGGBB pixels as a PNG file (UTF-8 path), not compressed.
-bool writePng(const std::vector<std::uint32_t>& pixels, int width, int height, const std::string& path);
+// Writes 0xFFRRGGBB pixels as a PNG file (UTF-8 path), not compressed; 'clear': with the first
+// byte as how much is there.
+bool writePng(const std::vector<std::uint32_t>& pixels, int width, int height, const std::string& path, bool clear = false);
 // A 16-bit grey PNG (a depth picture, mm).
 bool writePng16(const std::vector<std::uint16_t>& values, int width, int height, const std::string& path);
 
