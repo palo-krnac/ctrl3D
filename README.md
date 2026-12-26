@@ -223,14 +223,17 @@ Diely sa ukladajú v skutočnom tvare, nie ako obdĺžniky: menšie diely idú a
 
 ## Zvárance
 
-Karta **Zvárance** robí zvárané rámy z tyčového materiálu.
+The **Weldments** tab makes welded frames out of bar stock.
 
-1. Nakresli skicu s osami rámu: každá čiara je jedna tyč. Konštrukčné čiary sa vynechajú.
-2. Klikni na **Konštrukčný profil** a vyber profil: obdĺžniková rúrka, kruhová rúrka, uholník, plochá tyč alebo kruhová tyč, a jeho rozmery. Profil je vycentrovaný na čiare, šírka leží v rovine skice a výška kolmo na ňu.
-3. Kde sa v jednom bode stretnú dve tyče, zrežú sa **na pokos** v polovici uhla. Tyč, ktorá končí na boku inej tyče, sa skráti po jej stenu. Voľba **Zrezať rohy na pokos** sa dá vypnúť, potom sú všetky konce rovné a v osiach.
-4. **Rezací zoznam** ukáže tyče pre pílu: profil, dĺžku po dlhšej strane, uhly rezov na koncoch a počet rovnakých kusov, spolu s celkovou dĺžkou. Dá sa uložiť do CSV.
+1. Draw a sketch with the axes of the frame: every line is one bar. Construction lines are left out.
+2. Click **Structural Member** and pick the profile: rectangular or round tube, angle, flat or round bar, I beam (IPE, HEA, HEB, HEM) or channel (UPE), in a standard size or your own. The section stands centred on the line, its width in the sketch plane, and can be turned about the bar.
+3. Corners are mitred, or one of the two bars runs through and the other stops at its side. With **Fit the ends to the bars they run into** every end is sawn along the face it meets or shaped to a round tube or a corner of several bars, also those of earlier frames of the part: a frame in space is several sketches, each with its member.
+4. **End Cap** closes the selected ends: on the end, flush (the bar is cut shorter) or inside the tube. **Gusset** puts a stiffening plate into the corner of two selected flat faces, with the height of its ends, a notch for the weld, and several side by side.
+5. **Cut List** shows what the frame is made of. *Bill*: equal pieces together with length, end cuts, count and mass; a hole drilled into one of them makes it a piece of its own. *Cutting plan*: the bars cut out of the lengths they are sold in, with the saw cut. *Welds*: where the pieces are welded, fillet or butt, the throat, the length and the weld metal. All of it saves as a workbook, and **Make an Assembly** turns the frame into an assembly where every bar, cap and gusset is a part of its own, with the fillet welds as solids.
 
-Obmedzenia: celý rám je jedno teleso, tyče nie sú samostatné diely. V bode, kde sa stretnú tri a viac tyčí, ostanú konce rovné. Skica je rovinná, priestorový rám sa skladá z viacerých skíc a prvkov. Zvary, koncové záslepky a výstuhy zatiaľ nie sú.
+Over MCP: `structural_member`, `end_cap`, `gusset`, `cut_list`, `weldment_assembly`.
+
+Limits: the welds are counted from where the pieces touch; preparation of the edges, weld symbols on the drawing and the strength of the welds are not derived from them (the Joint Check does the latter for one weld). The assembly is made from the frame as it is now and does not follow later changes of it. An angle or a channel is fitted along its outside box, not along its open side, except a bar that fits between the flanges.
 
 ## Výkresy
 

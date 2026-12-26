@@ -82,6 +82,31 @@ bool round(MemberKind kind) { return kind == MemberKind::RoundTube || kind == Me
 
 }  // namespace
 
+const char* memberKindName(MemberKind kind) {
+    switch (kind) {
+        case MemberKind::RectTube: return "Rectangular tube";
+        case MemberKind::RoundTube: return "Round tube";
+        case MemberKind::Angle: return "Angle (L)";
+        case MemberKind::FlatBar: return "Flat bar";
+        case MemberKind::RoundBar: return "Round bar";
+        case MemberKind::IBeam: return "I beam";
+        case MemberKind::Channel: return "Channel (U)";
+    }
+    return "";
+}
+
+std::optional<MemberProfile> standardMember(ToolboxKind kind, const std::string& size) {
+    const bool beam = kind == ToolboxKind::IBeam || kind == ToolboxKind::WideBeamA || kind == ToolboxKind::WideBeamB || kind == ToolboxKind::WideBeamM;
+    if (!beam && kind != ToolboxKind::Channel) return std::nullopt;
+    // "IPE 200" and "200" are one.
+    const auto d = rolledDimensions(kind, size.substr(std::min(size.find_first_of("0123456789"), size.size())));
+    if (!d) return std::nullopt;
+    MemberProfile out;
+    out.kind = beam ? MemberKind::IBeam : MemberKind::Channel;
+    out.width = d->b, out.height = d->h, out.wall = d->tw, out.flange = d->tf, out.root = d->r;
+    return out;
+}
+
 std::string sizeText(const MemberProfile& profile) {
     switch (profile.kind) {
         case MemberKind::RectTube:
@@ -93,6 +118,9 @@ std::string sizeText(const MemberProfile& profile) {
             return number(profile.width) + " x " + number(profile.height);
         case MemberKind::RoundBar:
             return number(profile.width);
+        case MemberKind::IBeam:
+        case MemberKind::Channel:
+            return number(profile.height) + " x " + number(profile.width) + " x " + number(profile.wall) + " / " + number(profile.flange);
     }
     return {};
 }
@@ -145,8 +173,47 @@ std::optional<Profile> memberSection(const MemberProfile& profile, std::string* 
         case MemberKind::RoundBar:
             section.outer = circle(w / 2.0);
             break;
+        case MemberKind::IBeam:
+        case MemberKind::Channel: {
+            const double f = profile.flange, r = std::max(profile.root, 0.0), x = w / 2.0, y = h / 2.0, s = y - f;
+            const bool both = profile.kind == MemberKind::IBeam;
+            const double web = both ? t / 2.0 : -x + t;   // the face of the web the flanges stand from
+            if (t <= 0.0 || f <= 0.0 || t >= w || 2.0 * f >= h || r >= s || r >= x - web) {
+                refuse(error, "the web, the flanges and the radius between them do not fit into the profile");
+                return std::nullopt;
+            }
+            std::vector<Point2> corners = {{-x, -y}, {x, -y}, {x, -s}, {web, -s}, {web, s}, {x, s}, {x, y}, {-x, y}};
+            std::vector<double> radii = {0, 0, 0, r, r, 0, 0, 0};
+            if (both) {
+                corners.insert(corners.end(), {{-x, s}, {-web, s}, {-web, -s}, {-x, -s}});
+                radii.insert(radii.end(), {0, r, r, 0});
+            }
+            section.outer = roundedLoop(corners, radii);
+            break;
+        }
+    }
+    if (profile.turn != 0.0) {
+        const double c = std::cos(profile.turn * kPi / 180.0), s = std::sin(profile.turn * kPi / 180.0);
+        const auto turned = [&](Loop& loop) {
+            for (Point2& p : loop.points) p = {p.x * c - p.y * s, p.x * s + p.y * c};
+            for (LoopEdge& e : loop.edges) e.center = {e.center.x * c - e.center.y * s, e.center.x * s + e.center.y * c};
+        };
+        turned(section.outer);
+        for (Loop& hole : section.holes) turned(hole);
     }
     return section;
+}
+
+double widthInPlane(const MemberProfile& profile) {
+    if (profile.turn == 0.0 || round(profile.kind)) {
+        return profile.width;
+    }
+    const auto section = memberSection(profile);
+    double most = 0.0;
+    if (section) {
+        for (const Point2& p : outline(section->outer)) most = std::max(most, std::abs(p.x));
+    }
+    return 2.0 * most;
 }
 
 std::vector<Member> membersOf(const Sketch& sketch, const MemberProfile& profile, bool miter,
@@ -172,6 +239,7 @@ std::vector<Member> membersOf(const Sketch& sketch, const MemberProfile& profile
         return members;
     }
 
+    const double width = widthInPlane(profile);
     const double tolerance = 1e-6;
     const auto same = [&](const Point2& p, const Point2& q) {
         return std::hypot(p.x - q.x, p.y - q.y) <= tolerance;
@@ -225,9 +293,9 @@ std::vector<Member> membersOf(const Sketch& sketch, const MemberProfile& profile
                 const double lean = std::asin(std::min(sine, 1.0));
                 end.mitred = true;
                 end.normal = normal;
-                end.back = profile.width / 2.0;
+                end.back = width / 2.0;
                 end.angle = lean * 180.0 / kPi;
-                end.extension = -profile.width / 2.0 * std::tan(lean / 2.0);
+                end.extension = -width / 2.0 * std::tan(lean / 2.0);
                 break;
             }
             return end;
@@ -246,7 +314,7 @@ std::vector<Member> membersOf(const Sketch& sketch, const MemberProfile& profile
         end.mitred = true;
         end.normal = {(out.x + on.x) / sum, (out.y + on.y) / sum};
         end.angle = 90.0 - turn * 90.0 / kPi;
-        end.extension = profile.width / 2.0 * std::tan(turn / 2.0);
+        end.extension = width / 2.0 * std::tan(turn / 2.0);
         return end;
     };
     for (std::size_t i = 0; i < members.size(); ++i) {
@@ -269,6 +337,7 @@ void addToCutList(std::vector<CutRow>& rows, const std::vector<Member>& members,
         for (CutRow& row : rows) {
             if (row.profile.kind == profile.kind && close(row.profile.width, profile.width) &&
                 close(row.profile.height, profile.height) && close(row.profile.wall, profile.wall) &&
+                close(row.profile.flange, profile.flange) &&
                 close(row.length, member.length) && close(row.startAngle, first) &&
                 close(row.endAngle, second)) {
                 ++row.count;

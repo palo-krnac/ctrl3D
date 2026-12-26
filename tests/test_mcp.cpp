@@ -594,6 +594,27 @@ TEST_CASE("a welded frame through the server: members and the cut list") {
                            {{"sketch", sketch["id"]}, {"width", 40}, {"height", 40}, {"wall", 30}});
 }
 
+TEST_CASE("the pieces of a welded frame through the server") {
+    Server server;
+    const json sketch = call(server, "add_sketch", {{"plane", "Front"}, {"lines", {{0, 0, 600, 0}, {600, 0, 600, 400}, {600, 400, 0, 400}, {0, 400, 0, 0}}}});
+    callExpectingToolError(server, "gusset", {{"faces", {0, 1}}, {"thickness", 5}, {"leg1", 50}});
+    const json made = call(server, "structural_member", {{"sketch", sketch["id"]}, {"standard", {{"type", "ipe"}, {"size", "IPE 100"}}}, {"corner", "first_through"}});
+    CHECK(made["feature"]["params"]["flange"].get<double>() == Catch::Approx(5.7));
+    if (!made["model"]["exactKernel"].get<bool>()) return;
+    const json list = call(server, "cut_list", {{"stock", {6000, 12000}}});
+    CHECK(list["rows"][0]["profile"] == "i_beam");
+    CHECK(list["mass"].get<double>() > 14.0);
+    CHECK(list["cutting"][0]["bars"].size() == 1);
+    CHECK_FALSE(list["welds"].empty());
+    const auto folder = std::filesystem::temp_directory_path() / "ctrl3d_weldment";
+    std::filesystem::create_directories(folder);
+    const json saved = call(server, "weldment_assembly", {{"path", (folder / "frame.ctrl3dasm").string()}});
+    CHECK(saved["placed"].get<int>() == 5);
+    const json opened = call(server, "open_document", {{"path", (folder / "frame.ctrl3dasm").string()}});
+    CHECK(opened["components"].size() == 5);
+    std::filesystem::remove_all(folder);
+}
+
 TEST_CASE("the toolbox through the server: list, part, standard") {
     Server server;
     const json list = call(server, "toolbox_list");

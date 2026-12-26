@@ -35,6 +35,7 @@
 #include "ctrl3d/core/VirtualDrive.h"
 #include "ctrl3d/geom/IfcExport.h"
 #include "ctrl3d/geom/StepImport.h"
+#include "ctrl3d/geom/Weldment.h"
 #include "ctrl3d/geom/Commissioning.h"
 #include "ctrl3d/core/Piping.h"
 #include "ctrl3d/core/SteelJoint.h"
@@ -2367,38 +2368,58 @@ struct Server::Impl {
 
         add("structural_member",
             "Weldment: puts a bar along every line of a sketch (construction lines excepted), "
-            "centred on the line. 'profile' is rect_tube (default), round_tube, angle, flat_bar "
-            "or round_bar; 'width' across in the sketch plane (the diameter of round ones), "
-            "'height' square to it, 'wall' thickness. Two bars that meet at a point are mitred "
-            "unless 'miter' is false. Undoable.",
+            "centred on the line. 'profile' is rect_tube (default), round_tube, angle, flat_bar, round_bar, "
+            "i_beam or channel; 'width' across in the sketch plane (the diameter of round ones), "
+            "'height' square to it, 'wall' thickness (the web's), 'flange' thickness and 'root' radius of an I or a U; or 'standard' "
+            "as {type: ipe|hea|heb|hem|upe, size}. 'turn' the section by degrees. 'corner' of two bars: mitred (default), "
+            "first_through, second_through (the other stops at its side) or square (they overlap). "
+            "Ends are fitted to the bars they run into, also of earlier frames, unless 'fit' is false. Undoable.",
             objectSchema({{"sketch", {{"type", "integer"}}},
                           {"profile", {{"type", "string"},
-                                       {"enum", {"rect_tube", "round_tube", "angle", "flat_bar", "round_bar"}}}},
+                                       {"enum", {"rect_tube", "round_tube", "angle", "flat_bar", "round_bar", "i_beam", "channel"}}}},
                           {"width", {{"type", "number"}}},
                           {"height", {{"type", "number"}}},
                           {"wall", {{"type", "number"}}},
-                          {"miter", {{"type", "boolean"}}}},
-                         {"sketch", "width"}),
+                          {"flange", {{"type", "number"}}},
+                          {"root", {{"type", "number"}}},
+                          {"turn", {{"type", "number"}}},
+                          {"standard", {{"type", "object"}, {"properties", {{"type", {{"type", "string"}}}, {"size", {{"type", "string"}}}}}}},
+                          {"corner", {{"type", "string"}, {"enum", {"mitred", "first_through", "second_through", "square"}}}},
+                          {"fit", {{"type", "boolean"}}},
+                          {"miter", {{"type", "boolean"}, {"description", "false: the corners square"}}}},
+                         {"sketch"}),
             [this](const json& args) {
                 const FeatureId sketchId = requireId(args, "sketch");
                 const Feature& sketch = requireFeature(sketchId);
                 if (!sketch.sketch) {
                     throw ToolError("Feature " + std::to_string(sketchId) + " is not a sketch");
                 }
-                static const char* const kinds[] = {"rect_tube", "round_tube", "angle", "flat_bar", "round_bar"};
+                static const char* const kinds[] = {"rect_tube", "round_tube", "angle", "flat_bar", "round_bar", "i_beam", "channel"};
                 const std::string kind = args.value("profile", std::string("rect_tube"));
                 int index = -1;
-                for (int i = 0; i < 5; ++i) {
+                for (int i = 0; i < 7; ++i) {
                     if (kind == kinds[i]) {
                         index = i;
                     }
                 }
                 if (index < 0) {
-                    throw ParamError("'profile' must be rect_tube, round_tube, angle, flat_bar or round_bar");
+                    throw ParamError("'profile' must be rect_tube, round_tube, angle, flat_bar, round_bar, i_beam or channel");
                 }
-                std::map<std::string, double> params = {
-                    {geom::kParamProfile, static_cast<double>(index)},
-                    {geom::kParamWidth, requirePositive(args, "width")}};
+                std::map<std::string, double> params;
+                if (args.contains("standard")) {
+                    const json& standard = args["standard"];
+                    static const std::map<std::string, core::ToolboxKind> types = {{"ipe", core::ToolboxKind::IBeam}, {"hea", core::ToolboxKind::WideBeamA}, {"heb", core::ToolboxKind::WideBeamB},
+                                                                                   {"hem", core::ToolboxKind::WideBeamM}, {"upe", core::ToolboxKind::Channel}};
+                    const auto type = standard.is_object() && standard.contains("type") && standard["type"].is_string() ? types.find(standard["type"].get<std::string>()) : types.end();
+                    const auto found = type != types.end() && standard.contains("size") && standard["size"].is_string() ? core::standardMember(type->second, standard["size"].get<std::string>()) : std::nullopt;
+                    if (!found) {
+                        throw ParamError("'standard' must be {type: ipe, hea, heb, hem or upe, size: one of its table}");
+                    }
+                    params = {{geom::kParamProfile, static_cast<double>(found->kind)}, {geom::kParamWidth, found->width}, {geom::kParamHeight, found->height},
+                              {geom::kParamWall, found->wall}, {geom::kParamFlange, found->flange}, {geom::kParamRoot, found->root}};
+                } else {
+                    params = {{geom::kParamProfile, static_cast<double>(index)}, {geom::kParamWidth, requirePositive(args, "width")}};
+                }
                 const auto number = [&](const char* key, const char* name) {
                     if (args.contains(key)) {
                         if (!args[key].is_number()) {
@@ -2409,6 +2430,21 @@ struct Server::Impl {
                 };
                 number("height", geom::kParamHeight);
                 number("wall", geom::kParamWall);
+                number("flange", geom::kParamFlange);
+                number("root", geom::kParamRoot);
+                number("turn", geom::kParamTurn);
+                if (!args.contains("fit") || !args["fit"].is_boolean() || args["fit"].get<bool>()) {
+                    params[geom::kParamTrim] = 1.0;
+                }
+                if (args.contains("corner")) {
+                    const std::string corner = args["corner"].is_string() ? args["corner"].get<std::string>() : std::string();
+                    const std::vector<std::string> corners = {"square", "mitred", "first_through", "second_through"};
+                    const auto at = std::find(corners.begin(), corners.end(), corner);
+                    if (at == corners.end()) {
+                        throw ParamError("'corner' must be mitred, first_through, second_through or square");
+                    }
+                    params[geom::kParamMiter] = static_cast<double>(at - corners.begin());
+                }
                 if (args.contains("miter") && args["miter"].is_boolean() && !args["miter"].get<bool>()) {
                     params[geom::kParamMiter] = 0.0;
                 }
@@ -2428,24 +2464,166 @@ struct Server::Impl {
                 return json{{"feature", featureJson(requireFeature(id))}, {"model", modelJson()}};
             });
 
+        const auto facesOf = [](const json& args) {
+            std::vector<int> faces;
+            if (args.contains("faces") && args["faces"].is_array()) {
+                for (const json& face : args["faces"]) {
+                    if (!face.is_number_integer() || face.get<int>() < 0) {
+                        throw ParamError("'faces' must be an array of face ids");
+                    }
+                    faces.push_back(face.get<int>());
+                }
+            }
+            return faces;
+        };
+        // A plate of a frame: kept only when it can be made.
+        const auto addPlate = [this](FeatureType type, std::map<std::string, double> params, std::vector<int> faces) {
+            auto command = std::make_unique<core::AddFeatureCommand>(type, "", std::move(params));
+            command->setFaces(std::move(faces));
+            const FeatureId id = addAndReport(std::move(command));
+            const std::string name = requireFeature(id).name;
+            const geom::BuildResult built = geom::buildModel(*kernel, document);
+            for (const std::string& each : built.errors) {
+                if (each.rfind(name + ": ", 0) == 0) {
+                    history.undo(document);
+                    throw ToolError(each);
+                }
+            }
+            return json{{"feature", featureJson(requireFeature(id))}, {"model", modelJson()}};
+        };
+        const auto optional = [](const json& args, std::map<std::string, double>& params, const char* key) {
+            if (args.contains(key)) {
+                if (!args[key].is_number()) {
+                    throw ParamError(std::string("'") + key + "' must be a number");
+                }
+                params[key] = args[key].get<double>();
+            }
+        };
+        add("end_cap",
+            "Weldment: closes the flat ends of bars, 'faces' (face ids of the present body, as in get_model), with plates 'thickness' mm "
+            "thick. 'position': on (default, on the end), flush (the bar is cut shorter by it) or inside a hollow bar, 'setback' from its "
+            "end; its edge 'inset' inside the bar's outline (inside: the play round it). Undoable.",
+            objectSchema({{"faces", {{"type", "array"}, {"items", {{"type", "integer"}}}}},
+                          {"thickness", {{"type", "number"}}},
+                          {"position", {{"type", "string"}, {"enum", {"on", "flush", "inside"}}}},
+                          {"inset", {{"type", "number"}}},
+                          {"setback", {{"type", "number"}}}},
+                         {"faces", "thickness"}),
+            [=](const json& args) {
+                std::map<std::string, double> params = {{geom::kParamThickness, requirePositive(args, "thickness")}};
+                optional(args, params, geom::kParamInset), optional(args, params, geom::kParamSetback);
+                const std::string position = args.value("position", std::string("on"));
+                if (position != "on" && position != "flush" && position != "inside") {
+                    throw ParamError("'position' must be on, flush or inside");
+                }
+                params[geom::kParamPosition] = position == "flush" ? 1.0 : position == "inside" ? 2.0 : 0.0;
+                return addPlate(FeatureType::EndCap, std::move(params), facesOf(args));
+            });
+        add("gusset",
+            "Weldment: a plate 'thickness' mm thick in the corner of two flat 'faces' (two face ids), 'leg1' along the first and 'leg2' "
+            "along the second (as leg1 when left out). 'toe': the height of its two ends, 'notch': cut off in the corner for the weld "
+            "there, 'offset' from the middle of the corner, 'count' of them 'spacing' apart. Undoable.",
+            objectSchema({{"faces", {{"type", "array"}, {"items", {{"type", "integer"}}}}},
+                          {"thickness", {{"type", "number"}}},
+                          {"leg1", {{"type", "number"}}},
+                          {"leg2", {{"type", "number"}}},
+                          {"toe", {{"type", "number"}}},
+                          {"notch", {{"type", "number"}}},
+                          {"offset", {{"type", "number"}}},
+                          {"count", {{"type", "integer"}}},
+                          {"spacing", {{"type", "number"}}}},
+                         {"faces", "thickness", "leg1"}),
+            [=](const json& args) {
+                std::map<std::string, double> params = {{geom::kParamThickness, requirePositive(args, "thickness")}, {geom::kParamLeg1, requirePositive(args, "leg1")}};
+                for (const char* key : {geom::kParamLeg2, geom::kParamToe, geom::kParamNotch, geom::kParamOffset, geom::kParamCount, geom::kParamSpacing}) {
+                    optional(args, params, key);
+                }
+                return addPlate(FeatureType::Gusset, std::move(params), facesOf(args));
+            });
+
         add("cut_list",
-            "Lists the bars of every structural member of the part for the saw: profile, sizes "
-            "in mm, length along the longest side, the angles of the two end cuts to the axis "
-            "in degrees (90 is square) and how many equal bars there are.",
-            objectSchema(),
-            [this](const json&) {
-                static const char* const kinds[] = {"rect_tube", "round_tube", "angle", "flat_bar", "round_bar"};
+            "The bill of the part's welded frame, equal pieces together: bars with their profile, size in mm, length along the longest "
+            "side and the angles of the two end cuts to the axis in degrees (90 is square; 'shaped' ends follow what they meet), end "
+            "caps, gussets and other parts, how many and the mass of one in kg. 'cutting': the bars cut out of 'stock' lengths (mm, "
+            "6000 by default) with 'saw' mm lost at every cut (3). 'welds': where the pieces are welded, fillet or butt, the throat "
+            "and the length in mm; 'throat' sets the fillets' (by default 0.7 of the thinner wall).",
+            objectSchema({{"stock", {{"type", "array"}, {"items", {{"type", "number"}}}}}, {"saw", {{"type", "number"}}}, {"throat", {{"type", "number"}}}}),
+            [this](const json& args) {
+                static const char* const kinds[] = {"rect_tube", "round_tube", "angle", "flat_bar", "round_bar", "i_beam", "channel"};
                 json rows = json::array();
                 double total = 0.0;
-                for (const core::CutRow& row : geom::cutListOf(document)) {
-                    rows.push_back({{"profile", kinds[static_cast<int>(row.profile.kind)]},
-                                    {"size", core::sizeText(row.profile)},
-                                    {"length", row.length},
-                                    {"angles", {row.startAngle, row.endAngle}},
-                                    {"count", row.count}});
-                    total += row.length * row.count;
+                if (!kernel->isExact()) {
+                    for (const core::CutRow& row : geom::cutListOf(document)) {
+                        rows.push_back({{"profile", kinds[static_cast<int>(row.profile.kind)]},
+                                        {"size", core::sizeText(row.profile)},
+                                        {"length", row.length},
+                                        {"angles", {row.startAngle, row.endAngle}},
+                                        {"count", row.count}});
+                        total += row.length * row.count;
+                    }
+                    return json{{"rows", rows}, {"totalLength", total}};
                 }
-                return json{{"rows", rows}, {"totalLength", total}};
+                std::vector<double> stock;
+                if (args.contains("stock") && args["stock"].is_array()) {
+                    for (const json& each : args["stock"]) {
+                        if (!each.is_number() || each.get<double>() <= 0.0) {
+                            throw ParamError("'stock' must be an array of lengths in mm");
+                        }
+                        stock.push_back(each.get<double>());
+                    }
+                }
+                const geom::WeldList list = geom::weldList(*kernel, document);
+                const std::vector<std::string> names = geom::weldNames(list);
+                for (std::size_t i = 0; i < list.items.size(); ++i) {
+                    const geom::WeldItem& item = list.items[i];
+                    json row = {{"name", names[i]}, {"size", geom::sizeText(item)}, {"count", item.pieces.size()}, {"mass", item.mass}};
+                    if (item.kind == geom::WeldBody::Kind::Bar) {
+                        row["profile"] = kinds[static_cast<int>(item.profile.kind)];
+                        row["length"] = item.length;
+                        row["angles"] = {item.angle[0], item.angle[1]};
+                        row["shaped"] = {item.shaped[0], item.shaped[1]};
+                        total += item.length * static_cast<double>(item.pieces.size());
+                    } else {
+                        row["part"] = item.kind == geom::WeldBody::Kind::EndCap ? "end_cap" : item.kind == geom::WeldBody::Kind::Gusset ? "gusset" : "other";
+                    }
+                    rows.push_back(row);
+                }
+                json cutting = json::array(), welds = json::array();
+                for (const geom::WeldCutting& each : geom::weldCutting(document, list, names, stock, args.value("saw", 3.0))) {
+                    json bars = json::array();
+                    for (const core::BarStock& bar : each.bars) {
+                        json cuts = json::array();
+                        for (const auto& [name, length] : bar.cuts) {
+                            cuts.push_back({{"name", name}, {"length", length}});
+                        }
+                        bars.push_back({{"length", bar.length}, {"rest", bar.rest}, {"cuts", cuts}});
+                    }
+                    cutting.push_back({{"profile", core::memberKindName(each.profile.kind)}, {"size", core::sizeText(each.profile)}, {"massPerMetre", each.massPerMetre}, {"bars", bars}});
+                }
+                const auto seams = geom::weldSeams(*kernel, list, args.value("throat", 0.0));
+                for (const geom::WeldRow& row : geom::weldRows(list, seams)) {
+                    welds.push_back({{"between", {names[row.itemA], names[row.itemB]}}, {"type", row.fillet ? "fillet" : "butt"}, {"throat", row.throat}, {"length", row.length}, {"count", row.count}});
+                }
+                return json{{"rows", rows}, {"totalLength", total}, {"mass", list.mass}, {"cutting", cutting}, {"welds", welds}, {"weldMetal", geom::weldMetal(seams)}};
+            });
+        add("weldment_assembly",
+            "Saves the part's welded frame as an assembly '*.ctrl3dasm' at 'path': every different bar, cap and gusset as a part of its own "
+            "in '<name>.parts' beside it, each placed wherever it stands, and the fillet welds as solids unless 'welds' is false. The open "
+            "document stays as it is.",
+            objectSchema({{"path", {{"type", "string"}}}, {"welds", {{"type", "boolean"}}}, {"throat", {{"type", "number"}}}}, {"path"}),
+            [this](const json& args) {
+                if (!args.contains("path") || !args["path"].is_string()) {
+                    throw ParamError("'path' must be a string");
+                }
+                const geom::WeldList list = geom::weldList(*kernel, document);
+                const geom::Shape beads = args.value("welds", true) ? geom::weldBeads(*kernel, list, geom::weldSeams(*kernel, list, args.value("throat", 0.0))) : geom::Shape{};
+                Document made;
+                std::string error;
+                if (!geom::saveWeldAssembly(*kernel, document, list, geom::weldNames(list), beads, "Welds", args["path"].get<std::string>(),
+                                            [](const Document& each, const std::string& to, std::string& why) { return io::save(each, to, why); }, made, error)) {
+                    throw ToolError("The assembly could not be made: " + error);
+                }
+                return json{{"path", args["path"]}, {"parts", list.items.size() + (beads.isNull() ? 0 : 1)}, {"placed", made.components().size()}};
             });
 
         add("shell",

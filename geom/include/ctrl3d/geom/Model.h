@@ -15,6 +15,8 @@
 
 namespace ctrl3d::geom {
 
+struct WeldBody;
+
 // Result of building a document's feature tree into geometry.
 struct BuildResult {
     Shape shape;                      // null when nothing was built
@@ -34,6 +36,15 @@ struct BuildResult {
         bool through = false;            // open at both ends: seen end on from either side
     };
     std::vector<ThreadMark> threads;
+    // The bars, caps and gussets of a welded frame, each as it stands (see Weldment.h).
+    std::vector<WeldBody> bodies;
+
+    BuildResult();
+    ~BuildResult();
+    BuildResult(const BuildResult&);
+    BuildResult(BuildResult&&) noexcept;
+    BuildResult& operator=(const BuildResult&);
+    BuildResult& operator=(BuildResult&&) noexcept;
 };
 
 struct BuildOptions {

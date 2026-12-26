@@ -92,6 +92,8 @@
     <file alias="flat-pattern.svg">icons/flat-pattern.svg</file>
     <file alias="structural-member.svg">icons/structural-member.svg</file>
     <file alias="cut-list.svg">icons/cut-list.svg</file>
+    <file alias="end-cap.svg">icons/end-cap.svg</file>
+    <file alias="gusset.svg">icons/gusset.svg</file>
     <file alias="thread.svg">icons/thread.svg</file>
     <file alias="drive-sizing.svg">icons/drive-sizing.svg</file>
     <file alias="joint-revolute.svg">icons/joint-revolute.svg</file>
