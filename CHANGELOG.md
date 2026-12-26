@@ -5,6 +5,7 @@ Verzie sa číslujú MAJOR.MINOR.PATCH. Kým je program pred verziou 1.0, MINOR 
 ## Nevydané
 
 ### Program
+- **Welded frames as separate bars**: ends fitted to the bars they run into, corners where one bar runs through, I beams and channels, end caps and gussets. The cut list has a bill with masses, a cutting plan and the welds, saves as a workbook and makes an assembly of the parts (MCP `end_cap`, `gusset`, `cut_list`, `weldment_assembly`).
 - **Import zostavy zo STEP** ju vie rozobrať na diely a podzostavy s názvami a farbami (MCP `import_step_assembly`).
 - **Väzby na hrany a rohy**: v zostave sa dá chytiť aj rovná a kruhová hrana a roh dielu, v ľubovoľnej dvojici s plochou, hranou alebo rohom. Komponent sa k miestu väzby najprv len posunie a otočí sa iba vtedy, keď musí.
 - **Licencia**: program je pod GNU LGPL 2.1 alebo novšou.
