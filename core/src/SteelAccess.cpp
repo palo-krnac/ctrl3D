@@ -247,6 +247,26 @@ std::optional<StairsCheck> checkStairs(const SteelStairs& s) {
         c.postBolt = c.postMoment * 1000.0 / apart + s.gammaQ * F / 2.0;
         c.usePostBolt = c.postBolt / (0.9 * 800.0 * 84.3 / 1.25 / 1000.0);
     }
+    // --- Its plates at the foot and at the top -----------------------------------------------------------------
+    {
+        // The push on the handrail along the flight goes into the two ends: across, and as a pair up and down on the stringers.
+        const double across = s.gammaQ * s.push * c.flight / 1000.0 / 2.0, pair = across * s.railing / (s.width + 60.0);
+        const double least = c.dead * L / 2.0;              // what holds it down
+        c.footShear = std::hypot(across / 2.0, 0.1 * c.reaction), c.footPull = std::max(0.0, pair - 0.9 * least);
+        c.topShear = std::hypot(c.reaction + pair, across / 2.0);
+        const double fck = std::max(20.0, std::atof(s.concrete.c_str() + 1));
+        for (const auto& [size, As, hef] : {std::tuple{"M12", 84.3, 70.0}, std::tuple{"M16", 157.0, 100.0}}) {
+            c.fixing = size, c.embedded = hef;
+            // EN 1992-4 7.2.1.4 in cracked concrete, 60 mm between the two; steel 5.8 in shear; the pry-out twice the cone.
+            c.footConeRd = 7.7 * std::sqrt(fck) * std::pow(hef, 1.5) / 1000.0 / 1.5 * (3.0 * hef + 60.0) / (3.0 * hef);
+            const double steel = 2.0 * 0.6 * 500.0 * As / 1000.0 / 1.25;
+            c.useFoot = std::max({c.footPull / c.footConeRd, c.footShear / steel, c.footShear / (2.0 * c.footConeRd), (c.footPull / c.footConeRd + c.footShear / std::min(steel, 2.0 * c.footConeRd)) / 1.2});
+            c.topPull = c.reaction * s.topArm / 50.0;
+            const double shearRd = 0.6 * 800.0 * As / 1.25 / 1000.0, pullRd = 0.9 * 800.0 * As / 1.25 / 1000.0;
+            c.useTop = std::max(c.topPull / pullRd, c.topShear / 2.0 / shearRd + c.topPull / (1.4 * pullRd));
+            if (std::max(c.useFoot, c.useTop) <= 1.0) break;
+        }
+    }
     // The end of a tread, its back lower edge square to the slope.
     const double treadDeep = (c.going + 20.0) * std::sin(rad) + s.barHeight * std::cos(rad);
     const double deep = rolledDimensions(s.kind, s.size) ? rolledDimensions(s.kind, s.size)->h : 0.0;
@@ -262,6 +282,8 @@ std::optional<StairsCheck> checkStairs(const SteelStairs& s) {
     decides(c.usePostMove, "the handrail's give");
     decides(c.usePostBolt, "a post's bolts");
     decides(c.useRail, "the handrail");
+    decides(c.useFoot, "the anchors at its foot");
+    decides(c.useTop, "the bolts at its top");
     for (const auto& each : c.rules)
         if (!each.kept) decides(1.01, "a rule for safe steps");
     c.notes.push_back("the stringers are held sideways by the treads bolted to both; the first and the last tread are bolted to brackets");
@@ -270,6 +292,14 @@ std::optional<StairsCheck> checkStairs(const SteelStairs& s) {
     else c.notes.push_back("the steps' limits are common ones of building rules: the country's own decide");
     c.notes.push_back("headroom of 2300 mm over the steps, a knee rail and a toe plate of 100 mm on the landing are to be kept");
     return c;
+}
+
+std::optional<StairsHead> stairsHead(const SteelStairs& s, const StairsCheck& c) {
+    const auto d = rolledDimensions(s.kind, s.size);
+    if (!d || s.landing > 100.0) return std::nullopt;
+    const bool channel = s.kind == ToolboxKind::Channel || s.kind == ToolboxKind::ChannelN;
+    const double half = s.width / 2.0, deep = d->h / std::cos(c.angle * kPi / 180.0), top = 20.0;
+    return StairsHead{half, half + d->b, half + (channel ? (d->tw + d->b) / 2.0 : d->b / 2.0 + d->tw / 2.0 + d->r + 12.0), deep / 2.0 - top - 25.0, deep / 2.0 - top + 25.0, c.fixing, 10.0};
 }
 
 std::optional<SteelStairs> designStairs(const SteelStairs& given) {
@@ -376,10 +406,36 @@ std::optional<PlatformCheck> checkPlatform(const SteelPlatform& p) {
         c.sideBrace = pulledBar(b, "Side's diagonal", true, side, c.sideForce * side / bay);
         c.endBrace = pulledBar(b, "End's diagonal", false, end, c.endForce * end / p.width);
         c.braceMore = std::max(c.sideForce * c.braceTall / bay, c.endForce * c.braceTall / p.width);
+        if (p.quake.ground > 0.0) {
+            // 4.3.3.2 on one mass, the floor's: each way two crosses, of each the bar that is pulled.
+            const QuakeSpectrum spectrum = quakeSpectrum(p.quake);
+            const double plan = W * p.length / 1000.0, steel = p.bays * (spaces * p.width + p.width / p.bays) / 1000.0 * joist->mass + 2.0 * p.length / 1000.0 * main->mass + (p.bays + 1) * p.height / 1000.0 * column->mass;
+            c.quakeWeight = (p.floor + p.quakeLoad * p.load) * plan + steel * g;
+            const double area = toolboxSection(b.wallKind, p.brace)->area;
+            const auto pushed = [&](double level, double long1, double& period, double& force) {
+                const double stiff = 2.0 * kE * area * level * level / (long1 * long1 * long1);     // N/mm
+                period = 2.0 * kPi * std::sqrt(c.quakeWeight * 1000.0 / 9810.0 / stiff);
+                force = 1.3 * spectrum.design(period) * c.quakeWeight / 2.0;                        // 4.3.3.2.4: 1 + 0.6 x / L at its edge
+                return (p.quake.importance >= 2 ? 0.4 : 0.5) * spectrum.q * 2.0 * force * 1000.0 / stiff;
+            };
+            c.quakeDrift = std::max(pushed(bay, side, c.periodSide, c.quakeSide), pushed(p.width, end, c.periodEnd, c.quakeEnd));
+            c.useQuakeDrift = c.quakeDrift / (0.0075 * p.height);
+            // 4.3.3.5.1: all of one way with 0.3 of the other.
+            const double one = c.quakeSide * c.braceTall / bay, two = c.quakeEnd * c.braceTall / p.width;
+            c.quakeMore = std::max(one + 0.3 * two, two + 0.3 * one);
+            const double field = W / 2.0 * B * (p.bays > 1 ? 1.0 : 0.5), own = steel * g / (2.0 * (p.bays + 1));
+            c.quakeColumn = (p.floor + p.quakeLoad * p.load) * field + own;
+            c.quakeLeast = p.floor * W / 2.0 * B * 0.5 + own;           // at its corner, the floor empty
+            if (c.quakeSide > c.sideForce) c.sideBrace = pulledBar(b, "Side's diagonal", true, side, c.quakeSide * side / bay);
+            if (c.quakeEnd > c.endForce) c.endBrace = pulledBar(b, "End's diagonal", false, end, c.quakeEnd * end / p.width);
+        }
     }
-    const auto cm = checkMember(p.columnKind, p.column, p.grade, {.N = c.columnForce + c.braceMore, .My = c.columnForce * 0.1, .LcrY = p.height, .LcrZ = p.height, .LcrLT = p.height, .C1 = 1.77});
+    const auto columnBy = [&](double N, double onFin) { return checkMember(p.columnKind, p.column, p.grade, {.N = N, .My = onFin * 0.1, .LcrY = p.height, .LcrZ = p.height, .LcrLT = p.height, .C1 = 1.77}); };
+    const auto cm = columnBy(c.columnForce + c.braceMore, c.columnForce);
     if (!jm || !mm || !cm) return std::nullopt;
     c.joist = *jm, c.main = *mm, c.column = *cm;
+    if (c.quakeWeight > 0.0)
+        if (const auto shaken = columnBy(c.quakeColumn + c.quakeMore, c.quakeColumn); shaken && shaken->worst > c.column.worst) c.column = *shaken;
     c.joistSag = 5.0 / 384.0 * (qk + p.load * a) * std::pow(p.width, 4.0) / (kE * joist->Iy);
     c.mainSag = 5.0 / 384.0 * (edge + p.load * W / 2.0) * std::pow(bay, 4.0) / (kE * main->Iy);
     c.useJoistSag = c.joistSag / (p.width / p.limit);
@@ -406,6 +462,7 @@ std::optional<PlatformCheck> checkPlatform(const SteelPlatform& p) {
     decides(c.useJoistFin, "a joist's joint");
     decides(c.useMainFin, "a main beam's joint");
     if (p.braced) decides(std::max({c.sideBrace.use, c.sideBrace.useJoint, c.endBrace.use, c.endBrace.useJoint}), "the bracing");
+    if (c.quakeWeight > 0.0) decides(c.useQuakeDrift, "its sway in an earthquake");
     if (c.floorHz < 4.0) c.notes.push_back("the floor swings under 4 Hz: steps are felt on it");
     if (p.braced) c.notes.push_back("the bracing's diagonals work in tension alone; it takes a leaning of 1/200 and a tenth of the load sideways");
     else c.notes.push_back("the platform is braced both ways, or held by the building: its columns do not sway; the sideways force is given for that");

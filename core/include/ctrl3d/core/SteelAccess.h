@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "ctrl3d/core/SteelActions.h"
 #include "ctrl3d/core/SteelBracing.h"
 #include "ctrl3d/core/SteelJoint.h"
 #include "ctrl3d/core/Toolbox.h"
@@ -70,6 +71,8 @@ struct SteelStairs {
     double push = 0.5;                     // kN/m on the handrail, characteristic
     ToolboxKind postKind = ToolboxKind::RoundTube;
     std::string postSize = "48.3 x 4", railSize = "42.4 x 3.2";
+    double topArm = 45.0;                  // mm from its plates at the top to the middle of what carries it
+    std::string concrete = "C25/30";       // under its foot
     bool publicUse = false;                // the way out of a building: gentler steps
     double gammaG = 1.35, gammaQ = 1.5;
 };
@@ -87,6 +90,11 @@ struct StairsCheck {
     double postSpacing = 0.0, postMoment = 0.0, usePost = 0.0, postMove = 0.0, usePostMove = 0.0, useRail = 0.0;
     double postBolt = 0.0, usePostBolt = 0.0;   // kN on one of a post's two M12
     double reaction = 0.0;                 // kN, design, under one stringer
+    // Its plates: two anchors in the floor and two bolts 8.8 at the top under each stringer.
+    std::string fixing = "M12";
+    double embedded = 70.0;                // mm
+    double footShear = 0.0, footPull = 0.0, footConeRd = 0.0, useFoot = 0.0;   // kN on the two of them
+    double topShear = 0.0, topPull = 0.0, useTop = 0.0;    // kN on the two, on one of them
     struct Rule {
         std::string name, limit;
         double value = 0.0;
@@ -98,6 +106,15 @@ struct StairsCheck {
     std::string decides;
     std::vector<std::string> notes;
 };
+// Where the bolts of its plates at the top stand, by the floor's edge.
+struct StairsHead {
+    double inner = 0.0, outer = 0.0;       // mm from the middle: a stringer's plate
+    double bolt = 0.0;                     // from the middle
+    double high = 0.0, low = 0.0;          // the two bolts under the floor's top
+    std::string size = "M12";
+    double thick = 10.0;                   // of the stringers' plates
+};
+std::optional<StairsHead> stairsHead(const SteelStairs& stairs, const StairsCheck& check);
 std::optional<StairsCheck> checkStairs(const SteelStairs& stairs);
 std::optional<SteelStairs> designStairs(const SteelStairs& stairs);
 
@@ -114,6 +131,9 @@ struct SteelPlatform {
     std::string bolt = "M16", boltClass = "8.8";
     bool braced = true;                    // crossed angles in one bay of each long side and at both ends
     std::string brace = "50 x 5";          // equal angles
+    Earthquake quake;                      // where it stands (none: 0 g)
+    double quakeLoad = 0.8;                // the share of its load that is there in one (EN 1998-1 4.2.4: ψ2 φ)
+    std::optional<StairsHead> stairs;      // bolted to its last joist at the open end
     std::optional<ColumnBase> foot;        // its columns' bases, designed elsewhere, with their blocks (none: plain ones)
 };
 struct PlatformCheck {
@@ -126,6 +146,12 @@ struct PlatformCheck {
     FinPlateJoint joistFin, mainFin;
     double useJoistFin = 99.0, useMainFin = 99.0;
     double endForce = 0.0, braceMore = 0.0;   // kN: sideways on each end, what the bracing adds to a column
+    // An earthquake by lateral forces along each side and each end, held by the crosses alone.
+    double quakeWeight = 0.0;              // kN
+    double periodSide = 0.0, periodEnd = 0.0;      // s: along it, across it
+    double quakeSide = 0.0, quakeEnd = 0.0;        // kN on one side, on one end, with its twist
+    double quakeColumn = 0.0, quakeMore = 0.0, quakeLeast = 0.0;   // kN on a column: with it, what the crosses add, the least on it
+    double quakeDrift = 0.0, useQuakeDrift = 0.0;  // mm at the floor
     double braceTall = 0.0;                // mm between the diagonals' ends
     HallBracing bracing;                   // as what its bars are checked and modelled
     BracingBar sideBrace, endBrace;

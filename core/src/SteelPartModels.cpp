@@ -34,7 +34,7 @@ const char* const kNotes[] = {
     FIELD("the truss ends in plates for bolting to the columns: their bolts are to be checked"),
     FIELD("the wall is a block round the plate; its reinforcement is not modelled"),
     FIELD("the treads are welded to these stringers: only a channel's web takes their bolts"),
-    FIELD("the stairs' foot and top are fixed by their plates: the anchors and bolts there are to be checked"),
+    FIELD("the anchors at the stairs' foot are checked with common values: the approval of those bought decides"),
     FIELD("one end is left open for the stairs"),
     FIELD("the gussets of the bracing are parts of their own: they are welded to the columns"),
     FIELD("the floor's grating is modelled as its outline"),
@@ -557,6 +557,7 @@ std::optional<JointModel> stairsModel(const SteelStairs& s, std::string* error) 
     const Vec knee = {0, s.rise, run}, dir = {0, sin, cos}, n = {0, cos, -sin}, mitre = unit(plus(dir, {0, 0, 1}));
     const bool landing = s.landing > 100.0;
     const std::string profile = beamName(s.kind, s.size);
+    const double fixed = boltOf(c->fixing)->d0 / 2.0;
     const double foot = 10.0, end = run + (landing ? s.landing : 0.0);
     // --- The holes for the treads' bolts: in the web, clear of its radii ---------------------------------
     const double deep = g + 20.0, down = s.barHeight + 18.0, clear = d ? d->tf + d->r + 14.0 : 0.0;
@@ -604,7 +605,7 @@ std::optional<JointModel> stairsModel(const SteelStairs& s, std::string* error) 
         Sketch plate = level(0.0);
         rectangle(plate, zc - reach - 10.0, std::min(side * inner, side * (outer + 10.0)), zc + reach + 10.0, std::max(side * inner, side * (outer + 10.0)));
         if (d)
-            for (const double z : {-30.0, 30.0}) plate.circles.push_back({{zc + z, side * (channel ? half + (d->tw + b) / 2.0 + 5.0 : half + b / 2.0 + d->tw / 2.0 + d->r + 12.0)}, 7.0});
+            for (const double z : {-30.0, 30.0}) plate.circles.push_back({{zc + z, side * (channel ? half + (d->tw + b) / 2.0 + 5.0 : half + b / 2.0 + d->tw / 2.0 + d->r + 12.0)}, fixed});
         extrude(one.part, std::move(plate), foot, "Foot plate");
         // The plate at the top.
         const auto topPlate = [&](Document& part) {
@@ -612,7 +613,7 @@ std::optional<JointModel> stairsModel(const SteelStairs& s, std::string* error) 
             const double half1 = landing ? h : h / cos;
             rectangle(last, std::min(side * inner, side * outer), top - half1, std::max(side * inner, side * outer), top);
             if (d)
-                for (const double y : {-25.0, 25.0}) last.circles.push_back({{side * (channel ? half + (d->tw + b) / 2.0 : half + b / 2.0 + d->tw / 2.0 + d->r + 12.0), top - half1 / 2.0 + y}, 7.0});
+                for (const double y : {-25.0, 25.0}) last.circles.push_back({{side * (channel ? half + (d->tw + b) / 2.0 : half + b / 2.0 + d->tw / 2.0 + d->r + 12.0), top - half1 / 2.0 + y}, fixed});
             extrude(part, std::move(last), foot, "End plate");
         };
         JointPart two = piece(profile + " stringer, landing, " + which);
@@ -690,6 +691,24 @@ std::optional<JointModel> stairsModel(const SteelStairs& s, std::string* error) 
         put(model, {floor}, {Transform{}});
     }
     if (boltedTreads) bolted(model, std::move(bolts));
+    if (d) {
+        // Two anchors through each foot plate.
+        const BoltSize& size = *boltOf(c->fixing);
+        const Fastener& row = *fastenerOf(c->fixing);
+        const double above = std::ceil(foot + row.washer + row.nut + 5.0);
+        JointPart anchor = piece("Fixing anchor " + c->fixing + " x " + text(c->embedded + above) + " - 5.8");
+        Sketch rod = level(-c->embedded);
+        rod.circles.push_back({{0.0, 0.0}, size.d / 2.0});
+        extrude(anchor.part, std::move(rod), c->embedded + above, "Anchor rod");
+        JointPart nuts = nutPart(size, row), washers = washerPart(size, row);
+        const double zc = knee[2] + n[2] * offAxis - (knee[1] + n[1] * offAxis - foot) / sin * cos;
+        for (const double side : {1.0, -1.0})
+            for (const double z : {-30.0, 30.0}) {
+                const double x = side * (channel ? half + (d->tw + b) / 2.0 + 5.0 : half + b / 2.0 + d->tw / 2.0 + d->r + 12.0);
+                anchor.places.push_back(Transform::translation(x, 0, zc + z)), washers.places.push_back(Transform::translation(x, foot, zc + z)), nuts.places.push_back(Transform::translation(x, foot + row.washer, zc + z));
+            }
+        put(model, {anchor, nuts, washers}, {Transform{}});
+    }
     JointView side = seen("right"), front = seen("back");
     const double out1 = half + b + kPostPlate + kTongue;
     // The line through the nosings, on the floor's level in front of the first one and over the landing.
@@ -703,7 +722,7 @@ std::optional<JointModel> stairsModel(const SteelStairs& s, std::string* error) 
     side.axes.push_back({Vec3d{out1, r, 0}, Vec3d{out1, r, 0.5 * run}});
     front.dimensions.push_back({false, {{-half, 0, 0}, {half, 0, 0}}, 0, true});
     model.views = {side, front, seen("isometric")};
-    model.notes = {"the stairs' foot and top are fixed by their plates: the anchors and bolts there are to be checked"};
+    model.notes = {"the anchors at the stairs' foot are checked with common values: the approval of those bought decides"};
     if (!boltedTreads) model.notes.push_back("the treads are welded to these stringers: only a channel's web takes their bolts");
     return model;
 }
@@ -786,9 +805,31 @@ std::optional<JointModel> platformModel(const SteelPlatform& p, std::string* err
     closed.name = joist.name + " at the end";
     closed.part.setName(closed.name);
     const auto joistPlace = [&](double x) { return placedBy(X, Y, Z, {x, joistY, -half + m->tw / 2.0}); };
+    JointPart open = joist;
+    open.name = joist.name + " at the stairs";
+    open.part.setName(open.name);
+    if (p.stairs) {
+        // Plates on its flanges' tips for the stringers' ones, a bolt's edge under the lower holes at least.
+        const StairsHead& at1 = *p.stairs;
+        const BoltSize& size = *boltOf(at1.size);
+        const double face = xs.back() + js->b / 2.0, thick = 10.0, foot1 = std::min(under - js->h, p.height - at1.low - 1.5 * size.d0 - 5.0);
+        Document plates(DocumentType::Part, "plates");
+        BoltSet bolts(at1.size, "8.8");
+        for (const double way : {-1.0, 1.0}) {
+            Sketch one = at({face, 0, 0}, Y, Z);
+            rectangle(one, foot1, std::min(way * (at1.inner - 5.0), way * (at1.outer + 5.0)), under, std::max(way * (at1.inner - 5.0), way * (at1.outer + 5.0)));
+            for (const double down : {at1.high, at1.low}) {
+                one.circles.push_back({{p.height - down, way * at1.bolt}, size.d0 / 2.0});
+                bolts.add({face + thick + at1.thick, p.height - down, way * at1.bolt}, X, thick + at1.thick);
+            }
+            extrude(plates, std::move(one), thick, "Plate for the stairs");
+        }
+        graft(open.part, plates, joistPlace(xs.back()).inverse(), {});
+        bolted(model, std::move(bolts));
+    }
     for (std::size_t i = 0; i < xs.size(); ++i) {
         const Transform place = joistPlace(xs[i]);
-        (i == 0 ? closed : joist).places.push_back(place);
+        (i == 0 ? closed : i + 1 == xs.size() && p.stairs ? open : joist).places.push_back(place);
         put(model, joistFixings, {place, place * far});
     }
     // --- The railing: both long sides and the end of the first joist -----------------------------------------------------
@@ -853,6 +894,7 @@ std::optional<JointModel> platformModel(const SteelPlatform& p, std::string* err
         if (!crossBraces(model, c->bracing, c->sideBrace, true, {{0, 0, 0}, Y, minus(X), col->h, bay, 0.0}, nodes, true, sides, error)) return std::nullopt;
     }
     std::vector<JointPart> bars = {column, main, closed, joist};
+    if (p.stairs) bars.push_back(open);
     model.parts.insert(model.parts.begin(), bars.begin(), bars.end());
     for (const Transform& place : model.parts.front().places) put(model, anchors, {place * stood});
     JointView front = seen("front"), side = seen("right"), plan = seen("top");
