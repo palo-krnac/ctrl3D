@@ -291,7 +291,7 @@ void RenderDialog::start() {
             // as much as a pass: it is made when the passes since the last
             // one took a few times longer than it does, and at the end.
             std::vector<std::uint32_t> picture;
-            if (pass == 0 || pass + 1 == wanted || sinceShown >= 3.0 * lastShowing) {
+            if (pass == 0 || pass + 1 == wanted || sinceShown >= (pass < 8 ? 1.0 : 3.0) * lastShowing) {
                 const Clock::time_point showing = Clock::now();
                 picture = smooth ? m_tracer->smoothImage() : m_tracer->image();
                 lastShowing = std::chrono::duration<double>(Clock::now() - showing).count();
