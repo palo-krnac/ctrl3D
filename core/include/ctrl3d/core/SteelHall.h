@@ -19,6 +19,7 @@
 #include "ctrl3d/core/SteelMezzanine.h"
 #include "ctrl3d/core/SteelOpening.h"
 #include "ctrl3d/core/SteelPurlin.h"
+#include "ctrl3d/core/SteelSag.h"
 
 namespace ctrl3d::core {
 
@@ -55,6 +56,7 @@ struct HallCheck {
     PortalCheck frame;
     PortalJoints joints;
     PurlinCheck purlin, rail;
+    std::optional<SagCheck> sagRoof, sagWall, sagAnnex;   // the sag rods; the walls' with the gables'
     BracingCheck bracing;
     std::vector<double> railsAt;  // mm over the base
     std::vector<double> railsRight;  // of the right wall: more of them on a roof of one slope

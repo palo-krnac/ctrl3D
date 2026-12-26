@@ -447,6 +447,22 @@ std::optional<HallCheck> checkHall(const SteelHall& given) {
             decides(c->worst, "the gable's rails");
         }
     }
+    // --- The sag rods -------------------------------------------------------------------------------
+    const auto alongOf = [](const PurlinCheck& c) {
+        double q = 0.0;
+        for (const PurlinCase& each : c.cases) q = std::max(q, std::fabs(each.qy));
+        return q;
+    };
+    if (h.purlin.sagRods > 0) out.sagRoof = checkSag({h.purlin.sagRods, h.frame.longestBay(), h.purlin.pitch, static_cast<int>(out.frame.purlinsAt.size()), alongOf(out.purlin), !h.frame.mono});
+    if (h.rail.sagRods > 0) {
+        std::size_t rows = std::max(out.railsAt.size(), out.railsRight.size());
+        if (!out.posts.empty())
+            for (int cell = 0; cell + 1 < static_cast<int>(gableLines(h, out).size()); ++cell) rows = std::max(rows, gableRows(h, out, cell).size());
+        out.sagWall = checkSag({h.rail.sagRods, std::max(h.frame.longestBay(), out.posts.empty() ? 0.0 : out.gableSpan), h.railPitch, static_cast<int>(rows), alongOf(out.rail), false});
+    }
+    if (out.annex && out.annex->refuses.empty() && out.annex->sagRods > 0) out.sagAnnex = checkSag({out.annex->sagRods, h.frame.longestBay(), out.annex->pitch, out.annex->purlins, alongOf(out.annex->purlin), false});
+    for (const auto* each : {&out.sagRoof, &out.sagWall, &out.sagAnnex})
+        if (*each) decides((*each)->worst, "the sag rods");
     // --- The fly braces -----------------------------------------------------------------------------
     if (out.frame.refuses.empty()) {
         const auto one = checkFlyBrace(flyOf(h, raf->h, most(out.frame.flyForce))), two = checkFlyBrace(flyOf(h, col->h, most(out.frame.holdForce)));
@@ -801,8 +817,9 @@ std::optional<SteelHall> designHall(const SteelHall& given) {
         if (!post) return std::nullopt;
         h.post = *post;
     }
-    // The channels round the openings: the lightest that do, near the rails' height.
-    {
+    // The channels round the openings: the lightest that do, near the rails' height. Where none is
+    // strong enough the rails are to be deeper, and with them the channels.
+    for (int pass = 0; pass < 12; ++pass) {
         const auto wall = rolledDimensions(h.rail.kind, h.rail.size);
         const auto tube = tubeSize(h.rail.kind, h.rail.size);
         const double high = wall ? wall->h : tube ? tube->h : 160.0;
@@ -857,6 +874,19 @@ std::optional<SteelHall> designHall(const SteelHall& given) {
             while (next != rails.end() && next->first <= now) ++next;
             if (next != rails.end()) h.rail.size = next->second;
         }
+        const auto c = checkHall(h);
+        double jambs = 0.0;
+        if (c)
+            for (const OpeningCheck& each : openingsIn(*c)) jambs = std::max({jambs, each.jamb.worst, each.useSag, each.header.worst, each.useBolt});
+        if (jambs <= 1.0) break;
+        const double now = highOf(h.rail);
+        const auto deeper = std::find_if(rails.begin(), rails.end(), [&](const auto& each) {
+            Purlin one = h.rail;
+            one.size = each.second;
+            return highOf(one) > now + 1.0 && each.first >= toolboxSection(h.rail.kind, h.rail.size)->mass;
+        });
+        if (deeper == rails.end()) break;
+        h.rail.size = deeper->second;
     }
     // The purlins with the braces' pull as well.
     std::vector<std::pair<double, std::string>> sizes;
