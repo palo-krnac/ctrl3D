@@ -892,6 +892,12 @@ struct PathTracer::Impl {
         const float mapped = (x * (2.51f * x + 0.03f)) / (x * (2.43f * x + 0.59f) + 0.14f);
         return std::pow(std::clamp(mapped, 0.0f, 1.0f), 1.0f / 2.2f);
     }
+    // The light that shows as this.
+    static float lightOf(float shown) {
+        const float y = std::pow(std::clamp(shown, 0.0f, 1.0f), 2.2f);
+        const float a = 2.51f - 2.43f * y, b = 0.03f - 0.59f * y, c = -0.14f * y;
+        return (-b + std::sqrt(std::max(0.0f, b * b - 4.0f * a * c))) / (2.0f * a);
+    }
     static std::uint32_t packed(const V& c, float alpha = 1.0f) {
         const auto byte = [](float x) { return static_cast<std::uint32_t>(std::clamp(x, 0.0f, 1.0f) * 255.0f + 0.5f); };
         return (byte(alpha) << 24) | (byte(c.x) << 16) | (byte(c.y) << 8) | byte(c.z);
@@ -913,23 +919,31 @@ struct PathTracer::Impl {
         }
     }
     // 'light' of the model and what 'comes' through of the backdrop, means over the passes.
-    std::uint32_t finished(std::size_t i, const V& light, const V& comes) const {
+    // 'part' of the passes reached it; 'like' is the pixel whose share of the model it has: itself,
+    // or one beside it.
+    std::uint32_t finished(std::size_t i, std::size_t like, const V& light, const V& comes, float part) const {
         const float bright = options.brightness;
         if (!catching) return packed({tone(light.x * bright), tone(light.y * bright), tone(light.z * bright)});
         const float scale = 1.0f / static_cast<float>(std::max(done.load(), 1));
-        const float model = onModel[i] * scale;
+        const float model = onModel[like] * scale;
         V shown;
         if (model > 0.0f) shown = V{tone(light.x * bright / model), tone(light.y * bright / model), tone(light.z * bright / model)} * model;
         // What comes through is a part of the pixel (an outline) times a share of the light (a
         // shadow, a tint): the first as it is, the second as bright as it is on screen.
-        const float part = reached[i] * scale;
         const V share = part > 0.0f ? onScreen(comes * (1.0f / part)) * part : V{};
         if (options.backdrop == Backdrop::None) {
             const float alpha = std::clamp(1.0f - (share.x + share.y + share.z) / 3.0f, 0.0f, 1.0f);
             return alpha <= 0.0f ? 0u : packed(shown * (1.0f / alpha), alpha);
         }
         const int column = static_cast<int>(i % static_cast<std::size_t>(options.width)), row = static_cast<int>(i / static_cast<std::size_t>(options.width));
-        return packed(shown + behind(column, row) * share);
+        const V back = behind(column, row);
+        if (model > 0.999f && part > 0.0f) {
+            // Seen through glass: what that mirrors is added as light, not as brightness on screen.
+            const V clear = onScreen(comes * (1.0f / part));
+            const auto both = [&](float own, float b, float c) { return tone(own * bright + part * lightOf(b * c)); };
+            return packed({both(light.x, back.x, clear.x), both(light.y, back.y, clear.y), both(light.z, back.z, clear.z)});
+        }
+        return packed(shown + back * share);
     }
 };
 
@@ -1179,7 +1193,7 @@ std::vector<std::uint32_t> PathTracer::image() const {
     std::vector<std::uint32_t> picture(pixels, 0xFF000000u);
     const float scale = 1.0f / static_cast<float>(std::max(d.done.load(), 1));
     for (std::size_t i = 0; i < pixels; ++i) {
-        picture[i] = d.finished(i, V{d.sum[i * 3], d.sum[i * 3 + 1], d.sum[i * 3 + 2]} * scale, d.catching ? V{d.through[i * 3], d.through[i * 3 + 1], d.through[i * 3 + 2]} * scale : V{});
+        picture[i] = d.finished(i, i, V{d.sum[i * 3], d.sum[i * 3 + 1], d.sum[i * 3 + 2]} * scale, d.catching ? V{d.through[i * 3], d.through[i * 3 + 1], d.through[i * 3 + 2]} * scale : V{}, d.catching ? d.reached[i] * scale : 0.0f);
     }
     return picture;
 }
@@ -1199,10 +1213,13 @@ std::vector<std::uint32_t> PathTracer::smoothImage() const {
     };
     struct Both {
         V light, through;
+        float part = 0.0f;   // of the passes that reached the backdrop
     };
     std::vector<Seen> seen(pixels);
     std::vector<Both> light(pixels), next(pixels);
+    std::vector<std::size_t> like(pixels);
     for (std::size_t i = 0; i < pixels; ++i) {
+        like[i] = i;
         Seen& s = seen[i];
         const V n = {d.seenNormal[i * 3], d.seenNormal[i * 3 + 1], d.seenNormal[i * 3 + 2]};
         const float length = std::sqrt(dot(n, n)), times = d.seenTimes[i];
@@ -1219,7 +1236,7 @@ std::vector<std::uint32_t> PathTracer::smoothImage() const {
             s.colour = {std::max(c.x, 0.12f), std::max(c.y, 0.12f), std::max(c.z, 0.12f)};
         }
         light[i].light = {d.sum[i * 3] * scale / s.colour.x, d.sum[i * 3 + 1] * scale / s.colour.y, d.sum[i * 3 + 2] * scale / s.colour.z};
-        if (d.catching) light[i].through = V{d.through[i * 3], d.through[i * 3 + 1], d.through[i * 3 + 2]} * scale;
+        if (d.catching) light[i].through = V{d.through[i * 3], d.through[i * 3 + 1], d.through[i * 3 + 2]} * scale, light[i].part = d.reached[i] * scale;
     }
     // Lights are compared as the eye does: the brighter, the less a difference counts.
     const auto seenAs = [](const V& c) { return V{c.x / (1.0f + c.x), c.y / (1.0f + c.y), c.z / (1.0f + c.z)}; };
@@ -1233,19 +1250,19 @@ std::vector<std::uint32_t> PathTracer::smoothImage() const {
                 const std::size_t i = static_cast<std::size_t>(row) * width + column;
                 if (d.glassy[i] == 0 || before[i].surface) continue;
                 int count = 0;
-                std::size_t like = i;
+                std::size_t other = i;
                 Both all;
                 for (int dy = -1; dy <= 1; ++dy) {
                     for (int dx = -1; dx <= 1; ++dx) {
                         const std::size_t j = i + static_cast<std::size_t>(dy * width + dx);
                         if (!before[j].surface || d.glassy[j] == 0) continue;
-                        all.light = all.light + light[j].light, all.through = all.through + light[j].through;
-                        ++count, like = j;
+                        all.light = all.light + light[j].light, all.through = all.through + light[j].through, all.part += light[j].part;
+                        ++count, other = j;
                     }
                 }
                 if (count < 4) continue;
-                seen[i] = before[like];
-                light[i] = {all.light * (1.0f / static_cast<float>(count)), all.through * (1.0f / static_cast<float>(count))};
+                seen[i] = before[other], like[i] = other;
+                light[i] = {all.light * (1.0f / static_cast<float>(count)), all.through * (1.0f / static_cast<float>(count)), all.part / static_cast<float>(count)};
             }
         }
     }
@@ -1284,7 +1301,7 @@ std::vector<std::uint32_t> PathTracer::smoothImage() const {
                     const float mine = own.x + own.y + own.z, theirs = mean.x + mean.y + mean.z;
                     return mine > theirs * allowed + 0.02f || mine * allowed < theirs - 0.02f ? mean : own;
                 };
-                next[i] = {calmed(light[i].light, around.light), calmed(light[i].through, around.through)};
+                next[i] = {calmed(light[i].light, around.light), calmed(light[i].through, around.through), light[i].part};
             }
         }
     }
@@ -1344,10 +1361,11 @@ std::vector<std::uint32_t> PathTracer::smoothImage() const {
                                                  std::exp(-off - differs);
                             total.light = total.light + light[j].light * weight;
                             total.through = total.through + light[j].through * weight;
+                            total.part += light[j].part * weight;
                             weights += weight;
                         }
                     }
-                    next[i] = weights > 0.0f ? Both{total.light * (1.0f / weights), total.through * (1.0f / weights)} : light[i];
+                    next[i] = weights > 0.0f ? Both{total.light * (1.0f / weights), total.through * (1.0f / weights), total.part / weights} : light[i];
                 }
             }
         };
@@ -1365,7 +1383,7 @@ std::vector<std::uint32_t> PathTracer::smoothImage() const {
 
     std::vector<std::uint32_t> picture(pixels, 0xFF000000u);
     for (std::size_t i = 0; i < pixels; ++i) {
-        picture[i] = d.finished(i, light[i].light * seen[i].colour, light[i].through);
+        picture[i] = d.finished(i, like[i], light[i].light * seen[i].colour, light[i].through, light[i].part);
     }
     return picture;
 }
