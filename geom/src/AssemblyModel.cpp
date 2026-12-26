@@ -38,7 +38,7 @@ std::size_t faceCount(const Mesh& mesh) {
 
 // --- the mesh of a file, kept on disk between runs ------------------------
 
-constexpr char kCacheMagic[8] = {'C', '3', 'D', 'M', 'E', 'S', 'H', '2'};
+constexpr char kCacheMagic[8] = {'C', '3', 'D', 'M', 'E', 'S', 'H', '3'};
 
 std::filesystem::path pathOf(const std::string& utf8) {
     return std::filesystem::path(std::u8string(utf8.begin(), utf8.end()));
@@ -116,6 +116,7 @@ void writeCache(const std::filesystem::path& file, const std::string& path, long
         putAll(out, cached.mesh.indices);
         putAll(out, cached.mesh.triangleFace);
         putAll(out, cached.mesh.faceColor);
+        putAll(out, cached.mesh.faceMaterial);
         // The edges as one run of numbers and where each of them ends.
         std::vector<std::uint64_t> ends;
         std::vector<float> all;
@@ -166,6 +167,7 @@ bool readCache(const std::filesystem::path& file, const std::string& path, long 
     // No list can hold more entries than the file has bytes.
     if (!getAll(in, cached.mesh.positions, size) || !getAll(in, cached.mesh.indices, size) ||
         !getAll(in, cached.mesh.triangleFace, size) || !getAll(in, cached.mesh.faceColor, size) ||
+        !getAll(in, cached.mesh.faceMaterial, size) ||
         !getAll(in, ends, size) || !getAll(in, all, size)) {
         return false;
     }
@@ -220,6 +222,10 @@ void append(Mesh& whole, const Mesh& part, std::size_t faces, const core::Transf
         const std::uint32_t own = face < part.faceColor.size() ? part.faceColor[face] : 0;
         // A colour set on the component wins over the part's own.
         whole.faceColor[firstFace + face] = color != 0 ? color : own;
+    }
+    if (!part.faceMaterial.empty()) {
+        whole.faceMaterial.resize(firstFace, 0);
+        whole.faceMaterial.insert(whole.faceMaterial.end(), part.faceMaterial.begin(), part.faceMaterial.end());
     }
     for (const std::vector<float>& edge : part.edges) {
         std::vector<float> moved;
@@ -479,6 +485,9 @@ const AssemblyBuilder::Source& AssemblyBuilder::source(const std::string& path,
                         loaded.mesh.faceColor[static_cast<std::size_t>(face)] = color;
                     }
                 }
+            }
+            if (const std::uint8_t made = core::materialNumber(part.appearance().material); made != 0) {
+                loaded.mesh.faceMaterial.assign(faceCount(loaded.mesh), made);
             }
             // The part's material or colour, where a face has none of its own.
             const std::uint32_t partColor = core::displayColor(part.appearance());
