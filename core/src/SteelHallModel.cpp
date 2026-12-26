@@ -28,6 +28,9 @@ namespace {
 const char* const kNames[] = {
     // What stands beside the hall and in it: its own name follows (nameIn).
     FIELD("Lean-to - %1"), FIELD("Mezzanine - %1"), FIELD("Stairs - %1"),
+    FIELD("Barrier post %1"), FIELD("Barrier post"), FIELD("Filling of a barrier post"), FIELD("Foundation under the barriers"), FIELD("Room of the tube"),
+    FIELD("%1 bracket of the sag rods"), FIELD("%1 bracket of a tie"), FIELD("Bracket"), FIELD("Threaded rod %1"), FIELD("Threaded rod"), FIELD("Spacer tube %1"), FIELD("Spacer tube"), FIELD("Tie %1"), FIELD("Taper washer %1"), FIELD("Taper washer"),
+    FIELD("Anchor holes"),
     FIELD("Lean-to's %1 column"), FIELD("Lean-to's %1 column %2"), FIELD("%1 stud"), FIELD("%1 stud %2"), FIELD("%1 end rail"), FIELD("%1 end rail %2"), FIELD("Wall flashing %1"), FIELD("Rafter's end plate"), FIELD("Column's cap plate"),
     FIELD("Reinforcement under the lean-to's columns - %1 blocks"), FIELD("Reinforcement under the mezzanine's columns - %1 blocks"),
     FIELD("Wall sheet with an opening %1"), FIELD("Gable sheet with an opening %1"),
@@ -2242,7 +2245,7 @@ std::optional<AnnexParts> annexParts(const SteelHall& h, const HallCheck& c, Ann
         JointModel all;
         const Transform back = toHall.inverse();
         for (const JointPart& each : hall.parts) {
-            if (each.name.rfind("Foundation", 0) != 0) continue;
+            if (each.name.rfind("Foundation", 0) != 0 && each.name.rfind("Barrier post", 0) != 0) continue;
             JointPart copy = each;
             std::erase_if(copy.places, [&](Transform& p) {
                 p = back * p;
@@ -2712,6 +2715,31 @@ std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) 
         placed.push_back(std::move(one));
     }
     frameOpenings(model, h.openings, h.rail, jamb, placed, h.fasteners);
+    if (c->barrier && !c->barriers.empty()) {
+        const Barrier& one = *c->barrierAs;
+        const auto tube = tubeSize(ToolboxKind::RoundTube, one.tube);
+        const double top = -ColumnBase{}.grout, foot1 = top - c->barrier->embedded, high = c->barrier->height - foot1;
+        JointPart bollard = piece("Barrier post " + one.tube + " x " + text(high));
+        barOn(bollard.part, ToolboxKind::RoundTube, one.tube, {0, foot1, 0}, {0, 1, 0}, {0, 0, 1}, high, "Barrier post");
+        paintSteel(bollard, 0xFFF2B705);
+        forWorkshop(bollard, "front", "S235");
+        const auto concrete = [](const std::string& name) {
+            JointPart made = piece(name);
+            Appearance look;
+            look.material = "concrete";
+            made.part.setAppearance(look);
+            return made;
+        };
+        JointPart filling = concrete("Filling of a barrier post"), block = concrete("Foundation under the barriers");
+        Sketch core = level(foot1), body = level(top - one.depth), hole = level(top);
+        core.circles.push_back({{0.0, 0.0}, tube->h / 2.0 - tube->t}), hole.circles.push_back({{0.0, 0.0}, tube->h / 2.0});
+        rectangle(body, -one.block / 2.0, -one.block / 2.0, one.block / 2.0, one.block / 2.0);
+        extrude(filling.part, std::move(core), high, "Concrete"), extrude(block.part, std::move(body), one.depth, "Concrete");
+        feature(block.part, FeatureType::Cut, std::move(hole), c->barrier->embedded, "Room of the tube");
+        for (const BarrierPlace& each : c->barriers)
+            for (JointPart* part : {&bollard, &filling, &block}) part->places.push_back(Transform::translation(each.x, 0, each.z));
+        put(model, {bollard, filling, block}, {Transform{}});
+    }
     std::optional<AnnexParts> beside;
     Transform toHall;
     if (lean) {
