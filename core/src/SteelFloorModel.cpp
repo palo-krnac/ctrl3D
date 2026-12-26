@@ -136,6 +136,18 @@ JointPart floorSlab(const JointModel& hall, const FloorSlab& floor, const FloorG
         room.frame->origin[1] = from;
         feature(out.part, FeatureType::Cut, std::move(room), floor.thickness + 10.0, blocks ? "Room of the blocks" : "Room of the grout");
     }
+    // The anchors set into it from above.
+    for (const JointPart& each : hall.parts) {
+        if (bareName(each.name).rfind("Fixing anchor", 0) != 0) continue;
+        const Feature& rod = *std::find_if(each.part.features().begin(), each.part.features().end(), [](const Feature& f) { return f.type == FeatureType::Extrude; });
+        const Sketch& drawn = *each.part.find(rod.sketches.front())->sketch;
+        Sketch holes = level(0.0);
+        for (const Transform& place : each.places) {
+            const Vec3d p = place.apply({0, 0, 0});
+            if (p[0] > g.x0 && p[0] < g.x1 && p[2] > g.z0 && p[2] < g.z1) holes.circles.push_back({{p[2], p[0]}, drawn.circles.front().radius});
+        }
+        if (!holes.circles.empty()) feature(out.part, FeatureType::Cut, std::move(holes), std::min(-drawn.frame->origin[1], floor.thickness), "Anchor holes");
+    }
     out.places = {Transform{}};
     return out;
 }

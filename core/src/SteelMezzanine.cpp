@@ -11,7 +11,7 @@ std::optional<MezzanineCheck> checkMezzanine(const SteelHall& h, const HallCheck
     MezzanineCheck c;
     const auto decides = [&](double use, const std::string& what) { if (use > c.worst) c.worst = use, c.decides = what; };
     const auto no = [&](const char* why) { return c.refuses = why, c.worst = 99.0, c; };
-    c.as = m.platform, c.as.foot.reset();
+    c.as = m.platform, c.as.foot.reset(), c.as.quake = f.quake;
     // Its columns stand on the floor's level with their grout under it, as the hall's.
     const double grout = ColumnBase{}.grout;
     c.as.height = m.platform.height + grout;
@@ -23,7 +23,13 @@ std::optional<MezzanineCheck> checkMezzanine(const SteelHall& h, const HallCheck
     if (!col || !main || !hallCol) return std::nullopt;
     // --- Its feet: pressed; pushed sideways at the braced ones, both ways ---
     const double N = p->columnForce, more = p->braceMore, H = std::max(p->sideForce, p->endForce);
-    const std::vector<std::array<double, 4>> feet = {{0.0, N + more, 0.0, H}, {H, N + more, 0.0, 0.0}, {H, std::min(0.0, 0.25 * N - more), 0.0, 0.0}};
+    std::vector<std::array<double, 4>> feet = {{0.0, N + more, 0.0, H}, {H, N + more, 0.0, 0.0}, {H, std::min(0.0, 0.25 * N - more), 0.0, 0.0}};
+    if (p->quakeWeight > 0.0) {
+        // One diagonal brings its force to one foot; all of one way with 0.3 of the other.
+        const double E = std::max(p->quakeSide, p->quakeEnd);
+        for (const auto& [x, z] : {std::pair{E, 0.3 * E}, std::pair{0.3 * E, E}})
+            for (const double down : {p->quakeColumn + p->quakeMore, std::min(0.0, p->quakeLeast - p->quakeMore)}) feet.push_back({x, down, 0.0, z});
+    }
     c.useBase = designBase(c.base, c.as.columnKind, c.as.column, c.as.grade, false, feet);
     decides(c.useBase, "the mezzanine's bases");
     if (c.useBase >= 99.0) return c;
@@ -52,16 +58,18 @@ std::optional<MezzanineCheck> checkMezzanine(const SteelHall& h, const HallCheck
     if (c.under < 2100.0) return no("the mezzanine leaves less than 2100 mm under its beams: a higher one");
     if (c.over < 2100.0) return no("the mezzanine leaves less than 2100 mm under the hall's rafters: a lower one");
     // --- The stairs at its open end ---
-    c.end = platformBeside(c.as, c.platform) - rolledDimensions(c.as.joistKind, c.as.joist)->b / 2.0;
+    const auto last = rolledDimensions(c.as.joistKind, c.as.joist);
+    c.end = platformBeside(c.as, c.platform) - last->b / 2.0 - (m.stairs ? kStairsPlate : 0.0);
     double run = 0.0;
     c.steel = c.platform.mass;
     if (m.stairs) {
         c.steps = m.steps;
-        c.steps.rise = floor, c.steps.landing = 0.0;
+        c.steps.rise = floor, c.steps.landing = 0.0, c.steps.topArm = last->b / 2.0 + kStairsPlate, c.steps.concrete = h.floor.concrete;
         c.stairs = checkStairs(c.steps);
         const auto s = rolledDimensions(c.steps.kind, c.steps.size);
         if (!c.stairs || !s) return std::nullopt;
         run = c.stairs->run;
+        c.as.stairs = stairsHead(c.steps, *c.stairs);
         decides(c.stairs->worst, "the mezzanine's stairs");
         // They end on its last joist, which carries half of a field of the floor.
         const double W = m.platform.width / 1000.0, off = std::max(0.0, (W - c.steps.width / 1000.0) / 2.0);
@@ -75,6 +83,12 @@ std::optional<MezzanineCheck> checkMezzanine(const SteelHall& h, const HallCheck
             if (low < cross) return no("the mezzanine's stairs run into the bracing of its end: a wider one");
         }
         c.steel += 2.0 * (c.stairs->flight + 300.0) / 1000.0 * toolboxSection(c.steps.kind, c.steps.size)->mass;
+    }
+    // --- Its sway and the hall's in an earthquake: clear of each other (EN 1998-1 4.4.2.7) ---
+    if (c.platform.quakeWeight > 0.0) {
+        c.apart = c.across - hallCol->h / 2.0 - std::max(main->b, col->h) / 2.0;
+        c.needed = std::hypot(c.platform.quakeDrift, hall.frame.quakeDrift) / (f.quake.importance >= 2 ? 0.4 : 0.5);
+        decides(c.needed / std::max(c.apart, 1.0), "the mezzanine sways against the hall's columns");
     }
     if (c.along + m.platform.length + run + 800.0 > f.hallLength() - (hall.postFooting ? hall.postFooting->length / 2.0 : 0.0)) return no("the mezzanine with its stairs is longer than the hall");
     return c;

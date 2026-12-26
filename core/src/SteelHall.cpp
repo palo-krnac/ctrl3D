@@ -745,6 +745,7 @@ std::optional<SteelHall> designHall(const SteelHall& given) {
         while (h.bracing.panels % (2 * step) != 0) ++h.bracing.panels;
     }
     if (h.mezzanine.where > 0) {
+        h.mezzanine.platform.quake = h.frame.quake;
         const auto found = designMezzanine(h.mezzanine);
         if (!found) return std::nullopt;
         h.mezzanine = *found;

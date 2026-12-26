@@ -2747,7 +2747,7 @@ std::optional<JointModel> hallModel(const SteelHall& given, std::string* error) 
         if (k.stairs) {
             const auto stairs = stairsModel(k.steps, error);
             if (!stairs) return std::nullopt;
-            put(model, prefixed(stairs->parts, "Stairs - "), {placedBy({-1, 0, 0}, {0, 1, 0}, {0, 0, -1}, {x, 0, k.along + p.length - k.end + 0.5 + k.stairs->run})});
+            put(model, prefixed(stairs->parts, "Stairs - "), {placedBy({-1, 0, 0}, {0, 1, 0}, {0, 0, -1}, {x, 0, k.along + p.length - k.end + k.stairs->run})});
         }
         mezzanineAcross = {x - p.width / 2.0, x + p.width / 2.0};
         for (int i = 0; i <= p.bays; ++i) mezzanineAlong.push_back(k.along + i * p.length / p.bays);
