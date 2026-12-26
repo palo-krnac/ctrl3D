@@ -1,116 +1,129 @@
-# Úlohy 001: Motion
+# Tasks 001: Motion
 
-Značky: `[ ]` čaká, `[x]` hotové. Každá skupina je jeden PR s testami, prekladmi a obrázkami.
+`[ ]` waits, `[x]` is done. Each group is one PR with tests, translations and pictures.
 
-## 1. Lineárne vedenia a skrutky (R1.1-R1.4)
-- [x] Diely Toolboxu: koľajnica `linear_rail`, vozík `linear_carriage`, guľôčková skrutka `ball_screw`
-      (konce, matica), ložisková jednotka `screw_support` (BK pevná, BF voľná)
-- [x] Katalógové tabuľky veľkostí a únosností
-- [x] Výpočty: životnosť vedenia (ISO 14728-1), statická bezpečnosť, rozdelenie zaťaženia na vozíky;
-      životnosť skrutky (ISO 3408-5), kritické otáčky, vzper, moment na pohon
-- [x] Zostavenie lineárnej osi (MCP `linear_axis`, dialóg), väzba pre simuláciu
-- [x] Testy, preklady, náhľady v Toolboxe, obrázky
+## 1. Linear guides and screws (R1.1-R1.4)
+- [x] Library parts: rail `linear_rail`, carriage `linear_carriage`, ball screw `ball_screw` (ends, nut), support unit
+      `screw_support` (BK fixed, BF floating)
+- [x] Catalogue tables of sizes and load ratings
+- [x] Calculations: life of a guide (ISO 14728-1), static safety, sharing of the load between carriages; life of a
+      screw (ISO 3408-5), critical speed, buckling, driving torque
+- [x] Linear axis in one command (MCP `linear_axis`, window), tie for the simulation
+- [x] Tests, translations, previews in the library, pictures
 
-## 2. Motion prvky, ustálený stav, schéma (R2, R3, R4.1)
-- [x] `Motion.h`: os, prvok, väzba; motor, spojka, prevodovky, skrutka, hrebeň, remeň, navíjačka, záťaž, brzda
-- [x] Ustálený stav s vetvením
-- [x] Motion schéma so značkami ISO 3952-1, označenie IEC 81346, z modelu uloženého v zostave
-- [x] Diely Toolboxu pre motor IEC, servomotor, zubovú spojku, planétovú prevodovku (s vlastnosťou Motion)
-- [x] Lineárna os aj v smere Y a Z
-- [ ] Model zostavený automaticky z geometrie zostavy (súosové hriadele) - s krokom 5
+## 2. Motion elements, steady state, diagram (R2, R3, R4.1)
+- [x] `Motion.h`: axis, element, connection; motor, coupling, gearboxes, screw, rack, belt, winder, load, brake
+- [x] Steady state with branches
+- [x] Motion diagram with ISO 3952-1 symbols and IEC 81346 designations, from the model kept in the assembly
+- [x] Library parts for an IEC motor, servo motor, jaw coupling, planetary gearbox (with the Motion property)
+- [x] Linear axis along Y and Z too
+- [ ] A model made by itself from the geometry of the assembly (coaxial shafts) - with step 5
 
-## 3. Snímače (R5)
-- [x] Diely a detekčné zóny, dorazy a referenčný bod na osi
-- [x] Spínanie z geometrie zostavy (lúč z čela snímača, materiál cieľa), signály PLC
-- [x] Stavy snímačov počas animácie
+## 3. Sensors (R5)
+- [x] Parts and detection zones, end stops and the reference point of an axis
+- [x] Switching by the geometry of the assembly (a ray from the sensor's face, material of the target), PLC signals
+- [x] States of the sensors during the animation
 
-## 4. Dimenzovanie a simulácia v čase (R4.2-R4.4)
-- [x] Pohybové profily, J/i², špičkový a RMS moment, kontroly
-- [x] Integrátor, navíjačka D(t), ťah, taper
-- [x] Grafy
-- [ ] Pružnosť a vôle v simulácii; grafy synchronizované s animáciou - s krokom 5
+## 4. Sizing and simulation in time (R4.2-R4.4)
+- [x] Motion profiles, J/i², peak and RMS torque, checks
+- [x] Integrator, winder D(t), tension, taper
+- [x] Graphs
+- [ ] Elasticity and backlash in the simulation; graphs in step with the animation - with step 5
 
-## 5. Animácia a video (R7)
-- [x] Časová os, väzba osí na komponenty, kolízie v pohybe
-- [x] Export MP4 / AVI / PNG
-- [x] Rastúci kotúč navíjačky a bežiaci pás v obraze; stavy snímačov počas pohybu
+## 5. Animation and video (R7)
+- [x] Timeline, ties of axes to components, collisions during motion
+- [x] Export of MP4 / AVI / PNG
+- [x] The growing roll of a winder and a running belt in the picture; states of sensors during motion
+- [ ] Editing of the timeline between poses
 
 ## 6. PLC (R6)
-- [x] Zbernica signálov, tabuľka, import a export
-- [x] Virtuálny pohon CiA 402 / PROFIdrive
-- [x] Runtime Modbus TCP: virtuálne uvedenie do prevádzky so skutočným PLC (snímače z geometrie, virtuálne pohony hýbu osami)
-- [x] Runtime OPC UA: server so šifrovaním (Basic256Sha256, Aes128/Aes256, Sign / SignAndEncrypt), certifikáty, prihlásenie
-- [x] Runtime ctrl32: projekt ctrl32 ako PLC stroja (Modbus TCP, úvodný program CiA 402, webová obrazovka), overené s runtime ctrl32 pre Linux
+- [x] Signal bus, table, import and export
+- [x] Virtual drive CiA 402 / PROFIdrive
+- [x] Modbus TCP runtime: virtual commissioning with a real PLC (sensors from the geometry, virtual drives move the axes)
+- [x] OPC UA runtime: a server with encryption (Basic256Sha256, Aes128/Aes256, Sign / SignAndEncrypt), certificates, login
+- [x] ctrl32 runtime: a ctrl32 project as the PLC of the machine (Modbus TCP, a first CiA 402 program, a web screen),
+      verified with the ctrl32 runtime for Linux
 - [ ] PLCSIM Advanced
 
-## 7. G-kód (R8)
-- [x] Interpreter (LinuxCNC/ISO, Fanuc, Marlin), plánovač (rýchlosť, zrýchlenie, ryv, rohy, výhľad dopredu), dráha nástroja, krokovanie po riadkoch, prekročenie zdvihu, sily osí
-- [ ] Úber materiálu
+## 7. G-code (R8)
+- [x] Interpreter (LinuxCNC/ISO, Fanuc, Marlin), planner (speed, acceleration, jerk, corners, look-ahead), toolpath,
+      stepping by lines, overtravel, forces of the axes
+- [ ] Removal of material
 
-## 8. Roboty (R9) - pred PLC
-- [x] Knižnica robotov z ROS-Industrial (KUKA, ABB, FANUC; kinematika, limity, rýchlosti, meshe, pasívne kĺby)
-- [x] Mesh komponenty (STL s farbami), zjednodušenie siete
-- [x] Dopredná a inverzná kinematika, jog (osi, X Y Z A B C, nástroj), singularity
-- [x] Program robota: body, PTP / LIN / CIRC, rýchlosť, zaoblenie, čakanie, výstupy, uchopenie a pustenie dielu
-- [x] Obálka dosahu
-- [x] Export KRL, RAPID, TP
-- [x] Farby robotov podľa výrobcov (ABB biela s červeným logom, KUKA oranžová, FANUC žltá...)
+## 8. Robots (R9) - before the PLC
+- [x] Library of robots from ROS-Industrial (KUKA, ABB, FANUC; kinematics, limits, speeds, meshes, passive joints)
+- [x] Mesh components (STL with colours), simplification of meshes
+- [x] Forward and inverse kinematics, jogging (axes, X Y Z A B C, tool), singularities
+- [x] Robot program: points, PTP / LIN / CIRC, speed, blending, waits, outputs, gripping and releasing of a part
+- [x] Working envelope
+- [x] Export of KRL, RAPID, TP
+- [x] Colours of the robots by their makers
 
-### 8.1 Čo má RoboDK a čo z toho chceme (aby nič nechýbalo)
-Inštrukcie programu:
-- [x] MoveJ (PTP), MoveL (LIN), MoveC (CIRC), rýchlosť, zaoblenie, čakanie, nastavenie výstupu, pripojenie a odpojenie objektu (GRIP, RELEASE)
-- [x] Nastavenie nástroja a referenčného rámca (base / work object) v programe, viac nástrojov a rámcov (každý pohyb svoj; KRL $TOOL/$BASE, RAPID tooldata/wobjdata, TP UTOOL, UR set_tcp)
-- [x] Bezpečný odstup pri plánovaní dráhy bez kolízií
-- [x] Správa, pauza, volanie podprogramu, čakanie na vstup, inline podprogramy (simulácia rozvinie volania; export zapíše aj volané programy)
-- [x] Udalosti simulácie: skryť / zobraziť objekt (SHOW / HIDE; prvé SHOW = diel začína skrytý, privezenie dielu), čakanie na diel (WAITIN na snímač dopravníka), dopravník
-- [x] Ďalšie udalosti: absolútna a relatívna poloha objektu (PLACE), robot domov (HOME), kópie dielu a podávač (prísun po s)
-- [x] Prevod kruhových pohybov na lineárne, delenie veľkých programov
+### 8.1 What offline programming needs
+Program instructions:
+- [x] PTP, LIN, CIRC, speed, blending, wait, set output, attach and detach a part (GRIP, RELEASE)
+- [x] Tools and frames in the program, several of them (each move its own)
+- [x] Safe distance in planning a collision-free path
+- [x] Message, pause, subprogram call, wait for input (the simulation unrolls calls; the export writes the programs called)
+- [x] Events of the simulation: show and hide a part, wait for a part, conveyor
+- [x] More events: absolute and relative place of a part (PLACE), robot home (HOME), copies of a part and a feeder
+- [x] Arcs turned into straight moves, long programs split
 
-Ciele:
-- [x] Ciele v kĺboch (osi)
-- [x] Ciele na povrchu (klik na plochu: normála, v kúte os kúta), priblíženie a odsun
-- [x] Karteziánske ciele v rámci (base / work object)
-- [x] Konfigurácia ramena (flip / up / top, KUKA S a T, ABB cf, FANUC config) zvoliteľná pri cieli
+Targets:
+- [x] Joint targets
+- [x] Targets on a surface (click a face: its normal, in a corner the bisector), approach and retract
+- [x] Cartesian targets in a frame
+- [x] Arm configuration (flip / up / top, KUKA S and T, ABB cf, FANUC config) chosen at the target
 
-Projekty výroby:
-- [x] Sledovanie krivky (body na modeli, po hrane medzi bodmi na jednej hrane): zváranie, odihlovanie, lepenie, s uhlom vedenia, pracovným uhlom a odstupom
-- [x] Krivka z CSV a z celej hrany jedným klikom
-- [x] Sledovanie bodov (vŕtanie, nitovanie)
-- [x] Obrábanie robotom z G-kódu (CAM) a 3D tlač robotom (APT zatiaľ nie)
-- [x] Zváranie s rozkyvom (weave), lakovanie a striekanie (simulácia pištole)
-- [x] Optimalizácia dráhy: otáčanie nástroja okolo jeho osi, aby sa obišli singularity a limity
-- [ ] ... aj kolízie
+Production projects:
+- [x] Following a curve: welding, deburring, gluing, with lead angle, work angle and distance
+- [x] A curve from CSV and from a whole edge in one click
+- [x] Following points (drilling, riveting)
+- [x] Robot machining and 3D printing from G-code (no APT yet)
+- [x] Welding with weaving, painting and spraying
+- [x] Path optimisation: turning the tool about its axis to avoid singularities and limits
+- [ ] ... and collisions
 
-Simulácia a kontrola:
-- [x] Kolízie počas pohybu, singularity, limity a rýchlosti osí
-- [x] Plánovač dráhy bez kolízií (RRT-Connect + skracovanie) medzi dvoma bodmi; s externými osami
-- [x] Mapa kolízií (ktoré dvojice kontrolovať), správa o čase cyklu po krokoch
-- [x] Dopravníky (smer, rýchlosť, doraz, rad dielov s rozostupom, výstup spúšťa, koncový snímač)
-- [x] Simulované kamery (2D / 3D): obraz cez objektív, hĺbka (16-bit PNG), mračno bodov (PLY), nájdené diely a ich poloha, kamera na prírube, video cez kameru
-- [x] Diel položený na dopravník ide ďalej (aj na pás, ktorý začína prázdny)
-- [x] Jednoduchá gravitácia (pustený diel padne na to, čo je pod ním)
-- [x] Export videa; [ ] 3D HTML simulácia na zdieľanie
+Simulation and checks:
+- [x] Collisions during motion, singularities, limits and speeds of the axes
+- [x] Planner of collision-free paths (RRT-Connect + shortening), with external axes
+- [x] Collision map, report of the cycle time by steps
+- [x] Conveyors (direction, speed, stop, a row of parts, started by an output, end sensor)
+- [x] Simulated cameras (2D / 3D): picture, depth (16-bit PNG), point cloud (PLY), parts found and their place, camera on
+      the flange, video through a camera
+- [x] A part put on a conveyor goes on (also on one that starts empty)
+- [x] Simple gravity (a released part falls on what is under it)
+- [x] Video export
+- [ ] 3D simulation in HTML for sharing
 
-Externé osi a mechanizmy:
-- [x] Lineárna dráha (7. os) a otočný stôl / polohovadlo synchronizované s robotom (až +6 osí; LIN a CIRC voči obrobku, E1..E6 v KRL, RAPID, TP)
-- [x] Vlastné mechanizmy (chápadlá s pohybom prstov, lineárne osi) ako nástroje
-- [x] Kalibrácia nástroja (TCP zo 4 bodov) a rámca (3 body); kalibrácia robota neskôr
-- [x] Pracovný systém programu (KUKA $BASE, ABB wobjdata)
+External axes and mechanisms:
+- [x] Linear track (7th axis) and positioner in step with the robot (up to 6 more axes)
+- [x] Mechanisms of your own (grippers with moving fingers, linear axes) as tools
+- [x] Calibration of a tool (4 points) and a frame (3 points)
+- [ ] Calibration of the robot
+- [x] Work frame of the program (KUKA $BASE, ABB wobjdata)
 
-Reálny robot a rozhrania:
-- [x] ROS (rosbridge): sledovanie aj posielanie trajektórie
-- [x] Ovládače pre priame pripojenie k riadiacim systémom (KUKA RSI, ABB EGM, FANUC Stream Motion, URScript cez socket; EKI a RWS zatiaľ nie; vyskúšané proti simulovaným riadeniam)
-- [x] API pre AI agentov (MCP); [ ] Python API
+Real robots and interfaces:
+- [x] ROS (rosbridge): following and sending of a trajectory
+- [x] Drivers for a direct connection (KUKA RSI, ABB EGM, FANUC Stream Motion, URScript; no EKI and RWS yet; tried
+      against simulated controllers)
+- [x] API for AI agents (MCP)
+- [ ] Python API
 
-Postprocesory (okrem KRL, RAPID, TP):
+Post-processors (besides KRL, RAPID, TP):
 - [x] Universal Robots (URScript), Yaskawa (INFORM), Stäubli (VAL3), Kawasaki (AS)
-- [x] Denso (PacScript), Epson (SPEL+), Comau (PDL2), Nachi (FD), Mitsubishi (MELFA BASIC), Doosan (DRL), G-kód polohy nástroja (oblúky ako 5 mm úseky)
-- [x] ROS: import URDF/xacro, export balíka ROS 2 (URDF, meshe, launch), živé prepojenie cez rosbridge
-- [x] Universal Robots (9, s ich podmienkami pre grafiku a copyrightom), Yaskawa (12), Stäubli (12), Kawasaki (7, kinematika; tvary kreslí ctrl3D, CAD dáta Kawasaki sa nesmú šíriť)
-- [x] Delta roboty (paralelná kinematika: ABB IRB 360 FlexPicker, FANUC M-1iA / M-3iA, KUKA KR DELTA, Yaskawa MPP3): analytická priama a inverzná kinematika, ramená a tyče kreslené podľa polohy platformy, pick-and-place z dopravníka
+- [x] Denso (PacScript), Epson (SPEL+), Comau (PDL2), Nachi (FD), Mitsubishi (MELFA BASIC), Doosan (DRL), G-code
 
-## 9. Popri tom
-- [x] Ozubenia (R10): čelné, šikmé, vnútorné, hrebeň, planétová sada; evolventa a päta od nástroja, posunutie, vôľa; výpočet dvojice a ISO 6336; DXF; tabuľka ISO 1340
-- [ ] Ozubenia (R10): kužeľové, šnek a šnekové koleso; výkres s tabuľkou ozubenia jedným príkazom
-- [ ] `.ctrl3dlib` a webový katalóg (R11)
-- [ ] Guľaté a kladkové vedenia, trapézové skrutky, hrebeň (R1.5)
+More robots and exchange:
+- [x] ROS: import of URDF/xacro, export of a ROS 2 package, live link over rosbridge
+- [x] Universal Robots (9, under their terms for graphics), Yaskawa (12), Stäubli (12), Kawasaki (7, kinematics; shapes
+      drawn by ctrl3D, because Kawasaki's CAD data must not be passed on)
+- [x] Delta robots (ABB IRB 360, FANUC M-1iA / M-3iA, KUKA KR DELTA, Yaskawa MPP3): analytical kinematics, arms and rods
+      drawn by the place of the platform, pick and place from a conveyor
+
+## 9. Alongside
+- [x] Gears (R10): spur, helical, internal, rack, planetary set; involute and root from the tool, profile shift,
+      backlash; the pair and ISO 6336; DXF; ISO 1340 table
+- [x] Gears (R10): bevel, worm and worm wheel; the gear table on a drawing in one command
+- [ ] `.ctrl3dlib` and a web catalogue (R11)
+- [ ] Round and roller guides, trapezoidal screws, rack (R1.5)
