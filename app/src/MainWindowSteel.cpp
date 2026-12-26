@@ -6,6 +6,7 @@
 #include <QApplication>
 #include <QBuffer>
 #include <QCheckBox>
+#include <QLineEdit>
 #include <QComboBox>
 #include <QDate>
 #include <QDesktopServices>
@@ -224,6 +225,20 @@ void MainWindow::showSteelStructures() {
                     row = box;
                     break;
                 }
+                case Kind::Numbers: {
+                    auto* line = new QLineEdit(body);
+                    page.show.push_back([line, f] { line->setText(QString::fromStdString(core::fieldText(f))); });
+                    // What cannot be read goes back to what it was.
+                    connect(line, &QLineEdit::editingFinished, &dialog, [&changed, line, f] {
+                        const std::string before = core::fieldText(f), now = line->text().toStdString();
+                        if (now == before) return;
+                        core::setField(f, now);
+                        line->setText(QString::fromStdString(core::fieldText(f)));
+                        if (core::fieldText(f) != before) changed();
+                    });
+                    row = line;
+                    break;
+                }
                 case Kind::Profile: {
                     auto* pair = new QWidget(body);
                     auto* lay = new QHBoxLayout(pair);
@@ -235,6 +250,7 @@ void MainWindow::showSteelStructures() {
                     for (const Tool each : f.kinds) {
                         const QString name = each == Tool::IBeam ? QStringLiteral("IPE") : each == Tool::WideBeamA ? QStringLiteral("HEA") : each == Tool::WideBeamB ? QStringLiteral("HEB")
                                              : each == Tool::WideBeamM ? QStringLiteral("HEM") : each == Tool::Channel ? QStringLiteral("UPE") : each == Tool::ChannelN ? QStringLiteral("UPN")
+                                             : each == Tool::ZPurlin ? tr("Z, cold-formed") : each == Tool::CPurlin ? tr("C, cold-formed")
                                              : each == Tool::EqualAngle ? tr("L equal") : each == Tool::UnequalAngle ? tr("L unequal") : each == Tool::SquareTube ? tr("Square tube")
                                              : each == Tool::RectTube ? tr("Rectangular tube") : each == Tool::HotSquareTube ? tr("Square tube, hot finished")
                                              : each == Tool::HotRectTube ? tr("Rectangular tube, hot finished") : each == Tool::RoundTube ? tr("Round tube") : tr("Flat bar");

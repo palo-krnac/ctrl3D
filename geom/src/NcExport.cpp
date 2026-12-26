@@ -260,6 +260,13 @@ bool profilePiece(NcPiece& piece, Kernel& kernel, const Shape& shape, const Sket
     if (!d) return why = "its section is unknown", false;
     piece.height = d->h, piece.width = d->b, piece.flange = d->tf, piece.web = d->tw, piece.radius = d->r;
     const Vec &X = f.x, &Y = f.y;
+    if (kind == K::ZPurlin || kind == K::CPurlin) {
+        // Rolled out of a coil and punched through its web alone.
+        piece.code = kind == K::CPurlin ? "C" : "SO";
+        if (!faceOf(piece, kernel, shape, slice(plus(plus(f.origin, Y, -d->h / 2.0), X, kind == K::CPurlin ? 0.5 * d->tw : 0.2 * d->tw), Y), 'v', d->h, 3.0 + d->r, why)) return false;
+        square(piece);
+        return true;
+    }
     const bool angle = kind == K::EqualAngle || kind == K::UnequalAngle, channel = kind == K::Channel || kind == K::ChannelN;
     piece.code = angle ? "L" : channel ? "U" : "I";
     if (angle) {
@@ -535,7 +542,7 @@ namespace {
 // Concrete, and what is bought by the piece: bolts and what goes with them, gratings.
 bool isBought(const core::Document& part) {
     if (part.appearance().material == "concrete") return true;
-    static const std::vector<std::string> names = {"Head", "Nut", "Washer", "Anchor rod", "Bearing bars", "Grating", "Trapezoidal sheet", "Gate leaf", "Glazing", "Gutter", "Downpipe"};
+    static const std::vector<std::string> names = {"Head", "Nut", "Washer", "Anchor rod", "Bearing bars", "Grating", "Trapezoidal sheet", "Sandwich panel", "Roof light", "Kerb", "Gate leaf", "Glazing", "Gutter", "Downpipe"};
     return std::any_of(part.features().begin(), part.features().end(), [](const Feature& each) {
         return (each.type == FeatureType::Extrude || each.type == FeatureType::Sweep || each.type == FeatureType::Loft) && (std::find(names.begin(), names.end(), each.name) != names.end() || (each.params.count("nc") && each.params.at("nc") < 0.0));
     });

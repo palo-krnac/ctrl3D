@@ -49,12 +49,14 @@ struct TakeOff {
         std::string name;       // "IPE 360 S235"
         double mass = 0.0;      // kg/m
         bool hollow = false;
+        bool cold = false;      // rolled to length and galvanized by its maker
         std::vector<BarNeed> needs;
         double net = 0.0;       // kg
     };
     std::vector<Profile> profiles;
     std::vector<BillLine> plates, others;   // a plate: as thick as it is sold, net as it is drawn
-    double steel = 0.0, surface = 0.0;      // kg of bars and plates, m² of them
+    double steel = 0.0, surface = 0.0;      // kg of bars and plates, m² to paint
+    double cold = 0.0;                      // kg of it that comes from its maker as it is put up
     struct Piece {
         std::string name, what;    // "IPE 360 rafter 1", a kind's id
         int quantity = 0;

@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "ctrl3d/core/SteelCold.h"
 #include "ctrl3d/core/SteelFrame.h"
 
 namespace ctrl3d::core {
@@ -21,10 +22,12 @@ struct Purlin {
     int spans = 1;                   // 1 simply supported, 2 over two, 3 running on
     double pitch = 2000.0;           // mm, between the purlins
     double slope = 6.0;              // degrees, the roof's
+    bool mono = false;               // of a roof of one slope
     int sagRods = 0;                 // in each span, holding it in the roof's plane
     bool held = true;                // the cladding holds the flange it is fixed to
     double cladding = 0.20;          // kN/m²
     double snow = 1.0, exposure = 1.0;
+    double drift = 1.0;              // how many times the snow lies here for a drift against a higher building
     double imposed = 0.40;           // category H (roofs)
     double wind = 26.0;
     int terrain = 2;
@@ -46,11 +49,13 @@ struct PurlinCase {
     double field = 0.0, support = 0.0;   // kN·m about the strong axis
     double across = 0.0;             // kN·m about the weak one
     double shear = 0.0, reaction = 0.0, reactionAcross = 0.0;  // kN on one frame
-    MemberCheck member;
+    MemberCheck member;              // of a cold-formed one only what it takes in bending
+    ColdUse cold;
     double use = 0.0;
 };
 struct PurlinCheck {
     WindPressure pressure;
+    std::optional<ColdSection> cold;     // a cold-formed one's effective section
     double cpDown = 0.0, cpUp = 0.0; // cpe less cpi, the most each way
     double snowOnRoof = 0.0, own = 0.0;  // kN/m², kN/m
     std::vector<PurlinCase> cases;

@@ -114,6 +114,7 @@ struct SteelPlatform {
     std::string bolt = "M16", boltClass = "8.8";
     bool braced = true;                    // crossed angles in one bay of each long side and at both ends
     std::string brace = "50 x 5";          // equal angles
+    std::optional<ColumnBase> foot;        // its columns' bases, designed elsewhere, with their blocks (none: plain ones)
 };
 struct PlatformCheck {
     int joists = 0;                        // in one bay, with the end ones
@@ -133,6 +134,8 @@ struct PlatformCheck {
     std::string decides;
     std::vector<std::string> notes;
 };
+// How far its last joists stand from the columns' axes.
+double platformBeside(const SteelPlatform& platform, const PlatformCheck& check);
 std::optional<PlatformCheck> checkPlatform(const SteelPlatform& platform);
 std::optional<SteelPlatform> designPlatform(const SteelPlatform& platform);
 

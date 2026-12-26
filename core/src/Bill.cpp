@@ -13,16 +13,20 @@ const std::vector<BillKind>& billKinds() {
     static const std::vector<BillKind> kinds = {
         {"profiles", FIELD("Rolled profiles"), "kg", FIELD("Steel")},
         {"hollow", FIELD("Hollow sections"), "kg", FIELD("Steel")},
+        {"cold", FIELD("Cold-formed purlins and rails, galvanized"), "kg", FIELD("Steel")},
         {"plates", FIELD("Plates"), "kg", FIELD("Steel")},
         {"gratings", FIELD("Gratings"), "m²", FIELD("Steel")},
         {"fasteners", FIELD("Bolts, nuts, washers"), "kg", FIELD("Steel")},
         {"anchors", FIELD("Anchor bolts"), "kg", FIELD("Steel")},
         {"workshop", FIELD("Making it in the workshop"), "kg", FIELD("Work")},
         {"assembly", FIELD("Putting it up on site"), "kg", FIELD("Work")},
+        {"transport", FIELD("Transport to the site"), "kg", FIELD("Work")},
         {"paint", FIELD("Painting"), "m²", FIELD("Surface")},
         {"galvanizing", FIELD("Hot-dip galvanizing"), "kg", FIELD("Surface")},
         {"fire", FIELD("Fire protection"), "m²", FIELD("Surface")},
         {"sheets", FIELD("Trapezoidal sheets"), "m²", FIELD("Roof and walls")},
+        {"panels", FIELD("Sandwich panels"), "m²", FIELD("Roof and walls")},
+        {"roof_lights", FIELD("Clear sheets in the roof"), "m²", FIELD("Roof and walls")},
         {"flashings", FIELD("Flashings and trims"), "m", FIELD("Roof and walls")},
         {"gutters", FIELD("Gutters"), "m", FIELD("Roof and walls")},
         {"downpipes", FIELD("Downpipes"), "m", FIELD("Roof and walls")},
@@ -30,6 +34,12 @@ const std::vector<BillKind>& billKinds() {
         {"gates", FIELD("Gates"), "m²", FIELD("Openings")},
         {"doors", FIELD("Doors"), "m²", FIELD("Openings")},
         {"windows", FIELD("Windows"), "m²", FIELD("Openings")},
+        {"roof_windows", FIELD("Roof windows"), "m²", FIELD("Openings")},
+        {"excavation", FIELD("Digging, with what is carted away"), "m³", FIELD("Foundations and floor")},
+        {"backfill", FIELD("Filling back and compacting"), "m³", FIELD("Foundations and floor")},
+        {"gravel", FIELD("Gravel bed"), "m³", FIELD("Foundations and floor")},
+        {"membrane", FIELD("Membrane under the floor"), "m²", FIELD("Foundations and floor")},
+        {"formwork", FIELD("Formwork"), "m²", FIELD("Foundations and floor")},
         {"concrete", FIELD("Concrete"), "m³", FIELD("Foundations and floor")},
         {"grout", FIELD("Grout under the plates"), "m³", FIELD("Foundations and floor")},
         {"rebar", FIELD("Reinforcing bars B500B"), "kg", FIELD("Foundations and floor")},
@@ -124,18 +134,21 @@ Bill billOf(const TakeOff& t, const std::vector<BillLine>& more, const BillSetti
     std::vector<BillLine> all;
     const auto add = [&](const std::string& kind, const std::string& name, double quantity, double net) { all.push_back({kind, name, std::round(quantity * 1000.0) / 1000.0, std::round(net * 1000.0) / 1000.0}); };
     for (const TakeOff::Profile& p : t.profiles) {
-        Bill::Cutting best{p.name, p.mass, cutBars(p.needs, s.stock)};
+        Bill::Cutting best{p.name, p.mass, p.cold ? std::vector<BarStock>{} : cutBars(p.needs, s.stock)};
+        if (p.cold)   // each as long as it is
+            for (const BarNeed& need : p.needs)
+                for (int i = 0; i < need.quantity; ++i) best.bars.push_back({need.length, {{need.name, need.length}}, 0.0});
         double least = 0.0;
         for (const BarStock& bar : best.bars) least += bar.length;
-        add(p.hollow ? "hollow" : "profiles", p.name, least / 1000.0 * p.mass, p.net);
+        add(p.cold ? "cold" : p.hollow ? "hollow" : "profiles", p.name, least / 1000.0 * p.mass, p.net);
         bill.cutting.push_back(std::move(best));
     }
     for (const BillLine& each : t.plates) add("plates", each.name, each.quantity * (1.0 + s.plates / 100.0), each.net > 0.0 ? each.net : each.quantity);
     for (const BillLine& each : t.others) add(each.kind, each.name, each.quantity, each.quantity);
     if (t.steel > 0.0) {
-        add("workshop", "", t.steel, t.steel), add("assembly", "", t.steel, t.steel);
+        add("workshop", "", t.steel - t.cold, t.steel - t.cold), add("assembly", "", t.steel, t.steel), add("transport", "", t.steel, t.steel);
         if (s.coating == 1) add("paint", "", t.surface, t.surface);
-        if (s.coating == 2) add("galvanizing", "", t.steel, t.steel);
+        if (s.coating == 2) add("galvanizing", "", t.steel - t.cold, t.steel - t.cold);
     }
     for (const BillLine& each : more) add(each.kind, each.name, each.quantity, each.net > 0.0 ? each.net : each.quantity);
     for (const BillKind& kind : billKinds())

@@ -112,7 +112,7 @@ void bar(ReportFigure& f, Point2 a, Point2 b, double force, double most, bool la
 }
 
 const std::vector<ToolboxKind>& purlinKinds() {
-    static const std::vector<ToolboxKind> all = {ToolboxKind::IBeam, ToolboxKind::WideBeamA, ToolboxKind::WideBeamB, ToolboxKind::Channel, ToolboxKind::ChannelN, ToolboxKind::SquareTube, ToolboxKind::RectTube, ToolboxKind::HotSquareTube, ToolboxKind::HotRectTube};
+    static const std::vector<ToolboxKind> all = {ToolboxKind::IBeam, ToolboxKind::ZPurlin, ToolboxKind::CPurlin, ToolboxKind::WideBeamA, ToolboxKind::WideBeamB, ToolboxKind::Channel, ToolboxKind::ChannelN, ToolboxKind::SquareTube, ToolboxKind::RectTube, ToolboxKind::HotSquareTube, ToolboxKind::HotRectTube};
     return all;
 }
 const std::vector<ToolboxKind>& braceKinds() {
@@ -150,7 +150,7 @@ public:
         Form f;
         f.group(FIELD("Section")).profile("profile", FIELD("Profile"), p.kind, p.size, purlinKinds()).grade("grade", p.grade);
         f.group(FIELD("Geometry")).number("span", FIELD("Between the frames"), p.span, "mm", 500, 15000, 0);
-        f.choice("spans", FIELD("Runs over"), spans, {{"1", FIELD("one span, simply supported")}, {"2", FIELD("two spans")}, {"3", FIELD("three spans or more")}});
+        f.choice("spans", FIELD("Runs over"), spans, {{"1", FIELD("one span, simply supported")}, {"2", FIELD("two spans")}, {"3", FIELD("three spans or more")}}).when([this] { return !isColdFormed(p.kind); });
         f.number("pitch", p.rail ? FIELD("Between the rails") : FIELD("Between the purlins"), p.pitch, "mm", 100, 6000, 0);
         if (!p.rail) f.number("slope", FIELD("Roof's slope"), p.slope, "°", 0, 60);
         f.whole("sag_rods", FIELD("Sag rods in each span"), p.sagRods, 0, 3).flag("held", FIELD("The cladding holds its flange"), p.held);
@@ -196,14 +196,41 @@ public:
             work.lines.push_back({each.name + ": " + tr("load along the web / across it, moment"), "", num(each.qz, 2) + " / " + num(each.qy, 2) + " kN/m, " + num(std::max(std::fabs(each.field), std::fabs(each.support))) + " kN·m", "", ""});
         const PurlinCase& worst = c->cases[static_cast<std::size_t>(c->worstCase)];
         work.lines.push_back({tr("Decisive") + ": " + worst.name, "My / Mz", num(std::max(std::fabs(worst.field), std::fabs(worst.support))) + " / " + num(worst.across, 2), "kN·m", ""});
-        work.lines.push_back({tr("Section class"), "", std::to_string(worst.member.sectionClass), "", "5.5"});
-        work.lines.push_back({tr("Resistance in bending, strong / weak axis"), "Mc,y / Mc,z", num(worst.member.McRdY) + " / " + num(worst.member.McRdZ), "kN·m", "6.2.5"});
-        work.lines.push_back({tr("Lateral-torsional buckling: reduction / moment"), "χLT / Mb,Rd", num(worst.member.chiLT, 3) + " / " + num(worst.member.MbRd), "kN·m", "6.3.2"});
+        if (!c->cold) {
+            work.lines.push_back({tr("Section class"), "", std::to_string(worst.member.sectionClass), "", "5.5"});
+            work.lines.push_back({tr("Resistance in bending, strong / weak axis"), "Mc,y / Mc,z", num(worst.member.McRdY) + " / " + num(worst.member.McRdZ), "kN·m", "6.2.5"});
+            work.lines.push_back({tr("Lateral-torsional buckling: reduction / moment"), "χLT / Mb,Rd", num(worst.member.chiLT, 3) + " / " + num(worst.member.MbRd), "kN·m", "6.3.2"});
+        }
         out.sections.push_back(std::move(work));
-        only(out, tr("Bending about both axes with buckling") + " (" + worst.name + ")", worst.use, "6.2.9, 6.3.3");
+        if (c->cold) {
+            const ColdSection& e = *c->cold;
+            const ColdUse& u = worst.cold;
+            ReportSection thin{tr("Cold-formed section, S350GD+Z"), {}};
+            thin.lines.push_back({tr("Steel without its zinc"), "t", num(e.t, 2), "mm", "EN 1993-1-3 3.2.4"});
+            thin.lines.push_back({tr("Effective parts: pressed flange / lip / web"), "ρ", num(e.flange, 2) + " / " + num(e.lip, 2) + " / " + num(e.web, 2), "", "EN 1993-1-5 4.4"});
+            thin.lines.push_back({tr("Edge of the flange buckling with its lip"), "χd", num(e.stiffener, 2), "", "EN 1993-1-3 5.5.3.2"});
+            thin.lines.push_back({tr("Section modulus: effective / whole"), "Weff,y / Wy", num(e.Weff / 1000.0) + " / " + num(e.Wgross / 1000.0), "cm³", ""});
+            thin.lines.push_back({tr("Second moment of area: effective / whole"), "Ieff,y / Iy", num(e.Ieff / 1e4, 0) + " / " + num(e.Igross / 1e4, 0), "cm⁴", ""});
+            thin.lines.push_back({tr("Resistance in bending"), "Mc,Rd", num(worst.member.McRdY), "kN·m", "EN 1993-1-3 6.1.4"});
+            thin.lines.push_back({tr("Free flange: its share of the load sideways / the sheet's spring"), "kh / K", num(u.kh, 3) + " / " + num(u.K, 4) + " N/mm²", "", "EN 1993-1-3 10.1.4.1, 10.1.5"});
+            thin.lines.push_back({tr("Free flange: buckling length / reduction"), "lfz / χLT", num(u.length, 0) + " mm / " + num(u.chi, 2), "", "EN 1993-1-3 10.1.4.2"});
+            out.sections.push_back(std::move(thin));
+            const auto most = [&](double ColdUse::* what) {
+                const PurlinCase* found = &c->cases.front();
+                for (const PurlinCase& each : c->cases)
+                    if (each.cold.*what > found->cold.*what) found = &each;
+                return found;
+            };
+            const PurlinCase *held = most(&ColdUse::held), *loose = most(&ColdUse::free), *buckles = most(&ColdUse::buckling);
+            only(out, tr("Bending of the effective section") + " (" + held->name + ")", held->cold.held, "EN 1993-1-3 6.1.4");
+            if (loose->cold.free > 0.0) only(out, tr("Free flange bent sideways as well") + " (" + loose->name + ")", loose->cold.free, "EN 1993-1-3 10.1.4.1");
+            if (buckles->cold.buckling > 0.0) only(out, tr("Free flange buckling") + " (" + buckles->name + ")", buckles->cold.buckling, "EN 1993-1-3 10.1.4.2");
+        } else {
+            only(out, tr("Bending about both axes with buckling") + " (" + worst.name + ")", worst.use, "6.2.9, 6.3.3");
+        }
         double shear = 0.0;
         for (const PurlinCase& each : c->cases) shear = std::max(shear, each.shear);
-        check(out, tr("Shear"), shear, worst.member.VplRd, "kN", shear / worst.member.VplRd, "6.2.6");
+        check(out, tr("Shear"), shear, worst.member.VplRd, "kN", shear / worst.member.VplRd, c->cold ? "EN 1993-1-3 6.1.5" : "6.2.6");
         check(out, tr("Deflection") + " (" + c->deflectionCase + ")", c->deflection, p.span / p.limit, "mm", c->useDeflection, "EN 1990 A1.4.3");
         check(out, tr("Cleat's bolts in shear"), c->boltForce, c->bolts, "kN", c->useBolts, "EN 1993-1-8 Tab. 3.4");
         check(out, tr("Bearing on the web or the cleat"), c->boltForce, c->bearing, "kN", c->useBearing, "EN 1993-1-8 Tab. 3.4");
@@ -250,6 +277,8 @@ public:
             .number("rafter_height", FIELD("Rafter's height"), b.rafterHeight, "mm", 80, 2000, 0)
             .number("column_axial", FIELD("Column's design axial force"), b.columnAxial, "kN", 0, 20000)
             .number("crane", FIELD("Crane's push along the hall"), b.crane, "kN", 0, 1000)
+            .number("quake", FIELD("An earthquake along the whole hall, design (0: none)"), b.quake, "kN", 0, 50000)
+            .number("heat", FIELD("Warmer and colder than when it was put up (0: not counted)"), b.heat, "K", 0, 80, 0)
             .number("sway_limit", FIELD("Sway of the wall: height divided by"), b.swayLimit, "", 50, 2000, 0)
             .take();
     }
@@ -278,6 +307,9 @@ public:
         work.lines.push_back({tr("From the leaning of the columns"), "φ ΣN", num(c->sway), "kN", "5.3.2"});
         work.lines.push_back({tr("On top of one braced bay of the wall"), "", num(c->wallForce), "kN", ""});
         work.lines.push_back({tr("More in the columns of that bay, up and down"), "", num(c->columnMore), "kN", ""});
+        if (b.quake > 0.0) work.lines.push_back({tr("An earthquake along the whole hall / on one braced bay of the wall, design"), "", num(b.quake) + " / " + num(c->quakeWall), "kN", "EN 1998-1 4.3.3.2"});
+        if (b.heat > 0.0) work.lines.push_back({tr("A bay longer or shorter by its temperature / what the bolts' holes give"), "", num(c->stretch) + " / " + num(b.slack), "mm", "EN 1991-1-5 6.1"});
+        if (c->heatForce > 0.0) work.lines.push_back({tr("What the temperature puts on a braced bay of the wall, characteristic"), "", num(c->heatForce), "kN", ""});
         out.sections.push_back(std::move(work));
         for (const BracingBar& each : c->bars) {
             const std::string name = tr(each.name.c_str()) + " (" + num(each.length / 1000.0, 2) + " m)";
@@ -285,6 +317,7 @@ public:
             if (each.bolts > 0) check(out, name + ": " + std::to_string(each.bolts) + "\xC3\x97 " + b.bolt + ", " + tr("net section and bolts"), std::fabs(each.force), each.jointResistance, "kN", each.useJoint, "EN 1993-1-8 3.4 - 3.10");
         }
         check(out, tr("Sway of the wall"), c->drift, b.eaves / b.swayLimit, "mm", c->useDrift, "EN 1990 A1.4.3");
+        if (b.quake > 0.0) check(out, tr("Sway of the wall in an earthquake"), c->quakeDrift, 0.0075 * b.eaves, "mm", c->useQuakeDrift, "EN 1998-1 4.4.3.2");
         finish(out, tr, translate, c->worst, c->notes, kEurocode3);
         ReportFigure plan;
         plan.caption = tr("The roof's girder seen from above with its forces, kN (+ pulls)");
