@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "ctrl3d/core/SteelAnnex.h"
+#include "ctrl3d/core/SteelBarrier.h"
 #include "ctrl3d/core/SteelBracing.h"
 #include "ctrl3d/core/SteelCladding.h"
 #include "ctrl3d/core/SteelFrame.h"
@@ -48,10 +49,16 @@ struct SteelHall {
     HallCladding cladding;       // what they are, and the daylight in the roof
     SteelAnnex annex;            // along one of the side walls
     HallMezzanine mezzanine;     // a floor in it, from the back gable on
+    bool barriers = true;        // before the gables' posts and the gates' jambs, where a vehicle may come
+    double barrierSpeed = 5.0;   // km/h
 };
 // The hall with what its parts have to know of one another put in: the spans, the slope, the wind,
 // the frame's forces on the bracing.
 SteelHall hallTogether(const SteelHall& hall, const PortalCheck* frame = nullptr);
+// A bollard by its axis on the ground plan: across the hall from the left columns, along it from the back frame.
+struct BarrierPlace {
+    double x = 0.0, z = 0.0;
+};
 struct HallCheck {
     PortalCheck frame;
     PortalJoints joints;
@@ -84,6 +91,9 @@ struct HallCheck {
     std::optional<FlyCheck> flyAnnex;
     double useGap = 0.0;          // of the hall's columns across the wall's crosses' gap at the lean-to's strut
     std::optional<MezzanineCheck> mezzanine;
+    std::optional<Barrier> barrierAs;         // the bollards, all alike
+    std::optional<BarrierCheck> barrier;
+    std::vector<BarrierPlace> barriers;
     std::optional<RoofDrainCheck> drain;
     std::optional<ValleyDrainCheck> valley;  // between two aisles
     std::optional<FloorCheck> floor;
