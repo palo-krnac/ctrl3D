@@ -341,6 +341,14 @@ public:
                         double /*pitch*/, double /*from*/, double /*to*/) {
         return {};
     }
+    // Where two solids lie on each other: the edges round the places their faces share, each as
+    // points with, at every one, the normal of the shared face and the way out of the shared
+    // place along it (square to the edge). Edges round an opening in such a place count too.
+    struct ContactEdge {
+        std::vector<std::array<double, 3>> points, normals, outs;
+        double length = 0.0;
+    };
+    virtual std::vector<ContactEdge> contactEdges(const Shape& /*a*/, const Shape& /*b*/) { return {}; }
     // Volume in cubic millimetres; 0 for a null shape.
     // Unfolds a body that is one sheet of even thickness, bent along straight
     // lines with a radius (an imported part, say): finds its largest flat

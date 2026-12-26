@@ -1204,6 +1204,122 @@ public:
         }
     }
 
+    std::vector<ContactEdge> contactEdges(const Shape& a, const Shape& b) override {
+        std::vector<ContactEdge> out;
+        if (a.isNull() || b.isNull()) {
+            return out;
+        }
+        try {
+            Bnd_Box whole[2];
+            BRepBndLib::Add(unwrap(a), whole[0]);
+            BRepBndLib::Add(unwrap(b), whole[1]);
+            if (whole[0].IsOut(whole[1])) {
+                return out;
+            }
+            struct Side {
+                TopoDS_Face face;
+                Bnd_Box box;
+                BRepAdaptor_Surface surface;
+            };
+            std::vector<Side> sides[2];
+            for (int k = 0; k < 2; ++k) {
+                for (TopExp_Explorer at(unwrap(k == 0 ? a : b), TopAbs_FACE); at.More(); at.Next()) {
+                    Side side{TopoDS::Face(at.Current()), {}, BRepAdaptor_Surface(TopoDS::Face(at.Current()))};
+                    BRepBndLib::Add(side.face, side.box);
+                    if (!side.box.IsOut(whole[1 - k])) {
+                        sides[k].push_back(side);
+                    }
+                }
+            }
+            // Only faces of one surface can lie on each other: planes and cylinders here.
+            const auto sameSurface = [](const BRepAdaptor_Surface& p, const BRepAdaptor_Surface& q) {
+                if (p.GetType() != q.GetType()) return false;
+                if (p.GetType() == GeomAbs_Plane) {
+                    return p.Plane().Axis().IsParallel(q.Plane().Axis(), 1e-5) && p.Plane().Distance(q.Plane().Location()) < 1e-3;
+                }
+                if (p.GetType() == GeomAbs_Cylinder) {
+                    return std::abs(p.Cylinder().Radius() - q.Cylinder().Radius()) < 1e-3 &&
+                           p.Cylinder().Axis().IsParallel(q.Cylinder().Axis(), 1e-5) &&
+                           gp_Lin(p.Cylinder().Axis()).Distance(q.Cylinder().Location()) < 1e-3;
+                }
+                return false;
+            };
+            BRep_Builder builder;
+            TopoDS_Compound shared;
+            builder.MakeCompound(shared);
+            bool any = false;
+            for (const Side& p : sides[0]) {
+                for (const Side& q : sides[1]) {
+                    if (p.box.IsOut(q.box) || !sameSurface(p.surface, q.surface)) {
+                        continue;
+                    }
+                    bool done = false;
+                    const TopoDS_Shape both = keepingInputs<BRepAlgoAPI_Common>(p.face, q.face, done);
+                    if (!done || both.IsNull()) {
+                        continue;
+                    }
+                    for (TopExp_Explorer at(both, TopAbs_FACE); at.More(); at.Next()) {
+                        builder.Add(shared, at.Current());
+                        any = true;
+                    }
+                }
+            }
+            if (!any) {
+                return out;
+            }
+            ShapeUpgrade_UnifySameDomain same(shared, true, true, false);
+            same.Build();
+            const TopoDS_Shape places = same.Shape().IsNull() ? TopoDS_Shape(shared) : same.Shape();
+            for (TopExp_Explorer faces(places, TopAbs_FACE); faces.More(); faces.Next()) {
+                const TopoDS_Face face = TopoDS::Face(faces.Current().Oriented(TopAbs_FORWARD));
+                BRepAdaptor_Surface surface(face);
+                for (TopExp_Explorer edges(face, TopAbs_EDGE); edges.More(); edges.Next()) {
+                    const TopoDS_Edge edge = TopoDS::Edge(edges.Current());
+                    // A seam of a round face is no edge of the place.
+                    if (BRep_Tool::Degenerated(edge) || BRep_Tool::IsClosed(edge, face)) {
+                        continue;
+                    }
+                    BRepAdaptor_Curve curve(edge);
+                    double first = 0.0, last = 0.0;
+                    const Handle(Geom2d_Curve) flat = BRep_Tool::CurveOnSurface(edge, face, first, last);
+                    if (flat.IsNull()) {
+                        continue;
+                    }
+                    ContactEdge one;
+                    one.length = GCPnts_AbscissaPoint::Length(curve);
+                    const int steps = curve.GetType() == GeomAbs_Line ? 1 : 16;
+                    const double turn = edge.Orientation() == TopAbs_REVERSED ? -1.0 : 1.0;
+                    for (int i = 0; i <= steps; ++i) {
+                        const double t = first + (last - first) * i / steps;
+                        gp_Pnt p;
+                        gp_Vec along;
+                        curve.D1(t, p, along);
+                        const gp_Pnt2d uv = flat->Value(t);
+                        gp_Pnt on;
+                        gp_Vec du, dv;
+                        surface.D1(uv.X(), uv.Y(), on, du, dv);
+                        gp_Vec normal = du.Crossed(dv);
+                        if (normal.Magnitude() < 1e-12 || along.Magnitude() < 1e-12) {
+                            continue;
+                        }
+                        normal.Normalize();
+                        // The face lies on the left of its edges, seen against its normal.
+                        const gp_Vec away = along.Normalized().Crossed(normal) * turn;
+                        one.points.push_back({p.X(), p.Y(), p.Z()});
+                        one.normals.push_back({normal.X(), normal.Y(), normal.Z()});
+                        one.outs.push_back({away.X(), away.Y(), away.Z()});
+                    }
+                    if (one.points.size() >= 2 && one.length > 1e-6) {
+                        out.push_back(std::move(one));
+                    }
+                }
+            }
+        } catch (const Standard_Failure&) {
+            out.clear();
+        }
+        return out;
+    }
+
     Shape common(const Shape& a, const Shape& b) override {
         if (a.isNull() || b.isNull()) {
             return {};

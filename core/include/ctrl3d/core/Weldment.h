@@ -15,6 +15,8 @@ enum class MemberKind {
     Angle = 2,      // L: legs width and height, wall
     FlatBar = 3,    // solid rectangle: width x height
     RoundBar = 4,   // solid circle: width is the diameter
+    IBeam = 5,      // I or H: flanges as wide as width, height, web in 'wall', flanges in 'flange'
+    Channel = 6,    // U: the web on the left, flanges as wide as width
 };
 
 struct MemberProfile {
@@ -22,7 +24,12 @@ struct MemberProfile {
     double width = 40.0;   // across, in the plane of the sketch, mm
     double height = 40.0;  // square to the plane of the sketch, mm
     double wall = 3.0;     // mm
+    double flange = 0.0;   // I and U: the flanges' thickness, mm
+    double root = 0.0;     // I and U: the radius between the web and a flange, mm
+    double turn = 0.0;     // the section turned about the bar, degrees, counter-clockwise as it is seen from its end
 };
+// How wide the bar is in the plane of the sketch, as it is turned, mm.
+double widthInPlane(const MemberProfile& profile);
 
 // "40 x 40 x 3" and the like: the sizes that name the bar, in mm.
 std::string sizeText(const MemberProfile& profile);

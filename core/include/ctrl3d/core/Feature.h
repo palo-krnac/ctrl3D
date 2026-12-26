@@ -39,6 +39,10 @@ enum class FeatureType {
     Fillet,
     Chamfer,
     Import,
+    // Plates of a welded frame: one that closes the end of a bar (its face), and a gusset between
+    // two flat faces that meet in a corner.
+    EndCap,
+    Gusset,
     // A cylindrical gear or a rack cut by a hob (core::gear), its numbers in the parameters.
     Gear,
 };

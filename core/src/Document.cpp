@@ -74,6 +74,8 @@ std::string_view toString(FeatureType type) {
         case FeatureType::Chamfer: return "Chamfer";
         case FeatureType::Import:  return "Import";
         case FeatureType::Gear:    return "Gear";
+        case FeatureType::EndCap:  return "EndCap";
+        case FeatureType::Gusset:  return "Gusset";
     }
     return "Feature";
 }
@@ -84,7 +86,7 @@ std::optional<FeatureType> featureTypeFromString(std::string_view text) {
           FeatureType::Cut, FeatureType::Revolve, FeatureType::LinearPattern,
           FeatureType::CircularPattern, FeatureType::Mirror, FeatureType::Shell, FeatureType::Hole, FeatureType::Sweep, FeatureType::Loft, FeatureType::Draft, FeatureType::Rib, FeatureType::BaseFlange, FeatureType::EdgeFlange, FeatureType::SketchedBend, FeatureType::Form, FeatureType::FlatPattern, FeatureType::StructuralMember, FeatureType::Thread,
           FeatureType::Fillet, FeatureType::Chamfer,
-          FeatureType::Import, FeatureType::Gear}) {
+          FeatureType::Import, FeatureType::Gear, FeatureType::EndCap, FeatureType::Gusset}) {
         if (toString(type) == text) {
             return type;
         }
