@@ -407,7 +407,7 @@ void findBarriers(const SteelHall& h, HallCheck& c) {
     const Line ends = {gable + skin, post->h / 2.0 - middle, middle + along(c.postFooting, true), std::max(along(c.postFooting, true) - middle, strip - gable)};
     const auto wallOf = [&](double deep) { return Line{deep / 2.0 + rail + skin, -deep / 2.0, deep / 2.0 + rail, strip - deep / 2.0 - rail}; };
     const Line wall = wallOf(col->h);
-    constexpr double kFree = 350.0, kClear = 50.0;      // mm behind a tube at least; between two blocks
+    constexpr double kFree = 355.0, kClear = 55.0;      // mm behind a tube at least; between two blocks
     const auto off = [&](const Line& l, bool outside, double block, double tube) {
         return std::max((outside ? l.out : l.in) + kFree + tube / 2.0, (outside ? l.blockOut : l.blockIn) + block / 2.0 + kClear);
     };
@@ -431,6 +431,7 @@ void findBarriers(const SteelHall& h, HallCheck& c) {
         return in > m.across - own && in < m.across + p.width + own && z < m.along + p.length + own + (m.stairs ? m.stairs->run : 0.0);
     };
     const auto add = [&](double x, double z, bool inside) {
+        x = 10.0 * std::round(x / 10.0), z = 10.0 * std::round(z / 10.0);      // as it is set out on the site
         if (inside && taken(x, z)) return;
         for (const BarrierPlace& each : c.barriers)
             if (std::hypot(each.x - x, each.z - z) < 1000.0 + tube) return;     // nothing as wide as a vehicle passes between

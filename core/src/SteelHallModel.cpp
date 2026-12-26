@@ -1500,6 +1500,8 @@ void openingLeaves(JointModel& model, const std::vector<OpeningPlace>& all, doub
     for (JointPart& each : made) model.parts.push_back(std::move(each));
 }
 
+const char* const kBarrierBlock = "Foundation under the barriers";
+
 // The blocks and anchors alone, seen from above with the grid's distances, and one of each kind larger.
 // 'strip': how wide and high the frost strip is and its outer face, across the hall (no width: none).
 JointModel foundationPlan(const JointModel& hall, const FloorGround& g, const std::array<double, 3>& strip) {
@@ -1564,8 +1566,8 @@ JointModel foundationPlan(const JointModel& hall, const FloorGround& g, const st
     out.views = {plan};
     char letter = 'A';
     const auto detail = [&](const std::string& name, const Vec& about) {
-        const std::vector<Vec3d> all = cornersOf(name, about, 1200.0);
-        if (all.size() < 6) return;
+        const std::vector<Vec3d> all = cornersOf(name, about, name == kBarrierBlock ? 10.0 : 1200.0);
+        if (all.size() < (name == kBarrierBlock ? 4u : 6u)) return;      // a bollard's has no anchors
         double far = 0.0;
         for (const Vec3d& p : all) far = std::max(far, std::hypot(p[0] - about[0], p[2] - about[2]));
         JointView view = seen("top");
@@ -1576,9 +1578,9 @@ JointModel foundationPlan(const JointModel& hall, const FloorGround& g, const st
         const auto thin = [](std::vector<Vec3d>& p, std::size_t axis) { p.erase(std::unique(p.begin(), p.end(), [axis](const Vec3d& a, const Vec3d& b) { return std::fabs(a[axis] - b[axis]) < 1.0; }), p.end()); };
         thin(x, 0), thin(z, 2);
         view.dimensions.push_back({false, x, 0, true});
-        view.dimensions.push_back({false, {x.front(), x.back()}, 1, true});
+        if (x.size() > 2) view.dimensions.push_back({false, {x.front(), x.back()}, 1, true});
         view.dimensions.push_back({true, z, 0, false});
-        view.dimensions.push_back({true, {z.front(), z.back()}, 1, false});
+        if (z.size() > 2) view.dimensions.push_back({true, {z.front(), z.back()}, 1, false});
         // The strip against the column's axis, over the block.
         if (strip[0] > 0.0 && name == "Foundation under the columns") {
             const double at1 = z.front()[2];
@@ -1602,6 +1604,27 @@ JointModel foundationPlan(const JointModel& hall, const FloorGround& g, const st
     }
     if (g.annex != 0.0) detail("Lean-to - Foundation under the columns", {g.annex, 0, g.frames[1]});
     if (!g.posts.empty()) detail("Foundation under the gable posts", {g.posts.front(), 0, length + postsOff});
+    // The bollards from the hall's corner axes, all across and all along: beyond the grid's own distances.
+    for (const JointPart& each : hall.parts) {
+        if (each.name != kBarrierBlock || each.places.empty()) continue;
+        std::vector<Vec3d> x = {{0, 0, length}, {span, 0, length}}, z = {{0, 0, 0}, {0, 0, length}};
+        for (const Transform& place : each.places) {
+            const Vec3d at1 = place.apply({0, 0, 0});
+            x.push_back({at1[0], 0, at1[2]}), z.push_back({at1[0], 0, at1[2]});
+            plan.axes.push_back({Vec3d{at1[0] - 600.0, 0, at1[2]}, Vec3d{at1[0] + 600.0, 0, at1[2]}}), plan.axes.push_back({Vec3d{at1[0], 0, at1[2] - 600.0}, Vec3d{at1[0], 0, at1[2] + 600.0}});
+        }
+        const auto thinned = [](std::vector<Vec3d>& p, std::size_t axis) {
+            // Of two in one line the one nearer to where it is measured: whole tens apart, or alike.
+            std::sort(p.begin(), p.end(), [axis](const Vec3d& a, const Vec3d& b) { return std::lround(a[axis]) != std::lround(b[axis]) ? a[axis] < b[axis] : axis == 0 ? a[2] > b[2] : a[0] < b[0]; });
+            p.erase(std::unique(p.begin(), p.end(), [axis](const Vec3d& a, const Vec3d& b) { return std::fabs(a[axis] - b[axis]) < 1.0; }), p.end());
+        };
+        thinned(x, 0), thinned(z, 2);
+        plan.dimensions.push_back({false, x, 2, true});
+        plan.dimensions.push_back({true, z, 2, true});
+        out.views.front() = plan;
+        const Vec3d first = each.places.front().apply({0, 0, 0});
+        detail(kBarrierBlock, {first[0], 0, first[2]});
+    }
     JointView side = seen("front");
     out.views.push_back(side);
     return out;
