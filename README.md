@@ -4,7 +4,7 @@ Bezplatný strojársky 3D CAD pre Windows, Linux a macOS. Ovláda sa tak, ako s�
 
 Stav: **začiatok M1**. Dá sa kresliť skica (čiara, obdĺžnik, kružnica, oblúk, zaoblenie rohu) na základnej rovine alebo na rovinnej ploche telesa, vysunúť ju, odobrať materiál, zaobliť a skosiť hrany, vrátiť kroky späť a exportovať STEP. Skica má kóty (dĺžka, priemer, vzdialenosť), väzby (vodorovne, zvisle, rovnobežne, kolmo, rovnaké, sústredne, dotyčnica) a riešič; geometria sa dá ťahať myšou. Import STEP zachováva farby dielov. Diel sa ukladá do súboru `.ctrl3d`.
 
-Špecifikácia: https://claude.ai/artifact/UWVV7Js6W3tUbmQSzRp9WX
+Licencia: **GNU LGPL 2.1 alebo novšia** (súbor `LICENSE`). Autor: Palo Krnáč.
 
 ## Štruktúra
 
@@ -543,10 +543,10 @@ Základným jazykom programu je angličtina: tak sú texty napísané v zdrojovo
 
 `ctrl3d-cli mcp` spustí server Model Context Protocol na štandardnom vstupe a výstupe. Agent cez neho číta strom prvkov a upravuje ho rovnakými príkazmi ako rozhranie, vrátane späť a znova.
 
-Pripojenie do Claude Code:
+V nastavení klienta MCP zadaj príkaz, ktorým sa server spúšťa:
 
 ```
-claude mcp add ctrl3d -- <cesta>/ctrl3d-cli mcp
+<cesta>/ctrl3d-cli mcp
 ```
 
 | Nástroj | Čo robí |
@@ -585,7 +585,12 @@ Nové vydanie: zvýš verziu v `CMakeLists.txt`, doplň sekciu do `CHANGELOG.md`
 - **Kóta k rohu modelu** v skici si pamätá jeho polohu, pri zmene modelu sa sama neposunie.
 - **Zaoblenie a skosenie** si pamätajú hrany podľa poradia. Po zmene skorších prvkov sa môžu preniesť na iné hrany, kým nebude hotové stabilné pomenovanie.
 - **Ikony CAD príkazov** (vysunutie, zaoblenie, škrupina…) sú najbližšie ikony z Tabler. Vlastné sa dokreslia v rovnakom štýle.
-- **Licencia** ešte nie je vybraná (LGPL 2.1 alebo MPL 2.0), preto v repozitári zatiaľ nie je súbor `LICENSE`.
+
+## Licencia
+
+Copyright © 2026 Palo Krnáč
+
+ctrl3D je slobodný softvér: možno ho šíriť a upravovať podľa podmienok licencie GNU Lesser General Public License, ako ju vydala Free Software Foundation, vo verzii 2.1 alebo (podľa vlastného výberu) v ktorejkoľvek novšej. Je bez akejkoľvek záruky. Celé znenie je v súbore `LICENSE`. Modely, výkresy a iné súbory, ktoré v programe vytvoríš, sú tvoje.
 
 ## Licencie tretích strán
 
