@@ -1,7 +1,7 @@
 #pragma once
 
 // OPC UA server of virtual commissioning: every signal of the bus a variable node
-// ns=2;s=ctrl3D.<name> under Objects/ctrl3D, its value the machine's (inputs of the PLC read-only,
+// ns=2;s=ctrl3CAD.<name> under Objects/ctrl3CAD, its value the machine's (inputs of the PLC read-only,
 // its outputs writable), as a real machine's OPC UA server would offer them. Endpoints with security
 // None (if allowed) and Basic256Sha256, Aes128_Sha256_RsaOaep and Aes256_Sha256_RsaPss in Sign and
 // SignAndEncrypt; the server's own certificate made once (self-signed) and kept; client
@@ -70,7 +70,7 @@ public:
     bool connect(const std::string& url, const std::string& mode = "None", const std::string& policy = "Basic256Sha256", const std::string& user = {},
                  const std::string& password = {}, Certificate own = {}, std::string* error = nullptr);
     void disconnect();
-    // A signal by name (ns=2;s=ctrl3D.<name>); false if it could not.
+    // A signal by name (ns=2;s=ctrl3CAD.<name>); false if it could not.
     bool read(const std::string& name, double& value, std::string* error = nullptr);
     bool write(const std::string& name, double value, std::string* error = nullptr);
     // The security of the channel it got: "None", "Sign" or "SignAndEncrypt" and the policy URI.

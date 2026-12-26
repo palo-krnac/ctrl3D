@@ -4,9 +4,9 @@
  "name": "M-1iA/0.5A",
  "payload": 0.5,
  "reach": 140.0,
- "source": "drawn by ctrl3D from the maker's published working range and sizes",
- "licence": "ctrl3D (GPL)",
- "notice": "A delta robot drawn by ctrl3D: its sizes are close to the maker's data sheet, not its CAD; check them before relying on them.",
+ "source": "drawn by ctrl3CAD from the maker's published working range and sizes",
+ "licence": "ctrl3CAD (LGPL-2.1-or-later)",
+ "notice": "A delta robot drawn by ctrl3CAD: its sizes are close to the maker's data sheet, not its CAD; check them before relying on them.",
  "up": "z",
  "links": [
   {

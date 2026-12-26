@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Robot library: industrial robots from the ROS-Industrial support packages (and Universal Robots'
-description) turned into ctrl3D's robot format.
+description) turned into ctrl3CAD's robot format.
 
     python3 tools/robots.py <folder with the cloned repositories> app/resources/robots [robot ids...]
 
@@ -465,7 +465,7 @@ def write_stl(path, parts):
     tris = [(t, c) for t, c in parts if len(t)]
     n = sum(len(t) for t, _ in tris)
     with open(path, "wb") as f:
-        f.write(b"ctrl3D robot link, mm, colour 0x8000|RGB555".ljust(80, b" "))
+        f.write(b"ctrl3CAD robot link, mm, colour 0x8000|RGB555".ljust(80, b" "))
         f.write(struct.pack("<I", n))
         for t, c in tris:
             attr = rgb555(c)
@@ -658,7 +658,7 @@ def convert(robot, packages, out_root):
     return data, warnings, cell
 
 
-# ---- More makers, read by ctrl3D's own URDF/xacro reader (ctrl3d-cli urdf) ----
+# ---- More makers, read by ctrl3CAD's own URDF/xacro reader (ctrl3d-cli urdf) ----
 # (id, maker, name, repository folder, xacro (in the repository), xacro arguments, payload kg)
 ROBOTS_CLI = [
     # Universal Robots: their meshes under UR's Terms and Conditions for Use of Graphical Documentation
@@ -697,7 +697,7 @@ ROBOTS_CLI = [
     ("staubli_tx2_90xl", "Staubli", "TX2-90XL", "staubli_experimental", "staubli_tx2_90_support/urdf/tx2_90xl.xacro", {}, 7),
     ("staubli_rx160", "Staubli", "RX160", "staubli", "staubli_rx160_support/urdf/rx160.xacro", {}, 20),
     ("staubli_rx160l", "Staubli", "RX160L", "staubli", "staubli_rx160_support/urdf/rx160l.xacro", {}, 14),
-    # Kawasaki (kinematics BSD; the maker's CAD meshes are not redistributed: drawn by ctrl3D)
+    # Kawasaki (kinematics BSD; the maker's CAD meshes are not redistributed: drawn by ctrl3CAD)
     ("kawasaki_rs007n", "Kawasaki", "RS007N", "khi_robot", "khi_rs_description/urdf/rs007n.urdf.xacro", {}, 7),
     ("kawasaki_rs007l", "Kawasaki", "RS007L", "khi_robot", "khi_rs_description/urdf/rs007l.urdf.xacro", {}, 7),
     ("kawasaki_rs013n", "Kawasaki", "RS013N", "khi_robot", "khi_rs_description/urdf/rs013n.urdf.xacro", {}, 13),
@@ -708,7 +708,7 @@ ROBOTS_CLI = [
 ]
 LICENCE.update({"Universal Robots": ("BSD-3-Clause; meshes: UR Terms and Conditions for Use of Graphical Documentation", "UniversalRobots/Universal_Robots_ROS2_Description"),
                 "Yaskawa": ("BSD-3-Clause", "ros-industrial/motoman"), "Staubli": ("Apache-2.0", "ros-industrial/staubli_experimental"),
-                "Kawasaki": ("BSD-3-Clause (kinematics); meshes drawn by ctrl3D", "Kawasaki-Robotics/khi_robot")})
+                "Kawasaki": ("BSD-3-Clause (kinematics); meshes drawn by ctrl3CAD", "Kawasaki-Robotics/khi_robot")})
 AXIS_NAMES = {"KUKA": "A{n}", "FANUC": "J{n}", "ABB": "axis {n}", "Universal Robots": None, "Yaskawa": "SLURBT", "Staubli": "J{n}", "Kawasaki": "JT{n}"}
 UR_REACH = {"ur_ur3e": 500, "ur_ur5e": 850, "ur_ur7e": 850, "ur_ur10e": 1300, "ur_ur12e": 1300, "ur_ur15": 1300, "ur_ur16e": 900,
             "ur_ur20": 1750, "ur_ur30": 1300}  # UR gives its reach to the tool flange's edge
@@ -844,7 +844,7 @@ def convert_cli(robot, root, out_root):
     if maker == "Kawasaki":
         data["reach"] = round(wrist_reach(data, 5))
         drawn_meshes(folder, data, payload)
-        data["notice"] = ("Kinematics from Kawasaki's ROS description; the shapes are drawn by ctrl3D (the maker's CAD data is not "
+        data["notice"] = ("Kinematics from Kawasaki's ROS description; the shapes are drawn by ctrl3CAD (the maker's CAD data is not "
                           "redistributed: import khi_robot's URDF for them). Check it against the data sheet.")
     data["reach"] = UR_REACH.get(rid) or round(wrist_reach(data, 6 if maker == "Staubli" else 5))
     json.dump(data, open(os.path.join(folder, "robot.json"), "w"), indent=1)

@@ -157,7 +157,9 @@ Bus merge(const Bus& kept, const std::vector<Signal>& generated) {
 void assignAddresses(Bus& bus, const std::string& target) {
     if (target == "opcua") {
         for (auto& s : bus.list) {
-            if (!s.address.count(target) || s.address[target].empty()) s.address[target] = "ns=2;s=ctrl3D." + s.name;
+            // The nodes were called ctrl3D.<name> before the program was renamed.
+            std::string& at = s.address[target];
+            if (at.empty() || at == "ns=2;s=ctrl3D." + s.name) at = "ns=2;s=ctrl3CAD." + s.name;
         }
         return;
     }
@@ -327,7 +329,7 @@ std::string plcopenXml(const Bus& bus, const std::string& project) {
     std::ostringstream x;
     x << "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
       << "<project xmlns=\"http://www.plcopen.org/xml/tc6_0201\" xmlns:xhtml=\"http://www.w3.org/1999/xhtml\">\n"
-      << "  <fileHeader companyName=\"\" productName=\"ctrl3D\" productVersion=\"1\" creationDateTime=\"2026-01-01T00:00:00\"/>\n"
+      << "  <fileHeader companyName=\"\" productName=\"ctrl3CAD\" productVersion=\"1\" creationDateTime=\"2026-01-01T00:00:00\"/>\n"
       << "  <contentHeader name=\"" << xmlEscape(project) << "\">\n    <coordinateInfo><fbd><scaling x=\"1\" y=\"1\"/></fbd><ld><scaling x=\"1\" y=\"1\"/></ld><sfc><scaling x=\"1\" y=\"1\"/></sfc></coordinateInfo>\n  </contentHeader>\n"
       << "  <types><dataTypes/><pous/></types>\n"
       << "  <instances>\n    <configurations>\n      <configuration name=\"Config\">\n        <resource name=\"Resource\">\n          <globalVars name=\"" << xmlEscape(project) << "_IO\">\n";
@@ -422,7 +424,7 @@ std::optional<Bus> fromTiaRows(const std::vector<std::vector<std::string>>& rows
 
 std::string ctrl32Json(const Bus& bus) {
     std::ostringstream out;
-    out << "{\n  \"format\": \"ctrl32-io\",\n  \"version\": 1,\n  \"source\": \"ctrl3D\",\n  \"variables\": [\n";
+    out << "{\n  \"format\": \"ctrl32-io\",\n  \"version\": 1,\n  \"source\": \"ctrl3CAD\",\n  \"variables\": [\n";
     for (std::size_t i = 0; i < bus.list.size(); ++i) {
         const auto& s = bus.list[i];
         const auto a = s.address.find("ctrl32");
@@ -460,10 +462,10 @@ std::string ctrl32Project(const Bus& busIn, const Ctrl32Link& link) {
     Bus bus = busIn;
     assignAddresses(bus, "modbus");
     std::ostringstream y;
-    y << "# ctrl32 project made by ctrl3D: the PLC of the machine's virtual commissioning.\n"
+    y << "# ctrl32 project made by ctrl3CAD: the PLC of the machine's virtual commissioning.\n"
          "# Every variable below is a signal of the machine, read or written over Modbus TCP at\n"
          "# "
-      << link.host << ":" << link.port << " (ctrl3D, Motion > Virtual Commissioning). Run it in a ctrl32 runtime\n"
+      << link.host << ":" << link.port << " (ctrl3CAD, Motion > Virtual Commissioning). Run it in a ctrl32 runtime\n"
          "# that reaches that address; write your machine program in place of the starter.\n"
          "project:\n  name: "
       << yamlText(link.name) << "\n  target: " << link.target << "\n\nmodbus:\n  poll_ms: " << link.pollMs << "\n\ntags:\n";
@@ -531,7 +533,7 @@ std::string ctrl32Project(const Bus& busIn, const Ctrl32Link& link) {
     y << "      END_PROGRAM\n";
     // A web screen: the drives' controls, then every signal and its value.
     y << "\nweb_screens:\n  - name: machine\n    bg: 0x10A2\n    widgets:\n"
-      << "      - { type: label, rect: [16, 10, 600, 26], text: " << yamlText(link.name + " - ctrl3D virtual commissioning") << ", fg: 0xFFFF, font: 1 }\n";
+      << "      - { type: label, rect: [16, 10, 600, 26], text: " << yamlText(link.name + " - ctrl3CAD virtual commissioning") << ", fg: 0xFFFF, font: 1 }\n";
     int row = 0;
     for (const auto& d : drives) {
         const int yy = 46 + row * 44;

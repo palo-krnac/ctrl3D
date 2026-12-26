@@ -6,7 +6,7 @@
 
 namespace ctrl3d::mcp {
 
-// Model Context Protocol server for one ctrl3D session.
+// Model Context Protocol server for one ctrl3CAD session.
 //
 // It speaks JSON-RPC 2.0 and exposes the document as tools, so an AI agent
 // can read and edit a design. Every edit goes through the same undoable

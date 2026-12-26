@@ -1,7 +1,7 @@
 {
   "name": "ctrl3d",
   "version-string": "0.0.1",
-  "description": "ctrl3D mechanical CAD",
+  "description": "ctrl3CAD mechanical CAD",
   "dependencies": [
     "catch2",
     "nlohmann-json"

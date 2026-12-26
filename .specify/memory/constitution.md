@@ -1,45 +1,48 @@
-# ctrl3D - princípy projektu
+# ctrl3CAD: principles of the project
 
-Platia pre každú špecifikáciu, plán a úlohu v `specs/`. Keď sa s nimi niečo bije, majú prednosť.
+They hold for every specification, plan and task in `specs/`. When something conflicts with them, they win.
 
-## I. Program je rýchly
-Každá funkcia musí ostať rýchla aj pri veľkej zostave. Ťažké výpočty bežia mimo hlavného vlákna, zobrazenie
-má úrovne detailu, simulácia sa dá zrýchliť aj krokovať. Spomalenie je chyba, nie vlastnosť.
+## I. The program is fast
+Every function has to stay fast in a large assembly. Heavy calculations run outside the main thread, the
+display has levels of detail, a simulation can be sped up and stepped. A slowdown is a defect, not a property.
 
-## II. Presná geometria, plné rozlíšenie
-Modely sú presné (B-rep, Open CASCADE), nikdy nie zjednodušené náhrady. Ozubenie je skutočná evolventa,
-závit je skutočný závit. Rýchlosť sa rieši zobrazením, nie orezaním modelu.
+## II. Exact geometry, full resolution
+Models are exact (B-rep, Open CASCADE), never simplified stand-ins. Teeth are a real involute, a thread is a
+real thread. Speed is solved in the display, not by cutting down the model.
 
-## III. Všetko je v Toolboxe
-Každý prvok, ktorý sa dá vložiť (diel, pohon, snímač, robot), je v Toolboxe s parametrami, náhľadom a
-vlastnosťami pre kusovník. Generovaný diel je základ; model výrobcu (STEP) ho môže nahradiť bez straty
-väzieb (porty, osi, vlastnosti).
+## III. Everything is in the library
+Everything that can be inserted (a part, drive, sensor, robot) is in the library with its parameters, preview
+and properties for the parts list. The generated part is the basis; a maker's model (STEP) can replace it
+without losing its connections (ports, axes, properties).
 
-## IV. Jeden model, viac pohľadov
-3D zostava, schémy (P&ID, hydraulická, motion, elektro cez plan32) a výpočty sú pohľady na ten istý model.
-Zmena v jednom sa prejaví v ostatných. Schémy sa generujú z modelu.
+## IV. One model, many views
+The 3D assembly, the diagrams (P&ID, hydraulic, motion, electrical through plan32) and the calculations are
+views of the same model. A change in one shows in the others. Diagrams are generated from the model.
 
-## V. Normy
-Kde norma existuje, riadime sa ňou a uvádzame ju (ISO, EN, IEC). Výpočty majú zdroj a sú overené testom
-proti známemu príkladu.
+## V. Standards
+Where a standard exists, we follow it and name it (ISO, EN, IEC). Calculations have a source and are verified
+by a test against a known example.
 
-## VI. Ovládanie ako bežné strojárske CAD
-Ovládanie, pojmy a postupy ako v bežných strojárskych CAD programoch. Názvy cudzích produktov sa v
-programe ani v repozitári neuvádzajú ako vzor.
+## VI. Handles like mainstream mechanical CAD
+Controls, terms and procedures as in mainstream mechanical CAD programs. Names of other products are not
+given as a model in the program or in the repository.
 
-## VII. Testy a preklady
-Každá zmena má testy (Catch2) v oboch buildoch (Open CASCADE aj NullKernel). Texty v programe sú
-anglické a všetkých 8 prekladov (sk, cs, de, es, fr, hu, it, pl) je vždy úplných
-(`python3 tools/i18n.py check --strict`). Ikony v štýle Tabler, čierno-biele.
+## VII. Tests and translations
+Every change has tests (Catch2) in both builds (Open CASCADE and NullKernel). Texts in the program are English
+and all 8 translations (sk, cs, de, es, fr, hu, it, pl) are always complete
+(`python3 tools/i18n.py check --strict`). Icons in the Tabler style, black and white.
 
-## VIII. Ovládateľné cez MCP
-Každá funkcia je dostupná aj ako nástroj MCP, aby sa dala skriptovať a testovať bez okna.
+## VIII. Drivable over MCP
+Every function is also available as an MCP tool, so that it can be scripted and tested without the window.
 
-## IX. Otvorené prepojenia
-Riadenie (PLC, roboty, CNC) sa pripája cez otvorené alebo zdokumentované rozhrania (OPC UA, Modbus TCP,
-IEC 61131-3, PLCopen, G-kód ISO 6983). Cudzie licencované runtime (CODESYS, SIMATIC PLCSIM) sú voliteľné
-adaptéry, nikdy podmienka.
+## IX. Open connections
+Controls (PLC, robots, CNC) connect through open or documented interfaces (OPC UA, Modbus TCP, IEC 61131-3,
+PLCopen, G-code ISO 6983). Licensed runtimes of others (CODESYS, SIMATIC PLCSIM) are optional adapters, never
+a condition.
 
-## X. Postup
-Práca ide po menších krokoch v PR, každý stavia na predchádzajúcom. Zlučuje ich autor. Každý krok končí
-ukážkou: obrázky, výkres, video.
+## X. Way of working
+Work goes in small steps in PRs, each building on the one before. The author merges them. Every step ends with
+something to see: pictures, a drawing, a video.
+
+## XI. Language
+Everything in the repository is in English: code, documentation, commits, pull requests and release notes.

@@ -35,7 +35,13 @@ TEST_CASE("signal bus: addresses given in each target, bits packed, words aligne
     CHECK(bus.list[11].address["modbus"] == "30002");  // the status word took 30001
     CHECK(bus.list[12].address["modbus"] == "40001");
     CHECK(bus.list[13].address["modbus"] == "00001");
-    CHECK(bus.list[0].address["opcua"] == "ns=2;s=ctrl3D.B0");
+    CHECK(bus.list[0].address["opcua"] == "ns=2;s=ctrl3CAD.B0");
+    // An address kept from the time the program was called ctrl3D follows the node; one's own stays.
+    bus.list[0].address["opcua"] = "ns=2;s=ctrl3D.B0";
+    bus.list[1].address["opcua"] = "ns=3;s=Mine";
+    assignAddresses(bus, "opcua");
+    CHECK(bus.list[0].address["opcua"] == "ns=2;s=ctrl3CAD.B0");
+    CHECK(bus.list[1].address["opcua"] == "ns=3;s=Mine");
     CHECK(check(bus).empty());
     // A hand-made clash is found.
     bus.list[1].address["s7"] = "%I0.0";

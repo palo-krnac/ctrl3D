@@ -165,7 +165,7 @@
    ]
   }
  ],
- "licence": "BSD-3-Clause (kinematics); meshes drawn by ctrl3D",
+ "licence": "BSD-3-Clause (kinematics); meshes drawn by ctrl3CAD",
  "links": [
   {
    "mesh": "link_0.stl",
@@ -198,7 +198,7 @@
  ],
  "maker": "Kawasaki",
  "name": "RS007N",
- "notice": "Kinematics from Kawasaki's ROS description; the shapes are drawn by ctrl3D (the maker's CAD data is not redistributed: import khi_robot's URDF for them). Check it against the data sheet.",
+ "notice": "Kinematics from Kawasaki's ROS description; the shapes are drawn by ctrl3CAD (the maker's CAD data is not redistributed: import khi_robot's URDF for them). Check it against the data sheet.",
  "payload": 7,
  "reach": 730,
  "source": "https://github.com/Kawasaki-Robotics/khi_robot (khi_rs_description/urdf/rs007n.urdf.xacro)",

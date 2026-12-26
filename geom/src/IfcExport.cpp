@@ -296,7 +296,7 @@ bool exportIfc(AssemblyBuilder& builder, const core::Document& document, const D
     }
     const std::string name = document.name().empty() ? fileName(path) : document.name();
     out << "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('ViewDefinition [ReferenceView_V1.2]'),'2;1');\nFILE_NAME(" << ifcText(fileName(path) + ".ifc") << "," << ifcText(made)
-        << ",(''),(''),'ctrl3D','ctrl3D','');\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n";
+        << ",(''),(''),'ctrl3CAD','ctrl3CAD','');\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n";
     Writer w(out);
     // --- The project, its units and its places -----------------------------------------------------------
     const Id world = w.axes({});

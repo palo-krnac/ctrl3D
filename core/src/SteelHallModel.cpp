@@ -82,7 +82,7 @@ const char* const kNotes[] = {
     // Why a piece has no NC file (geom/NcExport.cpp).
     FIELD("a plane through it gives no outline"), FIELD("it is in more pieces than one"), FIELD("its section is unknown"), FIELD("it is no straight extrusion"),
     FIELD("a round tube with holes or shaped ends: its cut is on the drawing"), FIELD("it is neither a plate nor a profile of the tables"),
-    FIELD("it has features other than extrusions and cuts"), FIELD("nothing of it is left"), FIELD("it is no ctrl3D part"), FIELD("its file has %1 kg and the part %2 kg: check it"),
+    FIELD("it has features other than extrusions and cuts"), FIELD("nothing of it is left"), FIELD("it is no ctrl3CAD part"), FIELD("its file has %1 kg and the part %2 kg: check it"),
     FIELD("one of the braced bays; the frames beside it are plain profiles, only to show where it sits"),
     FIELD("a purlin of I section has its flange notched beside the cleat"),
 };

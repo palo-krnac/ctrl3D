@@ -34,6 +34,7 @@ int main(int argc, char* argv[]) {
     QSurfaceFormat::setDefaultFormat(format);
 
     QApplication app(argc, argv);
+    // The first name of the program: the settings, the library and the caches lie under it.
     QApplication::setApplicationName("ctrl3D");
     QApplication::setOrganizationName("ctrl32");
     QApplication::setApplicationVersion(CTRL3D_VERSION);

@@ -579,7 +579,7 @@ NcJob ncJob(Kernel& kernel, const core::Document& document, const std::string& g
             if (at == known.end()) {
                 core::Document read(core::DocumentType::Part, each.name);
                 if (!load(each.path, read)) {
-                    if (count[each.path]++ == 0) job.left.push_back(each.name + ": it is no ctrl3D part");
+                    if (count[each.path]++ == 0) job.left.push_back(each.name + ": it is no ctrl3CAD part");
                     continue;
                 }
                 at = known.emplace(each.path, std::move(read)).first;

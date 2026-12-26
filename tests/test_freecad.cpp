@@ -375,7 +375,7 @@ const std::string kPlacedShape = std::string(200, 'x') + "\n+1 1\n";
 
 }  // namespace
 
-TEST_CASE("the history of a FreeCAD body becomes a ctrl3D feature tree") {
+TEST_CASE("the history of a FreeCAD body becomes a ctrl3CAD feature tree") {
     const std::filesystem::path folder =
         std::filesystem::temp_directory_path() / "ctrl3d_freecad_history_test";
     std::error_code ignored;

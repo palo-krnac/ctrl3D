@@ -1745,7 +1745,7 @@ std::vector<Part> readDae(const Element& root, bool honourUp, double unitScale) 
 }
 
 // ---------------------------------------------------------------------------------------------
-// URDF to ctrl3D's robot.
+// URDF to ctrl3CAD's robot.
 
 Transform rpyTransform(const std::array<double, 3>& xyz, const std::array<double, 3>& rpy) {
     return Transform::translation(xyz[0], xyz[1], xyz[2]) * Transform::rotation(0, 0, 1, rpy[2]) * Transform::rotation(0, 1, 0, rpy[1]) *
@@ -2444,9 +2444,9 @@ std::optional<RosExport> writeRosPackage(const core::Document& assembly, const A
         const core::Joint& j = *it->second;
         linkFromComponent[id] = Transform::translation(-j.point[0], -j.point[1], -j.point[2]) * j.rest;
     }
-    // The base: ROS's Z up from ctrl3D's Y up.
+    // The base: ROS's Z up from ctrl3CAD's Y up.
     const Transform zUp = Transform::rotation(1, 0, 0, kPi / 2.0);
-    std::string urdf = "<?xml version=\"1.0\"?>\n<!-- Written by ctrl3D: an assembly with its joints. Lengths in metres, angles in radians, Z up. -->\n";
+    std::string urdf = "<?xml version=\"1.0\"?>\n<!-- Written by ctrl3CAD: an assembly with its joints. Lengths in metres, angles in radians, Z up. -->\n";
     urdf += "<robot name=\"" + escapeXml(package) + "\">\n  <link name=\"base_link\"/>\n";
     std::map<std::uint32_t, std::string> materials;
     // Meshes: each visible component's triangles out of the built assembly, in its link's frame.
@@ -2566,7 +2566,7 @@ std::optional<RosExport> writeRosPackage(const core::Document& assembly, const A
     // package.xml, CMakeLists.txt, the launch files and RViz's settings.
     writeFile(root / "package.xml", "<?xml version=\"1.0\"?>\n<package format=\"3\">\n  <name>" + package +
                                         "</name>\n  <version>0.1.0</version>\n  <description>" + escapeXml(options.name) +
-                                        ": written by ctrl3D.</description>\n  <maintainer email=\"user@example.com\">ctrl3D user</maintainer>\n  <license>Proprietary</license>\n"
+                                        ": written by ctrl3CAD.</description>\n  <maintainer email=\"user@example.com\">ctrl3CAD user</maintainer>\n  <license>Proprietary</license>\n"
                                         "  <buildtool_depend>ament_cmake</buildtool_depend>\n  <exec_depend>robot_state_publisher</exec_depend>\n"
                                         "  <exec_depend>joint_state_publisher_gui</exec_depend>\n  <exec_depend>rviz2</exec_depend>\n  <exec_depend>xacro</exec_depend>\n"
                                         "  <export>\n    <build_type>ament_cmake</build_type>\n  </export>\n</package>\n");
@@ -2580,12 +2580,12 @@ std::optional<RosExport> writeRosPackage(const core::Document& assembly, const A
               "    share = get_package_share_directory('" + package + "')\n"
               "    with open(os.path.join(share, 'urdf', '" + package + ".urdf')) as f:\n        description = f.read()\n"
               "    gui = LaunchConfiguration('gui')\n    return LaunchDescription([\n"
-              "        DeclareLaunchArgument('gui', default_value='true', description='Sliders for the joints (false: ctrl3D or another node publishes /joint_states)'),\n"
+              "        DeclareLaunchArgument('gui', default_value='true', description='Sliders for the joints (false: ctrl3CAD or another node publishes /joint_states)'),\n"
               "        Node(package='robot_state_publisher', executable='robot_state_publisher', parameters=[{'robot_description': description}]),\n"
               "        Node(package='joint_state_publisher_gui', executable='joint_state_publisher_gui', condition=IfCondition(gui)),\n"
               "        Node(package='rviz2', executable='rviz2', arguments=['-d', os.path.join(share, 'rviz', 'display.rviz')]),\n    ])\n");
     writeFile(root / "launch" / "ctrl3d_bridge.launch.py",
-              "# ctrl3D's live link: rosbridge on port 9090, the robot's description, RViz.\n"
+              "# ctrl3CAD's live link: rosbridge on port 9090, the robot's description, RViz.\n"
               "# ros2 launch " + package + " ctrl3d_bridge.launch.py  (needs ros-<distro>-rosbridge-server)\n"
               "import os\nfrom ament_index_python.packages import get_package_share_directory\nfrom launch import LaunchDescription\n"
               "from launch_ros.actions import Node\n\n\ndef generate_launch_description():\n"
@@ -2604,9 +2604,9 @@ std::optional<RosExport> writeRosPackage(const core::Document& assembly, const A
     std::string controllers = "# The moving joints, as ROS names them (for a controller or ros2_control).\njoints:\n";
     for (const auto& n : out.jointNames) controllers += "  - " + n + "\n";
     writeFile(root / "config" / "joints.yaml", controllers);
-    writeFile(root / "README.md", "# " + package + "\n\nWritten by ctrl3D from an assembly: its components as links (meshes in metres), its joints as URDF joints, couplings as mimic joints, Z up.\n\n"
+    writeFile(root / "README.md", "# " + package + "\n\nWritten by ctrl3CAD from an assembly: its components as links (meshes in metres), its joints as URDF joints, couplings as mimic joints, Z up.\n\n"
                                   "    colcon build --packages-select " + package + "\n    source install/setup.bash\n    ros2 launch " + package +
-                                  " display.launch.py\n\nWith ctrl3D connected (Motion > ROS, rosbridge on port 9090):\n\n    ros2 launch " + package +
+                                  " display.launch.py\n\nWith ctrl3CAD connected (Motion > ROS, rosbridge on port 9090):\n\n    ros2 launch " + package +
                                   " ctrl3d_bridge.launch.py\n");
     return out;
 }

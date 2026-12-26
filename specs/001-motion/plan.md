@@ -1,46 +1,46 @@
-# Plán 001: Motion
+# Plan 001: Motion
 
-Vychádza z `spec.md` a z princípov v `.specify/memory/constitution.md`.
+Follows from `spec.md` and the principles in `.specify/memory/constitution.md`.
 
-## Architektúra
+## Architecture
 
-| Vrstva | Čo pribudne |
+| Layer | What is added |
 |---|---|
-| core | `Motion.h`: osi, prvky, väzby, výpočty (ustálený stav, dimenzovanie, simulácia v čase); diely Toolboxu (vedenia, skrutky, motion prvky, snímače, ozubenia) v systéme `PipingKind` ako doteraz; motion schéma ako výkres (Underlay ako P&ID); G-kód (interpreter, plánovač) ako samostatná knižnica `gcode`; robotická kinematika `Robot.h` |
-| geom | väzba osí na komponenty (transformácie v čase), kolízie počas pohybu (už existujúce `findClashes`), detekčné zóny snímačov |
-| io | `.ctrl3dlib`, URDF, postprocesory robotov, tabuľky signálov (xlsx, PLCopen XML) |
-| runtime | nová knižnica `sim`: zbernica signálov, virtuálne pohony, adaptéry (vnútorný ctrl32, OPC UA, Modbus TCP, PLCSIM Advanced); beží mimo hlavného vlákna |
-| mcp | nástroje pre každú funkciu (`linear_axis`, `motion_*`, `simulate`, `gcode_*`, `robot_*`, `signals`, `video`) |
-| app | Toolbox, dialógy, panel simulácie (časová os, grafy, signály), editor motion schémy, export videa |
+| core | `Motion.h`: axes, elements, connections, calculations (steady state, sizing, simulation in time); library parts (guides, screws, motion elements, sensors, gears) in the `PipingKind` system as before; the motion diagram as a drawing (an Underlay like the P&ID); G-code (interpreter, planner) as a library `gcode`; robot kinematics `Robot.h` |
+| geom | ties of axes to components (transformations in time), collisions during motion (the existing `findClashes`), detection zones of sensors |
+| io | `.ctrl3dlib`, URDF, robot post-processors, signal tables (xlsx, PLCopen XML) |
+| runtime | a new library `sim`: signal bus, virtual drives, adapters (internal ctrl32, OPC UA, Modbus TCP, PLCSIM Advanced); runs outside the main thread |
+| mcp | tools for every function (`linear_axis`, `motion_*`, `simulate`, `gcode_*`, `robot_*`, `signals`, `video`) |
+| app | library, windows, simulation panel (timeline, graphs, signals), motion diagram editor, video export |
 
-## Dátový model
-- Motion model je uložený vo vlastnostiach zostavy (ako trasy, rozvádzače): `Motion <meno>` = text so
-  zoznamom prvkov, ich parametrov, osí a väzieb na komponenty. Prvky v 3D sú komponenty z Toolboxu
-  pomenované `<meno>: <označenie> <diel>`.
-- Os: id, druh (rotačná, lineárna), komponenty, ktoré nesie, a ich os pohybu v zostave.
-- Výsledky simulácie: časové rady na os (súbor vedľa zostavy), nie v zostave.
+## Data model
+- The motion model is kept in the properties of the assembly (like routes and panels): `Motion <name>` = a text with
+  the elements, their parameters, axes and ties to components. Elements in 3D are library components named
+  `<name>: <designation> <part>`.
+- An axis: id, kind (rotary, linear), the components it carries and their axis of motion in the assembly.
+- Results of the simulation: time series for each axis (a file next to the assembly), not in the assembly.
 
-## Výpočty
-- Ustálený stav a dimenzovanie: graf prvkov, šírenie kinematiky od motora, síl a momentov späť.
-- Čas: pevný krok (1 ms), zotrvačnosti prepočítané na os; pružné väzby ako tuhosť a tlmenie.
-- Normy a vzorce sú v testoch overené proti príkladom z literatúry a katalógov.
+## Calculations
+- Steady state and sizing: a graph of elements, kinematics spread from the motor, forces and torques back.
+- Time: fixed step (1 ms), inertias reduced to the axis; elastic connections as stiffness and damping.
+- Standards and formulas are verified in tests against examples from literature and catalogues.
 
 ## Video
-Render po krokoch existujúcim rendererom, kódovanie cez FFmpeg (knižnica libav*, voliteľná pri builde;
-bez nej sekvencia PNG).
+Rendered step by step by the existing renderer and encoded with FFmpeg (libav*, optional in the build; without it a
+sequence of PNG files).
 
-## Riziká
-- Údaje výrobcov: katalógové hodnoty sú približné, prepisovateľné; modely výrobcov podľa licencie.
-- PLCSIM Advanced: len Windows, licencia Siemens; adaptér voliteľný.
-- Veľké zostavy v simulácii: animuje sa len to, čo je naviazané na os; zvyšok je statický.
+## Risks
+- Makers' data: catalogue values are approximate and can be overwritten; makers' models by their licence.
+- PLCSIM Advanced: Windows only, a Siemens licence; the adapter is optional.
+- Large assemblies in a simulation: only what is tied to an axis is animated, the rest is static.
 
-## Poradie (každý bod samostatný PR, obrázky v každom)
-1. Lineárne vedenia a skrutky v Toolboxe, výpočet životnosti, zostavenie lineárnej osi (R1.1-R1.4).
-2. Motion prvky a os, ustálený stav, motion schéma so značkami (R2, R3, R4.1).
-3. Snímače v Toolboxe (R5).
-4. Dimenzovanie a simulácia v čase, grafy, navíjačka (R4.2-R4.4).
-5. 3D animácia, kolízie v pohybe, video (R7).
-6. Zbernica signálov, virtuálne pohony, runtime ctrl32, adaptéry (R6).
-7. G-kód (R8).
-8. Roboty a postprocesory (R9).
-9. Ozubenia (R10), modely výrobcov (R11), guľaté a kladkové vedenia (R1.5) - popri tom.
+## Order (each item a PR of its own, with pictures)
+1. Linear guides and screws in the library, their life, a linear axis (R1.1-R1.4).
+2. Motion elements and axes, steady state, the motion diagram (R2, R3, R4.1).
+3. Sensors in the library (R5).
+4. Sizing and simulation in time, graphs, winder (R4.2-R4.4).
+5. 3D animation, collisions during motion, video (R7).
+6. Signal bus, virtual drives, ctrl32 runtime, adapters (R6).
+7. G-code (R8).
+8. Robots and post-processors (R9).
+9. Gears (R10), makers' models (R11), round and roller guides (R1.5) alongside.

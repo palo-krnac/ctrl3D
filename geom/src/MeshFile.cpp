@@ -370,7 +370,7 @@ bool writeColouredStl(const Mesh& mesh, const std::string& path) {
     std::ofstream out(path, std::ios::binary);
     if (!out) return false;
     char header[80] = {};
-    std::strncpy(header, "ctrl3D mesh, mm, colour 0x8000|RGB555", sizeof header - 1);
+    std::strncpy(header, "ctrl3CAD mesh, mm, colour 0x8000|RGB555", sizeof header - 1);
     out.write(header, 80);
     const std::uint32_t n = static_cast<std::uint32_t>(mesh.indices.size() / 3);
     out.write(reinterpret_cast<const char*>(&n), 4);

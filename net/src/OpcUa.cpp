@@ -20,6 +20,7 @@ namespace ctrl3d::net {
 
 namespace {
 
+// The identifiers keep the first name of the program, so certificates and clients made with it stay valid.
 const char* const kNamespace = "urn:ctrl3D:signals";
 
 UA_ByteString bytes(const std::string& s) {
@@ -132,7 +133,7 @@ bool portTaken(int port) {
 
 Certificate makeCertificate(const std::string& applicationUri, const std::string& host, int keyBits, int days) {
     Certificate out;
-    UA_String subject[3] = {UA_STRING_STATIC("C=SK"), UA_STRING_STATIC("O=ctrl3D"), UA_STRING_STATIC("CN=ctrl3D virtual commissioning")};
+    UA_String subject[3] = {UA_STRING_STATIC("C=SK"), UA_STRING_STATIC("O=ctrl3CAD"), UA_STRING_STATIC("CN=ctrl3CAD virtual commissioning")};
     const std::string uri = "URI:" + applicationUri, dns = "DNS:" + host;
     UA_String alt[2] = {UA_STRING(const_cast<char*>(uri.c_str())), UA_STRING(const_cast<char*>(dns.c_str()))};
     UA_KeyValueMap params = UA_KEYVALUEMAP_NULL;
@@ -292,7 +293,7 @@ bool OpcUaServer::start(std::string* error) {
     UA_String_clear(&config.applicationDescription.applicationUri);
     config.applicationDescription.applicationUri = UA_STRING_ALLOC(m->setup.applicationUri.c_str());
     UA_LocalizedText_clear(&config.applicationDescription.applicationName);
-    config.applicationDescription.applicationName = UA_LOCALIZEDTEXT_ALLOC("en", "ctrl3D virtual commissioning");
+    config.applicationDescription.applicationName = UA_LOCALIZEDTEXT_ALLOC("en", "ctrl3CAD virtual commissioning");
     config.securityPolicyNoneDiscoveryOnly = !m->setup.allowNone;
 #ifdef _WIN32
     config.tcpReuseAddr = false;  // there it would let a second server take the port
@@ -330,13 +331,13 @@ bool OpcUaServer::start(std::string* error) {
         ac.closeSession = &Impl::closeSession;
     }
 
-    // The signals: Objects/ctrl3D/<name>, ns=2;s=ctrl3D.<name>.
+    // The signals: Objects/ctrl3CAD/<name>, ns=2;s=ctrl3CAD.<name>.
     const UA_UInt16 ns = UA_Server_addNamespace(m->server, kNamespace);
     UA_ObjectAttributes folder = UA_ObjectAttributes_default;
-    folder.displayName = UA_LOCALIZEDTEXT(const_cast<char*>("en"), const_cast<char*>("ctrl3D"));
-    const UA_NodeId folderId = UA_NODEID_STRING(ns, const_cast<char*>("ctrl3D"));
+    folder.displayName = UA_LOCALIZEDTEXT(const_cast<char*>("en"), const_cast<char*>("ctrl3CAD"));
+    const UA_NodeId folderId = UA_NODEID_STRING(ns, const_cast<char*>("ctrl3CAD"));
     UA_Server_addObjectNode(m->server, folderId, UA_NODEID_NUMERIC(0, UA_NS0ID_OBJECTSFOLDER), UA_NODEID_NUMERIC(0, UA_NS0ID_ORGANIZES),
-                            UA_QUALIFIEDNAME(ns, const_cast<char*>("ctrl3D")), UA_NODEID_NUMERIC(0, UA_NS0ID_FOLDERTYPE), folder, nullptr, nullptr);
+                            UA_QUALIFIEDNAME(ns, const_cast<char*>("ctrl3CAD")), UA_NODEID_NUMERIC(0, UA_NS0ID_FOLDERTYPE), folder, nullptr, nullptr);
     m->nodes.clear();
     for (const auto& sig : m->machine->bus().list) {
         auto node = std::make_unique<Impl::Node>(Impl::Node{m.get(), sig.name, typeOf(sig.type), sig.direction != "input"});
@@ -347,7 +348,7 @@ bool OpcUaServer::start(std::string* error) {
         attr.valueRank = UA_VALUERANK_SCALAR;
         attr.accessLevel = UA_ACCESSLEVELMASK_READ | (node->output ? UA_ACCESSLEVELMASK_WRITE : 0);
         attr.userAccessLevel = attr.accessLevel;
-        const std::string id = "ctrl3D." + sig.name;
+        const std::string id = "ctrl3CAD." + sig.name;
         UA_DataSource source;
         source.read = &Impl::read;
         source.write = &Impl::write;
@@ -448,7 +449,7 @@ bool OpcUaClient::connect(const std::string& url, const std::string& mode, const
 
 bool OpcUaClient::read(const std::string& name, double& value, std::string* error) {
     if (!m->client) return false;
-    const std::string id = "ctrl3D." + name;
+    const std::string id = "ctrl3CAD." + name;
     UA_Variant v;
     UA_Variant_init(&v);
     const UA_StatusCode s = UA_Client_readValueAttribute(m->client, UA_NODEID_STRING(m->ns, const_cast<char*>(id.c_str())), &v);
@@ -465,7 +466,7 @@ bool OpcUaClient::write(const std::string& name, double value, std::string* erro
         double ignored = 0.0;
         if (!read(name, ignored, error)) return false;
     }
-    const std::string id = "ctrl3D." + name;
+    const std::string id = "ctrl3CAD." + name;
     UA_Variant v;
     UA_Variant_init(&v);
     putNumber(&v, m->types[name], value);

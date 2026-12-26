@@ -216,7 +216,7 @@ std::string pointCloudPly(const CameraImage& image, int step) {
         }
     }
     std::ostringstream out;
-    out << "ply\nformat ascii 1.0\ncomment ctrl3D simulated 3D camera, mm\nelement vertex " << count
+    out << "ply\nformat ascii 1.0\ncomment ctrl3CAD simulated 3D camera, mm\nelement vertex " << count
         << "\nproperty float x\nproperty float y\nproperty float z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n" << body.str();
     return out.str();
 }

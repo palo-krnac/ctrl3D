@@ -49,11 +49,11 @@ constexpr const char* kBusProperty = "Signal bus";
 
 // Exports and imports.
 // PLCopen XML (TC6 2.01): the signals as global variables with their IEC (CODESYS) addresses.
-std::string plcopenXml(const Bus& bus, const std::string& project = "ctrl3D");
+std::string plcopenXml(const Bus& bus, const std::string& project = "ctrl3CAD");
 std::optional<Bus> fromPlcopenXml(const std::string& xml, std::string* error = nullptr);
 // The rows of a TIA Portal PLC tag table (its "PLC Tags" sheet): Name, Path, Data Type, Logical
 // Address, Comment, Hmi Visible, Hmi Accessible, Hmi Writeable.
-std::vector<std::vector<std::string>> tiaRows(const Bus& bus, const std::string& table = "ctrl3D");
+std::vector<std::vector<std::string>> tiaRows(const Bus& bus, const std::string& table = "ctrl3CAD");
 std::optional<Bus> fromTiaRows(const std::vector<std::vector<std::string>>& rows, std::string* error = nullptr);
 // ctrl32's and plan32's JSON I/O lists, and a plain CSV (';').
 std::string ctrl32Json(const Bus& bus);
@@ -67,7 +67,7 @@ std::string busCsv(const Bus& bus);
 struct Ctrl32Link {
     std::string name = "commissioning";
     std::string target = "raspberry_pi";  // a ctrl32 board id (a Linux one runs ctrl32's Linux runtime)
-    std::string host = "127.0.0.1";       // where ctrl3D serves the machine
+    std::string host = "127.0.0.1";       // where ctrl3CAD serves the machine
     int port = 1502;
     int unit = 1;
     int pollMs = 20;

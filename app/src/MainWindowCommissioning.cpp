@@ -1,7 +1,7 @@
 // The virtual commissioning window: the machine served to the real PLC over Modbus TCP and OPC UA.
 // The PLC reads its sensors (from the geometry, as the axes stand) and its drives' status and writes
 // the drives' control words and set-points - at the signal bus's Modbus addresses, or as OPC UA
-// nodes ns=2;s=ctrl3D.<name> (encrypted if it likes, with a login); the virtual drives move the
+// nodes ns=2;s=ctrl3CAD.<name> (encrypted if it likes, with a login); the virtual drives move the
 // joints in the view as the PLC program runs.
 
 #include "MainWindow.h"
@@ -180,7 +180,7 @@ void MainWindow::virtualCommissioning() {
         table->setItem(r, 1, new QTableWidgetItem(s.direction == "input" ? tr("to PLC") : tr("from PLC")));
         const auto a = s.address.find("modbus");
         table->setItem(r, 2, new QTableWidgetItem(a == s.address.end() ? QString() : QString::fromStdString(a->second)));
-        table->setItem(r, 3, new QTableWidgetItem(QStringLiteral("ns=2;s=ctrl3D.") + QString::fromStdString(s.name)));
+        table->setItem(r, 3, new QTableWidgetItem(QStringLiteral("ns=2;s=ctrl3CAD.") + QString::fromStdString(s.name)));
         table->setItem(r, 4, new QTableWidgetItem);
     }
     layout->addWidget(table, 1);
@@ -365,7 +365,7 @@ void MainWindow::virtualCommissioning() {
         }
     });
     connect(exportButton, &QPushButton::clicked, dialog, [=] {
-        const QString path = QFileDialog::getSaveFileName(dialog, tr("Export Server Certificate"), QStringLiteral("ctrl3D-commissioning.der"),
+        const QString path = QFileDialog::getSaveFileName(dialog, tr("Export Server Certificate"), QStringLiteral("ctrl3CAD-commissioning.der"),
                                                           tr("Certificates (*.der)"));
         if (path.isEmpty()) return;
         const auto c = ownCertificate();

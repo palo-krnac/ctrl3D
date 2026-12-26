@@ -533,7 +533,7 @@
   "name": "RS007N",
   "payload": 7,
   "reach": 730,
-  "licence": "BSD-3-Clause (kinematics); meshes drawn by ctrl3D"
+  "licence": "BSD-3-Clause (kinematics); meshes drawn by ctrl3CAD"
  },
  {
   "id": "kawasaki_rs007l",
@@ -541,7 +541,7 @@
   "name": "RS007L",
   "payload": 7,
   "reach": 930,
-  "licence": "BSD-3-Clause (kinematics); meshes drawn by ctrl3D"
+  "licence": "BSD-3-Clause (kinematics); meshes drawn by ctrl3CAD"
  },
  {
   "id": "kawasaki_rs013n",
@@ -549,7 +549,7 @@
   "name": "RS013N",
   "payload": 13,
   "reach": 1460,
-  "licence": "BSD-3-Clause (kinematics); meshes drawn by ctrl3D"
+  "licence": "BSD-3-Clause (kinematics); meshes drawn by ctrl3CAD"
  },
  {
   "id": "kawasaki_rs020n",
@@ -557,7 +557,7 @@
   "name": "RS020N",
   "payload": 20,
   "reach": 1725,
-  "licence": "BSD-3-Clause (kinematics); meshes drawn by ctrl3D"
+  "licence": "BSD-3-Clause (kinematics); meshes drawn by ctrl3CAD"
  },
  {
   "id": "kawasaki_rs025n",
@@ -565,7 +565,7 @@
   "name": "RS025N",
   "payload": 25,
   "reach": 1885,
-  "licence": "BSD-3-Clause (kinematics); meshes drawn by ctrl3D"
+  "licence": "BSD-3-Clause (kinematics); meshes drawn by ctrl3CAD"
  },
  {
   "id": "kawasaki_rs030n",
@@ -573,7 +573,7 @@
   "name": "RS030N",
   "payload": 30,
   "reach": 1950,
-  "licence": "BSD-3-Clause (kinematics); meshes drawn by ctrl3D"
+  "licence": "BSD-3-Clause (kinematics); meshes drawn by ctrl3CAD"
  },
  {
   "id": "kawasaki_rs080n",
@@ -581,7 +581,7 @@
   "name": "RS080N",
   "payload": 80,
   "reach": 2100,
-  "licence": "BSD-3-Clause (kinematics); meshes drawn by ctrl3D"
+  "licence": "BSD-3-Clause (kinematics); meshes drawn by ctrl3CAD"
  },
  {
   "id": "abb_irb360_1_800",
@@ -589,7 +589,7 @@
   "name": "IRB 360-1/800 FlexPicker",
   "payload": 1,
   "reach": 400.0,
-  "licence": "ctrl3D (GPL)"
+  "licence": "ctrl3CAD (LGPL-2.1-or-later)"
  },
  {
   "id": "abb_irb360_8_1130",
@@ -597,7 +597,7 @@
   "name": "IRB 360-8/1130 FlexPicker",
   "payload": 8,
   "reach": 565.0,
-  "licence": "ctrl3D (GPL)"
+  "licence": "ctrl3CAD (LGPL-2.1-or-later)"
  },
  {
   "id": "fanuc_m1ia_0_5a",
@@ -605,7 +605,7 @@
   "name": "M-1iA/0.5A",
   "payload": 0.5,
   "reach": 140.0,
-  "licence": "ctrl3D (GPL)"
+  "licence": "ctrl3CAD (LGPL-2.1-or-later)"
  },
  {
   "id": "fanuc_m3ia_6s",
@@ -613,7 +613,7 @@
   "name": "M-3iA/6S",
   "payload": 6,
   "reach": 675.0,
-  "licence": "ctrl3D (GPL)"
+  "licence": "ctrl3CAD (LGPL-2.1-or-later)"
  },
  {
   "id": "kuka_kr3_d1200",
@@ -621,7 +621,7 @@
   "name": "KR 3 D1200 (KR DELTA)",
   "payload": 3,
   "reach": 600.0,
-  "licence": "ctrl3D (GPL)"
+  "licence": "ctrl3CAD (LGPL-2.1-or-later)"
  },
  {
   "id": "yaskawa_mpp3h",
@@ -629,6 +629,6 @@
   "name": "MPP3H",
   "payload": 3,
   "reach": 650.0,
-  "licence": "ctrl3D (GPL)"
+  "licence": "ctrl3CAD (LGPL-2.1-or-later)"
  }
 ]

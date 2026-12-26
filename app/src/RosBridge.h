@@ -1,6 +1,6 @@
 #pragma once
 
-// ctrl3D's live link with ROS: a WebSocket client (RFC 6455, ws://) speaking rosbridge's JSON
+// ctrl3CAD's live link with ROS: a WebSocket client (RFC 6455, ws://) speaking rosbridge's JSON
 // protocol - subscribe to a topic, advertise and publish on one. rosbridge_server
 // (rosbridge_websocket, port 9090) is the other end; it works with ROS 1 and ROS 2 alike.
 

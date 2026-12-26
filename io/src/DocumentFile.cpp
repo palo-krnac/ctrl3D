@@ -1293,11 +1293,11 @@ bool fromJson(const std::string& text, Document& document, std::string& error) {
     try {
         const json root = json::parse(text);
         if (!root.is_object() || root.value("format", "") != "ctrl3d") {
-            throw FormatError("this is not a ctrl3D file");
+            throw FormatError("this is not a ctrl3CAD file");
         }
         const int version = root.value("version", 0);
         if (version < 1 || version > kFormatVersion) {
-            throw FormatError("the file was made by a newer version of ctrl3D (format " +
+            throw FormatError("the file was made by a newer version of ctrl3CAD (format " +
                               std::to_string(version) + ")");
         }
         const std::string type = root.value("type", "Part");

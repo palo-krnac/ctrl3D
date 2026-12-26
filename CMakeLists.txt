@@ -57,7 +57,7 @@ if(NOT CTRL3D_BUILD_APP STREQUAL "OFF")
   if(Qt6_FOUND)
     add_subdirectory(app)
   else()
-    message(STATUS "ctrl3D: Qt 6 not found, the desktop application is not built")
+    message(STATUS "ctrl3CAD: Qt 6 not found, the desktop application is not built")
   endif()
 endif()
 
